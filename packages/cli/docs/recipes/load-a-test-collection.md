@@ -1,0 +1,144 @@
+# Recipe: Load a test collection
+
+**Use case.** A retrieval eval starts from a test collection: the documents, the queries, and the grades a judge gave. The collection comes from more than one place: a public benchmark on the Hugging Face Hub, or your own folder. Before a system runs, its three parts must agree: a judged document that the corpus lacks scores 0 in every run, and nothing warns you.
+
+**What you need.** `CollectionLoader` of `@capricious/cli/collection`, a file system of `@zukhruf/fs`, a layout of `@zukhruf/evals/ranking` ([ranking ADR 0013](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0013-a-layout-reads-and-writes-a-test-collection-and-a-format-parses-and-stringifies-one-file.md)), which reads and parses the files, and a `GradeScale` of `@capricious/assessor`.
+
+## The steps
+
+1. Pick the **file system**, where the files come from:
+   - `new HfFileSystem({ repo: { type: 'dataset', name }, revision, cacheDir: getHFHubCachePath() })` of `@zukhruf/fs/hugging-face`: a dataset repository on the Hugging Face Hub at one commit. Each file is downloaded once into the cache folder that you give; `getHFHubCachePath()` of `@huggingface/hub` gives the one that Python's `huggingface_hub` uses (`~/.cache/huggingface/hub`, or `HF_HUB_CACHE`), so a later load reads the cache and needs no network. A `revision` that is not a 40-character commit is refused with a `RangeError`, since a branch or a tag moves.
+   - `new DirFileSystem(path)` of `@zukhruf/fs`: a folder on disk.
+2. Pick the **layout**, which files the collection is and how the qrels are written:
+   - `new HfDatasetLayout({ subset, split })`: a Hugging Face dataset repo, whose `README.md` configs name the files of each subset and split; it reads the same through `DirFileSystem` and `HfFileSystem`. Both roots use it.
+   - `new BeirLayout({ split })`: `corpus.jsonl`, `queries.jsonl` and `qrels/<split>.tsv`, as BEIR and MTEB's copies on the Hub hold them.
+   - `new JsonQrelsLayout()`: `corpus.jsonl`, `queries.jsonl` and `qrels.json`, ranx's JSON map of query → document → whole-number grade.
+
+   Each way the collection keeps only the queries that its qrels judge, in the order of the qrels, as BEIR does.
+
+3. Declare the **scale** of the qrels' grades, a `GradeScale` of `@capricious/assessor`, so that a judge's grades enter the qrels on it (`HoleFilling` of `@capricious/assessor`):
+   - `{ relevance: 'binary', relevanceLevel }`: 1 is relevant, as in BEIR's SciFact. A judge's 0 to 3 grade becomes 1 at `relevanceLevel` or more, else 0; SciFact's level is 2, TREC DL's.
+   - `{ relevance: 'graded' }`: 0 to 3, as in TREC DL, the judge's own scale. A judge's grade enters as given, and each binary measure of the evaluation takes its `relevanceLevel` (`@zukhruf/evals/ranking`).
+
+   The loader refuses a human grade outside the scale (`gradesOffScale` of `@capricious/assessor`).
+
+4. Declare whether the queries are documents of the corpus under the same ids (a duplicate-question collection), `{ ignoreIdenticalIds }` as the fourth argument, as MTEB declares `ignore_identical_ids` for such a task. It is required: `true` for such a collection, `false` for any other. With `true`, `RelevanceEvaluator` of `@zukhruf/evals/ranking` drops the query's own document from each ranked list before it scores, as BEIR's `EvaluateRetrieval.evaluate(ignore_identical_ids=True)` does, and `DepthPool` of `@zukhruf/evals/ranking` drops it before it pools, so the judge never grades a query against itself.
+5. Give them to a `CollectionLoader`. `load()` reads the parts with `layout.read(fileSystem)`, builds a `TestCollection` of `@zukhruf/evals/ranking` from them and `ignoreIdenticalIds` ([ranking ADR 0014](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0014-a-test-collection-holds-ignore-identical-ids-and-refuses-a-judged-document-its-corpus-lacks-and-a-layout-reads-its-parts.md)), which refuses a judged document that its corpus lacks, checks each grade against the scale, and gives a `LoadedCollection`:
+   - `collection`, the `TestCollection`: `corpus` (id → `{ title, text }`) and `queries` (id → text), each a `Map`, `qrels`, a `Qrels` of `@zukhruf/evals/ranking`, and `ignoreIdenticalIds` as declared. A system, `Runner`, `RelevanceEvaluator` and `DepthPool` take it.
+   - `scale`, as declared, which `HoleFilling` puts each judge's grade on.
+   - `snapshot`, the snapshot of the file system, which names the bytes of all its files ([fs ADR 0015](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/fs/docs/adr/0015-a-snapshot-names-the-bytes-of-a-whole-file-system.md)):
+     - For the Hub it is `hf://datasets/<name>@<commit>`: git already names the bytes of a commit.
+     - For a folder it is `h1:` and the base64 of Go's `dirhash.Hash1` over every file under the folder. A copy of the folder at another path has the same snapshot, and one changed byte of any file changes it.
+
+   The judge stage writes the snapshot into its judgments file, so the file names the collection it was graded from. The runner keys each stage by the snapshot and the layout's `toJSON()` (`loader.layout`), so another split of the same commit makes the stages stale. It takes the snapshot from `loader.snapshot()`, which returns the snapshot that `load()` gives and parses no file (`packages/cli/src/collection-loader.ts:46-50`), so a plan of the stages reads no corpus. A system gets the snapshot as its third argument, so one that keeps its index between runs keeps one for each snapshot.
+
+## The program
+
+```ts
+import { getHFHubCachePath } from '@huggingface/hub';
+import { BeirLayout } from '@zukhruf/evals/ranking';
+import { HfFileSystem } from '@zukhruf/fs/hugging-face';
+
+import { CollectionLoader } from '@capricious/cli/collection';
+
+// BEIR SciFact on the Hugging Face Hub, at the commit that MTEB 2.26.28 pins.
+const { snapshot, collection: scifact } = await new CollectionLoader(
+  new HfFileSystem({
+    repo: { type: 'dataset', name: 'mteb/scifact' },
+    revision: 'd56462d0e63a25450459c4f213e49ffdb866f7f9',
+    cacheDir: getHFHubCachePath(),
+  }),
+  new BeirLayout({ split: 'test' }),
+  { relevance: 'binary', relevanceLevel: 2 },
+  { ignoreIdenticalIds: false },
+).load();
+
+let judgments = 0;
+for (const query of scifact.qrels.queries)
+  judgments += scifact.qrels.case(query).expected.size;
+console.log(snapshot);
+console.log(
+  `${scifact.corpus.size} documents, ${scifact.queries.size} queries, ${judgments} judgments`,
+);
+
+// The first two queries, and the documents that their qrels judge.
+for (const query of scifact.qrels.queries.values().take(2)) {
+  console.log(`\nquery ${query}: ${scifact.queries.get(query)}`);
+  for (const [document, grade] of scifact.qrels.case(query).expected)
+    console.log(
+      `  grade ${grade}, document ${document}: ${scifact.corpus.get(document)?.title}`,
+    );
+}
+```
+
+Run from the repository root:
+
+```sh
+node --conditions=@capricious/source load-a-test-collection.ts
+```
+
+Output (2026-12-13, a run in the retrieval-eval repo that reads the cache; the first run also prints a `Downloading …` line of `@huggingface/hub` for each file):
+
+```text
+hf://datasets/mteb/scifact@d56462d0e63a25450459c4f213e49ffdb866f7f9
+5183 documents, 300 queries, 339 judgments
+
+query 1: 0-dimensional biomaterials show inductive properties.
+  grade 1, document 31715818: New opportunities: the use of nanotechnologies to manipulate and track stem cells.
+
+query 3: 1,000 genomes project enables mapping of genetic sequence variation consisting of rare variants with larger penetrance effects than common variants.
+  grade 1, document 14717500: Rare Variants Create Synthetic Genome-Wide Associations
+```
+
+## Your own collection
+
+A folder whose qrels a judge wrote as `qrels.json`:
+
+```ts
+const { collection } = await new CollectionLoader(
+  new DirFileSystem('collections/my-collection'),
+  new JsonQrelsLayout(),
+  { relevance: 'graded' },
+  { ignoreIdenticalIds: false },
+).load();
+```
+
+## Write a qrels JSON file
+
+A later stage that makes qrels (a pool, filled qrels) writes them in the shape that `JsonQrelsLayout` reads, so ranx reads them too: `new JsonQrels().stringify(qrels)` of `@zukhruf/evals/ranking` gives the file's text, the JSON map query → document → grade, 2-space indent and a final newline, and `new JsonQrels().parse(text)` reads it back.
+
+```ts
+await mkdir(dirname(path), { recursive: true });
+await writeFile(path, new JsonQrels().stringify(qrels));
+
+const read = new JsonQrels().parse(await readFile(path, 'utf8'));
+```
+
+## When the parts do not agree
+
+`load()` throws one `TestCollectionError` of `@capricious/cli/collection`, whose message names the root of the file system. A file of the layout that the file system lacks is a problem: the layout stops at the first one, a `FileNotFoundError` of `@zukhruf/fs`, which is the error's `cause`. A text that the layout refuses is one problem, its first, with the `RangeError`, `TypeError` or `SyntaxError` of `@zukhruf/evals` as the error's `cause`: an id twice in one file, a row without a field of BEIR's shape, a line that is not JSON, a grade that is not a whole number. Each names its file, such as `Line 2 of corpus.jsonl`. Then `TestCollection` refuses parts that disagree, at its first disagreement, with a `RangeError` that is the error's `cause`: a judged document that the corpus lacks, a query of the qrels that the queries lack. `problems` lists that refusal and every grade off the scale, so one round of fixes finds each grade.
+
+A folder whose qrels judge `d9` and `d8`, which its corpus lacks, and give the grades 4 and -1 on a graded scale has these `problems` (a run of `load()` on it in the retrieval-eval repo, 2026-12-13):
+
+```text
+[
+  'The qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks',
+  'the grade of "d1" for query "q1" is from 0 to 3 in a graded collection, not 4',
+  'the grade of "d2" for query "q2" is from 0 to 3 in a graded collection, not -1'
+]
+```
+
+| Problem                                                                                               | When                                                 |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `corpus.jsonl is missing`                                                                             | a file of the layout is not in the file system       |
+| `The qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks` | the qrels judge a document that no system can return |
+| `the grade of "d1" for query "q1" is 0 or 1 in a binary collection, not 2`                            | a human grade outside the declared scale             |
+
+A row with more fields than BEIR's, such as `metadata`, loads; the extra fields are not kept.
+
+## Why these parts
+
+- **No own downloader.** `HfFileSystem` downloads through `@huggingface/hub` (Hugging Face's JavaScript client), which pins a revision and caches each file. promptfoo has a Hugging Face loader, but 0.127.0 does not export it, and it gives one test for each row of one config, so it cannot join the qrels to their queries or hold a corpus.
+- **No own parsers, no own file names and no own collection rules.** The layouts of `@zukhruf/evals/ranking` name BEIR's files and parse them as BEIR's `GenericDataLoader` does, and its `TestCollection` holds `ignoreIdenticalIds` and refuses a judged document that the corpus lacks. The loader adds what is this repository's own: the grade scale, which is the judge's, and the snapshot.
+- **One loaded value, no copied fields.** `LoadedCollection` holds the `TestCollection` beside the snapshot and the scale, not a copy of its fields, so the parts and `ignoreIdenticalIds` that a system scores with are the ones `TestCollection` checked.
+- **File system and layout are separate.** A BEIR download can sit in a local folder, and your own collection can sit on the Hub, so each file system works with each layout.

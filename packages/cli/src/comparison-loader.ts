@@ -1,0 +1,171 @@
+import { basename, join } from 'node:path';
+
+import { z } from 'zod';
+
+import type { Comparison, Evaluation } from './declarations.ts';
+import {
+  declaredFiles,
+  defaultExport,
+  isNotFound,
+  ownersOf,
+  problemsOf,
+} from './declared-files.ts';
+import { DeclarationError, UnknownComparisonError } from './errors.ts';
+import {
+  EvaluationLoader,
+  type LoadedEvaluation,
+} from './evaluation-loader.ts';
+import { labelOf, systemOf } from './system-ref.ts';
+
+export type LoadedComparison = {
+  readonly name: string;
+  readonly file: string;
+  readonly comparison: Comparison;
+  readonly evaluation: LoadedEvaluation;
+};
+
+export class ComparisonLoader {
+  readonly #srcDir: string;
+  readonly #evaluations: EvaluationLoader;
+
+  constructor({ srcDir }: { readonly srcDir: string }) {
+    this.#srcDir = srcDir;
+    this.#evaluations = new EvaluationLoader({ srcDir });
+  }
+
+  async list(): Promise<string[]> {
+    return (await declaredFiles(this.#srcDir, 'comparisons')).map(
+      ({ name }) => name,
+    );
+  }
+
+  async load(name: string): Promise<LoadedComparison> {
+    const folder = join(this.#srcDir, 'comparisons');
+    if (basename(name) !== name)
+      throw new UnknownComparisonError(folder, name, await this.list());
+    const file = join(folder, `${name}.ts`);
+    let declared: unknown;
+    try {
+      declared = await defaultExport(file);
+    } catch (error) {
+      if (isNotFound(error, file))
+        throw new UnknownComparisonError(folder, name, await this.list());
+      throw error;
+    }
+    const parsed = comparison.safeParse(declared);
+    const problems = problemsOf(parsed.error?.issues ?? []);
+    // plan and dag look a name up in both folders.
+    const evaluations = await this.#evaluations.list();
+    if (evaluations.includes(name))
+      problems.push(
+        `the file's name: is the name of an evaluation too, ${join(this.#srcDir, 'evaluations', `${name}.ts`)}`,
+      );
+    if (!parsed.success) throw new DeclarationError(file, problems);
+
+    const [owner] = (
+      await ownersOf(this.#srcDir, 'evaluations', parsed.data.evaluation)
+    ).map(({ name }) => name);
+    if (owner === undefined) {
+      problems.push(
+        `evaluation: is not the default export of a file in ${join(this.#srcDir, 'evaluations')}`,
+      );
+      throw new DeclarationError(file, problems);
+    }
+    let evaluation: LoadedEvaluation;
+    try {
+      evaluation = await this.#evaluations.load(owner);
+    } catch (error) {
+      if (!(error instanceof DeclarationError)) throw error;
+      throw new DeclarationError(file, [
+        ...problems,
+        ...error.problems.map((problem) => `evaluation (${owner}): ${problem}`),
+      ]);
+    }
+    problems.push(...fitProblems(parsed.data, evaluation.evaluation));
+    if (problems.length > 0) throw new DeclarationError(file, problems);
+    return { name, file, comparison: parsed.data, evaluation };
+  }
+}
+
+// What the type cannot refuse (a file can skip satisfies), refused before any
+// stage runs rather than after the scores exist. Operands by label, so a
+// system and its past version are two.
+function fitProblems(
+  { design }: Comparison,
+  { systems, measures }: Evaluation,
+): string[] {
+  const problems: string[] = [];
+  const check = (
+    path: string,
+    names: readonly string[],
+    declared: Readonly<Record<string, unknown>>,
+    noun: string,
+  ) => {
+    for (const name of names)
+      if (!Object.hasOwn(declared, name))
+        problems.push(`${path}: ${name} is not a ${noun} of the evaluation`);
+  };
+  const twice = (path: string, names: readonly string[]) => {
+    const repeated = names.filter((name, at) => names.indexOf(name) !== at);
+    for (const name of new Set(repeated))
+      problems.push(`${path}: names ${name} twice`);
+  };
+  if (design.kind === 'many-to-one') {
+    const baseline = labelOf(design.baseline);
+    const changes = design.changes.map(labelOf);
+    check('design.baseline', [systemOf(design.baseline)], systems, 'system');
+    check('design.changes', design.changes.map(systemOf), systems, 'system');
+    check('design.primary', [design.primary], measures, 'measure');
+    check('design.secondaries', design.secondaries, measures, 'measure');
+    if (changes.includes(baseline))
+      problems.push(
+        `design.changes: holds the baseline ${baseline}: a change is compared with the baseline`,
+      );
+    twice('design.changes', changes);
+    if (design.secondaries.includes(design.primary))
+      problems.push(
+        `design.secondaries: holds the primary measure ${design.primary}`,
+      );
+    twice('design.secondaries', design.secondaries);
+  } else {
+    check('design.systems', design.systems.map(systemOf), systems, 'system');
+    check('design.measures', design.measures, measures, 'measure');
+    twice('design.systems', design.systems.map(labelOf));
+    twice('design.measures', design.measures);
+  }
+  return problems;
+}
+
+const name = z.string().min(1);
+
+// A revision is one argument of git rev-parse.
+const systemRef = z.union([
+  name,
+  z.strictObject({
+    system: name,
+    at: z.string().regex(/^\S+$/, 'is a git revision: not empty, no space'),
+  }),
+]);
+
+const comparison: z.ZodType<Comparison> = z.strictObject({
+  // Which file declares it is checked by identity after.
+  evaluation: z.custom<Evaluation>(
+    (value) => typeof value === 'object' && value !== null,
+    'is not an evaluation',
+  ),
+  design: z.discriminatedUnion('kind', [
+    z.strictObject({
+      kind: z.literal('many-to-one'),
+      baseline: systemRef,
+      changes: z.tuple([systemRef], systemRef),
+      primary: name,
+      secondaries: z.array(name),
+    }),
+    z.strictObject({
+      kind: z.literal('all-pairs'),
+      systems: z.tuple([systemRef, systemRef], systemRef),
+      measures: z.tuple([name], name),
+    }),
+  ]),
+  test: z.strictObject({ resamples: z.int().min(1), seed: z.int() }),
+});

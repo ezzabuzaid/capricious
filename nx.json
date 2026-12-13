@@ -85,7 +85,7 @@
           "NODE_ENV": "production"
         }
       },
-      "dependsOn": ["generate", "^sdk", "..."]
+      "dependsOn": ["generate", "^sdk", "...", "build"]
     },
     "build": {
       "dependsOn": ["generate", "^sdk", "..."],

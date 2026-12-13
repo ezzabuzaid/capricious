@@ -1,0 +1,154 @@
+# Retrieval evaluation
+
+Retrieval evaluation scores what a retrieval system returns for the queries of a test collection, against the collection's qrels. It then compares two systems on the same queries and tells whether the difference is beyond chance. Each stage writes a file that the next stage reads.
+
+The examples name two roots of the retrieval-eval repo, which use these packages: SciFact (`apps/scifact`) and agent-backlog (`apps/agent-backlog`). Each `apps/` path below is in that repo.
+
+## Language
+
+### Test collection
+
+**Task**:
+One job that a retrieval system does for its users, given as one test collection, as MTEB calls each of its datasets a task and scores each one on its own. Tasks are never averaged into one score: a system can do one job well and another badly (agent-backlog's `search` scores nDCG@10 0.04 on duplicate question retrieval and 0.19 on known-item search). The framework has no type for it: a root names a task's collection, its evaluation and its comparison after it, such as `collections/lookup-search-dev.ts`, `evaluations/lookup-search-dev.ts` and `comparisons/lookup-search-dev-vs-today.ts`, and says what the task is in its README.
+_Avoid_: Job (the user's word for it), exam
+
+**Test collection**:
+The corpus, the queries and the qrels of one eval, and whether its queries are documents of its corpus (`TestCollection` of `@zukhruf/evals/ranking`). `CollectionLoader` (`packages/cli/src/collection-loader.ts`) reads the parts with a layout from a file system, and gives the collection beside the snapshot they were read from and its grade scale (`LoadedCollection`); it refuses parts that do not agree, such as qrels that grade a document that the corpus does not hold.
+_Avoid_: Dataset (the files on the Hugging Face Hub, before the loader reads them)
+
+**Corpus**:
+The documents that a retrieval system searches, each one by its id, with a title and a text.
+
+**Query**:
+A question of the test collection, by its id, with its text. The collection keeps only the queries that its qrels grade, as BEIR and MTEB evaluate them (the layouts of `@zukhruf/evals/ranking`, since 149fb2a).
+
+**Qrels**:
+The grades of the test collection: for each query, the grade of each document that someone graded (query → document → grade, ranx's qrels map). A document that the qrels do not grade counts as not relevant in nDCG@10, MRR and R@100. SciFact's qrels are made by people and are binary: people graded a pair only when they found the document relevant (`packages/assessor/docs/recipes/fill-the-holes.md`).
+_Avoid_: Labels (the papers' word for the grades of a person or of a judge)
+
+**Grade**:
+A whole number that says how relevant a document is to a query. SciFact's people give 1. The judge gives 0 to 3 on UMBRELA's scale. In a pool, -1 marks a hole.
+
+**Grade scale**:
+What the grades of a test collection's people mean, declared with the collection (`GradeScale`, `packages/assessor/src/filling/grade-scale.ts`, the third argument of `CollectionLoader`), so that one qrels holds one scale, as trec_eval, ir_measures and ranx read it, and ir_datasets declares in each collection's `qrels_defs`. Binary (`{ relevance: 'binary', relevanceLevel }`): 1 is relevant, and a judge's grade becomes 1 at the relevance level or more, else 0; SciFact is binary at level 2. Graded (`{ relevance: 'graded' }`): 0 to 3, TREC DL's scale, which is UMBRELA's, so a judge's grade stays as given, and each binary measure of the evaluation takes its `relevanceLevel`. `CollectionLoader` refuses a human grade outside the declared scale, one problem for each pair.
+_Avoid_: Judge level (the judge grades on UMBRELA's scale; the collection says what a grade means)
+
+**Identical ids**:
+A query that is also a document of the corpus, under the same id, as in a duplicate-question collection. A collection declares it with `{ ignoreIdenticalIds: true }`, the fourth argument of `CollectionLoader`, which every collection gives, `{ ignoreIdenticalIds: boolean }` (no default since b72d9c2; @zukhruf/evals' TestCollection holds it), as MTEB declares `ignore_identical_ids` for each retrieval task. `RelevanceEvaluator` of `@zukhruf/evals/ranking` then drops the query's own document from each ranked list before any measure, so the next document moves up one rank, as BEIR's `EvaluateRetrieval.evaluate(ignore_identical_ids=True)` does, and a run whose every document is its query's own scores 0 on each judged query, as BEIR's pytrec_eval scores a query with no results. `DepthPool` of `@zukhruf/evals/ranking` drops it too before it takes the top depth, so the judge never grades a query against itself (#7848). The flag is in the score stage's definition, so a change of it stales score.
+
+**Snapshot**:
+The name of the bytes of the whole file system that a test collection is read from (`fileSystem.snapshot()` of `@zukhruf/fs`, zukhruf fs ADR 0015): `hf://datasets/<name>@<commit>` for a Hugging Face dataset, since git already names the bytes of a commit, and `h1:` and Go's dirhash of every file for a folder. A judgments file names the snapshot it was made from, and a stage refuses judgments of another snapshot. The pool and the filled qrels are computed in memory, never written; the lock of a declared evaluation holds the snapshot and the collection layout's `toJSON()` in each stage's definition, so another split of the same commit stales the stages (ADR 0002). Each system searches the frozen snapshot, never a live store (`packages/run/docs/recipes/run-several-systems.md`).
+
+**File system**:
+Where the files of a test collection come from (`FileSystem` of `@zukhruf/fs`, the first argument of `CollectionLoader`): `DirFileSystem`, a folder on disk, or `HfFileSystem` of `@zukhruf/fs/hugging-face`, a dataset repository on the Hugging Face Hub at one commit. It opens a file by its name, and gives the snapshot of all its files.
+
+**Collection layout**:
+Which files of the file system a test collection is, and how its qrels are written (`Layout` of `@zukhruf/evals/ranking`, the second argument of `CollectionLoader`), which reads and parses them. `new BeirLayout({ split })` reads BEIR's folder, which MTEB's copies on the Hub keep: `corpus.jsonl`, `queries.jsonl` and `qrels/<split>.tsv`. `new JsonQrelsLayout()` reads ranx's `qrels.json` in place of the TSV file. `new HfDatasetLayout({ subset, split })` reads one subset and split of a Hugging Face dataset repo, by the configs its `README.md` names under MTEB's names (`<subset>-corpus`, `<subset>-queries`, `<subset>-qrels`, or with no subset `corpus`, `queries` and `default`), and its `write` adds a subset and split to such a repo; both roots of the retrieval-eval repo read through it.
+
+### Runs
+
+**Retrieval system**:
+A ready `Retriever` of `@zukhruf/retrieval`, by its name: a query text in, scored passages out. `Runner` only asks it. A system file default-exports a `System`: a function from the test collection to the retriever, which indexes the corpus itself and puts what it holds (an index) on the scope that the caller disposes after the run (`apps/scifact/src/systems/*.ts`, `packages/cli/src/declarations.ts`).
+
+**Evaluation**:
+What makes the scores, declared in one file of the srcDir's `evaluations/`: the collection, the systems by name, the run depth, the pool depth, the judge and the measures (`Evaluation`, `packages/cli/src/declarations.ts`). `EvaluationLoader` loads it by its file's name and checks each field by its shape (`apps/scifact/src/evaluations/scifact-bm25.ts`, ADR 0002).
+
+**Comparison**:
+A question about one evaluation's scores, declared in one file of the srcDir's `comparisons/` before the scores exist: the evaluation it imports, the design (`many-to-one`: a baseline, its changes, a primary measure and secondary measures; `all-pairs`: the systems and the measures; each system now or a past version) and the test's resamples and seed (`Comparison`, `packages/cli/src/declarations.ts`). `ComparisonLoader` loads it by its file's name, finds its evaluation by the module it imports, and checks what the type cannot (`apps/scifact/src/comparisons/porter-vs-unicode61.ts`, ADR 0002).
+
+**Config**:
+What a root's optional `capricious.config.ts` default-exports (`Config`, `packages/cli/src/config.ts`): the srcDir, the folder of `collections/`, `systems/`, `judges/`, `evaluations/` and `comparisons/` (default `./src`), and the outDir, the folder of `runs/`, `scores/`, `judgments/`, `judge-checks/`, `verdicts/` and `reports/` (default `./output`, as Astro's `outDir` defaults to `./dist`), each absolute or relative to the root, as Astro's `srcDir` and `outDir`. The root is the folder that `--root` names: it holds the config and the lock, and the outDir stays under it, because the lock records each output by its path under the root. Every command reads the config once (ADR 0002).
+
+**Run**:
+What a retrieval system returned for every query of a test collection: for each query, the documents that its passages come from (each passage's `source`), each once, with the system's score of its best passage (MaxP) (`Run` of `@zukhruf/evals/ranking`, which `Runner` of `packages/run/src/runner.ts` builds). The run has the system's name.
+
+**Run file**:
+A run in TREC's run format: one line for each document, `query Q0 document rank score name` (`new TrecRun().stringify(run)` and `new TrecRun().parse(text)` of `@zukhruf/evals/ranking`). It orders each query's documents as trec_eval does, and a read drops the rank, as trec_eval reads a run.
+
+**Depth**:
+How many documents of a ranking a stage takes for each query. `Runner({ depth })` asks each system for that many passages (100 for SciFact), so a system that gives several passages of one document ranks fewer documents. `DepthPool({ depth })` takes each run's top documents to that depth (10 for SciFact).
+
+### Judging
+
+**Pool**:
+The pairs that runs returned within a depth for each query of a snapshot, as a qrels map: a pair that people graded keeps its grade, and a hole has -1. A pair outside the pool is absent (`Pool` of `@zukhruf/evals/ranking`).
+
+**Depth-k pool**:
+TREC's pool: for each query, the union of every run's top k documents, in the run's order, after the query's own document leaves the run when the collection ignores identical ids (`DepthPool` of `@zukhruf/evals/ranking`).
+
+**Pair**:
+A query and one of its documents.
+
+**Hole**:
+A pair of the pool that no one graded. Its grade in the pool is -1; trec_eval reads every negative grade as in the pool but not judged (`Pool` of `@zukhruf/evals/ranking`). A judge grades the holes; a hole that the judge could not grade stays a hole, and the scorer reads it as not relevant.
+_Avoid_: Unjudged pair (trec_eval's `unj_k` counts every document that the qrels do not grade, also one outside the pool)
+
+**Judge**:
+The prompt and the model that grade a pair in place of people. `UmbrelaJudge` holds UMBRELA's zero-shot Bing prompt (castorini/umbrela at e2c4e412, `qrel_zeroshot_bing.yaml`) and its 0 to 3 answer, but holds no model (`packages/assessor/src/umbrela/umbrela-judge.ts`, lines 31-52). SciFact's judge asks DeepSeek V4.1 Flash (`deepseek/deepseek-v4.1-flash-1017:batch`, at most 4,096 output tokens), in one OpenRouter batch that Morph runs, through `ProviderBatch` of `@zukhruf/batch` and `OpenRouterBatch` of `@zukhruf/batch/openrouter` (`apps/scifact/src/judges/umbrela-deepseek.ts`, and `grade` of `packages/cli/src/stages.ts`). It has no token counter, so SciFact's evaluation declares no budget. A judge is the default export of one file of a root's `judges/`, and the name of that file names it, as a collection's file names the collection. Its grades of a collection are in the outDir's `judgments/<collection>/<judge>/` (`collectionJudgePathsOf`, `packages/cli/src/paths.ts:20-39`), and every evaluation that declares that collection and that judge shares them (`CollectionJudge`, `packages/cli/src/stages.ts:118-148`).
+_Avoid_: Judges (for the people who graded the qrels)
+
+**Judgments**:
+What one judging gave for the pairs it was asked about: the grades as a qrels map, the failed pairs with their reasons, the calls and their tokens, and their cost (`Judgments`, `packages/assessor/src/judging/judgments.ts`). It names the snapshot, and the judge: the model, its settings and the prompt.
+
+**Estimate**:
+What a judge stage would send and pay, known before it pays: the pairs, their input tokens as the provider's own count endpoint counts them (free calls), and the cost from no output (low) to each reply's `maxOutputTokens` (high), at the batch price (`estimate()` of `ProviderBatch`, `@zukhruf/batch` ADR 0010). Only a judge that declares a token counter (`counter`) has one; `plan` shows it on each stale judge stage whose runs are up to date (`estimateJudging`, `packages/cli/src/stages.ts`). A batch that a stopped judge started is `resumed`: nothing new is paid. A judge stage pools every evaluation of its collection and judge, so it keeps the lowest budget that one of them declares (`budgetOf`, `packages/cli/src/stages.ts:175-186`).
+_Avoid_: Cost (the paid sum that the judgments file records after the batch)
+
+**Budget**:
+The most, in US dollars, that one `judge` or `judge-check` batch of an evaluation may cost at its estimate's high bound (`budget` of `Evaluation`, `packages/cli/src/declarations.ts`). The evaluation declares it, because its pool sets how many pairs a batch holds; only beside a judge with a counter, because an uncounted batch's cost is not known before it is paid. Above it, the stage refuses in one line and sends nothing (`OverBudgetError`, `packages/cli/src/errors.ts`). A budget is a limit, not a go: a person still starts each judging. One judge stage serves every evaluation of its collection and judge, so the lowest budget that one of them declares applies to its batch (`budgetOf`).
+
+**Judge check**:
+The judge grades the pairs that people graded, so that its grades can be compared with theirs: the manual stage `judge-check:<collection>/<judge>`, which `capricious judge-check <evaluation>` runs for the evaluation's collection and judge (`pool.select('graded')`), writes the outDir's `judge-checks/<collection>/<judge>/<id>.json`, which no stage reads. SciFact has no human "not relevant" grade, so the check shows only how often the judge finds a relevant document (`packages/assessor/docs/recipes/fill-the-holes.md`).
+
+**Relevance level**:
+The least grade that counts as relevant: trec_eval's `-l`. A binary collection declares it on the judge's 0 to 3 in its grade scale: a judge grade of the level or more becomes 1 in the filled qrels, and a lower one becomes 0. SciFact uses level 2, TREC DL's level for UMBRELA's 0 to 3 scale (`HoleFilling`, `packages/assessor/src/filling/hole-filling.ts`, reads the collection's scale). A graded collection's qrels keep 0 to 3, and each binary measure of `@zukhruf/evals/ranking` takes the level as `relevanceLevel` (ranking ADR 0005).
+
+**Filled qrels**:
+The human qrels with the holes that a judge graded, each judge grade on the collection's grade scale: mapped to 1 or 0 at the relevance level of a binary collection, as given in a graded one (`HoleFilling.fill` returns `{ qrels, outside }`, the filled qrels and the judged pairs left out of them). A human grade always wins, so a judge grade of a pair that people graded is skipped (Upadhyay et al. 2024, Eq. 1). A judged pair whose query is not one of the collection's queries, or whose document is not in its corpus, is not in the filled qrels: the stages that fill them print one stderr line for each judgments file that holds such pairs. `capricious score <evaluation>` scores the runs on the filled qrels only (ADR 0001), computed in memory from every judgments file of the evaluation's collection by its judge, in `judgments/<collection>/<judge>/`.
+
+### Scoring and comparing
+
+**Measure**:
+A number that a run gets on one query from the qrels. The score stage gives each run the mean of each measure over the judged queries (`RelevanceEvaluator` of `@zukhruf/evals/ranking`, in `score` of `packages/cli/src/stages.ts`).
+
+**nDCG@10**:
+Normalized discounted cumulative gain of the first 10 documents (`NormalizedDcg({ k: 10 })` of `@zukhruf/evals`). It is the primary measure of SciFact.
+
+**MRR**:
+Mean reciprocal rank: 1 divided by the rank of the first relevant document (`ReciprocalRank` of `@zukhruf/evals`).
+
+**R@100**:
+Recall of the first 100 documents: the share of the query's relevant documents that the run returns in its first 100 (`Recall(new RankedMatches({ k: 100 }))` of `@zukhruf/evals`).
+
+**unjudged@k**:
+The share of a run's first k documents that the qrels do not grade, or grade -1: trec_eval's `unj_k` (`m_unjudged.c`, as `Unjudged` of `@zukhruf/evals` cites). It is a coverage check of the qrels, not a quality measure, and lower is better: its `Scorer` declares `higherIsBetter: false`, so a design that names it compares it in that direction. The score stage runs its own coverage check at the pool depth, `unjudged@<pool.depth>`, and warns of each run above 0. The score stages write each run's value to its coverage file, `scores/<evaluation>/coverage/<system>.txt` (`<system>@<blob>.txt` for a past version), and `compare` and the report page show it beside each verdict as `coverage unjudged@<pool depth>`, as trec_eval prints `unj` beside its measures.
+
+**Scores**:
+One run's value of each measure on each judged query: what `trec_eval -q` prints, and what a paired comparison reads (`RunScores` of `@zukhruf/evals/ranking`). `TrecRes` writes them as that text.
+
+**Past version**:
+A system's run file as the root's git holds it at a revision, named in a comparison as `{ system, at }` and labelled `<system>@<at>` in the verdicts and the report (`SystemRef`, `packages/cli/src/declarations.ts`). The revision resolves to the file's git blob when the stages are built, and the stage `score:<evaluation>:<system>@<blob 12>` scores that blob with today's judgments and measures, so a past version and the system now are judged by one answer key (ADR 0002, #7762). A system compared with its own past version is `unchanged` when every query ties on every measure.
+_Avoid_: Expected scores (#7760's hand-written means, removed by #7762)
+
+**Baseline**:
+The run that a comparison starts from. The verdicts say whether the change is better or worse than it.
+
+**Change**:
+The run that a comparison tests against the baseline, on the same queries and the same measures.
+
+**Primary measure**:
+The measure chosen before the runs, tested first for each change (`primary` of a many-to-one design, `ManyToOneVerdicts` of `@zukhruf/evals`). The secondary measures of a change are tested only behind its gate: when the primary measure is not better beyond chance, they are inconclusive, and when it is worse their adjusted p is 1.
+
+**Paired comparison**:
+The verdict of one measure on two runs, `PairedComparison` of `@zukhruf/evals`: the difference with its 95% percentile interval from a paired bootstrap, which resamples the queries with the scores of both runs on the same queries (Koehn 2004), and p from a paired permutation test, which swaps the two runs' scores of each query at random and asks how often the swapped gap is as large as the real one (scipy's `permutation_test`; never 0). The leaders give the permutation p (Urbano et al. 2019, Smucker et al. 2007; #7757). `RunComparison` of `@zukhruf/evals/ranking`.
+
+**Family**:
+The verdicts that are read together, so the chance of one false "better" or "worse" among them stays at 0.05: every change's primary and secondary measures in a many-to-one design (the graph of Bretz et al. 2009, `ManyToOneVerdicts`), or every pair of one measure in an all-pairs design (Holm, `AllPairsVerdicts`). Each verdict's adjusted p decides it (evals ADR 0013).
+
+**Verdict**:
+The result of the comparison for one measure: better, worse or inconclusive, with the difference, its interval and p. A measure that no resample could test is untested and has no p. `JsonVerdicts` of `@zukhruf/evals/ranking` gives the text of a comparison's verdicts file.
+
+### Reporting
+
+**Report page**:
+One HTML page of a comparison, the outDir's `reports/<comparison>.html` (`ReportPage`, `packages/report/src/report-page.ts`). For a many-to-one comparison: the verdicts of each change with both runs' means, each query's score in both runs, the queries that moved most, and the query whose removal moves each measure most. For an all-pairs comparison: one `AllPairs` section for each measure, titled "Every pair of <runs>". Under each verdict table (many-to-one and all-pairs), a `run | unjudged@<k>` table shows each compared run's coverage (`covered` in `report-page.ts`, #7865).

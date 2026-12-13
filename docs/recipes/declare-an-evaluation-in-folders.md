@@ -1,0 +1,311 @@
+# Recipe: Declare an evaluation in folders
+
+**Use case.** You want to score retrieval systems on a test collection, and compare them. You do not write a script for each stage. You write down what exists: the collection, the systems, the judge, the evaluation and the comparisons, one file for each. The `capricious` bin finds the files, checks them, and derives the stages and their files ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)). This recipe uses SciFact's root as the example: `apps/scifact` of the retrieval-eval repo, which uses these packages.
+
+**What you need.** The `@capricious/cli` package for the types, the collection's `CollectionLoader` and the bin, `@capricious/assessor` for the judge's prompt, `@zukhruf/evals` for the measures, and a `Retriever` of `@zukhruf/retrieval` for each system. The judge needs a provider's batch API, such as `OpenRouterBatch` of `@zukhruf/batch/openrouter` with `@openrouter/ai-sdk-provider` beside it, which SciFact uses, or `anthropic.experimental_batch()` of `@ai-sdk/anthropic`. The bin runs from `packages/cli/dist`, so build it first with `npx nx run cli:build`.
+
+## The steps
+
+1. Make a root folder. It holds the lock, `capricious.lock.json`, and an optional `capricious.config.ts`.
+2. In the srcDir, write the collection file in `collections/`.
+3. Write one file for each system in `systems/`.
+4. Write the judge file in `judges/`.
+5. Write the evaluation file in `evaluations/`. It imports the collection, the systems and the judge.
+6. Write one file for each comparison in `comparisons/`. Each one imports its evaluation.
+7. Run `npx capricious list --root <root>`. It loads and checks every evaluation and comparison.
+
+## The program
+
+The program is SciFact's root. These are its files in the retrieval-eval repo on 2026-12-13, with each import of the framework under the package names of this repo.
+
+### The config
+
+The root's `capricious.config.ts` default-exports a `Config` (`packages/cli/src/config.ts:10`). `srcDir` holds the five declared folders, and its default is `./src`. `outDir` holds the outputs, and its default is `./output`. Each one is absolute or relative to the root. The loader refuses an `outDir` outside the root, because the lock records each output by its path under the root (`config.ts:50-55`). SciFact writes the two defaults:
+
+```ts title="apps/scifact/capricious.config.ts"
+import type { Config } from '@capricious/cli';
+
+export default {
+  srcDir: './src',
+  outDir: './output',
+} satisfies Config;
+```
+
+### The collection
+
+A collection file default-exports a `CollectionLoader`: the file system, the collection layout, the grade scale ([GLOSSARY.md](../../GLOSSARY.md)) and whether its queries are documents of its corpus. SciFact reads the test split of `mteb/scifact`'s Hugging Face dataset card at one commit. Its qrels are binary at relevance level 2, and its queries are not documents of its corpus:
+
+```ts title="apps/scifact/src/collections/scifact.ts"
+import { getHFHubCachePath } from '@huggingface/hub';
+import { HfDatasetLayout } from '@zukhruf/evals/ranking';
+import { HfFileSystem } from '@zukhruf/fs/hugging-face';
+
+import { CollectionLoader } from '@capricious/cli/collection';
+
+// People graded only the pairs they found relevant, as 1. A judge's 2 or more
+// counts as that 1: TREC DL's relevance level for UMBRELA's 0 to 3.
+export default new CollectionLoader(
+  new HfFileSystem({
+    repo: { type: 'dataset', name: 'mteb/scifact' },
+    revision: 'd56462d0e63a25450459c4f213e49ffdb866f7f9',
+    cacheDir: getHFHubCachePath(),
+  }),
+  new HfDatasetLayout({ split: 'test' }),
+  { relevance: 'binary', relevanceLevel: 2 },
+  { ignoreIdenticalIds: false },
+);
+```
+
+The file systems and the layouts are in [Load a test collection](../../packages/cli/docs/recipes/load-a-test-collection.md).
+
+### A system
+
+A system file default-exports a `System` (`packages/cli/src/declarations.ts:18-22`):
+
+```ts
+export type System = (
+  collection: TestCollection,
+  scope: AsyncDisposableStack,
+  snapshot: string,
+) => Promise<Retriever<string, Passage, ScoredPassage<Passage>>>;
+```
+
+The function gets the loaded test collection, a `TestCollection` of `@zukhruf/evals/ranking`, and gives a ready `Retriever`. The snapshot names the collection's files, so a system that keeps its index between runs, as agent-backlog's systems do, keeps one for each snapshot; SciFact's systems leave it out. It indexes the corpus itself. It puts what it holds, such as an index, on `scope`. The run stage disposes the scope after the run (`packages/cli/src/stages.ts:627`). The evaluation never sees how a system indexes. A system over a search API or over an index that already exists does not read the corpus. It only gives a retriever.
+
+```ts title="apps/scifact/src/systems/sqlite-bm25.ts"
+import type { TestCollection } from '@zukhruf/evals/ranking';
+import { OrMatch, SqliteBM25Retriever } from '@zukhruf/retrieval/sqlite';
+
+import { Fts5Indexer } from '../indexing/fts5-indexer.ts';
+
+export default async function sqliteBm25(
+  collection: TestCollection,
+  scope: AsyncDisposableStack,
+) {
+  const index = scope.use(
+    await new Fts5Indexer({ tokenize: 'porter unicode61' }).index(collection),
+  );
+  return new SqliteBM25Retriever({ matching: new OrMatch(index.keywordIndex) });
+}
+```
+
+`apps/scifact/src/systems/sqlite-bm25-unicode61.ts` is the same file with `tokenize: 'unicode61'`. `Fts5Indexer` is in `src/indexing/`, a folder that the bin does not read: a declared file can import any module.
+
+**A system returns passages whose source is a document id of the collection's corpus.** A run file ranks documents, so each passage's `source` becomes a line of the run file: the first passage of each source in the answer gives its document the rank and score, and later passages of that source are dropped (MaxP, Dai and Callan, SIGIR 2019). `Runner` fails a query when its answer holds a source that the corpus does not hold (`packages/run/src/runner.ts:56-74`). The reason of the failed query reads:
+
+```text
+<n> of <m> passages come from documents the corpus does not hold, the first "<source>": a run ranks documents of the corpus, so give each passage the id of its document as its source
+```
+
+So a system that indexes chunks gives each chunk the id of its document as its source, and the runner keeps each document once, by its best chunk. SciFact's `Fts5Indexer` indexes each document as one passage whose id and source are the document's id, so each document of a run is one passage. A run with a failed query writes no run file. The failures of all queries are in one `RunError` ([Run several systems](../../packages/run/docs/recipes/run-several-systems.md)).
+
+### The judge
+
+A judge file default-exports a `Judge` (`declarations.ts:24-38`): the prompt, the batch API of a provider, the model, the model's options, the most output tokens of one reply, and an optional token counter. The judge grades the holes of the pool. The name of its file names the judge, as the name of a collection's file names the collection: the judge's grades of a collection go to `judgments/<collection>/<judge>/`, so SciFact's are in `apps/scifact/output/judgments/scifact/umbrela-deepseek/`. So the judge's file is in `judges/`, and an evaluation that writes its judge inline does not load:
+
+```ts title="apps/scifact/src/judges/umbrela-deepseek.ts"
+import { OpenRouterBatch } from '@zukhruf/batch/openrouter';
+
+import { UmbrelaJudge } from '@capricious/assessor';
+import type { Judge } from '@capricious/cli';
+
+export default {
+  prompt: new UmbrelaJudge(),
+  // Morph runs this model's batches at 0.036/0.15 per 1M tokens; Together,
+  // the cheapest, failed every batch on 2026-12-12 (#7991).
+  provider: new OpenRouterBatch({ provider: { only: ['morph'] } }),
+  model: 'deepseek/deepseek-v4.1-flash-1017:batch',
+  // The reply is { "score": n } after its reasoning: in the 277-pair judge
+  // check of 2026-12-12 the reasoning took 203 tokens at the median and 652
+  // at the 95th percentile, and 6 requests spent all of a 1,024-token limit
+  // on it (finish_reason length) and gave no score.
+  maxOutputTokens: 4096,
+} satisfies Judge;
+```
+
+- `maxOutputTokens` caps each reply, its reasoning included. Without it, the AI SDK asks for the model's maximum output, and the high bound of the estimate assumes that maximum for each pair.
+- `counter` is optional. It counts each request through the provider's own count endpoint, which is free, so `plan` can show what a judge stage would pay before it is paid. `@zukhruf/batch` gives `AnthropicTokenCounter` from `@zukhruf/batch/anthropic` ([its ADR 0010](https://github.com/JanuaryLabs/zukhruf/tree/main/packages/batch/docs/adr/0010-a-batch-estimates-a-send-from-the-providers-own-token-count-and-its-price.md)). Built with no `apiKey`, it reads `ANTHROPIC_API_KEY` when it counts, as the AI SDK's `anthropic` provider does, so the judge file reads no environment variable; the bin loads `--env-file` before it runs a stage. A judge with no counter has a `plan` line that says the cost is unknown. SciFact's judge has none: OpenRouter has no count endpoint.
+
+### The evaluation
+
+An evaluation file default-exports an `Evaluation` (`declarations.ts:40-59`): the collection, the systems by name, the run depth, the pool depth, the judge, an optional budget and the measures. It imports each piece, so each reference has a type, and "go to definition" works:
+
+```ts title="apps/scifact/src/evaluations/scifact-bm25.ts"
+import { Recall } from '@zukhruf/evals';
+import {
+  NormalizedDcg,
+  RankedMatches,
+  ReciprocalRank,
+  Unjudged,
+} from '@zukhruf/evals/ranking';
+
+import type { Evaluation } from '@capricious/cli';
+
+import scifact from '../collections/scifact.ts';
+import umbrela from '../judges/umbrela-deepseek.ts';
+import unicode61 from '../systems/sqlite-bm25-unicode61.ts';
+import porter from '../systems/sqlite-bm25.ts';
+
+export default {
+  collection: scifact,
+  systems: { 'sqlite-bm25': porter, 'sqlite-bm25-unicode61': unicode61 },
+  depth: 100,
+  pool: { depth: 10 },
+  judge: umbrela,
+  measures: {
+    'nDCG@10': new NormalizedDcg({ k: 10 }),
+    MRR: new ReciprocalRank(),
+    'R@100': new Recall(new RankedMatches({ k: 100 })),
+    'unjudged@10': new Unjudged({ k: 10 }),
+  },
+} satisfies Evaluation;
+```
+
+- The key of a system is its name. It names the run file and the TREC run (`declarations.ts:53-54`). A renamed system file renames nothing.
+- `depth` is how many documents each system returns for each query. `pool.depth` is how many documents of each run go into the pool. Every evaluation of one collection and one judge shares one pool, at the deepest `pool.depth` among them.
+- The key of a measure names it in the scores file and in the comparisons.
+- `budget` is optional: the most, in US dollars, that one `judge` or `judge-check` batch may cost at the high bound of its estimate. Only a judge with a `counter` takes one, because the cost of an uncounted batch is not known before it is paid; the type and the loader both refuse a budget beside a judge with no counter. Before each send, the judge stage counts the pairs, and refuses a batch whose high bound is above the budget, in one line, with nothing sent. A judge stage pools every evaluation of its collection and judge, so it keeps the lowest budget that one of them declares. SciFact declares none, since its judge has no counter.
+
+### A comparison
+
+A comparison file default-exports a `Comparison` (`declarations.ts:94-98`): the evaluation that it imports, the design and the paired test's resamples and seed. You write it before the scores exist ([GLOSSARY.md](../../GLOSSARY.md)). The design has one of two shapes:
+
+- `many-to-one`: a baseline, its changes, a primary measure and secondary measures.
+- `all-pairs`: the systems, at least two, and the measures.
+
+The design decides the correction, so a comparison names no alpha and no correction (`declarations.ts:92-93`). SciFact compares the two tokenizers:
+
+```ts title="apps/scifact/src/comparisons/porter-vs-unicode61.ts"
+import type { Comparison } from '@capricious/cli';
+
+import evaluation from '../evaluations/scifact-bm25.ts';
+
+export default {
+  evaluation,
+  design: {
+    kind: 'many-to-one',
+    baseline: 'sqlite-bm25',
+    changes: ['sqlite-bm25-unicode61'],
+    primary: 'nDCG@10',
+    secondaries: ['MRR', 'R@100'],
+  },
+  test: { resamples: 10_000, seed: 42 },
+} satisfies Comparison<typeof evaluation>;
+```
+
+A system in a design is a `SystemRef` (`declarations.ts:67-68`): its name, or `{ system, at }`, its past version. A past version is the system's run file as the root's git holds it at the revision `at`, scored with today's judgments and measures. Its label is `<system>@<at>`. SciFact compares each system with itself at `HEAD`:
+
+```ts title="apps/scifact/src/comparisons/sqlite-bm25-vs-head.ts"
+import type { Comparison } from '@capricious/cli';
+
+import evaluation from '../evaluations/scifact-bm25.ts';
+
+export default {
+  evaluation,
+  design: {
+    kind: 'many-to-one',
+    baseline: { system: 'sqlite-bm25', at: 'HEAD' },
+    changes: ['sqlite-bm25'],
+    primary: 'nDCG@10',
+    secondaries: ['MRR', 'R@100'],
+  },
+  test: { resamples: 10_000, seed: 42 },
+} satisfies Comparison<typeof evaluation>;
+```
+
+`satisfies Comparison<typeof evaluation>` narrows each system name to a key of the evaluation's `systems`, and each measure name to a key of its `measures` (`declarations.ts:61-62`). So a misspelled name does not compile.
+
+### List what the root declares
+
+Run the command from the root of the retrieval-eval repo:
+
+```sh
+npx capricious list --root apps/scifact
+```
+
+Output (2026-12-12, a run in the retrieval-eval repo):
+
+```text
+scifact-bm25  collection scifact  judge umbrela-deepseek  systems sqlite-bm25, sqlite-bm25-unicode61
+porter-vs-unicode61  evaluation scifact-bm25  many-to-one  systems sqlite-bm25, sqlite-bm25-unicode61
+sqlite-bm25-unicode61-vs-head  evaluation scifact-bm25  many-to-one  systems sqlite-bm25-unicode61@HEAD, sqlite-bm25-unicode61
+sqlite-bm25-vs-head  evaluation scifact-bm25  many-to-one  systems sqlite-bm25@HEAD, sqlite-bm25
+```
+
+## What the output shows
+
+- One line for each evaluation: its name, its collection, its judge and its systems. The name of an evaluation is the name of its file in `evaluations/`. The name of the collection is the name of its file in `collections/`, and the name of the judge is the name of its file in `judges/`.
+- One line for each comparison: its name, its evaluation, its design and its systems by label. A past version shows as `sqlite-bm25@HEAD`.
+- `list` loads and checks each file, and runs no stage (`packages/cli/src/commands.ts:48-93`). When a file does not load, `list` prints the files that load, then fails with each problem. `--json` prints the same rows as JSON.
+
+## What the loaders refuse
+
+`EvaluationLoader` and `ComparisonLoader` check each default export by its shape, not by its class, because a declared file and the bin can resolve two copies of a package (`packages/cli/src/evaluation-loader.ts:97-98`). They put every problem of one file in one `DeclarationError`, whose message is `<file> has <n> problems:` with one `- <field>: <problem>` line for each (`packages/cli/src/errors.ts:3-20`). The type already refuses most of these problems. The loaders refuse them again because a file can leave out `satisfies` (`packages/cli/src/comparison-loader.ts:90-92`).
+
+An evaluation (`evaluation-loader.ts`):
+
+| What                                                                                                     | The problem in the message                                                                                                                                                                                                  | Line            |
+| -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| A collection that no file of `collections/` default-exports                                              | `collection: is not the default export of a file in collections/`                                                                                                                                                           | 223-227         |
+| A collection that two files default-export                                                               | `collection: is the default export of <file> and <file>`                                                                                                                                                                    | 228-232         |
+| A judge that no file of `judges/` default-exports, such as one written in the evaluation's file          | `judge: is not the default export of a file in judges/`                                                                                                                                                                     | 223-227         |
+| A judge that two files default-export                                                                    | `judge: is the default export of <file> and <file>`                                                                                                                                                                         | 228-232         |
+| A grade scale other than binary at 1, 2 or 3, or graded                                                  | a problem at `collection.scale`                                                                                                                                                                                             | 149-170         |
+| A system key with a character other than letters, digits, `_`, `.` and `-`, or the key `.` or `..`       | `names a run file and a TREC run: letters, digits, "_", "." and "-"`                                                                                                                                                        | 91, 239-243     |
+| A system that is not a function                                                                          | `is not a system: a function from the collection to a retriever`                                                                                                                                                            | 244-247         |
+| A measure key that is empty or holds white space                                                         | `names a measure of a trec_eval -q line: not empty, no white space`                                                                                                                                                         | 95, 261-262     |
+| The measure key `runid`, whose line `runid all <run>` names the run in a scores file, as in trec_eval -q | `is the line of a trec_eval -q file that names the run, not a measure`                                                                                                                                                      | 255-260         |
+| A measure with no `score` method or no `higherIsBetter` boolean                                          | `is not a Scorer: it has no score method`, `… it has no higherIsBetter boolean`, or both, joined by `and no`                                                                                                                | 99-122, 265-268 |
+| A judge whose provider has no `provider` string or no `doStartBatch` method                              | `is not a batch API, such as anthropic.experimental_batch(): it has no …`                                                                                                                                                   | 181-184         |
+| A judge's `maxOutputTokens` that is not a whole number of 1 or more                                      | `judge.maxOutputTokens: Too small: expected number to be >=1` (zod's message)                                                                                                                                               | 189             |
+| A judge's counter with no `count` method                                                                 | `judge.counter: is not a token counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: it has no count method`                                                                                                  | 190-193         |
+| A budget that is not a number above 0                                                                    | `budget: Too small: expected number to be >0` (zod's message)                                                                                                                                                               | 252             |
+| A budget beside a judge with no counter                                                                  | `budget: needs a judge with a counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: without one the cost of a batch is not known before it is paid, so the budget cannot be kept`, once the other fields load | 279-292         |
+| A depth or a pool depth that is not a whole number of 1 or more                                          | a problem at `depth` or `pool.depth`                                                                                                                                                                                        | 249-250         |
+| A pool depth more than the depth                                                                         | `pool.depth: is more than depth: a pool takes the top documents of runs that hold depth documents`                                                                                                                          | 271-278         |
+| A key that the type does not have                                                                        | `the default export: Unrecognized key: "<key>"` (zod's message)                                                                                                                                                             | 236-237         |
+
+A system does not have to be in `systems/`. The loader then records the evaluation's own file as its file (`evaluation-loader.ts:74-78`). A judge has to be in `judges/`, as a collection has to be in `collections/`: the name of its file names the folder of its grades, `judgments/<collection>/<judge>/` (`ownerOf`, `evaluation-loader.ts:196-234`, #7862).
+
+A comparison (`comparison-loader.ts`):
+
+| What                                                                                     | The problem in the message                                                                                               | Line                  |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------- |
+| A comparison with the name of an evaluation                                              | `the file's name: is the name of an evaluation too, <file>`                                                              | 57-62                 |
+| An evaluation that no file of `evaluations/` default-exports                             | `evaluation: is not the default export of a file in <srcDir>/evaluations`                                                | 65-73                 |
+| An evaluation that does not load                                                         | each of its problems, after `evaluation (<name>): `                                                                      | 74-83                 |
+| A design that names an unknown system                                                    | `design.baseline: <name> is not a system of the evaluation`, and the same for `design.changes` and `design.systems`      | 104-106, 116-117, 131 |
+| A design that names an unknown measure                                                   | `design.primary: <name> is not a measure of the evaluation`, and the same for `design.secondaries` and `design.measures` | 104-106, 118-119, 132 |
+| The baseline among the changes                                                           | `design.changes: holds the baseline <label>: a change is compared with the baseline`                                     | 120-123               |
+| The primary measure among the secondary measures                                         | `design.secondaries: holds the primary measure <name>`                                                                   | 125-128               |
+| A system or a measure named twice                                                        | `design.changes: names <name> twice`, and the same for the other lists                                                   | 108-112               |
+| A revision with white space, or empty                                                    | `is a git revision: not empty, no space`                                                                                 | 146                   |
+| Resamples that are not a whole number of 1 or more, or a seed that is not a whole number | a problem at `test.resamples` or `test.seed`                                                                             | 170                   |
+
+The loaders compare systems by label. So `sqlite-bm25@HEAD` as the baseline and `sqlite-bm25` as the change are two systems, and SciFact's `sqlite-bm25-vs-head` loads.
+
+A file that throws while Node loads it, such as a file with a syntax error, is a problem of that file: `does not load: <the first line of the error>` (`packages/cli/src/declared-files.ts:27-39`). A name with no file stops the command with `UnknownEvaluationError` or `UnknownComparisonError`, whose message lists the names that the folder has (`errors.ts:22-48`).
+
+## Where the outputs go
+
+Each output is under the outDir, in a folder of the declarations that it depends on (`packages/cli/src/paths.ts`):
+
+| Output                   | Depends on                | Path                                                                                     |
+| ------------------------ | ------------------------- | ---------------------------------------------------------------------------------------- |
+| Run file                 | a collection and a system | `runs/<collection>/<system>.txt`                                                         |
+| Judgments                | a collection and a judge  | `judgments/<collection>/<judge>/<id>.json`                                               |
+| Judge check              | a collection and a judge  | `judge-checks/<collection>/<judge>/<id>.json`                                            |
+| Scores                   | an evaluation             | `scores/<evaluation>/<system>.txt`                                                       |
+| Scores of a past version | an evaluation             | `scores/<evaluation>/<system>@<first 12 characters of the git blob>.txt`                 |
+| Coverage                 | an evaluation             | `scores/<evaluation>/coverage/<system>.txt`, and `<system>@<blob>.txt` of a past version |
+| Verdicts                 | a comparison              | `verdicts/<comparison>.json`                                                             |
+| Report page              | a comparison              | `reports/<comparison>.html`                                                              |
+
+So two evaluations of one collection and one judge read one folder of judgments, and one judge stage grades the pool of both: a grade belongs to a (query, document) pair, not to an evaluation (`collectionJudgePathsOf`, `paths.ts:20-39`; [Run a declared evaluation](./run-a-declared-evaluation.md#the-stages-and-the-lock)). An evaluation with another judge of the same collection has its own folder. The filled qrels are no output: the judge and score stages compute them in memory ([Export an evaluation's filled qrels](./export-filled-qrels.md)).
+
+## Things to know
+
+- **The bin reads only the `*.ts` files directly in each folder.** It reads `evaluations/` and `comparisons/` to find the declarations, and `collections/`, `systems/` and `judges/` to find the file that declares each piece, by identity (`declared-files.ts:11-22`, `declared-files.ts:49-69`). Other folders of the srcDir, such as SciFact's `indexing/`, are plain modules.
+- **A file holds data and instances only.** A system file holds one function. The behaviour stays in the public pieces, which a script can also call: `Runner`, `DepthPool`, `RelevanceEvaluator` and `RunComparison` of `@zukhruf/evals/ranking`, the judge, `HoleFilling` and `ReportPage` ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
+- **One evaluation serves many comparisons.** A third system adds one run file. A new question about the scores is a new comparison file, with its own baseline.
+- **Run the stages with the bin.** `plan`, `run`, `score`, `compare` and `report` are in [Run a declared evaluation](./run-a-declared-evaluation.md) and [Compare declared evaluations](./compare-declared-evaluations.md). `judge` and `judge-check` send paid calls, and no other command runs them. `plan` shows each stale judge stage with its pairs and their estimated cost when the judge has a counter and the runs are up to date, and only counts: the count calls are free.

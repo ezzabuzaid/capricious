@@ -1,0 +1,102 @@
+import type {
+  ProviderBatch,
+  ProviderOptions,
+  TokenCounter,
+} from '@zukhruf/batch';
+import type { Scorer } from '@zukhruf/evals';
+import type {
+  AllPairsDesign,
+  ManyToOneDesign,
+  Ranking,
+  TestCollection,
+} from '@zukhruf/evals/ranking';
+import type { Passage, Retriever, ScoredPassage } from '@zukhruf/retrieval';
+
+import type { UmbrelaJudge } from '@capricious/assessor';
+
+import type { CollectionLoader } from './collection-loader.ts';
+
+// What the retriever holds (an index) goes on scope, which the runner
+// disposes after the run. The snapshot names the collection's files, so a
+// system that keeps its index between runs keeps one for each snapshot.
+export type System = (
+  collection: TestCollection,
+  scope: AsyncDisposableStack,
+  snapshot: string,
+) => Promise<Retriever<string, Passage, ScoredPassage<Passage>>>;
+
+export type Judge = {
+  readonly prompt: UmbrelaJudge;
+  // The batch API, such as anthropic.experimental_batch(): @zukhruf/batch
+  // prices each result for its provider and model.
+  readonly provider: ConstructorParameters<typeof ProviderBatch>[0]['provider'];
+  readonly model: string;
+  readonly providerOptions?: ProviderOptions;
+  // The most tokens of one reply, thinking included; without it the AI SDK
+  // asks for the model's maximum, and an estimate's high cost assumes it.
+  readonly maxOutputTokens?: number;
+  // Counts each request through the provider's own count endpoint, such as
+  // AnthropicTokenCounter of @zukhruf/batch/anthropic; without it the cost
+  // of a batch is known only once it is paid.
+  readonly counter?: TokenCounter;
+};
+
+// A budget needs a judge that counts: an uncounted batch's cost is not known
+// before it is paid, so no budget could be kept.
+type Judging =
+  | { readonly judge: Judge; readonly budget?: never }
+  | {
+      readonly judge: Judge & { readonly counter: TokenCounter };
+      // US dollars: the most that one judge or judge-check batch may cost at
+      // its estimate's high bound.
+      readonly budget: number;
+    };
+
+export type Evaluation = {
+  readonly collection: CollectionLoader;
+  // Each key names a run file and its TREC tag.
+  readonly systems: Readonly<Record<string, System>>;
+  // Documents each system returns per query.
+  readonly depth: number;
+  readonly pool: { readonly depth: number };
+  readonly measures: Readonly<Record<string, Scorer<Ranking>>>;
+} & Judging;
+
+type SystemOf<E extends Evaluation> = keyof E['systems'] & string;
+type MeasureOf<E extends Evaluation> = keyof E['measures'] & string;
+
+// A system as it runs now, by its name, or its run file as the root's git
+// holds it at a revision (a commit, a branch, a tag, HEAD), scored with
+// today's judgments and measures. Its label is <system>@<at>.
+export type SystemRef<System extends string = string> =
+  System | { readonly system: System; readonly at: string };
+
+export type ManyToOne<E extends Evaluation = Evaluation> = Omit<
+  ManyToOneDesign<string, MeasureOf<E>>,
+  'baseline' | 'changes'
+> & {
+  readonly baseline: SystemRef<SystemOf<E>>;
+  readonly changes: readonly [
+    SystemRef<SystemOf<E>>,
+    ...SystemRef<SystemOf<E>>[],
+  ];
+};
+
+export type AllPairs<E extends Evaluation = Evaluation> = Omit<
+  AllPairsDesign<string, MeasureOf<E>>,
+  'systems'
+> & {
+  readonly systems: readonly [
+    SystemRef<SystemOf<E>>,
+    SystemRef<SystemOf<E>>,
+    ...SystemRef<SystemOf<E>>[],
+  ];
+};
+
+// No alpha (evals' ALPHA, 0.05) and no correction: the design decides the
+// procedure.
+export type Comparison<E extends Evaluation = Evaluation> = {
+  readonly evaluation: E;
+  readonly design: ManyToOne<E> | AllPairs<E>;
+  readonly test: { readonly resamples: number; readonly seed: number };
+};

@@ -1,0 +1,178 @@
+import type { StaleJudgmentsError } from '@capricious/assessor';
+
+export class DeclarationError extends Error {
+  readonly file: string;
+  readonly problems: readonly string[];
+
+  constructor(
+    file: string,
+    problems: readonly string[],
+    options?: { readonly cause: unknown },
+  ) {
+    super(
+      `${file} has ${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}:\n- ${problems.join('\n- ')}`,
+      options,
+    );
+    this.name = 'DeclarationError';
+    this.file = file;
+    this.problems = problems;
+  }
+}
+
+export class UnknownEvaluationError extends Error {
+  readonly evaluation: string;
+  readonly known: readonly string[];
+
+  constructor(folder: string, evaluation: string, known: readonly string[]) {
+    super(
+      `${folder} has no evaluation "${evaluation}"; it has: ${known.length === 0 ? 'none' : known.join(', ')}`,
+    );
+    this.name = 'UnknownEvaluationError';
+    this.evaluation = evaluation;
+    this.known = known;
+  }
+}
+
+export class UnknownComparisonError extends Error {
+  readonly comparison: string;
+  readonly known: readonly string[];
+
+  constructor(folder: string, comparison: string, known: readonly string[]) {
+    super(
+      `${folder} has no comparison "${comparison}"; it has: ${known.length === 0 ? 'none' : known.join(', ')}`,
+    );
+    this.name = 'UnknownComparisonError';
+    this.comparison = comparison;
+    this.known = known;
+  }
+}
+
+export class UnknownNameError extends Error {
+  readonly declaration: string;
+  readonly known: readonly string[];
+
+  constructor(srcDir: string, name: string, known: readonly string[]) {
+    super(
+      `${srcDir} has no evaluation and no comparison "${name}"; it has: ${known.length === 0 ? 'none' : known.join(', ')}`,
+    );
+    this.name = 'UnknownNameError';
+    this.declaration = name;
+    this.known = known;
+  }
+}
+
+// A test collection that CollectionLoader refuses, with each problem it found:
+// a missing file, a refusal of a file or of the collection by
+// @zukhruf/evals, a grade off the scale.
+export class TestCollectionError extends Error {
+  readonly problems: readonly string[];
+
+  constructor(
+    location: string,
+    problems: readonly string[],
+    options?: ErrorOptions,
+  ) {
+    super(
+      `The test collection in ${location} has ${problems.length} problems:\n- ${problems.join('\n- ')}`,
+      options,
+    );
+    this.name = 'TestCollectionError';
+    this.problems = problems;
+  }
+}
+
+// A run file that TrecRun refuses: the refusal names the line, this
+// error names the file, by the path the CLI shows or as <revision>:<path> for
+// a past operand's file.
+export class RunFileError extends Error {
+  readonly file: string;
+
+  constructor(
+    file: string,
+    options: { readonly cause: RangeError | SyntaxError },
+  ) {
+    super(`${file}: ${options.cause.message}`, options);
+    this.name = 'RunFileError';
+    this.file = file;
+  }
+}
+
+// A judgments file that HoleFilling refuses because the collection changed
+// since the judge graded it: the refusal names both snapshots, this error
+// names the file and the way out. The judge stage fills the collection too,
+// so the file leaves the folder before the new collection is judged.
+export class StaleJudgmentsFileError extends Error {
+  readonly file: string;
+
+  constructor(
+    file: string,
+    folder: string,
+    evaluation: string,
+    options: { readonly cause: StaleJudgmentsError },
+  ) {
+    super(
+      `${file}: ${options.cause.message}; move it out of ${folder}, then judge the new collection with capricious judge ${evaluation}`,
+      options,
+    );
+    this.name = 'StaleJudgmentsFileError';
+    this.file = file;
+  }
+}
+
+// A past operand whose revision has no run file of its system.
+export type UnresolvedOperand = {
+  readonly label: string;
+  readonly at: string;
+  readonly path: string;
+};
+
+// The error of a comparison's stages when the revision of a past operand
+// lacks its run file. Only those stages fail: a revision that gains the file
+// resolves them at the next call.
+export class UnresolvedOperandError extends Error {
+  readonly file: string;
+  readonly operands: readonly [UnresolvedOperand, ...UnresolvedOperand[]];
+
+  constructor(
+    file: string,
+    operands: readonly [UnresolvedOperand, ...UnresolvedOperand[]],
+  ) {
+    super(
+      `${file}: ${operands.map(({ at, path }) => `the revision ${at} has no ${path}`).join('; ')}`,
+    );
+    this.name = 'UnresolvedOperandError';
+    this.file = file;
+    this.operands = operands;
+  }
+}
+
+// US dollars as every line of the bin prints them.
+export function usd(amount: number): string {
+  return `$${amount.toFixed(4)}`;
+}
+
+// A judge or judge-check batch whose estimate's high cost is above the
+// evaluation's budget: nothing is sent.
+export class OverBudgetError extends Error {
+  readonly file: string;
+  readonly budget: number;
+
+  constructor(
+    file: string,
+    budget: number,
+    estimate: {
+      readonly pairs: number;
+      readonly inputTokens: number;
+      readonly maxOutputTokens: number;
+      readonly low: number;
+      readonly high: number;
+    },
+  ) {
+    super(
+      `${estimate.pairs} pairs of ${estimate.inputTokens} input tokens and at most ${estimate.maxOutputTokens} output tokens cost ${usd(estimate.low)} to ${usd(estimate.high)}, above the budget of ${usd(budget)} that ${file} declares; nothing was sent`,
+    );
+    this.name = 'OverBudgetError';
+    this.file = file;
+    this.budget = budget;
+  }
+}

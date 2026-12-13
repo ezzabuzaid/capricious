@@ -1,0 +1,128 @@
+# Recipe: Render the report page of a comparison
+
+**Use case.** Stage 5 says that the plain `unicode61` tokenizer is worse than porter on SciFact, in a few lines of a terminal. A reader then asks which queries it lost, by how much, and whether one query alone makes the difference. The report page answers these questions in one HTML file: the verdicts of each change with both runs' means and coverage, each query's score in both runs, the queries that moved most, and the query whose removal moves each measure most.
+
+**What you need.** A comparison, many-to-one or all pairs, and the files of the stages before: the run file of each of its systems (stage 2), their scores files (stage 4) and the comparison's verdicts file (stage 5). Then `ReportPage` of `@capricious/report`, `RunScorecards` and `JsonVerdicts` of `@zukhruf/evals/ranking`, `RunLog` of `@zukhruf/evals` and `HtmlRenderer` of `@zukhruf/evals/report`. The example is SciFact, a root of the retrieval-eval repo (`apps/scifact`) that uses these packages; its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
+
+## The steps
+
+1. **Stage 5 writes the verdicts file**, `output/verdicts/porter-vs-unicode61.json` ([compare recipe](../../../cli/docs/recipes/compare-the-runs-of-a-comparison.md)), and `new JsonVerdicts().parse` reads it back.
+2. **`RunScorecards` turns each system's scores and run into the samples of a run log** (`RunLog` of `@zukhruf/evals`, the input of its report sections): one sample for each query, its scorecard the query's measures, its answer the documents the run returned.
+3. **`ReportPage` composes the page** from the logs, the evaluation's measures (for the direction of each) and the verdicts file, whose verdicts it shows as they are, each run's coverage under them: the `Verdicts` of every change first, then the detail of each change's pair. `HtmlRenderer` writes it as one HTML file, `output/reports/<comparison>.html`.
+
+## The program
+
+`report` in `packages/cli/src/stages.ts`, the work of the `report:<comparison>` stage, which the `capricious report <comparison>` command runs on `@zukhruf/incremental` (#7756). Its operands are the design's systems, each a system as it runs now, read from its run file, or a past version `{ system, at }`, read from git at that revision and named by its label `<system>@<at>` (#7762):
+
+```ts
+export async function report(
+  root: string,
+  { evaluation }: LoadedComparison,
+  paths: ComparisonPaths,
+  operands: readonly Operand[],
+): Promise<void> {
+  const result = await readVerdicts(paths.verdicts);
+  const logs = await Promise.all(
+    operands.map(async (operand) => {
+      const scores = scoresPathOf(paths, operand);
+      return new RunLog(
+        {
+          id: operand.label,
+          label: operand.label,
+          createdAt: (await stat(scores)).mtime,
+        },
+        new RunScorecards({
+          ...(await readScores(scores)),
+          run: operand.label,
+        }).samples(
+          operand.kind === 'now'
+            ? await readRun(paths.run(operand.system))
+            : renamed(await pastRun(root, operand), operand.label),
+        ),
+      );
+    }),
+  );
+  const html = new HtmlRenderer().render(
+    new ReportPage().page(logs, result, evaluation.evaluation.measures),
+  );
+  await mkdir(dirname(paths.report), { recursive: true });
+  await writeFile(paths.report, html);
+  console.log(shown(paths.report));
+}
+
+async function readRun(path: string): Promise<Run> {
+  return runOf(shown(path), await readFile(path, 'utf8'));
+}
+
+// TrecRun refuses a line with a RangeError or a SyntaxError that names the
+// line; the error names the file too.
+function runOf(file: string, trec: string): Run {
+  try {
+    return new TrecRun().parse(trec);
+  } catch (error) {
+    if (error instanceof RangeError || error instanceof SyntaxError)
+      throw new RunFileError(file, { cause: error });
+    throw error;
+  }
+}
+```
+
+Output of `npx capricious report porter-vs-unicode61`, run from the root after the compare stage, so each path is under it (2026-12-12, `retrieval-eval` 0.1.0, `@zukhruf/evals` 0.8.477, on the filled qrels, which hold DeepSeek V4.1 Flash's grades since its judging `13d98323`, `d31b9ca`):
+
+```text
+run:scifact/sqlite-bm25: up to date
+run:scifact/sqlite-bm25-unicode61: up to date
+score:scifact-bm25: up to date
+compare:porter-vs-unicode61: up to date
+report:porter-vs-unicode61: running
+output/reports/porter-vs-unicode61.html
+report:porter-vs-unicode61: done
+```
+
+The page, `sqlite-bm25-unicode61 against sqlite-bm25`, has four sections. The claim at the top of each (a "test" is a query; 2026-12-12, `@zukhruf/evals` 0.8.477):
+
+```text
+sqlite-bm25-unicode61 is worse than sqlite-bm25 beyond chance on nDCG@10: -0.030 [-0.050, -0.012]; the other 2 scores are not beyond chance: the primary score is worse
+sqlite-bm25-unicode61 scores higher than sqlite-bm25 on nDCG@10 on 42 of 300 tests, lower on 57 and the same on 201
+99 of 300 tests moved on nDCG@10, 42 better and 57 worse; 300 moved most, from 1.000 to 0.000
+Leaving out 300 (0.3% of the whole) moves the difference of sqlite-bm25-unicode61 over sqlite-bm25 on nDCG@10 most, from -0.030 to -0.027
+```
+
+No single query makes the difference: without query 300, nDCG@10 still drops by 0.027. The verdicts section holds two tables: the verdict of each measure with both runs' means, then each run's coverage, its `unjudged@10` (trec_eval's `unj`), the share of its top 10 that no one graded. Its text, with the tags removed:
+
+```text
+score baseline change difference p adjusted p verdict
+nDCG@10 0.738 0.708 -0.030 [-0.050, -0.012] 0.002 0.002 ✗ worse (bad)
+MRR 0.734 0.701 -0.034 [-0.057, -0.012] 0.003 1.000 no difference
+R@100 0.934 0.899 -0.035 [-0.059, -0.014] 0.002 1.000 no difference
+run unjudged@10
+sqlite-bm25 0.000
+sqlite-bm25-unicode61 0.000
+```
+
+The coverage changes no verdict and adds no warning: the scores count a hole as not relevant, and a high value tells the reader that a verdict rests on holes, which `capricious judge` fills. The page holds no date: a log's `createdAt` is rendered only by `Trend`, which the page does not use, so two renders of the same files are byte-identical.
+
+## The API
+
+```ts
+class ReportPage {
+  // The logs of the design's systems, each found by its info.id (the
+  // system's key), a verdicts file of either design (ComparisonResult of
+  // @zukhruf/evals/ranking), and the evaluation's measures, each read for
+  // its direction.
+  page<Answer, C extends Weighted>(
+    logs: readonly RunLog<Answer, C>[],
+    result: ComparisonResult,
+    measures: Readonly<Record<string, { readonly higherIsBetter: boolean }>>,
+  ): Page;
+}
+// Page and HtmlRenderer: @zukhruf/evals/report. new HtmlRenderer().render(page) gives the HTML.
+```
+
+| Part         | What happens underneath                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| a sample     | one query of `new RunScorecards(scores).samples(run)`: epoch 0, its case `{ weight: 1 }` (trec_eval weighs each query the same), each measure a `Ratio(value, 1)`, so a measure's ratio of sums is its mean over the queries, as stage 5's `RunComparison` builds its experiments; its answer the run's ranking of the query, which no section of the page reads; a run whose name is not the scores' run is refused; a retrieval run calls no model, so the sample is `@zukhruf/evals`' core `Sample` with no call part |
+| coverage     | under the table of each `Verdicts` and `AllPairs` section, a table of `run` and `unjudged@<k>` for each of its runs, to 3 decimals, from the verdicts file's `coverage`; a run with no coverage is refused                                                                                                                                                                                                                                                                                                               |
+| the sections | `Verdicts` of each change, in the order of the changes; then for each change, `TestScores` and `TestsMoved` on the primary measure and `Influence` on every measure, the primary first, each in the direction of its `Scorer` (`higherIsBetter`), so a drop of `unjudged@10` counts as a better test. `Verdicts` already shows each run's mean, so the page has no `Summary` of each run                                                                                                                                 |
+| two changes  | a page of two or more changes repeats a section; `HtmlRenderer` of `@zukhruf/evals` 0.8.425 gives the second `id="verdicts-1"`, as pandoc numbers a repeated heading (#7794)                                                                                                                                                                                                                                                                                                                                             |
+| all-pairs    | one `AllPairs` section of `@zukhruf/evals/report` (0.8.425, #7795) for each measure's family, in the order of the design's measures, over the logs in the order of the design's systems: each run's mean and the runs it is better than, and each pair's difference, p and Holm-adjusted p. The page is `Every pair of <runs>`                                                                                                                                                                                           |

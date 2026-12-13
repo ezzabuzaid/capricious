@@ -1,0 +1,608 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { glob, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { devNull } from 'node:os';
+import { join } from 'node:path';
+import { text } from 'node:stream/consumers';
+import { fileURLToPath } from 'node:url';
+
+import { JsonQrelsLayout, TrecRes } from '@zukhruf/evals/ranking';
+import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
+import { test } from '@zukhruf/parameterized-test';
+import { Command, ExitError } from '@zukhruf/process';
+
+import { JudgmentsFile } from '@capricious/assessor';
+
+import { CollectionLoader } from './collection-loader.ts';
+
+const cli = fileURLToPath(new URL('./cli.ts', import.meta.url));
+const nodeModules = fileURLToPath(
+  new URL('../../../node_modules', import.meta.url),
+);
+
+// A tiny collection and one system, words, that ranks first the document
+// holding the query's word.
+const files: Record<string, string> = {
+  'package.json': '{"type":"module","private":true}\n',
+  'data/corpus.jsonl': [
+    '{"_id":"d1","title":"","text":"apple pie"}',
+    '{"_id":"d2","title":"","text":"banana bread"}',
+    '{"_id":"d3","title":"","text":"cherry tart"}',
+    '',
+  ].join('\n'),
+  'data/queries.jsonl': [
+    '{"_id":"q1","text":"apple"}',
+    '{"_id":"q2","text":"banana"}',
+    '{"_id":"q3","text":"cherry"}',
+    '',
+  ].join('\n'),
+  'data/qrels.json': '{"q1":{"d1":2},"q2":{"d2":2},"q3":{"d3":1}}\n',
+  'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
+import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+import { CollectionLoader } from '@capricious/cli/collection';
+
+export default new CollectionLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  new JsonQrelsLayout(),
+  { relevance: 'graded' },
+  { ignoreIdenticalIds: false },
+);
+`,
+  'src/judges/judge.ts': `import { UmbrelaJudge } from '@capricious/assessor';
+
+export default { prompt: new UmbrelaJudge(), provider: { provider: 'none', doStartBatch() {} }, model: 'none' };
+`,
+  'src/systems/words.ts': `export default async function words(collection) {
+  return {
+    retrieve: async (query) => ({
+      passages: [...collection.corpus]
+        .map(([id, doc]) => ({
+          passage: { id, source: id, content: doc.text },
+          score: doc.text.includes(query) ? 2 : 1,
+        }))
+        .toSorted((a, b) => b.score - a.score),
+      failures: new Map(),
+    }),
+  };
+}
+`,
+  'src/evaluations/tiny-eval.ts': `import { NormalizedDcg, ReciprocalRank } from '@zukhruf/evals/ranking';
+import tiny from '../collections/tiny.ts';
+import judge from '../judges/judge.ts';
+import words from '../systems/words.ts';
+
+export default {
+  collection: tiny,
+  systems: { words },
+  depth: 3,
+  pool: { depth: 3 },
+  judge,
+  measures: { 'nDCG@10': new NormalizedDcg({ k: 10 }), MRR: new ReciprocalRank() },
+};
+`,
+};
+
+// A many-to-one comparison of tiny-eval, its operands as TypeScript source.
+function comparison(baseline: string, changes: string): string {
+  return `import evaluation from '../evaluations/tiny-eval.ts';
+
+export default {
+  evaluation,
+  design: { kind: 'many-to-one', baseline: ${baseline}, changes: ${changes}, primary: 'nDCG@10', secondaries: ['MRR'] },
+  test: { resamples: 100, seed: 1 },
+};
+`;
+}
+
+// A git repository with no commit yet.
+async function root() {
+  const folder = await new TemporaryFiles().directory('past-version-', {
+    files,
+  });
+  // The declarations import the workspace's packages, which Node finds
+  // through node_modules beside them.
+  await symlink(nodeModules, join(folder.path, 'node_modules'), 'junction');
+  await git(folder.path, 'init', '--quiet');
+  return folder;
+}
+
+// Neither the user's nor the system's git config: no hook and no signing.
+async function git(folder: string, ...args: string[]): Promise<void> {
+  const run = await new Command('git', args, {
+    env: {
+      PATH: process.env.PATH,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: devNull,
+      GIT_AUTHOR_NAME: 'test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    },
+    clock: globalThis,
+    cwd: folder,
+  }).run();
+  if (run.exitCode !== 0) throw new ExitError(`git ${args[0]}`, run);
+}
+
+// The CLI as the bin runs it, in its own process, so its exit code is its own.
+async function capricious(...args: string[]) {
+  const child = spawn(process.execPath, [cli, ...args], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const [stdout, stderr] = await Promise.all([
+    text(child.stdout),
+    text(child.stderr),
+    once(child, 'close'),
+  ]);
+  return { code: child.exitCode, stdout, stderr, lines: stdout.split('\n') };
+}
+
+// Runs words and commits its run file, changed first by edit.
+async function commitRun(folder: string, edit = (run: string) => run) {
+  const ran = await capricious('run', 'tiny-eval', '--root', folder);
+  assert.equal(ran.code, 0, ran.stderr);
+  const path = join(folder, 'output/runs/tiny/words.txt');
+  await writeFile(path, edit(await readFile(path, 'utf8')));
+  await git(folder, 'add', 'output/runs');
+  await git(folder, 'commit', '--quiet', '--message', 'runs');
+}
+
+async function declareComparison(folder: string, name: string, source: string) {
+  await mkdir(join(folder, 'src/comparisons'), { recursive: true });
+  const file = join(folder, 'src/comparisons', `${name}.ts`);
+  await writeFile(file, source);
+  return file;
+}
+
+// words ranks d1 first for q1; with a score of 0 a reader ranks it last.
+function d1LastForQ1(run: string): string {
+  const changed = run.replace(/^(q1 Q0 d1 \d+) \S+/m, '$1 0');
+  assert.notEqual(changed, run);
+  return changed;
+}
+
+void test('a revision that does not hold the run file is a problem of the comparison that names the revision and the path', async () => {
+  await using folder = await root();
+  await git(folder.path, 'commit', '--quiet', '--allow-empty', '-m', 'empty');
+  await commitRun(folder.path);
+  const file = await declareComparison(
+    folder.path,
+    'words-vs-first',
+    comparison(`{ system: 'words', at: 'HEAD~1' }`, `['words']`),
+  );
+
+  const result = await capricious(
+    'compare',
+    'words-vs-first',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    `words: unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\ncapricious: The stage "compare:words-vs-first" failed: ${file}: the revision HEAD~1 has no output/runs/tiny/words.txt\n`,
+  );
+});
+
+// tiny-eval with a second system, new-system, and a comparison of it with its
+// own run file at HEAD, committed before any run of it.
+async function declareNewSystem(folder: string): Promise<string> {
+  await writeFile(
+    join(folder, 'src/evaluations/tiny-eval.ts'),
+    `import { NormalizedDcg, ReciprocalRank } from '@zukhruf/evals/ranking';
+import tiny from '../collections/tiny.ts';
+import judge from '../judges/judge.ts';
+import words from '../systems/words.ts';
+
+export default {
+  collection: tiny,
+  systems: { words, 'new-system': words },
+  depth: 3,
+  pool: { depth: 3 },
+  judge,
+  measures: { 'nDCG@10': new NormalizedDcg({ k: 10 }), MRR: new ReciprocalRank() },
+};
+`,
+  );
+  const file = await declareComparison(
+    folder,
+    'new-system-vs-head',
+    comparison(`{ system: 'new-system', at: 'HEAD' }`, `['new-system']`),
+  );
+  await git(folder, 'add', 'src');
+  await git(folder, 'commit', '--quiet', '--message', 'new-system');
+  return file;
+}
+
+void test('a run of an evaluation succeeds while a comparison names a revision that lacks its run file', async () => {
+  await using folder = await root();
+  await declareNewSystem(folder.path);
+
+  const result = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  assert.equal(result.code, 0, result.stderr);
+  const run = await readFile(
+    join(folder.path, 'output/runs/tiny/new-system.txt'),
+    'utf8',
+  );
+  assert.deepEqual(
+    new Set(
+      run
+        .trim()
+        .split('\n')
+        .map((line) => line.split(' ')[0]),
+    ),
+    new Set(['q1', 'q2', 'q3']),
+  );
+});
+
+void test('a comparison whose revision lacks the run file fails in one line that names the comparison file, the revision and the path', async () => {
+  await using folder = await root();
+  const file = await declareNewSystem(folder.path);
+
+  const result = await capricious(
+    'compare',
+    'new-system-vs-head',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    `words: unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\nnew-system: unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\ncapricious: The stage "compare:new-system-vs-head" failed: ${file}: the revision HEAD has no output/runs/tiny/new-system.txt\n`,
+  );
+});
+
+void test('plan shows the stages of a comparison whose revision lacks the run file as blocked, and every other stage as it plans it', async () => {
+  await using folder = await root();
+  const file = await declareNewSystem(folder.path);
+
+  const result = await capricious('plan', '--root', folder.path);
+
+  assert.equal(result.code, 0, result.stderr);
+  // Each line is "<stage>: <action> (<trigger>): <why>".
+  const steps = result.lines
+    .filter(Boolean)
+    .map((line) => /^(.+?: \w+ \(\w+\))/.exec(line)?.[1]);
+  assert.deepEqual(steps, [
+    'run:tiny/words: run (automatic)',
+    'run:tiny/new-system: run (automatic)',
+    'judge:tiny/judge: hold (manual)',
+    'judge-check:tiny/judge: hold (manual)',
+    'score:tiny-eval: run (automatic)',
+    'compare:new-system-vs-head: blocked (automatic)',
+    'report:new-system-vs-head: blocked (automatic)',
+  ]);
+  const reason = `${file}: the revision HEAD has no output/runs/tiny/new-system.txt`;
+  assert.deepEqual(
+    result.lines.filter((line) => line.includes(': blocked (')),
+    [
+      `compare:new-system-vs-head: blocked (automatic): ${reason}`,
+      `report:new-system-vs-head: blocked (automatic): ${reason}`,
+    ],
+  );
+});
+
+void test('a comparison whose revision gains the run file compares it', async () => {
+  await using folder = await root();
+  await declareNewSystem(folder.path);
+  const compare = () =>
+    capricious('compare', 'new-system-vs-head', '--root', folder.path);
+  const blocked = await compare();
+  assert.equal(blocked.code, 1, blocked.stdout);
+
+  await commitRun(folder.path);
+  const result = await compare();
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(
+    result.lines.includes(
+      'new-system against new-system@HEAD: unchanged (3 of 3 queries tied on every measure)',
+    ),
+    result.stdout,
+  );
+});
+
+type Version = {
+  readonly name: string;
+  readonly committed: (run: string) => string;
+  readonly line: RegExp;
+};
+
+void test.each<Version>(
+  [
+    {
+      name: 'the same run file prints unchanged',
+      committed: (run) => run,
+      line: /^words against words@HEAD: unchanged \(3 of 3 queries tied on every measure\)$/,
+    },
+    {
+      name: 'a run file that ranks one query apart prints the gate',
+      committed: d1LastForQ1,
+      line: /^words against words@HEAD: gate closed, family of 1$/,
+    },
+  ],
+  ({ name, committed, line }) =>
+    test(`a system compared with its version at HEAD: ${name}`, async () => {
+      await using folder = await root();
+      await commitRun(folder.path, committed);
+      await declareComparison(
+        folder.path,
+        'words-vs-head',
+        comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+      );
+
+      const result = await capricious(
+        'compare',
+        'words-vs-head',
+        '--root',
+        folder.path,
+      );
+
+      assert.equal(result.code, 0, result.stderr);
+      assert.ok(
+        result.lines.some((each) => line.test(each)),
+        result.stdout,
+      );
+    }),
+);
+
+void test('a past run is scored with the judgments added after its commit', async () => {
+  await using folder = await root();
+  await commitRun(folder.path);
+  // A judge grades a hole of q1, the third document that words ranks.
+  const { snapshot } = await new CollectionLoader(
+    new DirFileSystem(join(folder.path, 'data')),
+    new JsonQrelsLayout(),
+    { relevance: 'graded' },
+    { ignoreIdenticalIds: false },
+  ).load();
+  await new JudgmentsFile(
+    join(folder.path, 'output/judgments/tiny/judge/later.json'),
+  ).write({
+    id: 'later',
+    snapshot,
+    judge: { model: 'none', settings: {}, prompt: 'none' },
+    qrels: new Map([['q1', new Map([['d3', 3 as const]])]]),
+    failed: [],
+    usage: { calls: 1, inputTokens: 0, outputTokens: 0, cost: 0 },
+  });
+  await declareComparison(
+    folder.path,
+    'words-vs-head',
+    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+  );
+
+  const result = await capricious(
+    'compare',
+    'words-vs-head',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  const [past, ...others] = await Array.fromAsync(
+    glob('output/scores/tiny-eval/words@*.txt', { cwd: folder.path }),
+  );
+  assert.ok(past !== undefined && others.length === 0, `${past} ${others}`);
+  const nDcgOfQ1 = async (path: string) =>
+    new TrecRes()
+      .parse(await readFile(join(folder.path, path), 'utf8'))
+      .scores.get('nDCG@10')
+      ?.get('q1');
+  const today = await nDcgOfQ1('output/scores/tiny-eval/words.txt');
+  // d1, the one document of q1 that people graded, is first: 1 on their
+  // grades alone.
+  assert.ok(today !== undefined && today < 1, `${today}`);
+  assert.equal(await nDcgOfQ1(past), today);
+});
+
+void test('a comparison with HEAD stays up to date when HEAD moves with the same run file, and is stale when HEAD holds another run file', async () => {
+  await using folder = await root();
+  await commitRun(folder.path);
+  await declareComparison(
+    folder.path,
+    'words-vs-head',
+    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+  );
+  const compare = () =>
+    capricious('compare', 'words-vs-head', '--root', folder.path);
+  const first = await compare();
+  assert.equal(first.code, 0, first.stderr);
+
+  await git(folder.path, 'commit', '--quiet', '--allow-empty', '-m', 'next');
+  const moved = await compare();
+  await commitRun(folder.path, d1LastForQ1);
+  const changed = await compare();
+
+  assert.equal(moved.code, 0, moved.stderr);
+  assert.ok(
+    moved.lines.some((line) =>
+      line.startsWith('compare:words-vs-head: up to date'),
+    ),
+    moved.stdout,
+  );
+  assert.equal(changed.code, 0, changed.stderr);
+  assert.ok(
+    changed.lines.includes('compare:words-vs-head: done'),
+    changed.stdout,
+  );
+});
+
+// A run file of now that the TREC reader would refuse never reaches it: run's
+// output changed, so the engine runs it again and the file is rewritten.
+void test('a past run file that the TREC reader refuses fails its score in one line that names the revision, the path and the line', async () => {
+  await using folder = await root();
+  const path = join(folder.path, 'output/runs/tiny/words.txt');
+  // A merge conflict committed in the run file.
+  await commitRun(folder.path, (run) => `<<<<<<< HEAD\n${run}`);
+  // The run of now is the run as words made it; only the committed one is bad.
+  await writeFile(
+    path,
+    (await readFile(path, 'utf8')).replace(/^<<<<<<< HEAD\n/, ''),
+  );
+  await declareComparison(
+    folder.path,
+    'words-vs-head',
+    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+  );
+
+  const result = await capricious(
+    'compare',
+    'words-vs-head',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 1, result.stdout);
+  assert.match(
+    result.stderr,
+    new RegExp(
+      `^${RegExp.escape('words: unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval')}\\ncapricious: The stage "score:tiny-eval:words@[0-9a-f]{12}" failed: HEAD:output/runs/tiny/words\\.txt: ${RegExp.escape('Line 1 of the TREC run has 6 fields or more, query iteration document rank score name, not 2: "<<<<<<< HEAD"')}\\n$`,
+    ),
+  );
+});
+
+type Refusal = {
+  readonly name: string;
+  readonly baseline: string;
+  readonly changes: string;
+  readonly problem: string;
+};
+
+void test.each<Refusal>(
+  [
+    {
+      name: 'a past version of a system the evaluation lacks',
+      baseline: `{ system: 'other', at: 'HEAD' }`,
+      changes: `['words']`,
+      problem: 'design.baseline: other is not a system of the evaluation',
+    },
+    {
+      name: 'a change that is the baseline by label',
+      baseline: `{ system: 'words', at: 'HEAD' }`,
+      changes: `[{ system: 'words', at: 'HEAD' }]`,
+      problem:
+        'design.changes: holds the baseline words@HEAD: a change is compared with the baseline',
+    },
+    {
+      name: 'a label named twice',
+      baseline: `'words'`,
+      changes: `[{ system: 'words', at: 'HEAD' }, { system: 'words', at: 'HEAD' }]`,
+      problem: 'design.changes: names words@HEAD twice',
+    },
+    {
+      name: 'a revision with a space',
+      baseline: `{ system: 'words', at: 'HEAD ~1' }`,
+      changes: `['words']`,
+      problem: 'design.baseline.at: is a git revision: not empty, no space',
+    },
+  ],
+  ({ name, baseline, changes, problem }) =>
+    test(`a comparison with ${name} is refused`, async () => {
+      await using folder = await root();
+      await declareComparison(
+        folder.path,
+        'words-vs-past',
+        comparison(baseline, changes),
+      );
+
+      const result = await capricious('list', '--root', folder.path);
+
+      assert.equal(result.code, 1, result.stdout);
+      assert.ok(
+        result.stderr.split('\n').includes(`- ${problem}`),
+        result.stderr,
+      );
+    }),
+);
+
+// tiny-eval's judge with Anthropic's batch API id and a fake batch API that
+// writes each batch it starts into provider.log at the root, sends nothing,
+// and grades every pair 2 for 10 input tokens and 1 output token.
+// @zukhruf/batch prices the results from genai-prices' bundled data, and the
+// file fails any fetch in the bin's process, so no test reaches the network.
+async function declareJudge(folder: string, model: string): Promise<string> {
+  const file = join(folder, 'src/judges/judge.ts');
+  await writeFile(
+    file,
+    `import { appendFileSync } from 'node:fs';
+import { UmbrelaJudge } from '@capricious/assessor';
+
+globalThis.fetch = async (url) => {
+  throw new TypeError(\`this test reaches no network: \${url}\`);
+};
+
+const started = [];
+
+export default {
+  prompt: new UmbrelaJudge(),
+  provider: {
+    specificationVersion: 'v4',
+    provider: 'anthropic.batch',
+    supportedUrls: {},
+    async doStartBatch({ requests }) {
+      appendFileSync(new URL('../../provider.log', import.meta.url), 'batch\\n');
+      started.push(...requests);
+      return { batchId: 'fake-batch', status: 'completed', warnings: [] };
+    },
+    async doGetBatchStatus() {
+      return { status: 'completed' };
+    },
+    async doGetBatchResults() {
+      return ReadableStream.from(
+        started.map(({ id }) => ({
+          type: 'text',
+          id,
+          status: 'succeeded',
+          result: {
+            content: [{ type: 'text', text: '{"score":2}' }],
+            finishReason: { unified: 'stop', raw: 'stop' },
+            usage: {
+              inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+              outputTokens: { total: 1, text: 1, reasoning: 0 },
+            },
+            warnings: [],
+          },
+        })),
+      );
+    },
+  },
+  model: ${JSON.stringify(model)},
+};
+`,
+  );
+  return file;
+}
+
+void test('judge refuses a model that genai-prices has no price for in one line that names the model and its provider, and asks the provider for no batch', async () => {
+  await using folder = await root();
+  await declareJudge(folder.path, 'fake-judge');
+
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    'capricious: The stage "judge:tiny/judge" failed: genai-prices has no price for the model fake-judge of anthropic\n',
+  );
+  await assert.rejects(readFile(join(folder.path, 'provider.log')), {
+    code: 'ENOENT',
+  });
+});
+
+void test('judge with a priced model asks the provider for its batch', async () => {
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5');
+
+  await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  assert.equal(
+    await readFile(join(folder.path, 'provider.log'), 'utf8'),
+    'batch\n',
+  );
+});

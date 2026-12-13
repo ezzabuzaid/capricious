@@ -1,0 +1,156 @@
+# Recipe: Run several systems on a test collection
+
+**Use case.** You compare retrieval systems on one test collection. A `Runner` asks each system every query, and each system's answers become a TREC run file: the only thing the next stages read. Stage 2 only runs; scoring is stage 4, which reads the run files (`packages/cli/docs/recipes/score-the-runs-of-an-evaluation.md`).
+
+**What you need.** A `TestCollection` (stage 1), a ready `Retriever` of `@zukhruf/retrieval` for each system, and `Runner` of `@capricious/run`. The example is SciFact, a root of the retrieval-eval repo (`apps/scifact`) that uses these packages; its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
+
+## The steps
+
+1. Index the collection's corpus yourself, before the run, as TREC and Pyserini build the index before any search: stage 2 assumes the corpus is indexed, and the host owns the index and frees it.
+2. Give the collection and the systems to a `Runner`: a `Map` from each system's name (the run file's tag) to its retriever. `run()` asks every retriever, one system after the other, for the first `depth` passages of each query, at most `concurrency` queries at once, and gives one `Run` of `@zukhruf/evals/ranking` for each system. Give it a `signal` to stop it: an abort rejects with the signal's reason.
+3. Write each run with `new TrecRun().stringify(run)`, and read it back with `new TrecRun().parse(text)`.
+
+## The program
+
+SciFact declares each system as a file of `apps/scifact/src/systems/`, a function that indexes the collection on a scope and gives a ready retriever (`apps/scifact/src/systems/sqlite-bm25.ts`):
+
+```ts
+import type { TestCollection } from '@zukhruf/evals/ranking';
+import { OrMatch, SqliteBM25Retriever } from '@zukhruf/retrieval/sqlite';
+
+import { Fts5Indexer } from '../indexing/fts5-indexer.ts';
+
+// BM25 over an FTS5 index with the Porter stemmer, as retrieval ADR 0018's
+// "OR bm25" form.
+export default async function sqliteBm25(
+  collection: TestCollection,
+  scope: AsyncDisposableStack,
+) {
+  const index = scope.use(
+    await new Fts5Indexer({ tokenize: 'porter unicode61' }).index(collection),
+  );
+  return new SqliteBM25Retriever({ matching: new OrMatch(index.keywordIndex) });
+}
+```
+
+`runSystem` of `packages/cli/src/stages.ts`, the work of each `run:<collection>/<system>` stage, gives one system to a `Runner` and writes its run file; `npx capricious run scifact-bm25 --root apps/scifact` runs it for each system of the evaluation. It loads the collection with `loadCollection`, which the command's stages share, so the command parses each collection once (`loadEachCollectionOnce`):
+
+```ts
+export async function runSystem(
+  { evaluation }: LoadedEvaluation,
+  paths: Paths,
+  [name, system]: readonly [string, System],
+  {
+    concurrency,
+    loadCollection,
+    signal,
+  }: {
+    readonly concurrency: number;
+    readonly loadCollection: LoadCollection;
+    readonly signal: AbortSignal;
+  },
+): Promise<void> {
+  const { collection, snapshot } = await loadCollection(evaluation.collection);
+  await using scope = new AsyncDisposableStack();
+  // The factory is a system's index time (MTEB's index(corpus)), and the
+  // retriever's retrieve is its query time (search(queries)), so timing the
+  // factory times the indexing (#7989).
+  const started = performance.now();
+  const retriever = await system(collection, scope, snapshot);
+  console.log(
+    `${name}: indexed in ${Math.round(performance.now() - started)} ms`,
+  );
+  // An abort rejects before any run file is written.
+  const runs = await new Runner({
+    depth: evaluation.depth,
+    concurrency,
+  }).run(collection, new Map([[name, retriever]]), { signal });
+  for (const run of runs) {
+    const path = paths.run(name);
+    await mkdir(dirname(path), { recursive: true });
+    // A second Ctrl-C takes Node's default exit during this write, so one
+    // rename puts the whole run file at the path, or nothing.
+    await atomicWrite(path, new TrecRun().stringify(run), {
+      clock: globalThis,
+    });
+    console.log(`${shown(path)}: ${run.queries.size} queries`);
+  }
+}
+```
+
+Output of `npx capricious run scifact-bm25`, run from the root, so each path is under it, after the two run files were removed so that both run stages ran (2026-12-13, `retrieval-eval` 0.1.0; each system first prints how long its factory, its index time, took):
+
+```text
+run:scifact/sqlite-bm25: running
+sqlite-bm25: indexed in 124 ms
+output/runs/scifact/sqlite-bm25.txt: 300 queries
+run:scifact/sqlite-bm25: done
+run:scifact/sqlite-bm25-unicode61: running
+sqlite-bm25-unicode61: indexed in 116 ms
+output/runs/scifact/sqlite-bm25-unicode61.txt: 300 queries
+run:scifact/sqlite-bm25-unicode61: done
+```
+
+The first lines of `apps/scifact/output/runs/scifact/sqlite-bm25.txt` (300 queries, 100 documents each; 2026-12-07):
+
+```text
+1 Q0 18953920 1 9.373995542420545 sqlite-bm25
+1 Q0 21257564 2 9.26172930923875 sqlite-bm25
+1 Q0 7581911 3 7.754676058205744 sqlite-bm25
+```
+
+## The API
+
+```ts
+// What you give: each system's ready retriever, by its name (the port of
+// @zukhruf/retrieval: a query text in, scored passages out). The host builds
+// each one over the frozen snapshot of stage 1, never a live store (Ezz,
+// 2026-12-08); plain passages are enough, since a run line is the passage's
+// source, which must be a document id of the corpus.
+type Systems = ReadonlyMap<
+  string, // the run file's tag
+  Retriever<string, Passage, ScoredPassage<Passage>>
+>;
+
+// What the package gives.
+class Runner {
+  constructor(options: {
+    readonly depth: number; // the retriever's topK
+    readonly concurrency: number; // the most retrievals of a system at once
+  });
+  run(
+    collection: TestCollection,
+    systems: Systems,
+    options?: { readonly signal?: AbortSignal }, // its abort stops the run
+  ): Promise<Run[]>; // one Run of @zukhruf/evals/ranking for each system
+}
+class RunError extends Error {
+  readonly failures: ReadonlyMap<string, ReadonlyMap<string, string>>; // system → query → what went wrong
+}
+```
+
+`Systems` is not exported: it stands here for the type of `run()`'s parameter.
+
+| Part                           | What happens underneath                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the systems                    | one after the other, in the `Map`'s order; a `Map` has each name once. The runner indexes nothing and disposes nothing: the host owns what its retrievers hold                                                                                                                                                                                                                                                                         |
+| the queries                    | `ErrGroup.map` of `@zukhruf/async` calls `retriever.retrieve(text, { topK: depth, signal })` for each query, at most `concurrency` at once, and gives the answers in the collection's query order                                                                                                                                                                                                                                      |
+| a result line                  | `{ id: passage.source, score }`: the document a passage comes from, and its score; the first passage of each source in the ranking gives its document the rank and score, and later passages of that source are dropped (MaxP); a query with no passage is not in the run, as a TREC run file cannot hold it, and a system with no passage for any query is the `RangeError` of `new Run`                                              |
+| a failed query                 | a result with `failures` fails the query with each failure's name and message; the other queries still run, and `run()` throws one `RunError` that lists each system's failed queries. A passage whose source the corpus does not hold fails its query too: a system that indexes chunks gives each chunk the id of its document as its source. A retrieval that throws is a bug: it stops the run and aborts the retrievals in flight |
+| an abort                       | an abort of the `signal` starts no further query and gives each retrieval in flight the abort through its `signal`; `run()` rejects with the signal's reason once they have settled, and gives no run of any system                                                                                                                                                                                                                    |
+| `new TrecRun().stringify(run)` | `TrecRun` of `@zukhruf/evals/ranking`: each query's documents in trec_eval's order, the score from the highest, then the greater id; `rank` counts from 1; the real score, so ties order as trec_eval orders them                                                                                                                                                                                                                      |
+| `new TrecRun().parse(text)`    | splits each line on any white space, keeps the score, drops the rank, as trec_eval reads a run; a document listed twice for a query is a `RangeError`                                                                                                                                                                                                                                                                                  |
+
+## The SciFact index
+
+`apps/scifact/src/indexing/fts5-indexer.ts` writes `new Fts5Indexer({ tokenize }).index(collection)`, made of zukhruf packages, after Pyserini's `LuceneIndexer`; the host gives its FTS5 tokenizer (`'porter unicode61'` or `'unicode61'`). It gives an `Fts5Index`, an `AsyncDisposable` whose `keywordIndex` the host gives to a match (`OrMatch`, `CommonTermsMatch`, …) of a `SqliteBM25Retriever`:
+
+| Step of `index(collection)`                                              | zukhruf package                                                                                                                                                                                   |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a temporary folder, removed on disposal                                  | `@zukhruf/fs`: `new TemporaryFiles().directory(prefix)`                                                                                                                                           |
+| the SQLite file                                                          | `@zukhruf/sqlite-open`: `open(path)`                                                                                                                                                              |
+| the passages table and its FTS5 keyword table, with the given `tokenize` | `@zukhruf/schema-drift/sqlite`: one `SqliteDeclaration` of the tables that `@zukhruf/retrieval` reads, `apply(database, { rows: 'replace' })`                                                     |
+| one passage for each document, in one transaction                        | `@zukhruf/sqlite-transaction`: `transaction(database, …, { mode: 'immediate' })` around a prepared `INSERT`; a document is its title and text joined by a space, as ADR 0018's harness indexed it |
+| the keyword index                                                        | `@zukhruf/retrieval/sqlite`: `SqlitePassageStore`, `SqliteKeywordIndex` over them, as `Fts5Index.keywordIndex`                                                                                    |
+
+`output/runs/` is in git: a comparison can name a past version of a system, `{ system, at }`, whose run file is read from git at that revision (#7762). `capricious run <evaluation>` writes the run files again when a system changes.

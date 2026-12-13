@@ -1,0 +1,176 @@
+# Recipe: Fill the holes
+
+**Use case.** SciFact's people graded 339 pairs of its test queries, and they graded a pair only when they found the document relevant. A run that returns a relevant document that no one graded gets no credit for it: the scorer reads a hole as not relevant. The judge graded the holes of the pool on UMBRELA's 0 to 3 scale. To score the runs with those grades, each judge grade is put on SciFact's 0 or 1 scale and added to the human qrels. The runs are then scored on the filled qrels.
+
+**What you need.** A loaded collection from stage 1 (`{ snapshot, scale, collection }`, a `LoadedCollection` of `CollectionLoader.load()` in `@capricious/cli`), the judgments files of stage 3b read with `JudgmentsFile` and `HoleFilling` of `@capricious/assessor`, and `Qrels` of `@zukhruf/evals/ranking`. The example is SciFact, a root of the retrieval-eval repo (`apps/scifact`) that uses these packages; its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
+
+## The rule
+
+| Part                       | Rule                                                                                                                                                                                                                                                   | Source                                                                                                                                                                                                                                                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a pair with a human grade  | the human grade wins; a judge grade for it is skipped                                                                                                                                                                                                  | Upadhyay et al. 2024 ([arXiv 2405.04727](https://arxiv.org/abs/2405.04727)), Eq. 1: the assessed label where there is one, the LLM label for a hole                                                                                                                                                                                |
+| a hole with a judge grade  | in a binary collection, 1 when the grade is the scale's relevance level or more, else 0. SciFact's level is 2: UMBRELA 2 and 3 become 1, 0 and 1 become 0. In a graded collection, the judge's 0 to 3 as given                                         | TREC DL 2019 ([arXiv 2003.07820](https://arxiv.org/abs/2003.07820)), section 5: "only Highly and Perfectly Relevant were considered to be relevant for binary measures"; UMBRELA scores with `trec_eval -c -l 2` and binarizes its grades at 2 or more                                                                             |
+| a hole with no judge grade | stays a hole, so the scorer reads it as not relevant. A failed pair has no grade                                                                                                                                                                       | Thomas et al. 2023 ([arXiv 2309.10621](https://arxiv.org/abs/2309.10621)): "we assume these unlabelled documents are not relevant"                                                                                                                                                                                                 |
+| the scale                  | the collection's `scale` declares its human grades: `{ relevance: 'binary', relevanceLevel }`, where the level is trec_eval's `-l` on UMBRELA's 0 to 3, a whole number from 1 to 3; or `{ relevance: 'graded' }`, TREC DL's 0 to 3, which is UMBRELA's | one qrels holds one scale: trec_eval's docs map other grades by changing the qrels file, ir_measures by `gains`; ir_datasets declares each collection's grades in its `qrels_defs`. A graded collection's binary measures take `relevanceLevel` (`@zukhruf/evals/ranking`, ranking ADR 0005), and nDCG reads the grade as its gain |
+
+Level 2 matches SciFact's meaning of relevant: an abstract that holds evidence that supports or refutes the claim, that is, an answer. UMBRELA's 1 means "seems related to the query but does not answer it", and its 2 means "has some answer for the query".
+
+**The tension with the check.** On the 277 pairs that people graded relevant, DeepSeek V4.1 Flash, SciFact's judge, gave 184 a grade of 2 or more (66.4%) and 274 a grade of 1 or more (98.9%) in its judge check `e5708928` (Claude Haiku 5.5, the judge until 2026-12-12: 197, 71.1%, and 273, 98.6%), so level 1 agrees with SciFact's people more often. But SciFact holds no human "not relevant" grade, so the check measures only how often the judge recognizes a relevant document, never how often it rejects one that is not relevant. A lower level always scores higher on such a check. Level 2 follows TREC DL, UMBRELA and SciFact's own definition. Its cost: DeepSeek graded 90 of the 277 relevant pairs 1 (32.5%; Haiku 76, 27.4%), so the filled qrels miss some relevant holes, and the filled scores are conservative, not inflated.
+
+## The steps
+
+1. **`new HoleFilling()`** takes nothing: the loaded collection's `scale` says how a judge grade enters its qrels.
+2. **`.fill({ collection, snapshot, scale }, judgments)`** gives `{ qrels, outside }`. `qrels` are the filled qrels: it starts from the collection's qrels, then adds each judge grade of a pair that people did not grade, mapped to 1 or 0 at the relevance level of a binary collection, or as given in a graded one. Judgments made from another snapshot than the collection's are refused with a `StaleJudgmentsError` that names the judgments' id and both snapshots, in its fields `judgments`, `snapshot` and `collectionSnapshot` too. No grade carries over to another snapshot, not even the grade of a pair whose texts are unchanged: TREC and ir_datasets tie qrels to one version of a collection, so a new version is judged anew. A hole that two judgments files grade is refused with a `TypeError` that names the pair; `judge` grades only holes, so a judge's files never grade one hole twice. A judged pair whose query is not one of the collection's queries, or whose document is not in its corpus, is not part of the evaluation: it is left out of `qrels` and listed in `outside` as `{ judgments, query, document }`, the id of its judgments first. Added to the qrels, such a query scored 0 for every run and lowered each mean.
+3. **`new JsonQrels().stringify(filled.qrels)`** gives the text of the filled qrels, to keep them as a file. capricious writes none: its judge and score stages compute them in memory.
+4. The scoring of stage 4 takes the filled qrels in place of the collection's: a new `TestCollection` of `@zukhruf/evals/ranking` with the collection's corpus, queries and `ignoreIdenticalIds`, and `filled.qrels`. Stages 5 and 6 read only scores files and run files, so they run on the filled scores as they are.
+
+## The program
+
+`filledCollection` of `packages/cli/src/stages.ts`, which the `judge` stage of a collection and a judge and the `score` stage of an evaluation call: it fills the collection's qrels on the collection's scale (`{ relevance: 'binary', relevanceLevel: 2 }` in `apps/scifact/src/collections/scifact.ts`) from every judgments file in `<outDir>/judgments/<collection>/<judge>/`, the folder of the evaluation's collection and judge, by name: its `*.json` files, not a running judge's `pending.batch.json`, and not the judge check's files, which are in `<outDir>/judge-checks/<collection>/<judge>/`. For SciFact that is `apps/scifact/output/judgments/scifact/umbrela-deepseek/13d98323-63eb-4b5c-9a70-253a40d1808c.json` (DeepSeek on the pairs to grade); each `capricious judge scifact-bm25` adds one `<judging id>.json`. With no judgments file, the filled qrels are the human qrels. It loads the collection with `loadCollection`, which one command shares among its stages, so the command parses each collection once (`loadEachCollectionOnce`).
+
+```ts
+export async function filledCollection(
+  { name, evaluation }: LoadedEvaluation,
+  paths: { readonly judgments: string },
+  loadCollection: LoadCollection,
+): Promise<LoadedCollection> {
+  const sources = (
+    await Array.fromAsync(
+      glob(join(paths.judgments, '*.json'), {
+        exclude: [join(paths.judgments, '*.batch.json')],
+      }),
+    )
+  ).toSorted();
+  const judgments = await Promise.all(
+    sources.map((source) => new JudgmentsFile(source).read()),
+  );
+
+  const loaded = await loadCollection(evaluation.collection);
+  let filled: Filled;
+  try {
+    filled = new HoleFilling().fill(loaded, judgments);
+  } catch (error) {
+    if (!(error instanceof StaleJudgmentsError)) throw error;
+    const at = judgments.findIndex(
+      ({ id, snapshot }) =>
+        id === error.judgments && snapshot === error.snapshot,
+    );
+    throw new StaleJudgmentsFileError(
+      shown(sources[at]!),
+      shown(paths.judgments),
+      name,
+      { cause: error },
+    );
+  }
+  const { qrels, outside } = filled;
+  // A warning, not a refusal: the other grades of the file are still the
+  // collection's, and they were paid for.
+  for (const [at, { id }] of judgments.entries()) {
+    const pairs = outside.filter((pair) => pair.judgments === id);
+    const [first] = pairs;
+    if (first !== undefined)
+      console.warn(
+        `${shown(sources[at]!)}: ${pairs.length} judged pairs are not in the collection and are not scored, the first query ${first.query} and document ${first.document}`,
+      );
+  }
+  const { collection } = loaded;
+  return {
+    ...loaded,
+    collection: new TestCollection({
+      corpus: collection.corpus,
+      queries: collection.queries,
+      qrels,
+      ignoreIdenticalIds: collection.ignoreIdenticalIds,
+    }),
+  };
+}
+```
+
+A judgments file made from another snapshot stops the stage with a `StaleJudgmentsFileError`: its message is the path of the file, then the `StaleJudgmentsError`'s, then tells you to move the file out of the judgments folder and judge the new collection with `capricious judge <evaluation>`.
+
+Each judgments file that grades pairs outside the collection gets one line on stderr, for example `output/judgments/tiny/later.json: 2 judged pairs are not in the collection and are not scored, the first query q1 and document d-gone`; the `qrels` command prints the filled qrels on stdout as before.
+
+`score` scores the runs against the filled qrels only, and `judge` pools them against the filled qrels too, so a hole a judge graded is not sent again. The human columns below were measured on 2026-12-09, when the scripts still scored both qrels.
+
+The filled qrels of SciFact's two judgments files, counted on 2026-12-10 (Haiku graded the 3,664 holes, eval-SHB-2026-12-08T18:19:56, $0.76, with 40 bio refusals; a second judge, DeepSeek, graded those 40 and the check's 4. Ezz removed DeepSeek's two files on 2026-12-11, so those 40 pairs were holes again):
+
+```text
+judgments: eval-CjE-2026-12-08T18:47:51, eval-SHB-2026-12-08T18:19:56
+4003 pairs: 339 human, 185 judged relevant (grade 2 or more), 3479 judged not relevant
+```
+
+All 185 judged-relevant holes come from Haiku (158 grade 2, 27 grade 3). DeepSeek graded no hole as relevant, so removing its grades left SciFact's scores unchanged (nDCG@10 0.7478), and its unjudged@10 was 0.009 and 0.01. On 2026-12-11 Haiku judged those 40 holes again (judging `8ba84b30-01a0-4d74-b268-5702a9148992`, `4bb0218`): it graded 18 pairs 0 and 4 pairs 1, and refused the other 18 again, which stay holes; 40 calls, 45,265 input and 198 output tokens, $0.0023. No new grade reached 2, so the scores and the verdicts were unchanged, and unjudged@10 was 0.0047 for both runs.
+
+On 2026-12-12 DeepSeek V4.1 Flash replaced Haiku as SciFact's judge (`d31b9ca`). Its grades are in their own folder, `scifact/umbrela-deepseek/`, so SciFact's filled qrels hold only its grades: its judging `13d98323` graded all 3,664 holes, and none failed. `capricious qrels scifact-bm25` then gives 4,003 pairs, 465 of grade 1 and 3,538 of grade 0 ([Export an evaluation's filled qrels](../../../../docs/recipes/export-filled-qrels.md)): the 339 human pairs, 126 holes judged relevant (97 grade 2, 29 grade 3) and 3,538 judged not relevant.
+
+Scores on the human qrels and on the filled qrels of DeepSeek's grades (`capricious score scifact-bm25` gives the filled columns, the `all` lines of its scores files):
+
+| Run                   | nDCG@10 human | nDCG@10 filled | MRR human | MRR filled | R@100 human | R@100 filled | unjudged@10 human | unjudged@10 filled |
+| --------------------- | ------------- | -------------- | --------- | ---------- | ----------- | ------------ | ----------------- | ------------------ |
+| sqlite-bm25 (porter)  | 0.6863        | 0.7383         | 0.6509    | 0.7342     | 0.9177      | 0.9337       | 0.9093            | 0                  |
+| sqlite-bm25-unicode61 | 0.6573        | 0.7080         | 0.6219    | 0.7006     | 0.8776      | 0.8986       | 0.9123            | 0                  |
+
+Verdict on the filled qrels of Haiku's grades, before 2026-12-12 (seed 42, 10,000 resamples, `capricious compare porter-vs-unicode61`, `ManyToOneVerdicts` of `@zukhruf/evals` 0.8.431, p from the paired permutation test), next to the human one:
+
+```text
+sqlite-bm25-unicode61 against sqlite-bm25: gate closed, family of 1
+  nDCG@10: worse (primary), difference -0.0329 in [-0.0518, -0.0141], p 0.0008, adjusted p 0.0008
+    48 improved, 64 regressed, 188 tied of 300 queries
+  MRR: inconclusive, difference -0.0332 in [-0.0576, -0.0101], p 0.0062, adjusted p 1.0000
+    34 improved, 48 regressed, 218 tied of 300 queries
+  R@100: inconclusive, difference -0.0273 in [-0.0477, -0.0093], p 0.0040, adjusted p 1.0000
+    2 improved, 16 regressed, 282 tied of 300 queries
+```
+
+On the filled qrels of DeepSeek's grades the `compare` stage wrote this verdicts file; a view of it, made with jq from the root of the retrieval-eval repo (2026-12-12):
+
+```sh
+jq -c '.verdicts[] | (.primary, .secondaries[]) | {name: .verdict.name, result, difference: .verdict.difference, p: .verdict.p, adjusted, improvements: .verdict.improvements, regressions: .verdict.regressions, ties: .verdict.ties}' apps/scifact/output/verdicts/porter-vs-unicode61.json
+```
+
+```text
+{"name":"nDCG@10","result":"worse","difference":{"low":-0.049810970720049044,"high":-0.011633177506783688,"observed":-0.030352479845223934},"p":0.0015998400159984002,"adjusted":0.0015998400159984002,"improvements":42,"regressions":57,"ties":201}
+{"name":"MRR","result":"inconclusive","difference":{"low":-0.05666333247690376,"high":-0.011659455494221526,"observed":-0.03355866708479127},"p":0.0033996600339966003,"adjusted":1,"improvements":30,"regressions":51,"ties":219}
+{"name":"R@100","result":"inconclusive","difference":{"low":-0.05899999999999994,"high":-0.013888888888888729,"observed":-0.035111111111111204},"p":0.0023997600239976003,"adjusted":1,"improvements":2,"regressions":16,"ties":282}
+```
+
+On the human qrels the verdict was nDCG@10 -0.0289 [-0.0472, -0.0112], p 0.0006. Filling the holes raises both systems' scores and keeps the verdict: unicode61 is worse than porter on nDCG@10, beyond chance. MRR and R@100 are inconclusive although their raw p is below 0.05: the primary measure is worse, so the gate stays closed and their adjusted p is 1 (rule (c), evals ADR 0013). On DeepSeek's grades nDCG@10 is -0.0304 [-0.0498, -0.0116], p 0.0016: the same verdict. Every top-10 result of both runs now has a grade: `unjudged@10` falls from 0.91 to 0. On Haiku's grades it fell to 0.0047, and the 14 holes left in each run's top 10 were pairs that Haiku refused to grade.
+
+## The API
+
+```ts
+class HoleFilling {
+  // The filled qrels on scale, and the judged pairs left out of them.
+  fill(
+    loaded: {
+      readonly collection: TestCollection; // of @zukhruf/evals/ranking
+      readonly snapshot: string;
+      readonly scale: GradeScale;
+    },
+    judgments: readonly Judgments[],
+  ): Filled; // judgments of another snapshot: a StaleJudgmentsError; a hole graded twice: a TypeError
+}
+
+type Filled = {
+  readonly qrels: Qrels; // of @zukhruf/evals/ranking
+  readonly outside: readonly OutsidePair[]; // in the order of the judgments, then of their pairs
+};
+
+// A judged pair whose query is not one of the collection's queries, or whose
+// document is not in its corpus: not in qrels.
+type OutsidePair = {
+  readonly judgments: string; // the id of its judgments
+  readonly query: string;
+  readonly document: string;
+};
+```
+
+`Filled` and `OutsidePair` are exported as types from `@capricious/assessor`.
+
+| Part                   | What happens underneath                                                                                                                                                                                                                                                                                                             |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the qrels map          | standard: query → document → grade, the qrels map that ranx and `ir_measures` read and stage 1's `qrels.json` holds. In a binary collection a judge grade is written as its mapped 0 or 1, never as the raw 0 to 3 grade, since trec_eval's nDCG takes its gains from the qrels file; in a graded collection it is written as given |
+| the mapping            | our own choice, from two sources: TREC DL's level 2 and Thomas et al.'s rule of putting the judge's labels on the collection's meaning of relevant. No one standard writes the mapping of a 0 to 3 judge onto a binary collection                                                                                                   |
+| the provenance         | the collection declares its scale, and the evaluation the collection whose judgments folder fills the holes; the lock (`capricious.lock.json`) fingerprints the judgments files that a score read; the filled qrels are never written, so no file has to carry it                                                                   |
+| the filled qrels file  | none in capricious. A hand script that keeps one writes the qrels map alone, in ranx's qrels JSON: `new JsonQrels().stringify(filled.qrels)` gives its text, 2-space indent and a final newline, and `new JsonQrels().parse(text)` reads it back                                                                                    |
+| the filled qrels alone | our own (`docs/adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md`): the human qrels leave about 91% of each run's top 10 ungraded, so their verdicts are biased; UMBRELA's `evaluation.py` prints the nDCG of the original and of the modified qrels next to each other                             |

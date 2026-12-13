@@ -1,0 +1,138 @@
+# Recipe: Load declared evaluations and comparisons
+
+**Use case.** You write a script that runs the public pieces yourself, or a tool that shows what a root declares. The script needs each evaluation and each comparison as values it can call: the collection loader, each system's function, the depths, the judge and the measures, with the names that the output paths are made from. A file that is wrong must fail when it is loaded, with its path and each wrong field, and never halfway through a run. `EvaluationLoader` and `ComparisonLoader` of the `retrieval-eval` package give you both ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
+
+**What you need.** A root that declares its evaluations and comparisons, such as SciFact's, `apps/scifact` of the retrieval-eval repo, which uses these packages. How to write its files is in [Declare an evaluation in folders](./declare-an-evaluation-in-folders.md). The `@capricious/cli` package exports the two loaders, their `LoadedEvaluation` and `LoadedComparison` types, and the errors `DeclarationError`, `UnknownEvaluationError` and `UnknownComparisonError` (`packages/cli/src/index.ts`).
+
+## The steps
+
+1. Make an `EvaluationLoader` and a `ComparisonLoader` with the root's srcDir.
+2. Call `list()` of each loader to get the names.
+3. Call `load(name)` for each name. Catch `DeclarationError` to show the problems of a wrong file.
+4. Read the loaded values.
+
+## The program
+
+The program loads every evaluation and every comparison of the root that its first argument names. It prints what each one declares and the file of each piece. Then it loads a name that has no file.
+
+```ts title="load-declared.ts"
+import { relative, resolve } from 'node:path';
+
+import {
+  ComparisonLoader,
+  DeclarationError,
+  EvaluationLoader,
+  UnknownEvaluationError,
+} from '@capricious/cli';
+
+// The root is the first argument; its declared folders are in its src/.
+const root = resolve(process.argv[2] ?? '.');
+const srcDir = resolve(root, 'src');
+const show = (file: string) => relative(root, file);
+
+const evaluations = new EvaluationLoader({ srcDir });
+const comparisons = new ComparisonLoader({ srcDir });
+
+// A file with a wrong shape is a DeclarationError: print its problems and
+// go on with the next file.
+async function each<Loaded>(
+  loader: { list(): Promise<string[]>; load(name: string): Promise<Loaded> },
+  print: (loaded: Loaded) => void,
+) {
+  for (const name of await loader.list())
+    try {
+      print(await loader.load(name));
+    } catch (error) {
+      if (!(error instanceof DeclarationError)) throw error;
+      console.log(`${show(error.file)}:\n- ${error.problems.join('\n- ')}`);
+    }
+}
+
+await each(evaluations, (loaded) => {
+  const { depth, pool, measures } = loaded.evaluation;
+  console.log(`evaluation ${loaded.name} (${show(loaded.file)})`);
+  console.log(
+    `  collection ${loaded.collection.name} (${show(loaded.collection.file)})`,
+  );
+  for (const [system, file] of Object.entries(loaded.systemFiles))
+    console.log(`  system ${system} (${show(file)})`);
+  console.log(`  judge ${loaded.judge.name} (${show(loaded.judge.file)})`);
+  console.log(`  depth ${depth}, pool depth ${pool.depth}`);
+  for (const [measure, scorer] of Object.entries(measures))
+    console.log(
+      `  measure ${measure}: ${scorer.higherIsBetter ? 'higher' : 'lower'} is better`,
+    );
+});
+
+await each(comparisons, (loaded) => {
+  const { design, test } = loaded.comparison;
+  console.log(
+    `comparison ${loaded.name}: ${design.kind} on ${loaded.evaluation.name}, ${test.resamples} resamples, seed ${test.seed}`,
+  );
+});
+
+// A name with no file.
+try {
+  await evaluations.load('scifact-bm5');
+} catch (error) {
+  if (!(error instanceof UnknownEvaluationError)) throw error;
+  console.log(`${error.name}: no "${error.evaluation}"; known: ${error.known}`);
+}
+```
+
+Put the file in a folder that resolves these packages, such as a folder with a link to the `node_modules` of the repository that holds the root. Run it from that repository's root. When the packages are workspace packages of that repository, as they were in the retrieval-eval repo until 2026-12-13 and are in this one, the condition `@capricious/source` makes each `@capricious/*` import read the package's source (`packages/cli/package.json` `exports`), so the program needs no build:
+
+```sh
+node --conditions=@capricious/source load-declared.ts apps/scifact
+```
+
+Output (2026-12-12, a run in the retrieval-eval repo):
+
+```text
+evaluation scifact-bm25 (src/evaluations/scifact-bm25.ts)
+  collection scifact (src/collections/scifact.ts)
+  system sqlite-bm25 (src/systems/sqlite-bm25.ts)
+  system sqlite-bm25-unicode61 (src/systems/sqlite-bm25-unicode61.ts)
+  judge umbrela-deepseek (src/judges/umbrela-deepseek.ts)
+  depth 100, pool depth 10
+  measure nDCG@10: higher is better
+  measure MRR: higher is better
+  measure R@100: higher is better
+  measure unjudged@10: lower is better
+comparison porter-vs-unicode61: many-to-one on scifact-bm25, 10000 resamples, seed 42
+comparison sqlite-bm25-unicode61-vs-head: many-to-one on scifact-bm25, 10000 resamples, seed 42
+comparison sqlite-bm25-vs-head: many-to-one on scifact-bm25, 10000 resamples, seed 42
+UnknownEvaluationError: no "scifact-bm5"; known: scifact-bm25
+```
+
+The `list` command of the bin loads and checks the same files. Run it from the root of the retrieval-eval repo:
+
+```sh
+npx capricious list --root apps/scifact
+```
+
+Output (2026-12-12):
+
+```text
+scifact-bm25  collection scifact  judge umbrela-deepseek  systems sqlite-bm25, sqlite-bm25-unicode61
+porter-vs-unicode61  evaluation scifact-bm25  many-to-one  systems sqlite-bm25, sqlite-bm25-unicode61
+sqlite-bm25-unicode61-vs-head  evaluation scifact-bm25  many-to-one  systems sqlite-bm25-unicode61@HEAD, sqlite-bm25-unicode61
+sqlite-bm25-vs-head  evaluation scifact-bm25  many-to-one  systems sqlite-bm25@HEAD, sqlite-bm25
+```
+
+## What the output shows
+
+- **`list()` gives the names, and imports no file.** A name is the stem of a `*.ts` file directly in `<srcDir>/evaluations` or `<srcDir>/comparisons`, sorted (`packages/cli/src/declared-files.ts:11-22`). So SciFact has one evaluation and three comparisons.
+- **`load(name)` imports the file and checks its default export by its shape.** It imports the file with `import()`, and Node strips the types (`declared-files.ts:27-39`). Then it checks each field. It puts every problem of the file in one `DeclarationError`, with the file and one line for each problem (`packages/cli/src/errors.ts:3-20`). The problems that each loader refuses are in [What the loaders refuse](./declare-an-evaluation-in-folders.md#what-the-loaders-refuse).
+- **A loaded evaluation names each piece by its file** (`LoadedEvaluation`, `packages/cli/src/evaluation-loader.ts:22-31`). `name` and `file` are the evaluation's own. `collection` and `judge` are the name and the file of the one file of `collections/` and of `judges/` that default-exports the evaluation's collection and judge: the loader finds each by identity, and refuses an evaluation whose collection or judge no such file exports, because their names name the folders of the runs and the grades (`ownerOf`, `evaluation-loader.ts:196-234`, #7862). `systemFiles` gives the file of `systems/` that default-exports each system. A system that no such file exports gets the evaluation's own file (`evaluation-loader.ts:74-78`).
+- **A measure gives its direction.** The loader checks that each measure has a `score` method and a `higherIsBetter` boolean (`evaluation-loader.ts:265-268`). `Unjudged` declares `higherIsBetter: false`, so `unjudged@10` is lower is better ([GLOSSARY.md](../../GLOSSARY.md)). The compare stage gives each measure's direction to `RunComparison` (`packages/cli/src/stages.ts:406-408`).
+- **A loaded comparison holds its loaded evaluation** (`LoadedComparison`, `packages/cli/src/comparison-loader.ts:20-25`). The loader finds the file of `evaluations/` that default-exports the comparison's `evaluation`, by identity, and loads it with an `EvaluationLoader` (`comparison-loader.ts:65-83`). Each problem of that evaluation is a problem of the comparison too, after `evaluation (<name>): `. Then the loader checks that the design names only systems and measures of the evaluation (`comparison-loader.ts:93-137`). A design can name any measure of the evaluation, `unjudged@10` too, and it is compared in its own direction.
+- **A name with no file is `UnknownEvaluationError`**, or `UnknownComparisonError` for a comparison. Its `known` field lists the names that the folder has (`errors.ts:22-48`). A name with a path in it gives the same error (`evaluation-loader.ts:48-49`, `comparison-loader.ts:44-45`).
+- **`list` of the bin loads every file in the same way** (`packages/cli/src/commands.ts:435-488`). It prints one line for each evaluation and each comparison that loads (`commands.ts:48-93`). When a file does not load, it prints the files that load, then fails with an `AggregateError` of each `DeclarationError`, `<n> of <m> evaluations do not load`. `--json` prints the same rows as JSON.
+
+## Things to know
+
+- **The loaders take the srcDir, not the root.** The bin reads the root's `capricious.config.ts` to find the srcDir (`packages/cli/src/config.ts:33-57`). The package does not export that function (`index.ts`), so a script gives the srcDir itself. SciFact's srcDir is the default, `./src`.
+- **`loaded.evaluation` is not the file's default export.** The schema parses it into a new object, and the `judge` object into a new one too (`evaluation-loader.ts:198-200`). The collection, each system, each measure and the judge's prompt are the declared instances. So compare a piece with a file's export by identity only for these.
+- **A file that throws while Node loads it is a `DeclarationError` too**, with the one problem `does not load: <the first line of the error>` and the error as its cause (`declared-files.ts:27-39`). The loaders let every other error propagate, and the program above throws it again.
+- **The script and the bin call the same pieces.** The loaders give values, and the stages call the public pieces with them ([Declare an evaluation in folders](./declare-an-evaluation-in-folders.md#things-to-know)). To run the stages, use the bin: [Run a declared evaluation](./run-a-declared-evaluation.md) and [Compare declared evaluations](./compare-declared-evaluations.md).

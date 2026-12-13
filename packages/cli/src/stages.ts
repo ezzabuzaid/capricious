@@ -1,0 +1,1347 @@
+import { randomUUID } from 'node:crypto';
+import { glob, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import {
+  type BatchEstimate,
+  BatchMismatchError,
+  type BatchOptions,
+  ProviderBatch,
+  UnknownPriceError,
+} from '@zukhruf/batch';
+import { RunLog, type Scorer, type TestedVerdict } from '@zukhruf/evals';
+import {
+  type AllPairsDesign,
+  type ComparisonResult,
+  DepthPool,
+  JsonVerdicts,
+  type ManyToOneDesign,
+  type Pair,
+  type Pool,
+  type Ranking,
+  RelevanceEvaluator,
+  Run,
+  RunComparison,
+  RunScorecards,
+  type RunScores,
+  TestCollection,
+  TrecRes,
+  TrecRun,
+  Unjudged,
+} from '@zukhruf/evals/ranking';
+import { HtmlRenderer } from '@zukhruf/evals/report';
+import { atomicWrite } from '@zukhruf/fs';
+import type { Input, JsonValue, Stage } from '@zukhruf/incremental';
+import { Command, type Completed, ExitError } from '@zukhruf/process';
+import { defaultRng } from '@zukhruf/random';
+import { APICallError, LoadAPIKeyError } from 'ai';
+import { z } from 'zod';
+
+import {
+  type Filled,
+  HoleFilling,
+  JudgmentsFile,
+  StaleJudgmentsError,
+} from '@capricious/assessor';
+import { ReportPage } from '@capricious/report';
+import { Runner } from '@capricious/run';
+
+import type {
+  CollectionLoader,
+  LoadedCollection,
+} from './collection-loader.ts';
+import type { LoadedComparison } from './comparison-loader.ts';
+import type { ResolvedConfig } from './config.ts';
+import type { Comparison, Judge, System, SystemRef } from './declarations.ts';
+import type { DeclaredFile } from './declared-files.ts';
+import {
+  DeclarationError,
+  OverBudgetError,
+  RunFileError,
+  StaleJudgmentsFileError,
+  type UnresolvedOperand,
+  UnresolvedOperandError,
+  usd,
+} from './errors.ts';
+import type { LoadedEvaluation } from './evaluation-loader.ts';
+import {
+  type CollectionJudgePaths,
+  type ComparisonPaths,
+  type Paths,
+  collectionJudgePathsOf,
+  comparisonPathsOf,
+  pathsOf,
+} from './paths.ts';
+import { labelOf } from './system-ref.ts';
+
+// A comparison's operand: a system as it runs now, or its run file at a git
+// revision, by the hash of the blob that the revision resolved to. The
+// revision and the run file's path from the root name the blob in an error.
+export type Operand =
+  | { readonly kind: 'now'; readonly label: string; readonly system: string }
+  | {
+      readonly kind: 'past';
+      readonly label: string;
+      readonly system: string;
+      readonly at: string;
+      readonly path: string;
+      readonly blob: string;
+    };
+
+// The operands of a comparison that resolved, whole or in part. When the revision of a past
+// operand lacks its run file, the comparison is unresolved: its stages are
+// declared and fail with the error when they run, so every other stage of
+// the root still plans and runs.
+type Operands =
+  | { readonly kind: 'resolved'; readonly operands: readonly Operand[] }
+  | {
+      readonly kind: 'unresolved';
+      readonly operands: readonly Operand[];
+      readonly error: UnresolvedOperandError;
+    };
+
+// Each stage loads the collection itself: the pipeline may skip any other.
+
+export const stageNames = {
+  // A run file is the collection's and the system's, so its stage is too:
+  // evaluations of one collection share it, and of two collections do not.
+  run: (collection: string, system: string) => `run:${collection}/${system}`,
+  // A grade is the collection's and the judge's (CollectionJudge), so its
+  // stages are too: evaluations that declare both share them.
+  judge: (collection: string, judge: string) => `judge:${collection}/${judge}`,
+  'judge-check': (collection: string, judge: string) =>
+    `judge-check:${collection}/${judge}`,
+  score: (evaluation: string) => `score:${evaluation}`,
+  compare: (comparison: string) => `compare:${comparison}`,
+  report: (comparison: string) => `report:${comparison}`,
+};
+
+export type Declared = {
+  readonly evaluations: readonly LoadedEvaluation[];
+  readonly comparisons: readonly LoadedComparison[];
+};
+
+// The evaluations that grade one collection with one judge. Its judge and
+// judge-check stages pool the runs of all of them, at the deepest of their
+// pools: a grade belongs to a (query, document) pair, not to an evaluation,
+// and a pool of depth k keeps every measure at a cutoff of k or less exact
+// (TREC DL 2019). No pair is paid twice, and no evaluation holds a copy.
+export type CollectionJudge = {
+  readonly collection: DeclaredFile;
+  readonly judge: DeclaredFile;
+  readonly evaluations: readonly [LoadedEvaluation, ...LoadedEvaluation[]];
+};
+
+export function collectionJudgesOf(
+  evaluations: readonly LoadedEvaluation[],
+): CollectionJudge[] {
+  return Map.groupBy(evaluations, ({ collection, judge }) =>
+    stageNames.judge(collection.name, judge.name),
+  )
+    .values()
+    .flatMap(([first, ...rest]) =>
+      first === undefined
+        ? []
+        : [
+            {
+              collection: first.collection,
+              judge: first.judge,
+              evaluations: [first, ...rest] as const,
+            },
+          ],
+    )
+    .toArray();
+}
+
+// Each system once: evaluations that declare one system of a collection
+// share its run (stagesOf).
+export function pooledSystems({ evaluations }: CollectionJudge): string[] {
+  return [
+    ...new Set(
+      evaluations.flatMap(({ evaluation }) => Object.keys(evaluation.systems)),
+    ),
+  ];
+}
+
+function poolDepth({ evaluations }: CollectionJudge): number {
+  return Math.max(
+    ...evaluations.map(({ evaluation }) => evaluation.pool.depth),
+  );
+}
+
+// Its evaluations declare the judge of one file of judges/ and the
+// collection of one file of collections/.
+function declaredOf({ evaluations: [{ evaluation }] }: CollectionJudge): {
+  readonly judge: Judge;
+  readonly collection: CollectionLoader;
+} {
+  return { judge: evaluation.judge, collection: evaluation.collection };
+}
+
+// The lowest budget that one of its evaluations declares, and its file: the
+// batch grades the pairs of each evaluation, so it keeps the budget of each.
+function budgetOf({
+  evaluations,
+}: CollectionJudge):
+  { readonly usd: number; readonly file: string } | undefined {
+  return evaluations
+    .flatMap(({ file, evaluation }) =>
+      evaluation.budget === undefined ? [] : [{ usd: evaluation.budget, file }],
+    )
+    .toSorted((one, other) => one.usd - other.usd)[0];
+}
+
+// Every stage of a root, and the error of each stage that fails when it
+// runs, which the engine plans as stale.
+export type Stages = {
+  readonly stages: readonly Stage[];
+  readonly blocked: ReadonlyMap<string, UnresolvedOperandError>;
+};
+
+// How one command loads a collection: each collection parses at most once,
+// however many of the command's stages read it, as keyOf keys it once. The
+// next command parses again.
+export type LoadCollection = (
+  collection: CollectionLoader,
+) => Promise<LoadedCollection>;
+
+export function loadEachCollectionOnce(): LoadCollection {
+  const parsed = new Map<CollectionLoader, Promise<LoadedCollection>>();
+  return (collection) =>
+    parsed.getOrInsertComputed(collection, () => collection.load());
+}
+
+// Each definition holds the collection's snapshot and its declared layout,
+// as Bazel and Nx key by declared inputs: the key parses no file of the
+// collection, so declaring the stages parses none. concurrency changes no
+// output, so no definition holds it.
+export async function stagesOf(
+  { root, outDir }: ResolvedConfig,
+  { evaluations, comparisons }: Declared,
+  {
+    concurrency,
+    loadCollection,
+  }: {
+    readonly concurrency: number;
+    readonly loadCollection: LoadCollection;
+  },
+): Promise<Stages> {
+  const under = (path: string) => relative(root, path).split(sep).join('/');
+  const url = (file: string) => pathToFileURL(file);
+  const keys = new Map<CollectionLoader, Promise<JsonValue>>();
+  const keyOf = (collection: CollectionLoader) =>
+    keys.getOrInsertComputed(collection, async () => ({
+      snapshot: await collection.snapshot(),
+      layout: collection.layout.toJSON(),
+    }));
+  // Two evaluations share a run only with the same collection, system and
+  // depth: both would write its one file, so any other pair is refused.
+  const runs = new Map<
+    string,
+    {
+      readonly made: readonly [CollectionLoader, System, number];
+      readonly evaluation: string;
+    }
+  >();
+  // What a past run's score stage shares with its evaluation's score stage.
+  const scorings = new Map<
+    string,
+    {
+      readonly judgments: Input;
+      readonly definition: { readonly [key: string]: JsonValue };
+    }
+  >();
+  const stages: Stage[] = [];
+  const collectionJudges = collectionJudgesOf(evaluations);
+  for (const loaded of evaluations) {
+    const { name, evaluation, collection } = loaded;
+    const paths = pathsOf(outDir, loaded);
+    const collectionKey = await keyOf(evaluation.collection);
+    const systems = Object.keys(evaluation.systems);
+    const runFiles = systems.map((system) => under(paths.run(system)));
+    const judgments = under(paths.judgments);
+
+    for (const [system, build] of Object.entries(evaluation.systems)) {
+      const made = [evaluation.collection, build, evaluation.depth] as const;
+      const stage = stageNames.run(collection.name, system);
+      const shared = runs.get(stage);
+      if (shared !== undefined) {
+        if (shared.made.every((part, at) => part === made[at])) continue;
+        const [, , sharedDepth] = shared.made;
+        const differs =
+          sharedDepth === evaluation.depth
+            ? 'another system'
+            : `depth ${sharedDepth} and ${evaluation.depth}`;
+        throw new DeclarationError(loaded.file, [
+          `evaluations ${shared.evaluation} and ${name} declare system "${system}" of collection ${collection.name} with ${differs}, and both would write ${paths.run(system)}: give one of them another system key`,
+        ]);
+      }
+      runs.set(stage, { made, evaluation: name });
+      stages.push({
+        name: stage,
+        trigger: 'automatic',
+        inputs: [],
+        outputs: [under(paths.run(system))],
+        definition: { depth: evaluation.depth, collection: collectionKey },
+        code: [
+          stagesModule,
+          url(loaded.systemFiles[system] ?? loaded.file),
+          url(collection.file),
+        ],
+        run: ({ signal }) =>
+          runSystem(loaded, paths, [system, build], {
+            concurrency,
+            loadCollection,
+            signal,
+          }),
+      });
+    }
+
+    // The judge stages of a collection and a judge follow the runs of their
+    // first evaluation.
+    const [collectionJudge] = collectionJudges.filter(
+      ({ evaluations: [first] }) => first === loaded,
+    );
+    if (collectionJudge !== undefined)
+      stages.push(
+        ...judgeStagesOf(collectionJudge, {
+          paths: collectionJudgePathsOf(outDir, collectionJudge),
+          collectionKey,
+          under,
+          loadCollection,
+        }),
+      );
+
+    const scoring = {
+      judgments: {
+        glob: `${judgments}/*.json`,
+        exclude: [`${judgments}/*.batch.json`],
+      },
+      definition: {
+        measures: Object.keys(evaluation.measures),
+        // The depth of each run's coverage, unjudged@<pool depth>.
+        pool: evaluation.pool.depth,
+        scale: evaluation.collection.scale,
+        ignoreIdenticalIds: evaluation.collection.ignoreIdenticalIds,
+        collection: collectionKey,
+      },
+    };
+    scorings.set(name, scoring);
+    stages.push({
+      name: stageNames.score(name),
+      trigger: 'automatic',
+      inputs: [...runFiles, scoring.judgments],
+      outputs: systems.flatMap((system) => [
+        under(paths.scores(system)),
+        under(paths.coverage(system)),
+      ]),
+      definition: scoring.definition,
+      // The evaluation's file declares the measures, and imports the rest.
+      code: [stagesModule, url(loaded.file)],
+      run: () => score(loaded, paths, loadCollection),
+    });
+  }
+
+  const pastScores = new Set<string>();
+  const blocked = new Map<string, UnresolvedOperandError>();
+  for (const loaded of comparisons) {
+    const { name, comparison, evaluation } = loaded;
+    const paths = comparisonPathsOf(outDir, loaded);
+    const scoring = scorings.get(evaluation.name);
+    if (scoring === undefined)
+      throw new TypeError(
+        `The comparison ${name} is declared without its evaluation ${evaluation.name}`,
+      );
+    const resolution = await operandsOf(root, loaded, (system) =>
+      under(paths.run(system)),
+    );
+    const { operands } = resolution;
+    // Two comparisons that name one past run share its stage, as two
+    // evaluations share a run.
+    for (const operand of operands) {
+      if (operand.kind === 'now') continue;
+      const stage = `${stageNames.score(evaluation.name)}:${operand.system}@${operand.blob.slice(0, 12)}`;
+      if (pastScores.has(stage)) continue;
+      pastScores.add(stage);
+      stages.push({
+        name: stage,
+        trigger: 'automatic',
+        inputs: [scoring.judgments],
+        outputs: [
+          under(paths.pastScores(operand.system, operand.blob)),
+          under(paths.pastCoverage(operand.system, operand.blob)),
+        ],
+        definition: { blob: operand.blob, ...scoring.definition },
+        code: [stagesModule, url(evaluation.file)],
+        run: () => scorePast(root, evaluation, paths, operand, loadCollection),
+      });
+    }
+    const scoresFiles = operands.map((operand) =>
+      under(scoresPathOf(paths, operand)),
+    );
+    const coverageFiles = operands.map((operand) =>
+      under(coveragePathOf(paths, operand)),
+    );
+    // The label of each past operand with its blob, or with the revision and
+    // the path that did not resolve: a revision that moves with no change of
+    // the run file changes nothing, and one that gains the file makes the
+    // stages stale.
+    const past: { readonly [label: string]: JsonValue } = Object.fromEntries([
+      ...operands.flatMap((operand) =>
+        operand.kind === 'past' ? [[operand.label, operand.blob] as const] : [],
+      ),
+      ...(resolution.kind === 'unresolved'
+        ? resolution.error.operands.map(
+            ({ label, at, path }) =>
+              [label, { unresolved: `${at}:${path}` }] as const,
+          )
+        : []),
+    ]);
+    // A stage of an unresolved comparison fails with its error when it runs.
+    if (resolution.kind === 'unresolved')
+      for (const stage of [stageNames.compare(name), stageNames.report(name)])
+        blocked.set(stage, resolution.error);
+    const failsIfUnresolved =
+      (work: (operands: readonly Operand[]) => Promise<void>) => async () => {
+        if (resolution.kind === 'unresolved') throw resolution.error;
+        await work(operands);
+      };
+    const verdicts = under(paths.verdicts);
+    // Both stages compare each measure in its Scorer's direction, which the
+    // evaluation's file declares and neither stage's code holds.
+    const higherIsBetter = Object.fromEntries(
+      Object.entries(evaluation.evaluation.measures).map(
+        ([measure, scorer]) => [measure, scorer.higherIsBetter],
+      ),
+    );
+    // The comparison's file is data, all of it in the definition: its code
+    // would make the verdicts stale with each edit of a system.
+    stages.push(
+      {
+        name: stageNames.compare(name),
+        trigger: 'automatic',
+        inputs: [...scoresFiles, ...coverageFiles],
+        outputs: [verdicts],
+        definition: {
+          design: comparison.design,
+          test: comparison.test,
+          past,
+          higherIsBetter,
+          pool: evaluation.evaluation.pool.depth,
+        },
+        code: [stagesModule],
+        run: failsIfUnresolved((each) => compare(loaded, paths, each)),
+      },
+      {
+        name: stageNames.report(name),
+        trigger: 'automatic',
+        inputs: [
+          ...scoresFiles,
+          ...operands.flatMap((operand) =>
+            operand.kind === 'now' ? [under(paths.run(operand.system))] : [],
+          ),
+          verdicts,
+        ],
+        outputs: [under(paths.report)],
+        // The verdicts file holds the design and the coverage that the page
+        // renders; a past run is read from its blob.
+        definition: { past, higherIsBetter },
+        code: [stagesModule],
+        run: failsIfUnresolved((each) => report(root, loaded, paths, each)),
+      },
+    );
+  }
+  return { stages, blocked };
+}
+
+// One judge stage and one judge-check stage of a collection and a judge:
+// each pools the runs of every evaluation that declares both.
+function judgeStagesOf(
+  collectionJudge: CollectionJudge,
+  {
+    paths,
+    collectionKey,
+    under,
+    loadCollection,
+  }: {
+    readonly paths: CollectionJudgePaths;
+    readonly collectionKey: JsonValue;
+    readonly under: (path: string) => string;
+    readonly loadCollection: LoadCollection;
+  },
+): Stage[] {
+  const { collection, judge: judgeFile } = collectionJudge;
+  const declared = declaredOf(collectionJudge).judge;
+  const runFiles = pooledSystems(collectionJudge).map((system) =>
+    under(paths.run(system)),
+  );
+  // No scale: a hole is a pair with no grade, whatever a grade's value, so a
+  // change of scale stales score, not the paid judge. No budget: it changes
+  // no grade.
+  const definition = {
+    pool: poolDepth(collectionJudge),
+    model: declared.model,
+    // JSON already (the loader checks it); the parse gives it JSON's type.
+    providerOptions: z.json().parse(declared.providerOptions ?? null),
+    maxOutputTokens: declared.maxOutputTokens ?? null,
+    prompt: declared.prompt.prompt,
+    collection: collectionKey,
+  };
+  const code = [
+    stagesModule,
+    pathToFileURL(judgeFile.file),
+    pathToFileURL(collection.file),
+  ] as const;
+  return [
+    {
+      name: stageNames.judge(collection.name, judgeFile.name),
+      trigger: 'manual',
+      // Its earlier judgments are its output, not an input: an edit of one
+      // makes it stale through its output fingerprints.
+      inputs: runFiles,
+      outputs: [under(paths.judgments)],
+      definition,
+      code,
+      run: ({ signal }) =>
+        judge(collectionJudge, paths, 'judge', { loadCollection, signal }),
+    },
+    {
+      name: stageNames['judge-check'](collection.name, judgeFile.name),
+      trigger: 'manual',
+      inputs: runFiles,
+      outputs: [under(paths.judgeChecks)],
+      definition,
+      code,
+      run: ({ signal }) =>
+        judge(collectionJudge, paths, 'judge-check', {
+          loadCollection,
+          signal,
+        }),
+    },
+  ];
+}
+
+// Each past operand resolves to the blob of its run file at its revision,
+// so a stage reads what its definition holds. A revision without the file
+// leaves the comparison unresolved, not the root: only its own stages fail.
+async function operandsOf(
+  root: string,
+  { file, comparison }: LoadedComparison,
+  runFile: (system: string) => string,
+): Promise<Operands> {
+  const unresolved: UnresolvedOperand[] = [];
+  const operands: Operand[] = [];
+  for (const ref of systemsOf(comparison)) {
+    if (typeof ref === 'string') {
+      operands.push({ kind: 'now', label: ref, system: ref });
+      continue;
+    }
+    const path = runFile(ref.system);
+    const resolved = await git(root, [
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      '--end-of-options',
+      `${ref.at}:./${path}`,
+    ]);
+    if (resolved.exitCode === 1) {
+      unresolved.push({ label: labelOf(ref), at: ref.at, path });
+      continue;
+    }
+    if (resolved.exitCode !== 0) throw new ExitError('git rev-parse', resolved);
+    operands.push({
+      kind: 'past',
+      label: labelOf(ref),
+      system: ref.system,
+      at: ref.at,
+      path,
+      blob: resolved.stdout.trim(),
+    });
+  }
+  const [first, ...more] = unresolved;
+  return first === undefined
+    ? { kind: 'resolved', operands }
+    : {
+        kind: 'unresolved',
+        operands,
+        error: new UnresolvedOperandError(file, [first, ...more]),
+      };
+}
+
+function git(root: string, args: readonly string[]): Promise<Completed> {
+  return new Command('git', args, {
+    env: process.env,
+    clock: globalThis,
+    cwd: root,
+  }).run();
+}
+
+async function pastRun(
+  root: string,
+  { at, path, blob }: Extract<Operand, { readonly kind: 'past' }>,
+): Promise<Run> {
+  const read = await git(root, ['cat-file', 'blob', blob]);
+  if (read.exitCode !== 0) throw new ExitError('git cat-file', read);
+  return runOf(`${at}:${path}`, read.stdout);
+}
+
+function scoresPathOf(paths: Paths, operand: Operand): string {
+  return operand.kind === 'now'
+    ? paths.scores(operand.system)
+    : paths.pastScores(operand.system, operand.blob);
+}
+
+function coveragePathOf(paths: Paths, operand: Operand): string {
+  return operand.kind === 'now'
+    ? paths.coverage(operand.system)
+    : paths.pastCoverage(operand.system, operand.blob);
+}
+
+// The runner's own coverage of a run, unjudged@<pool depth> (trec_eval's
+// unj): the share of its top that no one graded. No evaluation declares it,
+// and it is written to no scores file: the declared measures are the user's.
+function coverageOf(depth: number): {
+  readonly measure: string;
+  readonly measures: Readonly<Record<string, Scorer<Ranking>>>;
+} {
+  const measure = `unjudged@${depth}`;
+  return { measure, measures: { [measure]: new Unjudged({ k: depth }) } };
+}
+
+const stagesModule = new URL(import.meta.url);
+
+export async function runSystem(
+  { evaluation }: LoadedEvaluation,
+  paths: Paths,
+  [name, system]: readonly [string, System],
+  {
+    concurrency,
+    loadCollection,
+    signal,
+  }: {
+    readonly concurrency: number;
+    readonly loadCollection: LoadCollection;
+    readonly signal: AbortSignal;
+  },
+): Promise<void> {
+  const { collection, snapshot } = await loadCollection(evaluation.collection);
+  await using scope = new AsyncDisposableStack();
+  // The factory is a system's index time (MTEB's index(corpus)), and the
+  // retriever's retrieve is its query time (search(queries)), so timing the
+  // factory times the indexing (#7989).
+  const started = performance.now();
+  const retriever = await system(collection, scope, snapshot);
+  console.log(
+    `${name}: indexed in ${Math.round(performance.now() - started)} ms`,
+  );
+  // An abort rejects before any run file is written.
+  const runs = await new Runner({
+    depth: evaluation.depth,
+    concurrency,
+  }).run(collection, new Map([[name, retriever]]), { signal });
+  for (const run of runs) {
+    const path = paths.run(name);
+    await mkdir(dirname(path), { recursive: true });
+    // A second Ctrl-C takes Node's default exit during this write, so one
+    // rename puts the whole run file at the path, or nothing.
+    await atomicWrite(path, new TrecRun().stringify(run), {
+      clock: globalThis,
+    });
+    console.log(`${shown(path)}: ${run.queries.size} queries`);
+  }
+}
+
+export type JudgeStage = 'judge' | 'judge-check';
+
+// What a judge stage sends: the pairs of its pool, the collection that holds
+// their texts and whose snapshot its judgments are made from, the folder of
+// its judgments files and the file of its running batch.
+type Sending = {
+  readonly loaded: LoadedCollection;
+  readonly pool: Pool;
+  readonly pairs: readonly Pair[];
+  readonly folder: string;
+  readonly pendingBatch: string;
+};
+
+async function readSending(
+  collectionJudge: CollectionJudge,
+  paths: CollectionJudgePaths,
+  stage: JudgeStage,
+  loadCollection: LoadCollection,
+): Promise<Sending> {
+  if (stage === 'judge') {
+    // The filled qrels, so a pair a judge already graded is no hole again.
+    // Any of its evaluations names the judge command in an error.
+    const loaded = await filledCollection(
+      collectionJudge.evaluations[0],
+      paths,
+      loadCollection,
+    );
+    const pool = await poolRuns(collectionJudge, paths, loaded.collection);
+    return {
+      loaded,
+      pool,
+      pairs: pool.select('to-grade'),
+      folder: paths.judgments,
+      pendingBatch: paths.pendingBatch,
+    };
+  }
+  const loaded = await loadCollection(declaredOf(collectionJudge).collection);
+  const pool = await poolRuns(collectionJudge, paths, loaded.collection);
+  return {
+    loaded,
+    pool,
+    pairs: pool.select('graded'),
+    folder: paths.judgeChecks,
+    pendingBatch: paths.pendingCheckBatch,
+  };
+}
+
+async function poolRuns(
+  collectionJudge: CollectionJudge,
+  paths: CollectionJudgePaths,
+  collection: TestCollection,
+): Promise<Pool> {
+  const runs = await readRuns(pooledSystems(collectionJudge), paths);
+  return new DepthPool({ depth: poolDepth(collectionJudge) }).pool(
+    collection,
+    runs,
+  );
+}
+
+export async function judge(
+  collectionJudge: CollectionJudge,
+  paths: CollectionJudgePaths,
+  stage: JudgeStage,
+  {
+    loadCollection,
+    signal,
+  }: {
+    readonly loadCollection: LoadCollection;
+    readonly signal: AbortSignal;
+  },
+): Promise<void> {
+  const sending = await readSending(
+    collectionJudge,
+    paths,
+    stage,
+    loadCollection,
+  );
+  const { pool } = sending;
+  await mkdir(sending.folder, { recursive: true });
+  console.log(
+    `${pool.pairs} pairs: ${pool.judged} judged, ${pool.toGrade} to grade`,
+  );
+  await grade(collectionJudge, sending, signal);
+}
+
+// A rerun after a crash or an abort attaches to the batch at reference and
+// pays nothing twice. The batch refuses a model it has no price for before
+// it starts, so the refusal costs nothing.
+function newBatch(judge: Judge, pendingBatch: string): ProviderBatch {
+  return new ProviderBatch({
+    provider: judge.provider,
+    counter: judge.counter,
+    model: judge.model,
+    providerOptions: judge.providerOptions,
+    reference: pendingBatch,
+    interval: 30_000,
+    clock: globalThis,
+  });
+}
+
+function batchOptions(
+  judge: Judge,
+  { loaded, pairs }: Sending,
+  signal: AbortSignal | undefined,
+): BatchOptions {
+  return {
+    requests: judge.prompt
+      .prompts(loaded.collection, pairs)
+      .map(({ id, prompt }) => ({
+        id,
+        type: 'text',
+        prompt,
+        maxOutputTokens: judge.maxOutputTokens,
+      })),
+    output: judge.prompt.output,
+    signal,
+  };
+}
+
+async function grade(
+  collectionJudge: CollectionJudge,
+  sending: Sending,
+  signal: AbortSignal,
+): Promise<void> {
+  const { loaded, pairs, folder, pendingBatch } = sending;
+  if (pairs.length === 0) {
+    console.log('0 pairs to grade');
+    return;
+  }
+
+  const declared = declaredOf(collectionJudge).judge;
+  const batch = newBatch(declared, pendingBatch);
+  const options = batchOptions(declared, sending, signal);
+  // The count is free and the batch is not: a budget is kept before the send.
+  // A resumed batch is paid already.
+  const budget = budgetOf(collectionJudge);
+  if (budget !== undefined) {
+    const estimate = await batch.estimate(options);
+    if (
+      estimate.status === 'counted' &&
+      estimate.cost.high.total_price > budget.usd
+    )
+      throw new OverBudgetError(shown(budget.file), budget.usd, {
+        pairs: estimate.requests,
+        inputTokens: estimate.inputTokens,
+        maxOutputTokens: estimate.maxOutputTokens,
+        low: estimate.cost.low.total_price,
+        high: estimate.cost.high.total_price,
+      });
+    console.log(estimateLine(estimated(estimate, budget.usd)));
+  }
+  const results = batch.send(options);
+  const graded = await declared.prompt.grades(pairs, results);
+
+  // The batch's reference is gone once its results are read: nothing that
+  // can fail comes between the grades and their file.
+  const judgments = {
+    id: randomUUID(),
+    snapshot: loaded.snapshot,
+    judge: {
+      model: declared.model,
+      settings: {
+        providerOptions: declared.providerOptions,
+        maxOutputTokens: declared.maxOutputTokens,
+      },
+      prompt: declared.prompt.prompt,
+    },
+    qrels: graded.qrels,
+    failed: graded.failed,
+    usage: graded.usage,
+  };
+  const path = join(folder, `${judgments.id}.json`);
+  await new JudgmentsFile(path).write(judgments);
+
+  const givenGrades = [...judgments.qrels.values()].flatMap((documents) => [
+    ...documents.values(),
+  ]);
+  const countPerGrade = [0, 1, 2, 3].map(
+    (grade) => givenGrades.filter((given) => given === grade).length,
+  );
+  const total =
+    countPerGrade.reduce((sum, count) => sum + count, 0) +
+    judgments.failed.length;
+  const shareFrom = (grade: number) =>
+    `${countPerGrade.slice(grade).reduce((sum, count) => sum + count, 0)}/${total}`;
+  console.log(shown(path));
+  console.log(`judging: ${judgments.id}`);
+  console.log(
+    `grades: 0 ${countPerGrade[0]}, 1 ${countPerGrade[1]}, 2 ${countPerGrade[2]}, 3 ${countPerGrade[3]}, failed ${judgments.failed.length}`,
+  );
+  console.log(
+    `graded 1 or more: ${shareFrom(1)}; graded 2 or more: ${shareFrom(2)}`,
+  );
+  console.log(
+    `${judgments.usage.calls} calls: ${judgments.usage.inputTokens} input tokens, ${judgments.usage.outputTokens} output tokens, $${judgments.usage.cost}`,
+  );
+}
+
+// What a held judge stage would send and pay, for plan: its runs must be up
+// to date to pool them. Each count is a free call of the provider's count
+// endpoint; nothing is sent.
+export type JudgeEstimate =
+  | { readonly status: 'runs-stale' }
+  | {
+      readonly status: 'counted';
+      readonly pairs: number;
+      readonly inputTokens: number;
+      readonly maxOutputTokens: number;
+      readonly cost: { readonly low: number; readonly high: number };
+      readonly budget?: number;
+    }
+  | { readonly status: 'resumed'; readonly pairs: number }
+  | { readonly status: 'uncounted'; readonly pairs: number }
+  | {
+      readonly status: 'not-counted';
+      readonly pairs: number;
+      readonly reason: string;
+    };
+
+export async function estimateJudging(
+  collectionJudge: CollectionJudge,
+  paths: CollectionJudgePaths,
+  stage: JudgeStage,
+  loadCollection: LoadCollection,
+): Promise<JudgeEstimate> {
+  const sending = await readSending(
+    collectionJudge,
+    paths,
+    stage,
+    loadCollection,
+  );
+  const declared = declaredOf(collectionJudge).judge;
+  try {
+    const estimate = await newBatch(declared, sending.pendingBatch).estimate(
+      batchOptions(declared, sending, undefined),
+    );
+    return estimated(estimate, budgetOf(collectionJudge)?.usd);
+  } catch (error) {
+    // What judge would refuse with, a count the provider refused, or no key
+    // to count with (the counter reads ANTHROPIC_API_KEY itself and fails with
+    // the AI SDK's LoadAPIKeyError): the plan names it and goes on.
+    if (
+      error instanceof UnknownPriceError ||
+      error instanceof BatchMismatchError ||
+      APICallError.isInstance(error) ||
+      LoadAPIKeyError.isInstance(error)
+    )
+      return {
+        status: 'not-counted',
+        pairs: sending.pairs.length,
+        reason: error.message,
+      };
+    throw error;
+  }
+}
+
+function estimated(
+  estimate: BatchEstimate,
+  budget: number | undefined,
+): Exclude<JudgeEstimate, { readonly status: 'runs-stale' }> {
+  switch (estimate.status) {
+    case 'counted':
+      return {
+        status: 'counted',
+        pairs: estimate.requests,
+        inputTokens: estimate.inputTokens,
+        maxOutputTokens: estimate.maxOutputTokens,
+        cost: {
+          low: estimate.cost.low.total_price,
+          high: estimate.cost.high.total_price,
+        },
+        ...(budget === undefined ? {} : { budget }),
+      };
+    case 'resumed':
+    case 'uncounted':
+      return { status: estimate.status, pairs: estimate.requests };
+  }
+}
+
+export function estimateLine(estimate: JudgeEstimate): string {
+  switch (estimate.status) {
+    case 'runs-stale':
+      return 'pairs unknown until the runs run';
+    case 'counted': {
+      const { pairs, inputTokens, cost, budget } = estimate;
+      const line = `${pairs} pairs, ${inputTokens} input tokens, ${usd(cost.low)} to ${usd(cost.high)}`;
+      if (budget === undefined) return line;
+      return cost.high > budget
+        ? `${line}, above the budget of ${usd(budget)}`
+        : `${line}, budget ${usd(budget)}`;
+    }
+    case 'resumed':
+      return `${estimate.pairs} pairs in a batch that runs already, nothing new to pay`;
+    case 'uncounted':
+      return `${estimate.pairs} pairs, cost unknown: the judge has no counter`;
+    case 'not-counted':
+      return `${estimate.pairs} pairs, not counted: ${estimate.reason}`;
+  }
+}
+
+export async function score(
+  loaded: LoadedEvaluation,
+  paths: Paths,
+  loadCollection: LoadCollection,
+): Promise<void> {
+  const { name, evaluation } = loaded;
+  const { collection } = await filledCollection(loaded, paths, loadCollection);
+  const runs = await readRuns(Object.keys(evaluation.systems), paths);
+  const names = runs.map((run) => run.name);
+  const repeated = names.filter((run, index) => names.indexOf(run) !== index);
+  if (repeated.length > 0)
+    throw new TypeError(
+      `Each run of a scoring has its own name, which names its scores file; repeated: ${[...new Set(repeated)].join(', ')}`,
+    );
+  const evaluator = new RelevanceEvaluator(collection, evaluation.measures);
+  const evaluated = runs.map((run) => evaluator.evaluate(run));
+  console.table(
+    Object.fromEntries(
+      evaluated.map(({ run, meanScores }) => [
+        run,
+        Object.fromEntries(
+          [...meanScores].map(([measure, mean]) => [
+            measure,
+            Number(mean.toFixed(4)),
+          ]),
+        ),
+      ]),
+    ),
+  );
+  for (const scores of evaluated) {
+    const path = paths.scores(scores.run);
+    await writeScores(path, scores);
+    console.log(`${shown(path)}: ${scores.scores.size} measures`);
+  }
+
+  // Each run's coverage over the pooled depth, in its own file, which compare
+  // puts beside the verdicts. A warning, not a refusal: the judge can fail a
+  // pair for good.
+  const coverage = coverageOf(evaluation.pool.depth);
+  const coverageEvaluator = new RelevanceEvaluator(
+    collection,
+    coverage.measures,
+  );
+  const unjudged = runs.map((run) => coverageEvaluator.evaluate(run));
+  for (const scores of unjudged) {
+    const path = paths.coverage(scores.run);
+    await writeScores(path, scores);
+    console.log(`${shown(path)}: ${coverage.measure}`);
+  }
+  for (const { run, meanScores } of unjudged)
+    for (const [measure, mean] of meanScores)
+      if (mean > 0)
+        console.warn(
+          `${run}: ${measure} ${Number(mean.toFixed(4))} > 0: the top holds pairs no one graded; run capricious judge ${name}`,
+        );
+}
+
+// A past run file scored with today's judgments and measures, as score
+// scores the runs of now.
+export async function scorePast(
+  root: string,
+  loaded: LoadedEvaluation,
+  paths: Paths,
+  operand: Extract<Operand, { readonly kind: 'past' }>,
+  loadCollection: LoadCollection,
+): Promise<void> {
+  const { collection } = await filledCollection(loaded, paths, loadCollection);
+  const run = await pastRun(root, operand);
+  const scores = new RelevanceEvaluator(
+    collection,
+    loaded.evaluation.measures,
+  ).evaluate(run);
+  const path = paths.pastScores(operand.system, operand.blob);
+  await writeScores(path, scores);
+  console.log(`${shown(path)}: ${scores.scores.size} measures`);
+  const coverage = coverageOf(loaded.evaluation.pool.depth);
+  const unjudged = new RelevanceEvaluator(
+    collection,
+    coverage.measures,
+  ).evaluate(run);
+  const coveragePath = paths.pastCoverage(operand.system, operand.blob);
+  await writeScores(coveragePath, unjudged);
+  console.log(`${shown(coveragePath)}: ${coverage.measure}`);
+}
+
+// The verdicts file holds no time and no hash: the same scores give the same
+// bytes. Each operand's scores and coverage go by its label, so a system and
+// its past version are two runs.
+export async function compare(
+  { name, comparison, evaluation }: LoadedComparison,
+  paths: ComparisonPaths,
+  operands: readonly Operand[],
+): Promise<void> {
+  const scores = await Promise.all(
+    operands.map(async (operand) => ({
+      ...(await readScores(scoresPathOf(paths, operand))),
+      run: operand.label,
+    })),
+  );
+  const k = evaluation.evaluation.pool.depth;
+  const { measure } = coverageOf(k);
+  const coverage = {
+    k,
+    unjudged: Object.fromEntries(
+      await Promise.all(
+        operands.map(async (operand) => {
+          const path = coveragePathOf(paths, operand);
+          const queries = (await readScores(path)).scores.get(measure);
+          if (queries === undefined)
+            throw new TypeError(`${shown(path)} holds no ${measure}`);
+          // The mean over the queries, as the score stage's table gives it.
+          const sum = queries
+            .values()
+            .reduce((total, value) => total + value, 0);
+          return [operand.label, sum / queries.size] as const;
+        }),
+      ),
+    ),
+  };
+  const generator = defaultRng(comparison.test.seed);
+  const result = new RunComparison({
+    resamples: comparison.test.resamples,
+    randomIndex: (n) => {
+      const [index] = generator.integers(0, n, 1);
+      if (index === undefined)
+        throw new RangeError(`The generator gave no integer below ${n}`);
+      return index;
+    },
+  }).compare(
+    {
+      comparison: name,
+      evaluation: evaluation.name,
+      design: labelled(comparison.design),
+      test: comparison.test,
+    },
+    scores,
+    evaluation.evaluation.measures,
+    coverage,
+  );
+  await mkdir(dirname(paths.verdicts), { recursive: true });
+  await writeFile(paths.verdicts, new JsonVerdicts().stringify(result));
+  printVerdicts(result);
+  console.log(shown(paths.verdicts));
+}
+
+// The page holds no date: only Trend renders createdAt, and the page has no
+// Trend.
+export async function report(
+  root: string,
+  { evaluation }: LoadedComparison,
+  paths: ComparisonPaths,
+  operands: readonly Operand[],
+): Promise<void> {
+  const result = await readVerdicts(paths.verdicts);
+  const logs = await Promise.all(
+    operands.map(async (operand) => {
+      const scores = scoresPathOf(paths, operand);
+      return new RunLog(
+        {
+          id: operand.label,
+          label: operand.label,
+          createdAt: (await stat(scores)).mtime,
+        },
+        new RunScorecards({
+          ...(await readScores(scores)),
+          run: operand.label,
+        }).samples(
+          operand.kind === 'now'
+            ? await readRun(paths.run(operand.system))
+            : renamed(await pastRun(root, operand), operand.label),
+        ),
+      );
+    }),
+  );
+  const html = new HtmlRenderer().render(
+    new ReportPage().page(logs, result, evaluation.evaluation.measures),
+  );
+  await mkdir(dirname(paths.report), { recursive: true });
+  await writeFile(paths.report, html);
+  console.log(shown(paths.report));
+}
+
+// The baseline first.
+export function systemsOf({ design }: Comparison): SystemRef[] {
+  return design.kind === 'many-to-one'
+    ? [design.baseline, ...design.changes]
+    : [...design.systems];
+}
+
+// compare names each operand by its label.
+function labelled(
+  design: Comparison['design'],
+): ManyToOneDesign | AllPairsDesign {
+  if (design.kind === 'many-to-one') {
+    const [change, ...changes] = design.changes;
+    return {
+      ...design,
+      baseline: labelOf(design.baseline),
+      changes: [labelOf(change), ...changes.map(labelOf)],
+    };
+  }
+  const [one, two, ...more] = design.systems;
+  return {
+    ...design,
+    systems: [labelOf(one), labelOf(two), ...more.map(labelOf)],
+  };
+}
+
+// RunScorecards gives the samples of the run that its scores are of, by name.
+function renamed(run: Run, name: string): Run {
+  return new Run(
+    new Map([...run.queries].map((query) => [query, run.ranked(query)])),
+    { name },
+  );
+}
+
+function printVerdicts(result: ComparisonResult): void {
+  const tested = (
+    verdict: TestedVerdict,
+    outcome: string,
+    adjusted: number,
+  ) => {
+    const { observed, low, high } = verdict.difference;
+    console.log(
+      `  ${verdict.name}: ${outcome}, difference ${observed.toFixed(4)} in [${low.toFixed(4)}, ${high.toFixed(4)}], p ${verdict.p.toFixed(4)}, adjusted p ${adjusted.toFixed(4)}`,
+    );
+    console.log(
+      `    ${verdict.improvements} improved, ${verdict.regressions} regressed, ${verdict.ties} tied of ${verdict.tests} queries`,
+    );
+  };
+  // Each run's coverage, in the order given, named apart from a measure of
+  // the design: coverage unjudged@10: porter 0.0090, …
+  const { k, unjudged } = result.coverage;
+  const coverage = (runs: readonly string[]) =>
+    `coverage unjudged@${k}: ${runs.map((run) => `${run} ${(unjudged[run] ?? Number.NaN).toFixed(4)}`).join(', ')}`;
+  if ('verdicts' in result)
+    for (const change of result.verdicts) {
+      // A deterministic system against its own past version: every query
+      // tied on every measure is no change at all.
+      const { tests } = change.primary.verdict;
+      if (
+        [change.primary, ...change.secondaries].every(
+          ({ verdict }) => verdict.ties === verdict.tests,
+        )
+      ) {
+        console.log(
+          `${change.change} against ${change.baseline}: unchanged (${tests} of ${tests} queries tied on every measure)`,
+        );
+        console.log(`  ${coverage([change.change, change.baseline])}`);
+        continue;
+      }
+      console.log(
+        `${change.change} against ${change.baseline}: gate ${change.gate}, family of ${change.family}`,
+      );
+      for (const [at, each] of [
+        change.primary,
+        ...change.secondaries,
+      ].entries()) {
+        const outcome = at === 0 ? `${each.result} (primary)` : each.result;
+        if ('adjusted' in each) tested(each.verdict, outcome, each.adjusted);
+        else console.log(`  ${each.verdict.name}: ${outcome}`);
+      }
+      console.log(`  ${coverage([change.change, change.baseline])}`);
+    }
+  else {
+    console.log(coverage(result.design.systems));
+    for (const { measure, pairs } of result.families) {
+      console.log(`${measure}: ${pairs.length} pairs`);
+      for (const pair of pairs) {
+        const outcome = `${pair.second} against ${pair.first}: ${pair.result}`;
+        if ('adjusted' in pair) tested(pair.verdict, outcome, pair.adjusted);
+        else console.log(`  ${pair.verdict.name}: ${outcome}`);
+      }
+    }
+  }
+}
+
+export async function filledCollection(
+  { name, evaluation }: LoadedEvaluation,
+  paths: { readonly judgments: string },
+  loadCollection: LoadCollection,
+): Promise<LoadedCollection> {
+  const sources = (
+    await Array.fromAsync(
+      glob(join(paths.judgments, '*.json'), {
+        exclude: [join(paths.judgments, '*.batch.json')],
+      }),
+    )
+  ).toSorted();
+  const judgments = await Promise.all(
+    sources.map((source) => new JudgmentsFile(source).read()),
+  );
+
+  const loaded = await loadCollection(evaluation.collection);
+  let filled: Filled;
+  try {
+    filled = new HoleFilling().fill(loaded, judgments);
+  } catch (error) {
+    if (!(error instanceof StaleJudgmentsError)) throw error;
+    const at = judgments.findIndex(
+      ({ id, snapshot }) =>
+        id === error.judgments && snapshot === error.snapshot,
+    );
+    throw new StaleJudgmentsFileError(
+      shown(sources[at]!),
+      shown(paths.judgments),
+      name,
+      { cause: error },
+    );
+  }
+  const { qrels, outside } = filled;
+  // A warning, not a refusal: the other grades of the file are still the
+  // collection's, and they were paid for.
+  for (const [at, { id }] of judgments.entries()) {
+    const pairs = outside.filter((pair) => pair.judgments === id);
+    const [first] = pairs;
+    if (first !== undefined)
+      console.warn(
+        `${shown(sources[at]!)}: ${pairs.length} judged pairs are not in the collection and are not scored, the first query ${first.query} and document ${first.document}`,
+      );
+  }
+  const { collection } = loaded;
+  return {
+    ...loaded,
+    collection: new TestCollection({
+      corpus: collection.corpus,
+      queries: collection.queries,
+      qrels,
+      ignoreIdenticalIds: collection.ignoreIdenticalIds,
+    }),
+  };
+}
+
+// The runs of the systems named, not every file of runs/<collection>/: the
+// evaluations of a collection share that folder.
+async function readRuns(
+  systems: readonly string[],
+  paths: { run(system: string): string },
+): Promise<Run[]> {
+  return Promise.all(systems.map((system) => readRun(paths.run(system))));
+}
+
+async function readRun(path: string): Promise<Run> {
+  return runOf(shown(path), await readFile(path, 'utf8'));
+}
+
+// TrecRun refuses a line with a RangeError or a SyntaxError that names the
+// line; the error names the file too.
+function runOf(file: string, trec: string): Run {
+  try {
+    return new TrecRun().parse(trec);
+  } catch (error) {
+    if (error instanceof RangeError || error instanceof SyntaxError)
+      throw new RunFileError(file, { cause: error });
+    throw error;
+  }
+}
+
+// A scores file holds trec_eval -q text, each value a full double.
+async function writeScores(path: string, scores: RunScores): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, new TrecRes().stringify(scores));
+}
+
+// TrecRes refuses a line with a RangeError that names the line; the error
+// names the file too.
+async function readScores(path: string): Promise<RunScores> {
+  const text = await readFile(path, 'utf8');
+  try {
+    return new TrecRes().parse(text);
+  } catch (error) {
+    if (error instanceof RangeError)
+      throw new SyntaxError(`${path}: ${error.message}`, { cause: error });
+    throw error;
+  }
+}
+
+// JsonVerdicts refuses another shape with a SyntaxError that names the JSON
+// path; the error names the file too.
+async function readVerdicts(path: string): Promise<ComparisonResult> {
+  const text = await readFile(path, 'utf8');
+  try {
+    return new JsonVerdicts().parse(text);
+  } catch (error) {
+    if (error instanceof SyntaxError)
+      throw new SyntaxError(`${path}: ${error.message}`, { cause: error });
+    throw error;
+  }
+}
+
+function shown(path: string): string {
+  return relative(process.cwd(), path);
+}

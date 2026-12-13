@@ -1,0 +1,7 @@
+{
+  "name": "assessor",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/assessor/src",
+  "projectType": "library",
+  "tags": ["npm:public"]
+}

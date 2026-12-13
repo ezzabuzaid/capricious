@@ -1,0 +1,7 @@
+{
+  "name": "run",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/run/src",
+  "projectType": "library",
+  "tags": ["npm:public"]
+}

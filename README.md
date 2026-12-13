@@ -1,3 +1,16 @@
 # capricious
 
+capricious evaluates retrieval systems. A root declares its test collections, its systems, its judges, its evaluations and its comparisons in files, and the `capricious` bin runs the stages that they need: the runs, the paid judge that grades the holes of the pool, the scores, the comparisons and their report pages. Each stage writes files that the next stage reads.
+
+| Package                                       | What it holds                                                                                                                                              |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@capricious/cli`](./packages/cli)           | The `capricious` bin, the declarations, their loaders, the stages and the config; `CollectionLoader` under the subpath `@capricious/cli/collection`        |
+| [`@capricious/run`](./packages/run)           | `Runner`, which runs the systems on every query of a test collection, and `RunError`                                                                       |
+| [`@capricious/assessor`](./packages/assessor) | `UmbrelaJudge`, `JudgmentsFile` and `HoleFilling`: the judge's prompt, its grades as files, and the qrels filled with them on the collection's grade scale |
+| [`@capricious/report`](./packages/report)     | `ReportPage`, the report page of a comparison                                                                                                              |
+
+The words of these documents are in [GLOSSARY.md](./GLOSSARY.md). Start with the recipe [Declare an evaluation in folders](./docs/recipes/declare-an-evaluation-in-folders.md), then [Run a declared evaluation](./docs/recipes/run-a-declared-evaluation.md) and [Compare declared evaluations](./docs/recipes/compare-declared-evaluations.md). [Load declared evaluations](./docs/recipes/load-declared-evaluations.md) loads the declarations in a script, and [Export an evaluation's filled qrels](./docs/recipes/export-filled-qrels.md) prints the qrels that the scores use. The decisions are in [docs/adr](./docs/adr).
+
+The packages were built in the retrieval-eval repo, where SciFact (`apps/scifact`), the example of the docs, stays as a consumer of them.
+
 The commands are in [AGENTS.md](./AGENTS.md).

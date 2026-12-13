@@ -1,0 +1,36 @@
+{
+  "name": "@capricious/report",
+  "version": "0.1.0",
+  "description": "Renders the report page of a comparison from its systems' scores and run files and its verdicts file with @zukhruf/evals' report parts.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ezzabuzaid/capricious",
+    "directory": "packages/report"
+  },
+  "type": "module",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "@capricious/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/spec/**",
+    "!**/*.tsbuildinfo",
+    "!**/*.test.*"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@zukhruf/evals": "^0.8.493"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11"
+  }
+}

@@ -1,0 +1,292 @@
+import { basename, join } from 'node:path';
+
+import type { TokenCounter } from '@zukhruf/batch';
+import type { Scorer } from '@zukhruf/evals';
+import type { Ranking } from '@zukhruf/evals/ranking';
+import { z } from 'zod';
+
+import type { UmbrelaJudge } from '@capricious/assessor';
+
+import type { CollectionLoader } from './collection-loader.ts';
+import type { Evaluation, Judge, System } from './declarations.ts';
+import {
+  type DeclaredFile,
+  declaredFiles,
+  defaultExport,
+  isNotFound,
+  ownersOf,
+  problemsOf,
+} from './declared-files.ts';
+import { DeclarationError, UnknownEvaluationError } from './errors.ts';
+
+export type LoadedEvaluation = {
+  readonly name: string;
+  readonly file: string;
+  readonly evaluation: Evaluation;
+  readonly collection: DeclaredFile;
+  readonly judge: DeclaredFile;
+  // The file of systems/ that default-exports each, else this evaluation's
+  // own file.
+  readonly systemFiles: Readonly<Record<string, string>>;
+};
+
+export class EvaluationLoader {
+  readonly #srcDir: string;
+
+  constructor({ srcDir }: { readonly srcDir: string }) {
+    this.#srcDir = srcDir;
+  }
+
+  async list(): Promise<string[]> {
+    return (await declaredFiles(this.#srcDir, 'evaluations')).map(
+      ({ name }) => name,
+    );
+  }
+
+  async load(name: string): Promise<LoadedEvaluation> {
+    const folder = join(this.#srcDir, 'evaluations');
+    if (basename(name) !== name)
+      throw new UnknownEvaluationError(folder, name, await this.list());
+    const file = join(folder, `${name}.ts`);
+    let declared: unknown;
+    try {
+      declared = await defaultExport(file);
+    } catch (error) {
+      if (isNotFound(error, file))
+        throw new UnknownEvaluationError(folder, name, await this.list());
+      throw error;
+    }
+    const parsed = evaluation.safeParse(declared);
+    const problems = problemsOf(parsed.error?.issues ?? []);
+    const owners = {
+      collection: await ownerOf(this.#srcDir, declared, 'collection'),
+      judge: await ownerOf(this.#srcDir, declared, 'judge'),
+    };
+    for (const owner of Object.values(owners))
+      if (owner.kind === 'not-owned') problems.push(owner.problem);
+    if (
+      !parsed.success ||
+      problems.length > 0 ||
+      owners.collection.kind !== 'owned' ||
+      owners.judge.kind !== 'owned'
+    )
+      throw new DeclarationError(file, problems);
+    const systemFiles: Record<string, string> = {};
+    for (const [system, declared] of Object.entries(parsed.data.systems)) {
+      const [first] = await ownersOf(this.#srcDir, 'systems', declared);
+      systemFiles[system] = first?.file ?? file;
+    }
+    return {
+      name,
+      file,
+      evaluation: parsed.data,
+      collection: owners.collection.file,
+      judge: owners.judge.file,
+      systemFiles,
+    };
+  }
+}
+
+// A TREC run line holds the run name as one field, split on white space.
+const runName = /^(?!\.{1,2}$)[\w.-]+$/;
+
+// A scores file holds trec_eval -q lines, "measure query value" split on
+// white space, so a measure is one field; it names no file, so "@" is fine.
+const measureName = /^\S+$/;
+
+// Not by class: a declared file and this package can resolve two copies of a
+// package, whose classes differ.
+function members<T>(
+  piece: string,
+  wanted: Readonly<
+    Record<string, 'function' | 'string' | 'object' | 'boolean'>
+  >,
+) {
+  return z.custom<T>().superRefine((value, context) => {
+    const missing = Object.entries(wanted)
+      .filter(
+        ([member, type]) =>
+          typeof value !== 'object' ||
+          value === null ||
+          typeof Reflect.get(value, member) !== type,
+      )
+      .map(([member, type]) =>
+        type === 'function' ? `${member} method` : `${member} ${type}`,
+      );
+    if (missing.length > 0)
+      context.addIssue({
+        code: 'custom',
+        message: `is not ${piece}: it has no ${missing.join(' and no ')}`,
+      });
+  });
+}
+
+// One pass, so a wrong key and a wrong value are both problems of one load.
+// problemOf gives the problem of a key, or undefined for a good key.
+function record<T>(
+  problemOf: (key: string) => string | undefined,
+  value: z.ZodType<T>,
+) {
+  return z.record(z.string(), z.custom<T>()).superRefine((entries, context) => {
+    for (const [name, entry] of Object.entries(entries)) {
+      const problem = problemOf(name);
+      if (problem !== undefined)
+        context.addIssue({
+          code: 'custom',
+          path: [name],
+          message: problem,
+        });
+      for (const issue of value.safeParse(entry).error?.issues ?? [])
+        context.addIssue({
+          code: 'custom',
+          path: [name, ...issue.path],
+          message: issue.message,
+        });
+    }
+  });
+}
+
+const scale = z.discriminatedUnion('relevance', [
+  z.strictObject({
+    relevance: z.literal('binary'),
+    relevanceLevel: z.literal([1, 2, 3]),
+  }),
+  z.strictObject({ relevance: z.literal('graded') }),
+]);
+
+const collection = members<CollectionLoader>('a CollectionLoader', {
+  load: 'function',
+  scale: 'object',
+}).superRefine((loader, context) => {
+  // members names a missing scale.
+  const declared: unknown = Reflect.get(Object(loader), 'scale');
+  if (typeof declared !== 'object' || declared === null) return;
+  for (const issue of scale.safeParse(declared).error?.issues ?? [])
+    context.addIssue({
+      code: 'custom',
+      path: ['scale', ...issue.path],
+      message: issue.message,
+    });
+});
+
+const judge = z.strictObject({
+  prompt: members<UmbrelaJudge>('an UmbrelaJudge', {
+    prompt: 'string',
+    output: 'object',
+    prompts: 'function',
+    grades: 'function',
+  }),
+  // @zukhruf/batch prices by the provider string; the AI SDK checks the rest
+  // when the judge sends its batch.
+  provider: members<Judge['provider']>(
+    'a batch API, such as anthropic.experimental_batch()',
+    { provider: 'string', doStartBatch: 'function' },
+  ),
+  model: z.string().min(1),
+  providerOptions: z
+    .record(z.string(), z.record(z.string(), z.json()))
+    .optional(),
+  maxOutputTokens: z.int().min(1).optional(),
+  counter: members<TokenCounter>(
+    'a token counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic',
+    { count: 'function' },
+  ).optional(),
+});
+
+// A collection and a judge each name a folder of outputs (runs/<collection>/,
+// judgments/<collection>/<judge>/), so each is the default export of one file
+// of its folder, whose stem is its name. The declared value, not the parsed
+// one: strictObject parses a judge into a new object, which no file of
+// judges/ default-exports. Each field apart, so its file is found when
+// another field has a problem too.
+type Owner =
+  | { readonly kind: 'owned'; readonly file: DeclaredFile }
+  | { readonly kind: 'not-owned'; readonly problem: string }
+  // The field's own schema refuses it, and the evaluation's parse names why.
+  | { readonly kind: 'invalid' };
+
+const ownedPieces = {
+  collection: { folder: 'collections', schema: collection },
+  judge: { folder: 'judges', schema: judge },
+} as const;
+
+async function ownerOf(
+  srcDir: string,
+  declared: unknown,
+  field: keyof typeof ownedPieces,
+): Promise<Owner> {
+  const { folder, schema } = ownedPieces[field];
+  const value: unknown = Reflect.get(Object(declared), field);
+  if (!schema.safeParse(value).success) return { kind: 'invalid' };
+  const owners = await ownersOf(srcDir, folder, value);
+  const [owner, ...others] = owners;
+  if (owner === undefined)
+    return {
+      kind: 'not-owned',
+      problem: `${field}: is not the default export of a file in ${folder}/`,
+    };
+  if (others.length > 0)
+    return {
+      kind: 'not-owned',
+      problem: `${field}: is the default export of ${owners.map((each) => each.file).join(' and ')}`,
+    };
+  return { kind: 'owned', file: owner };
+}
+
+const evaluation: z.ZodType<Evaluation> = z
+  .strictObject({
+    collection,
+    systems: record(
+      (name) =>
+        runName.test(name)
+          ? undefined
+          : 'names a run file and a TREC run: letters, digits, "_", "." and "-"',
+      z.custom<System>(
+        (value) => typeof value === 'function',
+        'is not a system: a function from the collection to a retriever',
+      ),
+    ),
+    depth: z.int().min(1),
+    pool: z.strictObject({ depth: z.int().min(1) }),
+    judge,
+    budget: z.number().positive().optional(),
+    measures: record(
+      (name) => {
+        // trec_eval prints the run's name as its measure runid (m_runid.c,
+        // "runid all <run>"), ir_measures' parse_trec_measure skips runid as
+        // "not really a measure", and TrecRes.parse takes that line for the
+        // run.
+        if (name === 'runid')
+          return 'is the line of a trec_eval -q file that names the run, not a measure';
+        if (!measureName.test(name))
+          return 'names a measure of a trec_eval -q line: not empty, no white space';
+        return undefined;
+      },
+      members<Scorer<Ranking>>('a Scorer', {
+        score: 'function',
+        higherIsBetter: 'boolean',
+      }),
+    ),
+  })
+  .refine(({ depth, pool }) => pool.depth <= depth, {
+    path: ['pool', 'depth'],
+    error:
+      'is more than depth: a pool takes the top documents of runs that hold depth documents',
+    // Compare the two only when both are whole numbers.
+    when: ({ issues }) =>
+      issues.every(({ path }) => path?.[0] !== 'depth' && path?.[0] !== 'pool'),
+  })
+  // Evaluation's union, built: a budget only beside a judge that counts.
+  .transform(({ judge, budget, ...rest }, context): Evaluation => {
+    if (budget === undefined) return { ...rest, judge };
+    const { counter } = judge;
+    if (counter !== undefined)
+      return { ...rest, judge: { ...judge, counter }, budget };
+    context.addIssue({
+      code: 'custom',
+      path: ['budget'],
+      message:
+        'needs a judge with a counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: without one the cost of a batch is not known before it is paid, so the budget cannot be kept',
+    });
+    return z.NEVER;
+  });

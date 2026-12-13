@@ -5,6 +5,18 @@
   "references": [
     {
       "path": "./.husky"
+    },
+    {
+      "path": "./packages/run"
+    },
+    {
+      "path": "./packages/report"
+    },
+    {
+      "path": "./packages/assessor"
+    },
+    {
+      "path": "./packages/cli"
     }
   ]
 }

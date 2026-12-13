@@ -1,0 +1,228 @@
+# Recipe: Compare declared evaluations
+
+**Use case.** An evaluation gives each system's scores, but two means side by side do not say whether one system is better or only lucky in its queries. You want verdicts: better, worse or inconclusive for each measure, read as one family so that more systems or more measures do not give more false results. You write the question down before the scores exist, as a comparison file, and the `capricious` bin gives the verdicts file and the report page. A third system is one more entry in the design, with no new script ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
+
+**What you need.** A root with an evaluation that `capricious score` has scored, such as SciFact's, `apps/scifact` of the retrieval-eval repo, which uses these packages ([Run a declared evaluation](./run-a-declared-evaluation.md)). How to write the files of a root is in [Declare an evaluation in folders](./declare-an-evaluation-in-folders.md). The bin runs from `packages/cli/dist`, so build it first with `npx nx run cli:build`.
+
+## The steps
+
+1. Write one file in the srcDir's `comparisons/`. It imports its evaluation and declares the design and the test.
+2. Run `npx capricious plan <comparison> --root <root>` to see the stages that the comparison needs, and which of them will run.
+3. Run `npx capricious compare <comparison> --root <root>`. It writes the verdicts file, `<outDir>/verdicts/<comparison>.json`.
+4. Run `npx capricious report <comparison> --root <root>`. It writes the report page, `<outDir>/reports/<comparison>.html`.
+
+## The program
+
+The program is SciFact's three comparison files. Each one asks a question about the scores of `scifact-bm25`. The first compares the two tokenizers. Porter is the baseline, the plain `unicode61` tokenizer is the one change, nDCG@10 is the primary measure, and MRR and R@100 are the secondary measures:
+
+```ts title="apps/scifact/src/comparisons/porter-vs-unicode61.ts"
+import type { Comparison } from '@capricious/cli';
+
+import evaluation from '../evaluations/scifact-bm25.ts';
+
+export default {
+  evaluation,
+  design: {
+    kind: 'many-to-one',
+    baseline: 'sqlite-bm25',
+    changes: ['sqlite-bm25-unicode61'],
+    primary: 'nDCG@10',
+    secondaries: ['MRR', 'R@100'],
+  },
+  test: { resamples: 10_000, seed: 42 },
+} satisfies Comparison<typeof evaluation>;
+```
+
+The second compares a system with its own past version: the run file that git holds at `HEAD`. It finds a change of the run file that is not committed yet:
+
+```ts title="apps/scifact/src/comparisons/sqlite-bm25-unicode61-vs-head.ts"
+import type { Comparison } from '@capricious/cli';
+
+import evaluation from '../evaluations/scifact-bm25.ts';
+
+export default {
+  evaluation,
+  design: {
+    kind: 'many-to-one',
+    baseline: { system: 'sqlite-bm25-unicode61', at: 'HEAD' },
+    changes: ['sqlite-bm25-unicode61'],
+    primary: 'nDCG@10',
+    secondaries: ['MRR', 'R@100'],
+  },
+  test: { resamples: 10_000, seed: 42 },
+} satisfies Comparison<typeof evaluation>;
+```
+
+The third, `sqlite-bm25-vs-head.ts`, is the same question for `sqlite-bm25`. It is in [A comparison](./declare-an-evaluation-in-folders.md#a-comparison).
+
+Run the commands from the root of the retrieval-eval repo, where SciFact lives. Each output below is pasted from a run there, with its date. First the plan of the comparison:
+
+```sh
+npx capricious plan porter-vs-unicode61 --root apps/scifact
+```
+
+Output (2026-12-12):
+
+```text
+run:scifact/sqlite-bm25: skip (automatic): up to date
+run:scifact/sqlite-bm25-unicode61: skip (automatic): up to date
+judge:scifact/umbrela-deepseek: hold (manual): up to date
+score:scifact-bm25: skip (automatic): up to date
+compare:porter-vs-unicode61: skip (automatic): up to date
+report:porter-vs-unicode61: skip (automatic): up to date
+```
+
+Then the comparison and its page:
+
+```sh
+npx capricious compare porter-vs-unicode61 --root apps/scifact
+npx capricious report porter-vs-unicode61 --root apps/scifact
+```
+
+Output (2026-12-11):
+
+```text
+run:scifact/sqlite-bm25: up to date
+run:scifact/sqlite-bm25-unicode61: up to date
+score:scifact-bm25: up to date
+compare:porter-vs-unicode61: up to date
+run:scifact/sqlite-bm25: up to date
+run:scifact/sqlite-bm25-unicode61: up to date
+score:scifact-bm25: up to date
+compare:porter-vs-unicode61: up to date
+report:porter-vs-unicode61: up to date
+```
+
+Every stage was up to date, so no stage ran. The lines that `compare` prints when its stage runs are in [Compare the runs of a comparison](../../packages/cli/docs/recipes/compare-the-runs-of-a-comparison.md#the-program). The verdicts file is 2,341 bytes. This view of it, made with jq on 2026-12-12, gives the family of the one change and each measure's result, p and adjusted p:
+
+```sh
+jq -c '.verdicts[] | {change, gate, family}, (.primary, .secondaries[] | {name: .verdict.name, result, p: .verdict.p, adjusted})' apps/scifact/output/verdicts/porter-vs-unicode61.json
+```
+
+```text
+{"change":"sqlite-bm25-unicode61","gate":"closed","family":1}
+{"name":"nDCG@10","result":"worse","p":0.0015998400159984002,"adjusted":0.0015998400159984002}
+{"name":"MRR","result":"inconclusive","p":0.0033996600339966003,"adjusted":1}
+{"name":"R@100","result":"inconclusive","p":0.0023997600239976003,"adjusted":1}
+```
+
+Each compared run's coverage is beside the verdicts (2026-12-12):
+
+```sh
+jq -c .coverage apps/scifact/output/verdicts/porter-vs-unicode61.json
+```
+
+```text
+{"k":10,"unjudged":{"sqlite-bm25":0,"sqlite-bm25-unicode61":0}}
+```
+
+The same view of the comparison with the past version (2026-12-11):
+
+```sh
+jq -c '.verdicts[] | {baseline, change, gate}, (.primary, .secondaries[] | {name: .verdict.name, result, ties: .verdict.ties, tests: .verdict.tests})' apps/scifact/output/verdicts/sqlite-bm25-unicode61-vs-head.json
+```
+
+```text
+{"baseline":"sqlite-bm25-unicode61@HEAD","change":"sqlite-bm25-unicode61","gate":"closed"}
+{"name":"nDCG@10","result":"inconclusive","ties":300,"tests":300}
+{"name":"MRR","result":"inconclusive","ties":300,"tests":300}
+{"name":"R@100","result":"inconclusive","ties":300,"tests":300}
+```
+
+These views read the files in `apps/scifact/output/verdicts/` at the time of the run. A new judge or a new run changes the scores, and then the verdicts.
+
+## What the output shows
+
+- **A comparison's plan is the whole chain**, from the runs of its systems to its page. `plan <name>` takes an evaluation or a comparison. For a comparison, it plans up to `report:<comparison>` (`packages/cli/src/commands.ts:95-151`, `commands.ts:359-363`).
+- **`compare` and `report` run the automatic stages that make their inputs, and never the judge.** `compare` targets `compare:<comparison>` and `report` targets `report:<comparison>` (`commands.ts:279-294`). The judge stage is manual. The engine runs a manual stage only when it is the target, so `plan` shows it as `hold` and `compare` prints no line for it ([`@zukhruf/incremental`'s README](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/incremental/README.md)). When the score stage warns that a run's top holds pairs that no one graded, run `capricious judge <evaluation>` yourself, then `compare` again.
+- **A stage that is up to date does not run.** An up-to-date `compare` prints no verdicts and writes no file. To see the verdicts, read the verdicts file.
+- **The family of the porter comparison has one change, and its gate is closed.** nDCG@10, the primary measure, is worse beyond chance. MRR and R@100 have a raw p below 0.05, but their adjusted p is 1, so they are inconclusive: a primary measure that is worse gives no share of alpha to its own secondary measures ([Primary measure](../../GLOSSARY.md), evals [ADR 0013](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/0013-many-changes-are-compared-with-one-baseline-as-one-family-whose-secondary-scores-wait-for-their-primary.md)).
+- **A system against its past version ties on all 300 queries.** The run file did not change since `HEAD`, so each measure is inconclusive. When every query ties on every measure, the `compare` stage prints `<change> against <baseline>: unchanged (<n> of <n> queries tied on every measure)` in place of the verdict lines (`packages/cli/src/stages.ts:1172-1184`).
+- **Each compared run shows its coverage beside its verdicts:** its `unjudged@<pool depth>`, the share of its top documents that no one graded (trec_eval's `unj`, the complement of Judged@10). On SciFact it is 0 for both runs: DeepSeek V4.1 Flash, SciFact's judge since 2026-12-12, graded every hole of the pool in judging `13d98323` (`d31b9ca`). It changes no verdict, and `compare` neither warns nor refuses. The scores use the filled qrels, so a hole counts as not relevant, and a run that the judge never pooled, such as a past version or a new system before `judge`, can have many holes. When the value is high, run `capricious judge <evaluation>`, then `compare` again. trec_eval prints `unj` in its table of measures, and Anserini's TREC-COVID tables put J@10 beside nDCG@10; neither warns about coverage or holds a verdict back. `compare` prints the coverage as `coverage unjudged@10: <change> <value>, <baseline> <value>` under each change's verdicts. For all-pairs it prints one line before the families (`stages.ts:1165-1169`).
+
+## The two designs
+
+The `design` of a comparison has one of two shapes (`ManyToOne` and `AllPairs`, `packages/cli/src/declarations.ts:70-90`). The design decides the procedure, so a comparison names no alpha and no correction (`declarations.ts:92-98`). The alpha is 0.05 for each family ([Family](../../GLOSSARY.md)).
+
+| Design        | Fields                                                        | Family                                                                                     | `@zukhruf/evals` call                                                 |
+| ------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| `many-to-one` | `baseline`, `changes` (one or more), `primary`, `secondaries` | every change's primary and secondary measures: one graphical procedure (Bretz et al. 2009) | one `ManyToOneVerdicts` (`RunComparison` of `@zukhruf/evals/ranking`) |
+| `all-pairs`   | `systems` (two or more), `measures` (one or more)             | every pair of the systems on one measure: Holm                                             | one `AllPairsVerdicts` for each measure, in the declared order        |
+
+- **Many-to-one** asks whether each change is better than one baseline. Each change's primary measure is tested first. Its secondary measures are tested only behind its gate: when the primary measure is not better beyond chance, they are inconclusive ([Primary measure](../../GLOSSARY.md)).
+- **All-pairs** asks which systems are better than which, with no baseline, no primary measure and no gate. SciFact declares no all-pairs comparison. This file, put beside SciFact's in a copy of its srcDir, loads:
+
+  ```ts title="comparisons/every-tokenizer.ts"
+  import type { Comparison } from '@capricious/cli';
+
+  import evaluation from '../evaluations/scifact-bm25.ts';
+
+  export default {
+    evaluation,
+    design: {
+      kind: 'all-pairs',
+      systems: ['sqlite-bm25', 'sqlite-bm25-unicode61'],
+      measures: ['nDCG@10', 'unjudged@10'],
+    },
+    test: { resamples: 10_000, seed: 42 },
+  } satisfies Comparison<typeof evaluation>;
+  ```
+
+  `list` of that root printed it as `every-tokenizer  evaluation scifact-bm25  all-pairs  systems sqlite-bm25, sqlite-bm25-unicode61`.
+
+- **Only the design's systems and measures are read.** A scores file holds every measure of the evaluation, and `RunComparison` of `@zukhruf/evals/ranking` keeps only the design's. Each system must hold the same queries for each measure, because the test is paired ([recipe: Compare runs from their per-query scores](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/recipes/compare-runs-from-their-scores.md#things-to-know)).
+- **The loader refuses a design that the type cannot**, such as the baseline among the changes, or one system twice. The list is in [What the loaders refuse](./declare-an-evaluation-in-folders.md#what-the-loaders-refuse).
+
+## Each measure's direction
+
+Each measure is compared and shown in the direction that its `Scorer` declares, `higherIsBetter` (commit `a49acfe`, #7885, evals [ADR 0015](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/0015-each-scorer-declares-whether-a-higher-value-is-better.md)). The comparison file does not give a direction.
+
+- **`compare` gives the evaluation's measures to `RunComparison`**, as `compare(declared, scores, measures, coverage)` (`stages.ts:1083-1093`). `RunComparison` of `@zukhruf/evals/ranking` reads the direction of each design measure. `report` gives the same measures to `ReportPage`, as `page(logs, result, measures)` (`stages.ts:1129-1131`).
+- **A design can name any measure of the evaluation, `unjudged@10` too.** `Unjudged` declares `higherIsBetter: false`, so a drop of `unjudged@10` is better, and the report page counts it as a better query. Both read the direction from the `Score` they give `@zukhruf/evals` (`RunComparison` of `@zukhruf/evals/ranking`, `packages/report/src/report-page.ts:47-54`): a test that rejects is `better` when the observed difference times the direction, 1 or -1, is above 0 (`resultOf` in `@zukhruf/evals`' `scoring/paired-comparison.js`), and the page counts a moved query as better the same way (`better` in its `report/tests-moved.js`).
+- **The coverage is the runner's own measure.** The score stage scores `unjudged@<pool depth>` itself, whether or not the evaluation declares `unjudged@10` (`coverageOf`, `stages.ts:594-608`). It writes the result to a coverage file, `scores/<evaluation>/coverage/<system>.txt`, not to the scores file, and warns when a run's mean is above 0 (`stages.ts:977-993`). So the coverage beside the verdicts and the warning do not depend on the measures you declare.
+
+## The test
+
+`test: { resamples, seed }` sets the paired comparison of each measure: the difference with its 95% interval from a paired bootstrap, and p from a paired permutation test, each with `resamples` draws ([Paired comparison](../../GLOSSARY.md)). The `compare` stage seeds one generator of `@zukhruf/random` with `seed` (`stages.ts:1060-1068`). So the same scores, design and test give the same verdicts file, byte for byte. The file holds no time and no hash.
+
+## A past version
+
+A system in a design is its name, or `{ system, at }`: its run file as the root's git holds it at the revision `at`. Its label is `<system>@<at>`, in the verdicts and on the page ([Past version](../../GLOSSARY.md)).
+
+- **The revision resolves to the run file's git blob when the stages are built** (`stages.ts:521-563`). A stage `score:<evaluation>:<system>@<first 12 characters of the blob>` scores that blob with today's judgments and measures (`stages.ts:355-372`). So `HEAD` that moves with the same run file keeps the comparison up to date, and a new run file at `HEAD` makes it stale (`packages/cli/src/past-version.test.ts`).
+- **A revision that does not hold the run file blocks only that comparison.** `plan` shows its `compare` and `report` stages as `blocked`, with the reason. The stage fails with `UnresolvedOperandError`, `<file>: the revision <at> has no <path>` (`packages/cli/src/errors.ts:132-147`). The other stages run (`past-version.test.ts`).
+
+## The verdicts file
+
+`compare` writes one file for each comparison, `<outDir>/verdicts/<comparison>.json` (`packages/cli/src/paths.ts:92`). It is JSON with two spaces. It holds `comparison`, `evaluation`, `design`, `test` and `coverage`: `{ k, unjudged }`, the pool depth and each design system's mean `unjudged@k`, by label, in the design's order. A many-to-one file then holds `verdicts`: one `ChangeVerdicts` of `@zukhruf/evals` for each change, with its `gate`, its `family` and each measure's `verdict`, `adjusted` p and `result`. An all-pairs file holds `families`: one `{ measure, pairs }` for each measure. In the design, each system is its label. The file is `new JsonVerdicts().stringify(result)` of `@zukhruf/evals/ranking`, and `report` reads it back with `parse`; its type is `ComparisonResult` ([recipe: Compare runs from their per-query scores](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/recipes/compare-runs-from-their-scores.md)).
+
+## The report page
+
+`report` writes one HTML page for each comparison, `<outDir>/reports/<comparison>.html` (`paths.ts:93`). It reads the verdicts file, including each run's coverage, and each system's scores file and run file. A past version's run is read from its git blob (`stages.ts:1102-1135`). SciFact's page is `sqlite-bm25-unicode61 against sqlite-bm25`.
+
+- **Each verdict section has a table of its runs' coverage** under the table of its verdicts: `run` and `unjudged@10`, to 3 decimals as the page's other numbers (`covered`, `report-page.ts:93-123`).
+- **Many-to-one:** the verdicts of each change first, then for each change the query scores and the queries that moved most on the primary measure, and the query whose removal moves each measure most (`packages/report/src/report-page.ts:41-76`).
+- **All-pairs:** one `AllPairs` section for each measure, on the page `Every pair of <runs>` (`report-page.ts:78-91`).
+
+The sections, their claims and the API of `ReportPage` are in [Render the report page of a comparison](../../packages/report/docs/recipes/render-a-report-page.md).
+
+## When the stages are stale
+
+Each stage is stale when its inputs, its definition or its code change (`stages.ts:413-446`):
+
+| Stage                  | Inputs                                                                        | Definition                                     |
+| ---------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------- |
+| `compare:<comparison>` | the scores file and the coverage file of each system of the design            | `{ design, test, past, higherIsBetter, pool }` |
+| `report:<comparison>`  | the same scores files, the run file of each system now, and the verdicts file | `{ past, higherIsBetter }`                     |
+
+- `higherIsBetter` maps each measure of the evaluation to its direction (`stages.ts:406-410`). So a measure whose direction changes makes both stages stale.
+- `past` maps each past version's label to its blob.
+- `pool` is the evaluation's pool depth, the `k` of the coverage that `compare` reads. A new coverage file makes `compare` stale, and its new verdicts file makes `report` stale.
+- The comparison file is data, and all of it is in the definition. Its code is not an input of the stages. So an edit of a system whose scores do not change does not make the verdicts stale (`stages.ts:411-412`).
+
+## Things to know
+
+- **One evaluation serves many comparisons.** A new question about the same scores is a new file in `comparisons/`, and it runs no system and no judge again.
+- **A comparison's name and an evaluation's name are one namespace.** `plan` and `dag` find a name in either folder. The loader refuses a comparison with the name of an evaluation ([What the loaders refuse](./declare-an-evaluation-in-folders.md#what-the-loaders-refuse)).
+- **A script can call the same pieces.** Load the comparison with `ComparisonLoader` ([Load declared evaluations](./load-declared-evaluations.md)), then call `RunComparison` of `@zukhruf/evals/ranking` and `ReportPage` ([Compare the runs of a comparison](../../packages/cli/docs/recipes/compare-the-runs-of-a-comparison.md), [Render the report page of a comparison](../../packages/report/docs/recipes/render-a-report-page.md)).
+- **`judge` and `judge-check` send paid calls**, and no other command runs them.

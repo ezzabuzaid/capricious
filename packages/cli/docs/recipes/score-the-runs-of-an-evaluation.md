@@ -1,0 +1,168 @@
+# Recipe: Score the runs of an evaluation
+
+**Use case.** An evaluation's systems have run, and you want each run's measures for each query and their mean, with trec_eval's `unj_10` beside them: the share of the top 10 that the qrels do not grade, which tells how far the other measures can be trusted. Each run's per-query scores go into a file in trec_eval's `-q` format, which `compare` and `report` read. When a judge adds grades to the qrels, you score again from the same run files: no system runs.
+
+**What you need.** An evaluation declared in a root (`evaluations/<name>.ts`), its run files, and the `capricious` bin. The scoring itself is `RelevanceEvaluator` and `TrecRes` of `@zukhruf/evals/ranking` ([recipe: Score runs on a test collection](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/recipes/score-runs-on-a-test-collection.md)); this recipe covers what the score stage adds: the filled qrels, the files and the coverage. The example is SciFact, a root of the retrieval-eval repo (`apps/scifact`) that uses these packages; its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
+
+## The steps
+
+1. Run `npx capricious score <evaluation> --root <root>`. It runs the stale run stages, then the score stage.
+2. Read each run's means in the `all` lines of `output/scores/<evaluation>/<system>.txt`, and its coverage in `output/scores/<evaluation>/coverage/<system>.txt`.
+3. When the stage warns that a run's top holds pairs that no one graded, run the judge ([recipe: Judge the pool](../../../assessor/docs/recipes/judge-the-pool.md)), then `score` again.
+
+## The program
+
+`score` of `packages/cli/src/stages.ts:956-1013`, the work of the `score:<evaluation>` stage. It scores the run file of each system of the evaluation against the filled qrels and writes each run's per-query scores as `output/scores/<evaluation>/<system>.txt`, and each run's coverage as `output/scores/<evaluation>/coverage/<system>.txt`. The filled qrels are computed in memory, never written: the collection's qrels filled with every judgments file of `output/judgments/<collection>/<judge>/`, each judge grade put on the collection's grade scale (`HoleFilling` of `@capricious/assessor`, `filledCollection`). The human qrels are not scored: they leave about 91% of each run's top 10 ungraded (`docs/adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md`). The measures are the evaluation's, declared in `apps/scifact/src/evaluations/scifact-bm25.ts`:
+
+```ts
+  measures: {
+    'nDCG@10': new NormalizedDcg({ k: 10 }),
+    MRR: new ReciprocalRank(),
+    'R@100': new Recall(new RankedMatches({ k: 100 })),
+    'unjudged@10': new Unjudged({ k: 10 }),
+  },
+```
+
+```ts
+export async function score(
+  loaded: LoadedEvaluation,
+  paths: Paths,
+  loadCollection: LoadCollection,
+): Promise<void> {
+  const { name, evaluation } = loaded;
+  const { collection } = await filledCollection(loaded, paths, loadCollection);
+  const runs = await readRuns(Object.keys(evaluation.systems), paths);
+  const names = runs.map((run) => run.name);
+  const repeated = names.filter((run, index) => names.indexOf(run) !== index);
+  if (repeated.length > 0)
+    throw new TypeError(
+      `Each run of a scoring has its own name, which names its scores file; repeated: ${[...new Set(repeated)].join(', ')}`,
+    );
+  const evaluator = new RelevanceEvaluator(collection, evaluation.measures);
+  const evaluated = runs.map((run) => evaluator.evaluate(run));
+  console.table(
+    Object.fromEntries(
+      evaluated.map(({ run, meanScores }) => [
+        run,
+        Object.fromEntries(
+          [...meanScores].map(([measure, mean]) => [
+            measure,
+            Number(mean.toFixed(4)),
+          ]),
+        ),
+      ]),
+    ),
+  );
+  for (const scores of evaluated) {
+    const path = paths.scores(scores.run);
+    await writeScores(path, scores);
+    console.log(`${shown(path)}: ${scores.scores.size} measures`);
+  }
+
+  // Each run's coverage over the pooled depth, in its own file, which compare
+  // puts beside the verdicts. A warning, not a refusal: the judge can fail a
+  // pair for good.
+  const coverage = coverageOf(evaluation.pool.depth);
+  const coverageEvaluator = new RelevanceEvaluator(
+    collection,
+    coverage.measures,
+  );
+  const unjudged = runs.map((run) => coverageEvaluator.evaluate(run));
+  for (const scores of unjudged) {
+    const path = paths.coverage(scores.run);
+    await writeScores(path, scores);
+    console.log(`${shown(path)}: ${coverage.measure}`);
+  }
+  for (const { run, meanScores } of unjudged)
+    for (const [measure, mean] of meanScores)
+      if (mean > 0)
+        console.warn(
+          `${run}: ${measure} ${Number(mean.toFixed(4))} > 0: the top holds pairs no one graded; run capricious judge ${name}`,
+        );
+}
+```
+
+A scores file is the text of `TrecRes` (`stages.ts:1308-1325`):
+
+```ts
+// A scores file holds trec_eval -q text, each value a full double.
+async function writeScores(path: string, scores: RunScores): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, new TrecRes().stringify(scores));
+}
+
+// TrecRes refuses a line with a RangeError that names the line; the error
+// names the file too.
+async function readScores(path: string): Promise<RunScores> {
+  const text = await readFile(path, 'utf8');
+  try {
+    return new TrecRes().parse(text);
+  } catch (error) {
+    if (error instanceof RangeError)
+      throw new SyntaxError(`${path}: ${error.message}`, { cause: error });
+    throw error;
+  }
+}
+```
+
+Output of `capricious score scifact-bm25`, run from `apps/scifact` after `run scifact-bm25`, so each path is under it (2026-12-13, `retrieval-eval` 0.1.0, `@zukhruf/evals` 0.8.485, on DeepSeek V4.1 Flash's grades):
+
+```text
+run:scifact/sqlite-bm25: up to date
+run:scifact/sqlite-bm25-unicode61: up to date
+score:scifact-bm25: running
+┌───────────────────────┬─────────┬────────┬────────┬─────────────┐
+│ (index)               │ nDCG@10 │ MRR    │ R@100  │ unjudged@10 │
+├───────────────────────┼─────────┼────────┼────────┼─────────────┤
+│ sqlite-bm25           │ 0.7383  │ 0.7342 │ 0.9337 │ 0           │
+│ sqlite-bm25-unicode61 │ 0.708   │ 0.7006 │ 0.8986 │ 0           │
+└───────────────────────┴─────────┴────────┴────────┴─────────────┘
+output/scores/scifact-bm25/sqlite-bm25.txt: 4 measures
+output/scores/scifact-bm25/sqlite-bm25-unicode61.txt: 4 measures
+output/scores/scifact-bm25/coverage/sqlite-bm25.txt: unjudged@10
+output/scores/scifact-bm25/coverage/sqlite-bm25-unicode61.txt: unjudged@10
+score:scifact-bm25: done
+```
+
+The means are the `all` lines of the scores files, read from the root of the retrieval-eval repo (2026-12-13):
+
+```sh
+awk '$2 == "all"' apps/scifact/output/scores/scifact-bm25/sqlite-bm25.txt apps/scifact/output/scores/scifact-bm25/sqlite-bm25-unicode61.txt
+```
+
+```text
+runid	all	sqlite-bm25
+nDCG@10	all	0.7383326747972984
+MRR	all	0.7341823410441979
+R@100	all	0.9336666666666668
+unjudged@10	all	0
+runid	all	sqlite-bm25-unicode61
+nDCG@10	all	0.707980194952074
+MRR	all	0.7006236739594065
+R@100	all	0.8985555555555556
+unjudged@10	all	0
+```
+
+On the filled qrels `unjudged@10` is 0 for both runs: DeepSeek's judging `13d98323` graded all 3,664 holes of the pool (`d31b9ca`, 2026-12-12), so the stage prints no stderr line. On Haiku's grades it was 0.0047: 14 pairs of each run's top 10 were holes, pairs that Haiku refused to grade, again in judging `8ba84b30` (2026-12-11, `4bb0218`), and the stage printed on stderr:
+
+```text
+sqlite-bm25: unjudged@10 0.0047 > 0: the top holds pairs no one graded; run retrieval-eval judge scifact-bm25
+sqlite-bm25-unicode61: unjudged@10 0.0047 > 0: the top holds pairs no one graded; run retrieval-eval judge scifact-bm25
+```
+
+On SciFact's human qrels (scored until 2026-12-10) it was 0.9123 and 0.9093, and nDCG@10 0.6573 and 0.6863: nDCG@10 and MRR read most of the top 10 as not relevant only because no one graded it. `unjudged@10` is a coverage check of the qrels, not a quality measure: its `Scorer` declares `higherIsBetter: false`, so a comparison that names it compares it with lower as better.
+
+pytrec_eval 0.5.11 gives the same numbers for `sqlite-bm25` on the human qrels. Retrieval ADR 0018 reports 0.689 and 0.662 for these two forms because its probe removed repeated query words (80 of the 300 SciFact queries repeat a word); the shipped `OrMatch` keeps them, and with the words removed the same retriever gives 0.6885 and 0.6624 (#7612).
+
+## What happens underneath
+
+| Part         | What happens                                                                                                                                                                                                                                                                                                                              |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the runs     | each system's run file, read with `new TrecRun().parse`; no system runs. Each run has its own name, which names its scores file, so the stage refuses runs that repeat a name before it scores any                                                                                                                                        |
+| the scoring  | `new RelevanceEvaluator(collection, measures).evaluate(run)` of `@zukhruf/evals/ranking` on the filled collection: each judged query in the order of the qrels, a query that a run lacks scores 0 (trec_eval's `-c`), and with `ignoreIdenticalIds` each query's own document leaves the run first, as BEIR's `ignore_identical_ids`      |
+| the files    | `new TrecRes().stringify(scores)`: `runid all <run>`, then each measure's `measure query value` lines and its `all` line, each value a full double where trec_eval prints 4 decimals                                                                                                                                                      |
+| the coverage | the stage's own `unjudged@<pool depth>` (`new Unjudged({ k: pool.depth })`, `coverageOf`), scored whether or not the evaluation declares it, into the coverage file; a past version's score stage writes `coverage/<system>@<blob>.txt`. `compare` shows it beside the verdicts ([compare recipe](./compare-the-runs-of-a-comparison.md)) |
+| the warning  | one stderr line for each run whose coverage mean is above 0, `<system>: unjudged@<pool depth> <mean> > 0: the top holds pairs no one graded; run capricious judge <evaluation>`; the stage still writes the scores, since the judge can fail a pair for good                                                                              |
+| a bad file   | `compare` and `report` read a scores file with `new TrecRes().parse`; a line it refuses fails the command with a `SyntaxError` that names the file and the line                                                                                                                                                                           |
+
+Significance is not part of scoring: `compare` compares the runs with `@zukhruf/evals`' `PairedComparison`.

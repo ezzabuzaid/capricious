@@ -1,0 +1,258 @@
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
+import { test } from '@zukhruf/parameterized-test';
+
+import { CollectionLoader } from './collection-loader.ts';
+import { TestCollectionError } from './errors.ts';
+
+function jsonl(rows: readonly unknown[]): string {
+  return `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`;
+}
+
+// d1 and q2 carry extra fields, which must still load.
+const valid = {
+  'corpus.jsonl': jsonl([
+    { _id: 'd1', title: 'First', text: 'one', metadata: { source: 'pubmed' } },
+    { _id: 'd2', title: '', text: 'two' },
+  ]),
+  'queries.jsonl': jsonl([
+    { _id: 'q1', text: 'first query' },
+    { _id: 'q2', text: 'second query', metadata: {} },
+  ]),
+  'qrels.json': JSON.stringify({ q1: { d1: 2, d2: 0 }, q2: { d2: 1 } }),
+};
+
+void test.each(
+  [
+    {
+      name: 'a folder without corpus.jsonl',
+      missing: 'corpus.jsonl',
+      problems: ['corpus.jsonl is missing'],
+    },
+    {
+      name: 'a folder without queries.jsonl',
+      missing: 'queries.jsonl',
+      problems: ['queries.jsonl is missing'],
+    },
+    {
+      name: 'a folder without qrels.json',
+      missing: 'qrels.json',
+      problems: ['qrels.json is missing'],
+    },
+    {
+      name: 'judged documents that corpus.jsonl lacks',
+      files: {
+        'qrels.json': JSON.stringify({ q1: { d1: 1, d9: 1 }, q2: { d8: 0 } }),
+      },
+      problems: [
+        'The qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks',
+      ],
+    },
+  ] satisfies readonly {
+    name: string;
+    files?: Readonly<Record<string, string>>;
+    missing?: keyof typeof valid;
+    problems: readonly string[];
+  }[],
+  ({ name, files, missing, problems }) =>
+    test(`load refuses ${name}, and names it`, async () => {
+      // Arrange
+      await using folder = await new TemporaryFiles().directory('collection-', {
+        files: Object.fromEntries(
+          Object.entries({ ...valid, ...files }).filter(
+            ([path]) => path !== missing,
+          ),
+        ),
+      });
+
+      // Act
+      const opened = new CollectionLoader(
+        new DirFileSystem(folder.path),
+        new JsonQrelsLayout(),
+        { relevance: 'graded' },
+        { ignoreIdenticalIds: false },
+      ).load();
+
+      // Assert
+      await assert.rejects(opened, (error) => {
+        assert.ok(error instanceof TestCollectionError);
+        assert.deepEqual(error.problems, problems);
+        return true;
+      });
+    }),
+);
+
+test('load gives the refusal of a file that @zukhruf/evals reads as the problem, with that refusal as its cause', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('collection-', {
+    files: {
+      ...valid,
+      'corpus.jsonl': jsonl([
+        { _id: 'd1', title: 'First', text: 'one' },
+        { _id: 'd1', title: 'Again', text: 'two' },
+      ]),
+    },
+  });
+
+  // Act
+  const opened = new CollectionLoader(
+    new DirFileSystem(folder.path),
+    new JsonQrelsLayout(),
+    { relevance: 'graded' },
+    { ignoreIdenticalIds: false },
+  ).load();
+
+  // Assert
+  await assert.rejects(opened, (error) => {
+    assert.ok(error instanceof TestCollectionError);
+    assert.ok(error.cause instanceof RangeError);
+    assert.deepEqual(error.problems, [error.cause.message]);
+    return true;
+  });
+});
+
+test('load gives each document, query and grade of the folder as written', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('collection-', {
+    files: valid,
+  });
+
+  // Act
+  const { collection } = await new CollectionLoader(
+    new DirFileSystem(folder.path),
+    new JsonQrelsLayout(),
+    { relevance: 'graded' },
+    { ignoreIdenticalIds: false },
+  ).load();
+
+  // Assert
+  assert.deepEqual(
+    {
+      corpus: collection.corpus,
+      queries: collection.queries,
+      qrels: [...collection.qrels.queries].map((query) => [
+        query,
+        collection.qrels.case(query).expected,
+      ]),
+    },
+    {
+      corpus: new Map([
+        ['d1', { title: 'First', text: 'one' }],
+        ['d2', { title: '', text: 'two' }],
+      ]),
+      queries: new Map([
+        ['q1', 'first query'],
+        ['q2', 'second query'],
+      ]),
+      qrels: [
+        [
+          'q1',
+          new Map([
+            ['d1', 2],
+            ['d2', 0],
+          ]),
+        ],
+        ['q2', new Map([['d2', 1]])],
+      ],
+    },
+  );
+});
+
+test('the message of the error names the folder and lists each problem', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('collection-', {
+    files: {
+      ...valid,
+      'qrels.json': JSON.stringify({ q1: { d9: 1 }, q2: { d1: 4 } }),
+    },
+  });
+
+  // Act
+  const opened = new CollectionLoader(
+    new DirFileSystem(folder.path),
+    new JsonQrelsLayout(),
+    { relevance: 'graded' },
+    { ignoreIdenticalIds: false },
+  ).load();
+
+  // Assert
+  await assert.rejects(opened, {
+    name: 'TestCollectionError',
+    message: `The test collection in ${folder.path} has 2 problems:\n- The qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks\n- the grade of "d1" for query "q2" is from 0 to 3 in a graded collection, not 4`,
+  });
+});
+
+test('two loads of the same folder give the same snapshot', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('collection-', {
+    files: valid,
+  });
+  const loader = new CollectionLoader(
+    new DirFileSystem(folder.path),
+    new JsonQrelsLayout(),
+    { relevance: 'graded' },
+    { ignoreIdenticalIds: false },
+  );
+
+  // Act
+  const first = await loader.load();
+  const second = await loader.load();
+
+  // Assert
+  assert.equal(first.snapshot, second.snapshot);
+});
+
+test('one changed byte of corpus.jsonl changes the snapshot', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('collection-', {
+    files: valid,
+  });
+  const loader = new CollectionLoader(
+    new DirFileSystem(folder.path),
+    new JsonQrelsLayout(),
+    { relevance: 'graded' },
+    { ignoreIdenticalIds: false },
+  );
+  const original = await loader.load();
+  await writeFile(
+    join(folder.path, 'corpus.jsonl'),
+    valid['corpus.jsonl'].replace('one', 'onf'),
+  );
+
+  // Act
+  const edited = await loader.load();
+
+  // Assert
+  assert.notEqual(edited.snapshot, original.snapshot);
+});
+
+test('a copy of the folder at another path gives the same snapshot', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('collection-', {
+    files: valid,
+  });
+  await using copy = await new TemporaryFiles().directory('copy-', {
+    files: valid,
+  });
+
+  // Act
+  const original = await new CollectionLoader(
+    new DirFileSystem(folder.path),
+    new JsonQrelsLayout(),
+    { relevance: 'graded' },
+    { ignoreIdenticalIds: false },
+  ).load();
+  const copied = await new CollectionLoader(
+    new DirFileSystem(copy.path),
+    new JsonQrelsLayout(),
+    { relevance: 'graded' },
+    { ignoreIdenticalIds: false },
+  ).load();
+
+  // Assert
+  assert.equal(copied.snapshot, original.snapshot);
+});

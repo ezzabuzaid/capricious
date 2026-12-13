@@ -1,0 +1,7 @@
+{
+  "name": "report",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/report/src",
+  "projectType": "library",
+  "tags": ["npm:public"]
+}

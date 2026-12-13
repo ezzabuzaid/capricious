@@ -1,0 +1,488 @@
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+
+import { JsonQrels } from '@zukhruf/evals/ranking';
+import {
+  Pipeline,
+  Plan,
+  type PlanStep,
+  type RunEvent,
+} from '@zukhruf/incremental';
+
+import {
+  ComparisonLoader,
+  type LoadedComparison,
+} from './comparison-loader.ts';
+import { type ResolvedConfig, loadConfig } from './config.ts';
+import {
+  DeclarationError,
+  UnknownComparisonError,
+  UnknownEvaluationError,
+  UnknownNameError,
+} from './errors.ts';
+import {
+  EvaluationLoader,
+  type LoadedEvaluation,
+} from './evaluation-loader.ts';
+import { collectionJudgePathsOf, pathsOf } from './paths.ts';
+import {
+  type Declared,
+  type JudgeEstimate,
+  type JudgeStage,
+  type LoadCollection,
+  type Stages,
+  collectionJudgesOf,
+  estimateJudging,
+  estimateLine,
+  filledCollection,
+  loadEachCollectionOnce,
+  pooledSystems,
+  stageNames,
+  stagesOf,
+  systemsOf,
+} from './stages.ts';
+import { labelOf } from './system-ref.ts';
+
+const lock = 'capricious.lock.json';
+
+export async function list({
+  root,
+  json,
+}: {
+  readonly root: string;
+  readonly json: boolean;
+}): Promise<void> {
+  const { evaluations, comparisons, failed } = await loadAll(
+    await loadConfig(root),
+  );
+  const evaluationRows = evaluations.map(
+    ({ name, collection, judge, evaluation }: LoadedEvaluation) => ({
+      name,
+      collection: collection.name,
+      judge: judge.name,
+      systems: Object.keys(evaluation.systems),
+    }),
+  );
+  const comparisonRows = comparisons.map(
+    ({ name, evaluation, comparison }: LoadedComparison) => ({
+      name,
+      evaluation: evaluation.name,
+      design: comparison.design.kind,
+      systems: systemsOf(comparison).map(labelOf),
+    }),
+  );
+  if (json)
+    console.log(
+      JSON.stringify(
+        { evaluations: evaluationRows, comparisons: comparisonRows },
+        null,
+        2,
+      ),
+    );
+  else {
+    for (const row of evaluationRows)
+      console.log(
+        `${row.name}  collection ${row.collection}  judge ${row.judge}  systems ${row.systems.join(', ')}`,
+      );
+    for (const row of comparisonRows)
+      console.log(
+        `${row.name}  evaluation ${row.evaluation}  ${row.design}  systems ${row.systems.join(', ')}`,
+      );
+  }
+  if (failed !== undefined) throw failed;
+}
+
+export async function plan({
+  root,
+  name,
+  json,
+}: {
+  readonly root: string;
+  readonly name: string | undefined;
+  readonly json: boolean;
+}): Promise<void> {
+  const config = await loadConfig(root);
+  const declared = await loadEvery(config);
+  const selection =
+    name === undefined
+      ? {}
+      : { targets: [lastStageOf(named(config, declared, name))] as const };
+  // The stage keys parse no collection; the estimates of held judges parse
+  // each of theirs once.
+  const loadCollection = loadEachCollectionOnce();
+  const { pipeline, blocked } = await pipelineOf(config, declared, {
+    concurrency: 1,
+    loadCollection,
+  });
+  const planned = await pipeline.plan(selection);
+  // The engine plans a stage that fails when it runs as stale; the plan
+  // shows it blocked, with the error it fails with.
+  const estimates = await estimateHeldJudges(config, declared, {
+    steps: planned.steps,
+    pipeline,
+    loadCollection,
+  });
+  const steps = planned.steps.map((step) => {
+    const error = blocked.get(step.stage);
+    if (error !== undefined)
+      return {
+        action: 'blocked',
+        stage: step.stage,
+        trigger: step.trigger,
+        reason: error.message,
+      } as const;
+    const estimate = estimates.get(step.stage);
+    return estimate === undefined ? step : { ...step, estimate };
+  });
+  console.log(
+    json
+      ? JSON.stringify({ steps }, null, 2)
+      : steps
+          .map((step) => {
+            if (step.action === 'blocked')
+              return `${step.stage}: blocked (${step.trigger}): ${step.reason}`;
+            const line = `${new Plan([step])}`;
+            return 'estimate' in step
+              ? `${line}; ${estimateLine(step.estimate)}`
+              : line;
+          })
+          .join('\n'),
+  );
+}
+
+// The estimate of each stale judge stage that plan holds: what the judge
+// would send, from its pool of runs that are up to date, counted for free.
+async function estimateHeldJudges(
+  { outDir }: ResolvedConfig,
+  { evaluations }: Declared,
+  {
+    steps,
+    pipeline,
+    loadCollection,
+  }: {
+    readonly steps: readonly PlanStep[];
+    readonly pipeline: Pipeline;
+    readonly loadCollection: LoadCollection;
+  },
+): Promise<Map<string, JudgeEstimate>> {
+  const estimates = new Map<string, JudgeEstimate>();
+  for (const collectionJudge of collectionJudgesOf(evaluations)) {
+    const { collection, judge } = collectionJudge;
+    const held = (
+      ['judge', 'judge-check'] as const satisfies readonly JudgeStage[]
+    ).filter((stage) => {
+      const name = stageNames[stage](collection.name, judge.name);
+      const step = steps.find((each) => each.stage === name);
+      return step?.action === 'hold' && step.status.state === 'stale';
+    });
+    if (held.length === 0) continue;
+    const runsUpToDate = await upToDate(
+      pipeline,
+      pooledSystems(collectionJudge).map((system) =>
+        stageNames.run(collection.name, system),
+      ),
+    );
+    for (const stage of held)
+      estimates.set(
+        stageNames[stage](collection.name, judge.name),
+        runsUpToDate
+          ? await estimateJudging(
+              collectionJudge,
+              collectionJudgePathsOf(outDir, collectionJudge),
+              stage,
+              loadCollection,
+            )
+          : { status: 'runs-stale' },
+      );
+  }
+  return estimates;
+}
+
+// Planned apart: the plan of one name holds only the runs that its own
+// stages read, and a judge stage pools the runs of other evaluations too.
+async function upToDate(
+  pipeline: Pipeline,
+  [first, ...rest]: readonly string[],
+): Promise<boolean> {
+  if (first === undefined) return true;
+  const { steps } = await pipeline.plan({ targets: [first, ...rest] });
+  return steps.every((step) => step.action === 'skip');
+}
+
+export async function dag({
+  root,
+  name,
+}: {
+  readonly root: string;
+  readonly name: string | undefined;
+}): Promise<void> {
+  const config = await loadConfig(root);
+  const declared = await loadEvery(config);
+  // The graph needs no lock, so the name's stages alone draw it; a plan or a
+  // run needs every stage (pipelineOf).
+  const { pipeline } = await pipelineOf(
+    config,
+    name === undefined
+      ? declared
+      : declaredBy(declared, named(config, declared, name)),
+    { concurrency: 1, loadCollection: loadEachCollectionOnce() },
+  );
+  console.log(pipeline.graph().toMermaid());
+}
+
+// Not a stage: it prints the qrels that score computes, and writes nothing.
+export async function qrels({
+  root,
+  evaluation,
+}: {
+  readonly root: string;
+  readonly evaluation: string;
+}): Promise<void> {
+  const { srcDir, outDir } = await loadConfig(root);
+  const loaded = await new EvaluationLoader({ srcDir }).load(evaluation);
+  const { collection } = await filledCollection(
+    loaded,
+    pathsOf(outDir, loaded),
+    loadEachCollectionOnce(),
+  );
+  process.stdout.write(new JsonQrels().stringify(collection.qrels));
+}
+
+export type Command =
+  | {
+      readonly command: 'run' | 'judge' | 'judge-check' | 'score';
+      readonly evaluation: string;
+    }
+  | { readonly command: 'compare' | 'report'; readonly comparison: string };
+
+export async function run(
+  given: Command & {
+    readonly root: string;
+    readonly concurrency: number;
+    readonly signal: AbortSignal;
+  },
+): Promise<void> {
+  const { root, concurrency, signal } = given;
+  const config = await loadConfig(root);
+  const declared = await loadEvery(config);
+  const [first, ...rest] = targetsOf(config, declared, given);
+  // An evaluation with no system has no run to target.
+  if (first === undefined) return;
+  const { pipeline } = await pipelineOf(config, declared, {
+    concurrency,
+    loadCollection: loadEachCollectionOnce(),
+  });
+  for await (const event of pipeline.run({ targets: [first, ...rest], signal }))
+    console.log(lineOf(event));
+}
+
+function targetsOf(
+  config: ResolvedConfig,
+  declared: Declared,
+  given: Command,
+): string[] {
+  switch (given.command) {
+    case 'compare':
+    case 'report': {
+      const { command, comparison } = given;
+      if (!declared.comparisons.some(({ name }) => name === comparison))
+        throw new UnknownComparisonError(
+          join(config.srcDir, 'comparisons'),
+          comparison,
+          declared.comparisons.map(({ name }) => name),
+        );
+      return [stageNames[command](comparison)];
+    }
+    case 'run':
+    case 'judge':
+    case 'judge-check':
+    case 'score': {
+      const { command, evaluation } = given;
+      const {
+        collection,
+        judge,
+        evaluation: declaredEvaluation,
+      } = evaluationNamed(config, declared, evaluation);
+      switch (command) {
+        case 'run':
+          return Object.keys(declaredEvaluation.systems).map((system) =>
+            stageNames.run(collection.name, system),
+          );
+        // The stage of the evaluation's collection and judge, which pools the
+        // runs of every evaluation that declares both.
+        case 'judge':
+        case 'judge-check':
+          return [stageNames[command](collection.name, judge.name)];
+        case 'score':
+          return [stageNames.score(evaluation)];
+      }
+    }
+  }
+}
+
+function evaluationNamed(
+  { srcDir }: ResolvedConfig,
+  { evaluations }: Declared,
+  evaluation: string,
+): LoadedEvaluation {
+  const loaded = evaluations.find(({ name }) => name === evaluation);
+  if (loaded === undefined)
+    throw new UnknownEvaluationError(
+      join(srcDir, 'evaluations'),
+      evaluation,
+      evaluations.map(({ name }) => name),
+    );
+  return loaded;
+}
+
+type Named =
+  | { readonly kind: 'evaluation'; readonly loaded: LoadedEvaluation }
+  | { readonly kind: 'comparison'; readonly loaded: LoadedComparison };
+
+function named(
+  { srcDir }: ResolvedConfig,
+  declared: Declared,
+  name: string,
+): Named {
+  const comparison = declared.comparisons.find((each) => each.name === name);
+  if (comparison !== undefined)
+    return { kind: 'comparison', loaded: comparison };
+  const evaluation = declared.evaluations.find((each) => each.name === name);
+  if (evaluation !== undefined)
+    return { kind: 'evaluation', loaded: evaluation };
+  throw new UnknownNameError(srcDir, name, [
+    ...declared.evaluations.map((each) => each.name),
+    ...declared.comparisons.map((each) => each.name),
+  ]);
+}
+
+function lastStageOf({ kind, loaded }: Named): string {
+  return kind === 'comparison'
+    ? stageNames.report(loaded.name)
+    : stageNames.score(loaded.name);
+}
+
+// The name's stages, with the evaluations that share its judge stages: those
+// pool their runs too.
+function declaredBy({ evaluations }: Declared, each: Named): Declared {
+  const evaluation =
+    each.kind === 'comparison' ? each.loaded.evaluation : each.loaded;
+  const [collectionJudge] = collectionJudgesOf(evaluations).filter(
+    (collectionJudge) =>
+      collectionJudge.evaluations.some(({ name }) => name === evaluation.name),
+  );
+  return {
+    evaluations: collectionJudge?.evaluations ?? [evaluation],
+    comparisons: each.kind === 'comparison' ? [each.loaded] : [],
+  };
+}
+
+// Every stage: the lock keeps an entry only for a declared stage, so fewer
+// stages would drop the others' entries at the first write.
+async function pipelineOf(
+  config: ResolvedConfig,
+  declared: Declared,
+  options: {
+    readonly concurrency: number;
+    readonly loadCollection: LoadCollection;
+  },
+): Promise<{
+  readonly pipeline: Pipeline;
+  readonly blocked: Stages['blocked'];
+}> {
+  const { stages, blocked } = await stagesOf(config, declared, options);
+  return {
+    pipeline: new Pipeline({
+      root: config.root,
+      lock,
+      conditions: conditionsOfThisProcess(),
+      stages,
+    }),
+    blocked,
+  };
+}
+
+// The lock fingerprints the modules that run: dist with no condition, the
+// sources with @capricious/source. Node has no API that lists them.
+function conditionsOfThisProcess(): string[] {
+  const { values } = parseArgs({
+    args: [
+      ...process.execArgv,
+      ...(process.env.NODE_OPTIONS ?? '').split(/\s+/).filter(Boolean),
+    ],
+    options: { conditions: { type: 'string', short: 'C', multiple: true } },
+    strict: false,
+    allowPositionals: true,
+  });
+  return (values.conditions ?? []).filter(
+    (condition) => typeof condition === 'string',
+  );
+}
+
+function lineOf(event: RunEvent): string {
+  switch (event.type) {
+    case 'start':
+      return `${event.stage}: running`;
+    case 'done':
+      return `${event.stage}: done`;
+    case 'skip':
+      return `${event.stage}: up to date`;
+    case 'cutoff':
+      return `${event.stage}: up to date, its inputs did not change`;
+  }
+}
+
+async function loadAll({
+  srcDir,
+}: ResolvedConfig): Promise<
+  Declared & { readonly failed: AggregateError | undefined }
+> {
+  const evaluations = await loadEach(new EvaluationLoader({ srcDir }));
+  const comparisons = await loadEach(new ComparisonLoader({ srcDir }));
+  const counts = [
+    ...(evaluations.failed.length > 0
+      ? [`${evaluations.failed.length} of ${evaluations.names} evaluations`]
+      : []),
+    ...(comparisons.failed.length > 0
+      ? [`${comparisons.failed.length} of ${comparisons.names} comparisons`]
+      : []),
+  ];
+  return {
+    evaluations: evaluations.loaded,
+    comparisons: comparisons.loaded,
+    failed:
+      counts.length === 0
+        ? undefined
+        : new AggregateError(
+            [...evaluations.failed, ...comparisons.failed],
+            `${counts.join(' and ')} do not load`,
+          ),
+  };
+}
+
+async function loadEvery(config: ResolvedConfig): Promise<Declared> {
+  const { failed, ...declared } = await loadAll(config);
+  if (failed !== undefined) throw failed;
+  return declared;
+}
+
+async function loadEach<Loaded>(loader: {
+  list(): Promise<string[]>;
+  load(name: string): Promise<Loaded>;
+}): Promise<{
+  readonly names: number;
+  readonly loaded: Loaded[];
+  readonly failed: DeclarationError[];
+}> {
+  const names = await loader.list();
+  const loaded: Loaded[] = [];
+  const failed: DeclarationError[] = [];
+  for (const name of names)
+    try {
+      loaded.push(await loader.load(name));
+    } catch (error) {
+      if (!(error instanceof DeclarationError)) throw error;
+      failed.push(error);
+    }
+  return { names: names.length, loaded, failed };
+}
