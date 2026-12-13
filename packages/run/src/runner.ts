@@ -8,6 +8,10 @@ import type { Passage, Retriever, ScoredPassage } from '@zukhruf/retrieval';
 
 import { RunError } from './run-error.ts';
 
+type Outcome =
+  | { readonly query: string; readonly failure: string }
+  | { readonly query: string; readonly documents: readonly ScoredDocument[] };
+
 // The retrievers must already hold the indexed corpus. Systems run one after
 // another; concurrency bounds the retrievals of one system. Failed queries,
 // and queries answered with a source the corpus does not hold, end up in one
@@ -42,51 +46,61 @@ export class Runner {
     const runs: Run[] = [];
     const failures = new Map<string, ReadonlyMap<string, string>>();
     for (const [name, retriever] of systems) {
-      const answers = await ErrGroup.map(
+      // Each query keeps only its outcome, so its passages are released as it
+      // ends instead of once the whole system has answered.
+      const outcomes = await ErrGroup.map(
         queries,
         { limit: this.#concurrency, signal },
-        async ([query, text], signal) => ({
-          query,
-          answer: await retriever.retrieve(text, { topK: this.#depth, signal }),
-        }),
-      );
-      const results = new Map<string, readonly ScoredDocument[]>();
-      const failed = new Map<string, string>();
-      for (const { query, answer } of answers) {
-        // A run line names a document: a passage's source. A source the
-        // corpus does not hold matches no judgment and would score 0 with no
-        // error.
-        const foreign = answer.passages
-          .map(({ passage }) => passage.source)
-          .filter((source) => !collection.corpus.has(source));
-        const [firstForeign] = foreign;
-        if (answer.failures.size > 0) {
-          failed.set(
-            query,
-            [...answer.failures]
-              .map(([failure, { message }]) => `${failure}: ${message}`)
-              .join('\n'),
-          );
-        } else if (firstForeign !== undefined) {
-          failed.set(
-            query,
-            `${foreign.length} of ${answer.passages.length} passages come from documents the corpus does not hold, the first "${firstForeign}": a run ranks documents of the corpus, so give each passage the id of its document as its source`,
-          );
-        } else if (answer.passages.length > 0) {
-          // A run holds no query without a document, as a TREC run file
-          // cannot. Each document takes the rank and score of its best
-          // passage, the first of its source in the ranking (MaxP), the
-          // standard way to score passages against document qrels.
+        async ([query, text], signal): Promise<Outcome> => {
+          const answer = await retriever.retrieve(text, {
+            topK: this.#depth,
+            signal,
+          });
+          if (answer.failures.size > 0) {
+            return {
+              query,
+              failure: [...answer.failures]
+                .map(([failure, { message }]) => `${failure}: ${message}`)
+                .join('\n'),
+            };
+          }
+          // A run line names a document: a passage's source. A source the
+          // corpus does not hold matches no judgment and would score 0 with no
+          // error.
+          const foreign = answer.passages
+            .map(({ passage }) => passage.source)
+            .filter((source) => !collection.corpus.has(source));
+          const [firstForeign] = foreign;
+          if (firstForeign !== undefined) {
+            return {
+              query,
+              failure: `${foreign.length} of ${answer.passages.length} passages come from documents the corpus does not hold, the first "${firstForeign}": a run ranks documents of the corpus, so give each passage the id of its document as its source`,
+            };
+          }
+          // Each document takes the rank and score of its best passage, the
+          // first of its source in the ranking (MaxP), the standard way to
+          // score passages against document qrels.
           const documents = new Map<string, number>();
           for (const { passage, score } of answer.passages) {
             if (!documents.has(passage.source)) {
               documents.set(passage.source, score);
             }
           }
-          results.set(
+          return {
             query,
-            [...documents].map(([id, score]) => ({ id, score })),
-          );
+            documents: [...documents].map(([id, score]) => ({ id, score })),
+          };
+        },
+      );
+      const results = new Map<string, readonly ScoredDocument[]>();
+      const failed = new Map<string, string>();
+      for (const outcome of outcomes) {
+        if ('failure' in outcome) {
+          failed.set(outcome.query, outcome.failure);
+        } else if (outcome.documents.length > 0) {
+          // A run holds no query without a document, as a TREC run file
+          // cannot.
+          results.set(outcome.query, outcome.documents);
         }
       }
       if (failed.size > 0) failures.set(name, failed);
