@@ -1,6 +1,6 @@
 # The pool and the filled qrels are plain qrels JSON files
 
-Moved 2026-12-13 (#8014) from the retrieval-eval repo, where it was recorded, with the packages of the framework: the package `retrieval-eval` is now `@capricious/cli`, its bin `retrieval-eval` is now `capricious`, and `@retrieval-eval/judge` is now `@capricious/assessor`. The commits, the backlog items and the `apps/` paths below are those of the retrieval-eval repo, where SciFact stays as a consumer of these packages. The commands below use the new name of the bin.
+Moved 2026-12-13 (#8014) from the retrieval-eval repo at a057a68, where it was recorded, with the packages of the framework: the package `retrieval-eval` is now `@capricious/cli`, its bin `retrieval-eval` is now `capricious`, and `@retrieval-eval/judge` is now `@capricious/assessor`. The commits, the backlog items and the `apps/` paths below are those of the retrieval-eval repo, where SciFact stays as a consumer of these packages. The commands below use the new name of the bin.
 
 Status: accepted by Ezz on 2026-12-09 (#7696); an architect and a critic reviewed the plan before the code.
 

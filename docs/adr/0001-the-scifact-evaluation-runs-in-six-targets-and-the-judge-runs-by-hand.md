@@ -1,6 +1,6 @@
 # The SciFact evaluation runs in six targets, and the judge runs by hand
 
-Moved 2026-12-13 (#8014) from the retrieval-eval repo, where it was recorded, with the packages of the framework: the package `retrieval-eval` is now `@capricious/cli`, its bin `retrieval-eval` is now `capricious`, and `@retrieval-eval/judge` is now `@capricious/assessor`. The commits, the backlog items and the `apps/` paths below are those of the retrieval-eval repo, where SciFact stays as a consumer of these packages. The commands below use the new name of the bin.
+Moved 2026-12-13 (#8014) from the retrieval-eval repo at a057a68, where it was recorded, with the packages of the framework: the package `retrieval-eval` is now `@capricious/cli`, its bin `retrieval-eval` is now `capricious`, and `@retrieval-eval/judge` is now `@capricious/assessor`. The commits, the backlog items and the `apps/` paths below are those of the retrieval-eval repo, where SciFact stays as a consumer of these packages. The commands below use the new name of the bin.
 
 Status: Accepted 2026-12-10 (backlog #7608, #7738). Superseded 2026-12-10 by [ADR 0002](./0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)'s runner.
 
