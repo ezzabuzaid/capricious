@@ -299,7 +299,7 @@ capricious: The stage "judge:<collection>/<judge>" failed: <pairs> pairs of <inp
 `run`, `judge`, `judge-check`, `score`, `compare` and `report` take Ctrl-C (`cli.ts:260-273`):
 
 - **The first Ctrl-C aborts the run.** The engine starts no other stage, and the running stage gets the abort. The bin prints `capricious: interrupted by SIGINT` on stderr, and exits 130. The aborted stage writes no lock entry.
-- **A run stage stops at the next query, and writes no run file.** The abort starts no further query, gives each retrieval in flight the abort, and rejects once they have settled (`packages/run/src/runner.ts:11-17`). The rejection comes before the stage writes its run file (`stages.ts:629-641`).
+- **A run stage stops at the next query, and writes no run file.** The abort starts no further query, gives each retrieval in flight the abort, and rejects once they have settled (`packages/run/src/runner.ts:15-21`). The rejection comes before the stage writes its run file (`stages.ts:629-641`).
 - **A second Ctrl-C ends the process at once**, as Node does with no listener. A run file is written with `atomicWrite` of `@zukhruf/fs`, so the file is whole or absent, never cut (`stages.ts:637-641`, commit `caeabaf`).
 - **A judge stage stops waiting, and the batch goes on at the provider.** The next `judge` attaches to it and pays nothing new.
 
