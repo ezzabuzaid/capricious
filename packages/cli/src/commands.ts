@@ -112,6 +112,7 @@ export async function plan({
   const loadCollection = loadEachCollectionOnce();
   const { pipeline, blocked } = await pipelineOf(config, declared, {
     concurrency: 1,
+    workers: 1,
     loadCollection,
   });
   const planned = await pipeline.plan(selection);
@@ -225,7 +226,7 @@ export async function dag({
     name === undefined
       ? declared
       : declaredBy(declared, named(config, declared, name)),
-    { concurrency: 1, loadCollection: loadEachCollectionOnce() },
+    { concurrency: 1, workers: 1, loadCollection: loadEachCollectionOnce() },
   );
   console.log(pipeline.graph().toMermaid());
 }
@@ -259,10 +260,11 @@ export async function run(
   given: Command & {
     readonly root: string;
     readonly concurrency: number;
+    readonly workers: number;
     readonly signal: AbortSignal;
   },
 ): Promise<void> {
-  const { root, concurrency, signal } = given;
+  const { root, concurrency, workers, signal } = given;
   const config = await loadConfig(root);
   const declared = await loadEvery(config);
   const [first, ...rest] = targetsOf(config, declared, given);
@@ -270,6 +272,7 @@ export async function run(
   if (first === undefined) return;
   const { pipeline } = await pipelineOf(config, declared, {
     concurrency,
+    workers,
     loadCollection: loadEachCollectionOnce(),
   });
   for await (const event of pipeline.run({ targets: [first, ...rest], signal }))
@@ -384,6 +387,7 @@ async function pipelineOf(
   declared: Declared,
   options: {
     readonly concurrency: number;
+    readonly workers: number;
     readonly loadCollection: LoadCollection;
   },
 ): Promise<{

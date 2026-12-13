@@ -55,7 +55,11 @@ Commands:
 Options:
   --root <folder>      the folder of capricious.config.ts and the lock;
                        srcDir and outDir are relative to it (default: .)
-  --concurrency <n>    retrievals of one system at once: run, judge,
+  --concurrency <n>    retrievals of one system at once on each worker:
+                       run, judge, judge-check, score, compare, report
+                       (default: 1)
+  --workers <n>        worker threads that answer one system's queries,
+                       each building its own system: run, judge,
                        judge-check, score, compare, report (default: 1)
   --env-file <file>    load the provider's key from a file: plan, run,
                        judge, judge-check, score, compare, report
@@ -70,6 +74,7 @@ const help = { type: 'boolean', short: 'h', default: false } as const;
 const root = { type: 'string', default: '.' } as const;
 const json = { type: 'boolean', default: false } as const;
 const concurrency = { type: 'string', default: '1' } as const;
+const workers = { type: 'string', default: '1' } as const;
 
 export async function cli(argv: readonly string[]): Promise<void> {
   // A reader that quits early (`| head`) closes the pipe, and the next write
@@ -152,7 +157,13 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
     case 'score': {
       const { values, positionals } = parseArgs({
         args,
-        options: { root, concurrency, 'env-file': { type: 'string' }, help },
+        options: {
+          root,
+          concurrency,
+          workers,
+          'env-file': { type: 'string' },
+          help,
+        },
         strict: true,
         allowPositionals: true,
       });
@@ -165,7 +176,8 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
           command,
           evaluation,
           root: resolve(values.root),
-          concurrency: count(values.concurrency),
+          concurrency: count('--concurrency', values.concurrency),
+          workers: count('--workers', values.workers),
           signal,
         }),
       );
@@ -174,7 +186,13 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
     case 'judge-check': {
       const { values, positionals } = parseArgs({
         args,
-        options: { root, concurrency, 'env-file': { type: 'string' }, help },
+        options: {
+          root,
+          concurrency,
+          workers,
+          'env-file': { type: 'string' },
+          help,
+        },
         strict: true,
         allowPositionals: true,
       });
@@ -187,7 +205,8 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
           command,
           evaluation,
           root: resolve(values.root),
-          concurrency: count(values.concurrency),
+          concurrency: count('--concurrency', values.concurrency),
+          workers: count('--workers', values.workers),
           signal,
         }),
       );
@@ -196,7 +215,13 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
     case 'report': {
       const { values, positionals } = parseArgs({
         args,
-        options: { root, concurrency, 'env-file': { type: 'string' }, help },
+        options: {
+          root,
+          concurrency,
+          workers,
+          'env-file': { type: 'string' },
+          help,
+        },
         strict: true,
         allowPositionals: true,
       });
@@ -209,7 +234,8 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
           command,
           comparison,
           root: resolve(values.root),
-          concurrency: count(values.concurrency),
+          concurrency: count('--concurrency', values.concurrency),
+          workers: count('--workers', values.workers),
           signal,
         }),
       );
@@ -249,11 +275,11 @@ function optionalName(
   return name;
 }
 
-function count(given: string): number {
+function count(option: string, given: string): number {
   const value = Number(given);
   if (!Number.isSafeInteger(value) || value < 1 || given.trim() !== given)
     throw new UsageError(
-      `--concurrency is "${given}", not a whole number of 1 or more`,
+      `${option} is "${given}", not a whole number of 1 or more`,
     );
   return value;
 }

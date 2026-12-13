@@ -623,7 +623,7 @@ const wordsRun = [
   '',
 ].join('\n');
 
-void test('run writes the run file as before and beside it the speed record: the build, the concurrency, the wall time and one time of retrieve per query, in ms', async () => {
+void test('run writes the run file as before and beside it the speed record: the build, the workers, the concurrency, the wall time and one time of retrieve per query, in ms', async () => {
   await using folder = await root();
 
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
@@ -643,6 +643,7 @@ void test('run writes the run file as before and beside it the speed record: the
         replayed: z.literal(false),
         latencyMs: z.number(),
       }),
+      workers: z.number(),
       concurrency: z.number(),
       wallMs: z.number(),
       latencyMs: z.record(z.string(), z.number()),
@@ -651,10 +652,11 @@ void test('run writes the run file as before and beside it the speed record: the
   // The keys of the record in the order it writes them.
   assert.deepEqual(
     [...text.matchAll(/^ {2}"(\w+)":/gm)].map(([, key]) => key),
-    ['build', 'concurrency', 'wallMs', 'latencyMs'],
+    ['build', 'workers', 'concurrency', 'wallMs', 'latencyMs'],
   );
-  const { build, concurrency, wallMs, latencyMs } = record;
+  const { build, workers, concurrency, wallMs, latencyMs } = record;
   assert.ok(build.latencyMs >= 0, `${build.latencyMs}`);
+  assert.equal(workers, 1);
   assert.equal(concurrency, 1);
   assert.ok(wallMs > 0, `${wallMs}`);
   assert.deepEqual(Object.keys(latencyMs).toSorted(), ['q1', 'q2', 'q3']);
@@ -755,5 +757,184 @@ void test('a revision with the run file and no speed record blocks the report wi
       'capricious: The stage "report:words-vs-head" failed: the revision HEAD has no output/runs/tiny/words.json: report reads the speed record of each run, which capricious run tiny-eval writes beside its run file; a past revision needs it committed with its run file\n',
     ),
     result.stderr,
+  );
+});
+
+// words, with each worker's scope disposal written to a file named for its
+// thread, and a retrieve that ask(query, signal) answers.
+function wordsSystem(ask: string): string {
+  return `import { writeFile } from 'node:fs/promises';
+import { threadId } from 'node:worker_threads';
+
+export default async function words(collection, scope) {
+  scope.defer(() => writeFile(new URL(\`../../disposed-\${threadId}\`, import.meta.url), ''));
+  const ask = ${ask};
+  return {
+    retrieve: async (query, { signal }) => {
+      await ask(query, signal);
+      return {
+        passages: [...collection.corpus]
+          .map(([id, doc]) => ({
+            passage: { id, source: id, content: doc.text },
+            score: doc.text.includes(query) ? 2 : 1,
+          }))
+          .toSorted((a, b) => b.score - a.score),
+        failures: query === 'banana' ? new Map([['words', new Error('no bananas')]]) : new Map(),
+      };
+    },
+  };
+}
+`;
+}
+
+async function disposals(folder: string): Promise<string[]> {
+  return Array.fromAsync(glob('disposed-*', { cwd: folder }));
+}
+
+void test.each<{ readonly workers: number; readonly concurrency: number }>(
+  [
+    { workers: 3, concurrency: 1 },
+    { workers: 2, concurrency: 2 },
+  ],
+  ({ workers, concurrency }) =>
+    test(`run on ${workers} workers of ${concurrency} queries at once writes the run file of one thread, and its record holds the workers and the concurrency`, async () => {
+      await using folder = await root();
+
+      const result = await capricious(
+        'run',
+        'tiny-eval',
+        '--root',
+        folder.path,
+        '--workers',
+        String(workers),
+        '--concurrency',
+        String(concurrency),
+      );
+
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(
+        await readFile(join(folder.path, 'output/runs/tiny/words.txt'), 'utf8'),
+        wordsRun,
+      );
+      const record = z
+        .looseObject({
+          workers: z.number(),
+          concurrency: z.number(),
+          latencyMs: z.record(z.string(), z.number()),
+        })
+        .parse(
+          JSON.parse(
+            await readFile(
+              join(folder.path, 'output/runs/tiny/words.json'),
+              'utf8',
+            ),
+          ),
+        );
+      assert.equal(record.workers, workers);
+      assert.equal(record.concurrency, concurrency);
+      assert.deepEqual(Object.keys(record.latencyMs).toSorted(), [
+        'q1',
+        'q2',
+        'q3',
+      ]);
+    }),
+);
+
+void test('a query whose answer fails ends a run on workers as it ends a run on one thread, and every worker disposes its system', async () => {
+  const runs = await Promise.all(
+    ['1', '2'].map(async (workers) => {
+      await using folder = await root();
+      await writeFile(
+        join(folder.path, 'src/systems/words.ts'),
+        wordsSystem('async () => {}'),
+      );
+      const result = await capricious(
+        'run',
+        'tiny-eval',
+        '--root',
+        folder.path,
+        '--workers',
+        workers,
+      );
+      return {
+        ...result,
+        disposed: (await disposals(folder.path)).length,
+        stderr: result.stderr.replaceAll(folder.path, '<root>'),
+      };
+    }),
+  );
+
+  const [one, two] = runs;
+  assert.equal(one?.code, 1, one?.stdout);
+  assert.ok(
+    one?.stderr.includes('words failed on 1 queries:\n- q2: words: no bananas'),
+    one?.stderr,
+  );
+  assert.equal(two?.code, one?.code);
+  assert.equal(two?.stderr, one?.stderr);
+  assert.deepEqual([one?.disposed, two?.disposed], [1, 2]);
+});
+
+void test('an error thrown by a retrieve on a worker ends the run with that error, and every worker disposes its system', async () => {
+  await using folder = await root();
+  await writeFile(
+    join(folder.path, 'src/systems/words.ts'),
+    wordsSystem(
+      "async (query) => { if (query === 'cherry') throw new Error('the cherry index is gone'); }",
+    ),
+  );
+
+  const result = await capricious(
+    'run',
+    'tiny-eval',
+    '--root',
+    folder.path,
+    '--workers',
+    '2',
+  );
+
+  assert.equal(result.code, 1, result.stdout);
+  assert.ok(result.stderr.includes('the cherry index is gone'), result.stderr);
+  assert.equal((await disposals(folder.path)).length, 2);
+  await assert.rejects(
+    readFile(join(folder.path, 'output/runs/tiny/words.txt')),
+    { code: 'ENOENT' },
+  );
+});
+
+void test('SIGINT during a run on workers aborts the retrievals of every worker, which each dispose their system, and writes no run file', async () => {
+  await using folder = await root();
+  // Each retrieve waits until its signal aborts.
+  await writeFile(
+    join(folder.path, 'src/systems/words.ts'),
+    wordsSystem(
+      "(query, signal) => new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))",
+    ),
+  );
+  const child = spawn(
+    process.execPath,
+    [cli, 'run', 'tiny-eval', '--root', folder.path, '--workers', '3'],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  const stderr = text(child.stderr);
+  const closed = once(child, 'close');
+  // The workers are ready once the build is printed. The test reads stdout
+  // to its end: a pipe closed early would end the bin on EPIPE.
+  const ready = Promise.withResolvers<void>();
+  let stdout = '';
+  child.stdout.on('data', (chunk) => {
+    stdout += String(chunk);
+    if (stdout.includes('indexed in')) ready.resolve();
+  });
+  await ready.promise;
+
+  child.kill('SIGINT');
+  await closed;
+
+  assert.equal(child.exitCode, 130, await stderr);
+  assert.equal((await disposals(folder.path)).length, 3);
+  await assert.rejects(
+    readFile(join(folder.path, 'output/runs/tiny/words.txt')),
+    { code: 'ENOENT' },
   );
 });

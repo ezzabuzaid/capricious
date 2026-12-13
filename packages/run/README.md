@@ -10,7 +10,7 @@ The words in these documents have one meaning each. See the glossary in [GLOSSAR
 npm install @capricious/run
 ```
 
-`new Runner({ depth, concurrency }).run(collection, systems, { signal })` runs the systems one after another. `depth` is how many passages it asks each system for, and `concurrency` bounds the retrievals of one system at once. The recipe [Run several systems](./docs/recipes/run-several-systems.md) gives the full program.
+`new Runner({ depth, concurrency }).run(collection, systems, { signal })` runs the systems one after another. `depth` is how many passages it asks each system for, and `concurrency` bounds the retrievals of one system at once. `answer()` gives one query's outcome and `assemble()` a run from the outcomes of its queries, so a host that answers the queries elsewhere, such as the worker threads of `@capricious/cli` ([ADR 0004](../../docs/adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md)), builds the same run. The recipe [Run several systems](./docs/recipes/run-several-systems.md) gives the full program.
 
 ## Errors
 
@@ -40,7 +40,25 @@ export class Runner {
     >,
     options?: { readonly signal?: AbortSignal },
   ): Promise<TimedRun[]>;
+  answer(
+    collection: TestCollection,
+    retriever: Retriever<string, Passage, ScoredPassage<Passage>>,
+    query: readonly [string, string], // id, text
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<Outcome>;
+  // The outcomes in the collection's order of queries; a failure throws a
+  // RunError of that system.
+  assemble(
+    name: string,
+    outcomes: readonly Outcome[],
+    wallMs: number,
+  ): TimedRun;
 }
+
+export type Outcome = { readonly query: string; readonly latencyMs: number } & (
+  | { readonly failure: string }
+  | { readonly documents: readonly ScoredDocument[] }
+);
 
 export type TimedRun = {
   readonly run: Run;

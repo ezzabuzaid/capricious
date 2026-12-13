@@ -1,2 +1,2 @@
 export { RunError } from './run-error.ts';
-export { Runner, type TimedRun } from './runner.ts';
+export { type Outcome, Runner, type TimedRun } from './runner.ts';

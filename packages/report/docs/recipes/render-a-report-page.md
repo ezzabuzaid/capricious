@@ -44,7 +44,11 @@ export async function report(
           label: operand.label,
           createdAt: (await stat(scores)).mtime,
           build: record.build,
-          wall: { ms: record.wallMs, concurrency: record.concurrency },
+          // The calls in flight at once: each worker's concurrency.
+          wall: {
+            ms: record.wallMs,
+            concurrency: record.workers * record.concurrency,
+          },
         },
         samples.map((sample) => {
           const latencyMs = record.latencyMs[sample.test];

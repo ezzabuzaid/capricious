@@ -45,7 +45,7 @@ import {
   StaleJudgmentsError,
 } from '@capricious/assessor';
 import { ReportPage } from '@capricious/report';
-import { Runner } from '@capricious/run';
+import { Runner, type TimedRun } from '@capricious/run';
 
 import type {
   CollectionLoader,
@@ -74,6 +74,11 @@ import {
   comparisonPathsOf,
   pathsOf,
 } from './paths.ts';
+import {
+  type WorkerJob,
+  answerOnWorkers,
+  workerModule,
+} from './run-workers.ts';
 import { labelOf } from './system-ref.ts';
 
 // A comparison's operand: a system as it runs now, or its run file at a git
@@ -215,16 +220,18 @@ export function loadEachCollectionOnce(): LoadCollection {
 
 // Each definition holds the collection's snapshot and its declared layout,
 // as Bazel and Nx key by declared inputs: the key parses no file of the
-// collection, so declaring the stages parses none. concurrency changes no
-// output, so no definition holds it.
+// collection, so declaring the stages parses none. concurrency and workers
+// change no output, so no definition holds them.
 export async function stagesOf(
-  { root, outDir }: ResolvedConfig,
+  { root, srcDir, outDir }: ResolvedConfig,
   { evaluations, comparisons }: Declared,
   {
     concurrency,
+    workers,
     loadCollection,
   }: {
     readonly concurrency: number;
+    readonly workers: number;
     readonly loadCollection: LoadCollection;
   },
 ): Promise<Stages> {
@@ -289,12 +296,15 @@ export async function stagesOf(
         definition: { depth: evaluation.depth, collection: collectionKey },
         code: [
           stagesModule,
+          workerModule,
           url(loaded.systemFiles[system] ?? loaded.file),
           url(collection.file),
         ],
         run: ({ signal }) =>
           runSystem(loaded, paths, [system, build], {
+            srcDir,
             concurrency,
+            workers,
             loadCollection,
             signal,
           }),
@@ -692,33 +702,44 @@ function coverageOf(depth: number): {
 const stagesModule = new URL(import.meta.url);
 
 export async function runSystem(
-  { evaluation }: LoadedEvaluation,
+  loaded: LoadedEvaluation,
   paths: Paths,
   [name, system]: readonly [string, System],
   {
+    srcDir,
     concurrency,
+    workers,
     loadCollection,
     signal,
   }: {
+    readonly srcDir: string;
     readonly concurrency: number;
+    readonly workers: number;
     readonly loadCollection: LoadCollection;
     readonly signal: AbortSignal;
   },
 ): Promise<void> {
+  const { evaluation } = loaded;
   const { collection, snapshot } = await loadCollection(evaluation.collection);
-  await using scope = new AsyncDisposableStack();
-  // The factory is a system's index time (MTEB's index(corpus)), and the
-  // retriever's retrieve is its query time (search(queries)), so timing the
-  // factory times the indexing (#7989).
-  const started = performance.now();
-  const retriever = await system(collection, scope, snapshot);
-  const buildMs = performance.now() - started;
-  console.log(`${name}: indexed in ${Math.round(buildMs)} ms`);
+  const runner = new Runner({ depth: evaluation.depth, concurrency });
   // An abort rejects before any run file is written.
-  const runs = await new Runner({
-    depth: evaluation.depth,
-    concurrency,
-  }).run(collection, new Map([[name, retriever]]), { signal });
+  const { buildMs, runs } =
+    workers === 1
+      ? await runInThread(runner, [name, system], {
+          collection,
+          snapshot,
+          signal,
+        })
+      : await runOnWorkers(
+          runner,
+          { srcDir, evaluation: loaded.name, system: name },
+          {
+            collection,
+            workers,
+            concurrency,
+            signal,
+          },
+        );
   for (const { run, wallMs, latencyMs } of runs) {
     const path = paths.run(name);
     await mkdir(dirname(path), { recursive: true });
@@ -732,6 +753,7 @@ export async function runSystem(
     // it reused an index.
     const speed: SpeedRecord = {
       build: { replayed: false, latencyMs: buildMs },
+      workers,
       concurrency,
       wallMs,
       latencyMs: Object.fromEntries(latencyMs),
@@ -744,6 +766,63 @@ export async function runSystem(
   }
 }
 
+// The factory is a system's index time (MTEB's index(corpus)), and the
+// retriever's retrieve is its query time (search(queries)), so timing the
+// factory times the indexing (#7989).
+async function runInThread(
+  runner: Runner,
+  [name, system]: readonly [string, System],
+  {
+    collection,
+    snapshot,
+    signal,
+  }: {
+    readonly collection: TestCollection;
+    readonly snapshot: string;
+    readonly signal: AbortSignal;
+  },
+): Promise<{ readonly buildMs: number; readonly runs: readonly TimedRun[] }> {
+  await using scope = new AsyncDisposableStack();
+  const started = performance.now();
+  const retriever = await system(collection, scope, snapshot);
+  const buildMs = performance.now() - started;
+  console.log(`${name}: indexed in ${Math.round(buildMs)} ms`);
+  const runs = await runner.run(collection, new Map([[name, retriever]]), {
+    signal,
+  });
+  return { buildMs, runs };
+}
+
+// Each worker builds its own system and answers a share of the queries
+// (ADR 0004); the build is the slowest worker's factory.
+async function runOnWorkers(
+  runner: Runner,
+  job: WorkerJob,
+  {
+    collection,
+    workers,
+    concurrency,
+    signal,
+  }: {
+    readonly collection: TestCollection;
+    readonly workers: number;
+    readonly concurrency: number;
+    readonly signal: AbortSignal;
+  },
+): Promise<{ readonly buildMs: number; readonly runs: readonly TimedRun[] }> {
+  const { buildMs, wallMs, outcomes } = await answerOnWorkers(job, {
+    collection,
+    workers,
+    concurrency,
+    signal,
+    built: (buildMs) =>
+      console.log(
+        `${job.system}: indexed in ${Math.round(buildMs)} ms, the slowest of ${workers} workers`,
+      ),
+  });
+  return { buildMs, runs: [runner.assemble(job.system, outcomes, wallMs)] };
+}
+
 // The speed record of a run (ADR 0003): its build, the concurrency of its
 // queries, their wall time and each query's time of retrieve by query id, all
 // in ms as @zukhruf/evals' Call keeps them. Nothing derived is stored: report
@@ -753,6 +832,7 @@ const speedRecord = z.strictObject({
     z.strictObject({ replayed: z.literal(false), latencyMs: z.number() }),
     z.strictObject({ replayed: z.literal(true) }),
   ]),
+  workers: z.int().positive(),
   concurrency: z.int().positive(),
   wallMs: z.number().positive(),
   latencyMs: z.record(z.string(), z.number()),
@@ -1235,7 +1315,11 @@ export async function report(
           label: operand.label,
           createdAt: (await stat(scores)).mtime,
           build: record.build,
-          wall: { ms: record.wallMs, concurrency: record.concurrency },
+          // The calls in flight at once, @zukhruf/evals' concurrency.
+          wall: {
+            ms: record.wallMs,
+            concurrency: record.workers * record.concurrency,
+          },
         },
         samples.map((sample) => {
           const latencyMs = record.latencyMs[sample.test];
