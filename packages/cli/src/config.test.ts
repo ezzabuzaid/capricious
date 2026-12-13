@@ -280,3 +280,37 @@ void test('a comparison of an evaluation that declares unjudged@10 loads when it
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /words-vs-reverse/);
 });
+
+type StageCommand = {
+  readonly command: string;
+  readonly name: string;
+};
+
+void test.each<StageCommand>(
+  [
+    { command: 'run', name: 'tiny-eval' },
+    { command: 'score', name: 'tiny-eval' },
+    { command: 'compare', name: 'words-vs-reverse' },
+    { command: 'report', name: 'words-vs-reverse' },
+  ],
+  ({ command, name }) =>
+    test(`${command} loads --env-file before it imports a system file that reads a key from it`, async () => {
+      await using folder = await root({
+        ...declarations('src'),
+        'src/systems/words.ts': `if (process.env.WORDS_KEY !== 'from-env-file') throw new Error('WORDS_KEY is not set');
+${system('words', '2 : 1')}`,
+        '.env': 'WORDS_KEY=from-env-file\n',
+      });
+
+      const result = await capricious(
+        command,
+        name,
+        '--root',
+        folder.path,
+        '--env-file',
+        join(folder.path, '.env'),
+      );
+
+      assert.equal(result.code, 0, result.stderr);
+    }),
+);

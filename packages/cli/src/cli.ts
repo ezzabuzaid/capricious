@@ -56,8 +56,8 @@ Options:
                        srcDir and outDir are relative to it (default: .)
   --concurrency <n>    retrievals of one system at once: run, judge,
                        judge-check, score, compare, report (default: 1)
-  --env-file <file>    load the provider's key from a file: plan, judge,
-                       judge-check
+  --env-file <file>    load the provider's key from a file: plan, run,
+                       judge, judge-check, score, compare, report
   --json               print JSON: list, plan
   -h, --help           print this help`;
 
@@ -151,12 +151,14 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
     case 'score': {
       const { values, positionals } = parseArgs({
         args,
-        options: { root, concurrency, help },
+        options: { root, concurrency, 'env-file': { type: 'string' }, help },
         strict: true,
         allowPositionals: true,
       });
       if (values.help) return console.log(usage);
       const evaluation = oneName(command, positionals, 'evaluation');
+      if (values['env-file'] !== undefined)
+        process.loadEnvFile(values['env-file']);
       return interruptible((signal) =>
         run({
           command,
@@ -193,12 +195,14 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
     case 'report': {
       const { values, positionals } = parseArgs({
         args,
-        options: { root, concurrency, help },
+        options: { root, concurrency, 'env-file': { type: 'string' }, help },
         strict: true,
         allowPositionals: true,
       });
       if (values.help) return console.log(usage);
       const comparison = oneName(command, positionals, 'comparison');
+      if (values['env-file'] !== undefined)
+        process.loadEnvFile(values['env-file']);
       return interruptible((signal) =>
         run({
           command,

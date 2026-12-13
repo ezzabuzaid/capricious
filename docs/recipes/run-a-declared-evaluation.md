@@ -157,15 +157,15 @@ The usage is in `packages/cli/src/cli.ts:32-62`, and `capricious --help` prints 
 
 The options:
 
-| Option              | Commands                                                    | What it does                                                                                                 |
-| ------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `--root <folder>`   | all                                                         | The folder of `capricious.config.ts` and the lock. The srcDir and the outDir are relative to it. Default `.` |
-| `--concurrency <n>` | `run`, `judge`, `judge-check`, `score`, `compare`, `report` | How many queries one system answers at once, when a run stage runs. A whole number of 1 or more. Default `1` |
-| `--env-file <file>` | `plan`, `judge`, `judge-check`                              | Loads the provider's key from the file with `process.loadEnvFile`, before the bin loads the judge file       |
-| `--json`            | `list`, `plan`                                              | Prints JSON in place of the lines                                                                            |
-| `-h`, `--help`      | all                                                         | Prints the usage                                                                                             |
+| Option              | Commands                                                            | What it does                                                                                                 |
+| ------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `--root <folder>`   | all                                                                 | The folder of `capricious.config.ts` and the lock. The srcDir and the outDir are relative to it. Default `.` |
+| `--concurrency <n>` | `run`, `judge`, `judge-check`, `score`, `compare`, `report`         | How many queries one system answers at once, when a run stage runs. A whole number of 1 or more. Default `1` |
+| `--env-file <file>` | `plan`, `run`, `judge`, `judge-check`, `score`, `compare`, `report` | Loads the provider's key from the file with `process.loadEnvFile`, before the bin loads the declared files   |
+| `--json`            | `list`, `plan`                                                      | Prints JSON in place of the lines                                                                            |
+| `-h`, `--help`      | all                                                                 | Prints the usage                                                                                             |
 
-- **Each command takes only its own options.** Each command parses its arguments with its own strict `parseArgs`, so an option of another command is a usage error (`cli.ts:91-220`).
+- **Each command takes only its own options.** Each command parses its arguments with its own strict `parseArgs`, so an option of another command is a usage error (`cli.ts:91-224`).
 - **`plan` and `dag` take an evaluation or a comparison.** `plan <evaluation>` plans up to `score:<evaluation>`, and `plan <comparison>` up to `report:<comparison>` (`commands.ts:359-363`).
 - **A name is checked before any stage.** An unknown evaluation is an `UnknownEvaluationError`, an unknown comparison an `UnknownComparisonError`, and for `plan` and `dag` an unknown name is an `UnknownNameError` (`commands.ts:279-357`). Each one lists the names that the root has.
 - **`judge` and `judge-check` take an evaluation, as `run` does.** `run <evaluation>` targets the run stages of the evaluation's collection, and `judge <evaluation>` targets the judge stage of its collection and judge, which pools every evaluation that declares both (`targetsOf`, `commands.ts:296-320`). Any of those evaluations names the same stage.
@@ -276,8 +276,8 @@ capricious: The stage "judge:<collection>/<judge>" failed: <pairs> pairs of <inp
 | 2    | The command line is wrong: no command, an unknown command, an unknown option, a missing or an extra name, or a `--concurrency` that is not a whole number of 1 or more. stderr has the message, then the usage.                                                     |
 | 130  | Ctrl-C stopped a command that runs stages: 128 plus the number of SIGINT, as a shell gives it.                                                                                                                                                                      |
 
-- **The errors of exit 1 are a list** (`cli.ts:308-337`): `DeclarationError`, `UnknownEvaluationError`, `UnknownComparisonError`, `UnknownNameError`, `UnknownPriceError`, `OverBudgetError`, `UnresolvedOperandError`, `RunFileError`, `StaleJudgmentsFileError`, `TestCollectionError`, `RunError`, `MissingOutputError`, `LockFileError` and `PipelineBusyError`. The engine's `InvalidPipelineError` prints `the stages cannot form a pipeline: <problems>`. A process that failed, such as `git` outside a repository, prints the first line of its `ExitError`. The bin looks for them along the cause chain, because the engine wraps a stage's error in a `StageFailedError` (`cli.ts:296-305`).
-- **Declared files that do not load** print each `DeclarationError`, then one line such as `capricious: 1 of 1 evaluations do not load` (`cli.ts:288-295`).
+- **The errors of exit 1 are a list** (`cli.ts:312-341`): `DeclarationError`, `UnknownEvaluationError`, `UnknownComparisonError`, `UnknownNameError`, `UnknownPriceError`, `OverBudgetError`, `UnresolvedOperandError`, `RunFileError`, `StaleJudgmentsFileError`, `TestCollectionError`, `RunError`, `MissingOutputError`, `LockFileError` and `PipelineBusyError`. The engine's `InvalidPipelineError` prints `the stages cannot form a pipeline: <problems>`. A process that failed, such as `git` outside a repository, prints the first line of its `ExitError`. The bin looks for them along the cause chain, because the engine wraps a stage's error in a `StageFailedError` (`cli.ts:300-309`).
+- **Declared files that do not load** print each `DeclarationError`, then one line such as `capricious: 1 of 1 evaluations do not load` (`cli.ts:292-299`).
 - **A reader that closes stdout early ends the bin with exit 0** and nothing on stderr. The bin exits quietly on `EPIPE`, as coreutils end on SIGPIPE (`cli.ts:74-81`, commit `caeabaf`). On SciFact, `npx capricious qrels scifact-bm25 --root apps/scifact | head -n 3` prints 3 of the 4,605 lines, and the bin exits 0 with nothing on stderr.
 - **Node reads `--env-file` itself, before the bin.** When the file does not exist, Node exits 9 with `<node>: <file>: not found`, and the bin does not run. This is so on every command, and also after the command's name. Run on Node 26.14:
 
@@ -292,11 +292,11 @@ capricious: The stage "judge:<collection>/<judge>" failed: <pairs> pairs of <inp
   exit 9
   ```
 
-  With a file that exists, `list` refuses the option with exit 2, because only `plan`, `judge` and `judge-check` take it.
+  With a file that exists, `list` refuses the option with exit 2, because `list`, `dag` and `qrels` do not take it.
 
 ## Ctrl-C
 
-`run`, `judge`, `judge-check`, `score`, `compare` and `report` take Ctrl-C (`cli.ts:256-269`):
+`run`, `judge`, `judge-check`, `score`, `compare` and `report` take Ctrl-C (`cli.ts:260-273`):
 
 - **The first Ctrl-C aborts the run.** The engine starts no other stage, and the running stage gets the abort. The bin prints `capricious: interrupted by SIGINT` on stderr, and exits 130. The aborted stage writes no lock entry.
 - **A run stage stops at the next query, and writes no run file.** The abort starts no further query, gives each retrieval in flight the abort, and rejects once they have settled (`packages/run/src/runner.ts:11-17`). The rejection comes before the stage writes its run file (`stages.ts:629-641`).
