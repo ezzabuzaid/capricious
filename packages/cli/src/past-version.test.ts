@@ -11,6 +11,7 @@ import { JsonQrelsLayout, TrecRes } from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { Command, ExitError } from '@zukhruf/process';
+import { z } from 'zod';
 
 import { JudgmentsFile } from '@capricious/assessor';
 
@@ -604,5 +605,155 @@ void test('judge with a priced model asks the provider for its batch', async () 
   assert.equal(
     await readFile(join(folder.path, 'provider.log'), 'utf8'),
     'batch\n',
+  );
+});
+
+// The run file of words as @capricious/cli 0.1.2 wrote it, before runs kept
+// their speed (ADR 0003).
+const wordsRun = [
+  'q1 Q0 d1 1 2 words',
+  'q1 Q0 d3 2 1 words',
+  'q1 Q0 d2 3 1 words',
+  'q2 Q0 d2 1 2 words',
+  'q2 Q0 d3 2 1 words',
+  'q2 Q0 d1 3 1 words',
+  'q3 Q0 d3 1 2 words',
+  'q3 Q0 d2 2 1 words',
+  'q3 Q0 d1 3 1 words',
+  '',
+].join('\n');
+
+void test('run writes the run file as before and beside it the speed record: the build, the concurrency, the wall time and one time of retrieve per query, in ms', async () => {
+  await using folder = await root();
+
+  const result = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(
+    await readFile(join(folder.path, 'output/runs/tiny/words.txt'), 'utf8'),
+    wordsRun,
+  );
+  const text = await readFile(
+    join(folder.path, 'output/runs/tiny/words.json'),
+    'utf8',
+  );
+  const record = z
+    .strictObject({
+      build: z.strictObject({
+        replayed: z.literal(false),
+        latencyMs: z.number(),
+      }),
+      concurrency: z.number(),
+      wallMs: z.number(),
+      latencyMs: z.record(z.string(), z.number()),
+    })
+    .parse(JSON.parse(text));
+  // The keys of the record in the order it writes them.
+  assert.deepEqual(
+    [...text.matchAll(/^ {2}"(\w+)":/gm)].map(([, key]) => key),
+    ['build', 'concurrency', 'wallMs', 'latencyMs'],
+  );
+  const { build, concurrency, wallMs, latencyMs } = record;
+  assert.ok(build.latencyMs >= 0, `${build.latencyMs}`);
+  assert.equal(concurrency, 1);
+  assert.ok(wallMs > 0, `${wallMs}`);
+  assert.deepEqual(Object.keys(latencyMs).toSorted(), ['q1', 'q2', 'q3']);
+  for (const ms of Object.values(latencyMs))
+    assert.ok(ms >= 0 && ms <= wallMs, `${ms} of ${wallMs}`);
+});
+
+void test('a new speed record stales the report and not the scores', async () => {
+  await using folder = await root();
+  await commitRun(folder.path);
+  await declareComparison(
+    folder.path,
+    'words-vs-head',
+    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+  );
+  const report = () =>
+    capricious('report', 'words-vs-head', '--root', folder.path);
+  const first = await report();
+  assert.equal(first.code, 0, first.stderr);
+  const path = join(folder.path, 'output/runs/tiny/words.json');
+  const before = await readFile(path, 'utf8');
+
+  // An edit of the record changes run's output, so the engine runs it again
+  // and writes a record of new times beside the same run file.
+  await writeFile(path, before.replace(/"wallMs": [\d.]+/, '"wallMs": 1'));
+  const second = await report();
+
+  assert.equal(second.code, 0, second.stderr);
+  assert.notEqual(await readFile(path, 'utf8'), before);
+  assert.ok(
+    second.lines.some((line) => line.startsWith('score:tiny-eval: up to date')),
+    second.stdout,
+  );
+  assert.ok(second.lines.includes('report:words-vs-head: done'), second.stdout);
+});
+
+void test('the report shows the build, the latency and the throughput of each run beside its verdicts', async () => {
+  await using folder = await root();
+  await commitRun(folder.path);
+  await declareComparison(
+    folder.path,
+    'words-vs-head',
+    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+  );
+
+  const result = await capricious(
+    'report',
+    'words-vs-head',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  const html = await readFile(
+    join(folder.path, 'output/reports/words-vs-head.html'),
+    'utf8',
+  );
+  const sections = [...html.matchAll(/<section[^>]* id="([^"]+)"/g)].map(
+    ([, id]) => id,
+  );
+  assert.deepEqual(sections.slice(0, 4), [
+    'verdicts',
+    'build',
+    'latency',
+    'throughput',
+  ]);
+  for (const header of ['latency p50', 'latency p95', 'latency p99'])
+    assert.ok(html.includes(header), header);
+  assert.ok(html.includes('answers/s'));
+});
+
+void test('a revision with the run file and no speed record blocks the report with an error that names the revision, the path and the command, and compares', async () => {
+  await using folder = await root();
+  const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.equal(ran.code, 0, ran.stderr);
+  await git(folder.path, 'add', 'output/runs/tiny/words.txt');
+  await git(folder.path, 'commit', '--quiet', '--message', 'run file only');
+  await declareComparison(
+    folder.path,
+    'words-vs-head',
+    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+  );
+
+  const result = await capricious(
+    'report',
+    'words-vs-head',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 1, result.stdout);
+  assert.ok(
+    result.lines.includes('compare:words-vs-head: done'),
+    result.stdout,
+  );
+  assert.ok(
+    result.stderr.endsWith(
+      'capricious: The stage "report:words-vs-head" failed: the revision HEAD has no output/runs/tiny/words.json: report reads the speed record of each run, which capricious run tiny-eval writes beside its run file; a past revision needs it committed with its run file\n',
+    ),
+    result.stderr,
   );
 });

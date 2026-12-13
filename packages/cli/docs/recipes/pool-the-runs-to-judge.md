@@ -11,7 +11,7 @@
 
 ## The program
 
-`poolRuns` of `packages/cli/src/stages.ts:703-713`, the first step of the two manual stages of a collection and a judge. It pools the run file of each system of every evaluation that declares that collection and that judge, each system once, at the deepest pool depth among them (`pooledSystems` and `poolDepth`, `stages.ts:158-172`): a grade belongs to a (query, document) pair, and a pool of depth k keeps every measure at a cutoff of k or less exact (TREC DL 2019). SciFact has one such evaluation, so its pool is `pool: { depth: 10 }` of `apps/scifact/src/evaluations/scifact-bm25.ts` on its two systems. The function is private to its module, and it prints nothing:
+`poolRuns` of `packages/cli/src/stages.ts:810-820`, the first step of the two manual stages of a collection and a judge. It pools the run file of each system of every evaluation that declares that collection and that judge, each system once, at the deepest pool depth among them (`pooledSystems` and `poolDepth`, `stages.ts:159-173`): a grade belongs to a (query, document) pair, and a pool of depth k keeps every measure at a cutoff of k or less exact (TREC DL 2019). SciFact has one such evaluation, so its pool is `pool: { depth: 10 }` of `apps/scifact/src/evaluations/scifact-bm25.ts` on its two systems. The function is private to its module, and it prints nothing:
 
 ```ts
 async function poolRuns(
@@ -27,7 +27,7 @@ async function poolRuns(
 }
 ```
 
-`capricious judge scifact-bm25` pools against the filled qrels and grades `pool.select('to-grade')`, so a pair that a judge already graded is not sent again; `capricious judge-check scifact-bm25` pools against the collection's own qrels, the human ones, and grades `pool.select('graded')` (`readSending`, `stages.ts:669-701`). The stage's `judge` function then prints the pool's line, `<pairs> pairs: <judged> judged, <to grade> to grade` (`stages.ts:715-741`). `capricious plan` pools in the same way to estimate a held judge stage, and prints no pool line (`estimateJudging`, `stages.ts:875`).
+`capricious judge scifact-bm25` pools against the filled qrels and grades `pool.select('to-grade')`, so a pair that a judge already graded is not sent again; `capricious judge-check scifact-bm25` pools against the collection's own qrels, the human ones, and grades `pool.select('graded')` (`readSending`, `stages.ts:776-808`). The stage's `judge` function then prints the pool's line, `<pairs> pairs: <judged> judged, <to grade> to grade` (`stages.ts:822-848`). `capricious plan` pools in the same way to estimate a held judge stage, and prints no pool line (`estimateJudging`, `stages.ts:982`).
 
 The pool line against the human qrels (the judge check's pool, 2026-12-10):
 

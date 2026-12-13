@@ -12,7 +12,7 @@
 
 ## The program
 
-`score` of `packages/cli/src/stages.ts:956-1013`, the work of the `score:<evaluation>` stage. It scores the run file of each system of the evaluation against the filled qrels and writes each run's per-query scores as `output/scores/<evaluation>/<system>.txt`, and each run's coverage as `output/scores/<evaluation>/coverage/<system>.txt`. The filled qrels are computed in memory, never written: the collection's qrels filled with every judgments file of `output/judgments/<collection>/<judge>/`, each judge grade put on the collection's grade scale (`HoleFilling` of `@capricious/assessor`, `filledCollection`). The human qrels are not scored: they leave about 91% of each run's top 10 ungraded (`docs/adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md`). The measures are the evaluation's, declared in `apps/scifact/src/evaluations/scifact-bm25.ts`:
+`score` of `packages/cli/src/stages.ts:1063-1120`, the work of the `score:<evaluation>` stage. It scores the run file of each system of the evaluation against the filled qrels and writes each run's per-query scores as `output/scores/<evaluation>/<system>.txt`, and each run's coverage as `output/scores/<evaluation>/coverage/<system>.txt`. The filled qrels are computed in memory, never written: the collection's qrels filled with every judgments file of `output/judgments/<collection>/<judge>/`, each judge grade put on the collection's grade scale (`HoleFilling` of `@capricious/assessor`, `filledCollection`). The human qrels are not scored: they leave about 91% of each run's top 10 ungraded (`docs/adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md`). The measures are the evaluation's, declared in `apps/scifact/src/evaluations/scifact-bm25.ts`:
 
 ```ts
   measures: {
@@ -82,7 +82,7 @@ export async function score(
 }
 ```
 
-A scores file is the text of `TrecRes` (`stages.ts:1308-1325`):
+A scores file is the text of `TrecRes` (`stages.ts:1470-1487`):
 
 ```ts
 // A scores file holds trec_eval -q text, each value a full double.

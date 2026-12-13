@@ -9,6 +9,9 @@ import type { LoadedEvaluation } from './evaluation-loader.ts';
 // them per collection and model.
 export type CollectionJudgePaths = {
   run(system: string): string;
+  // The speed record of a run, beside its TREC run file, which has no column
+  // for time (ADR 0003).
+  speed(system: string): string;
   readonly judgments: string;
   readonly pendingBatch: string;
   // Not under judgments: the engine refuses an output inside another stage's
@@ -31,6 +34,7 @@ export function collectionJudgePathsOf(
   const judgeChecks = join(outDir, 'judge-checks', collection.name, judge.name);
   return {
     run: (system) => join(outDir, 'runs', collection.name, `${system}.txt`),
+    speed: (system) => join(outDir, 'runs', collection.name, `${system}.json`),
     judgments,
     pendingBatch: join(judgments, 'pending.batch.json'),
     judgeChecks,
@@ -40,6 +44,7 @@ export function collectionJudgePathsOf(
 
 export type Paths = {
   run(system: string): string;
+  speed(system: string): string;
   // The grades of the evaluation's collection by its judge.
   readonly judgments: string;
   scores(system: string): string;
@@ -55,12 +60,13 @@ export function pathsOf(
   outDir: string,
   { name, collection, judge }: LoadedEvaluation,
 ): Paths {
-  const { run, judgments } = collectionJudgePathsOf(outDir, {
+  const { run, speed, judgments } = collectionJudgePathsOf(outDir, {
     collection,
     judge,
   });
   return {
     run,
+    speed,
     judgments,
     scores: (system) => join(outDir, 'scores', name, `${system}.txt`),
     pastScores: (system, blob) =>

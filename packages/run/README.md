@@ -1,6 +1,6 @@
 # @capricious/run
 
-This package runs the systems under test on every query of a test collection. `Runner` asks each system, a ready `Retriever` of `@zukhruf/retrieval`, for the passages of each query, and gives one `Run` of `@zukhruf/evals/ranking` for each system: the documents that its passages come from, each once, with the score of its best passage (MaxP).
+This package runs the systems under test on every query of a test collection. `Runner` asks each system, a ready `Retriever` of `@zukhruf/retrieval`, for the passages of each query, and gives one `Run` of `@zukhruf/evals/ranking` for each system: the documents that its passages come from, each once, with the score of its best passage (MaxP). Beside each run it gives the ms of each query's retrieve and the wall ms of all of them.
 
 The words in these documents have one meaning each. See the glossary in [GLOSSARY.md](../../GLOSSARY.md).
 
@@ -39,8 +39,14 @@ export class Runner {
       Retriever<string, Passage, ScoredPassage<Passage>>
     >,
     options?: { readonly signal?: AbortSignal },
-  ): Promise<Run[]>;
+  ): Promise<TimedRun[]>;
 }
+
+export type TimedRun = {
+  readonly run: Run;
+  readonly wallMs: number;
+  readonly latencyMs: ReadonlyMap<string, number>; // query id → ms
+};
 
 export class RunError extends Error {
   readonly failures: ReadonlyMap<string, ReadonlyMap<string, string>>; // system → query → reason

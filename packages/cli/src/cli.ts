@@ -17,6 +17,7 @@ import { RunError } from '@capricious/run';
 import { dag, list, plan, qrels, run } from './commands.ts';
 import {
   DeclarationError,
+  MissingSpeedRecordError,
   OverBudgetError,
   RunFileError,
   StaleJudgmentsFileError,
@@ -328,6 +329,7 @@ function lineOf(error: Error): string | undefined {
     error instanceof UnknownPriceError ||
     error instanceof OverBudgetError ||
     error instanceof UnresolvedOperandError ||
+    error instanceof MissingSpeedRecordError ||
     error instanceof RunFileError ||
     error instanceof StaleJudgmentsFileError ||
     error instanceof TestCollectionError ||

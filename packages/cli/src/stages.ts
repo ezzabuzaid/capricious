@@ -57,6 +57,7 @@ import type { Comparison, Judge, System, SystemRef } from './declarations.ts';
 import type { DeclaredFile } from './declared-files.ts';
 import {
   DeclarationError,
+  MissingSpeedRecordError,
   OverBudgetError,
   RunFileError,
   StaleJudgmentsFileError,
@@ -196,7 +197,7 @@ function budgetOf({
 // runs, which the engine plans as stale.
 export type Stages = {
   readonly stages: readonly Stage[];
-  readonly blocked: ReadonlyMap<string, UnresolvedOperandError>;
+  readonly blocked: ReadonlyMap<string, Error>;
 };
 
 // How one command loads a collection: each collection parses at most once,
@@ -282,7 +283,9 @@ export async function stagesOf(
         name: stage,
         trigger: 'automatic',
         inputs: [],
-        outputs: [under(paths.run(system))],
+        // The speed record changes with each run, and no stage but report
+        // reads it, so a new time stales no score (ADR 0003).
+        outputs: [under(paths.run(system)), under(paths.speed(system))],
         definition: { depth: evaluation.depth, collection: collectionKey },
         code: [
           stagesModule,
@@ -344,7 +347,7 @@ export async function stagesOf(
   }
 
   const pastScores = new Set<string>();
-  const blocked = new Map<string, UnresolvedOperandError>();
+  const blocked = new Map<string, Error>();
   for (const loaded of comparisons) {
     const { name, comparison, evaluation } = loaded;
     const paths = comparisonPathsOf(outDir, loaded);
@@ -402,6 +405,19 @@ export async function stagesOf(
     if (resolution.kind === 'unresolved')
       for (const stage of [stageNames.compare(name), stageNames.report(name)])
         blocked.set(stage, resolution.error);
+    const speeds = await pastSpeedsOf(root, operands, (system) =>
+      under(paths.speed(system)),
+    );
+    const [missingSpeed, ...moreMissingSpeeds] = speeds.missing;
+    const speedError =
+      missingSpeed === undefined
+        ? undefined
+        : new MissingSpeedRecordError(
+            [unrecorded(missingSpeed), ...moreMissingSpeeds.map(unrecorded)],
+            evaluation.name,
+          );
+    if (resolution.kind === 'resolved' && speedError !== undefined)
+      blocked.set(stageNames.report(name), speedError);
     const failsIfUnresolved =
       (work: (operands: readonly Operand[]) => Promise<void>) => async () => {
         if (resolution.kind === 'unresolved') throw resolution.error;
@@ -439,16 +455,36 @@ export async function stagesOf(
         inputs: [
           ...scoresFiles,
           ...operands.flatMap((operand) =>
-            operand.kind === 'now' ? [under(paths.run(operand.system))] : [],
+            operand.kind === 'now'
+              ? [
+                  under(paths.run(operand.system)),
+                  under(paths.speed(operand.system)),
+                ]
+              : [],
           ),
           verdicts,
         ],
         outputs: [under(paths.report)],
         // The verdicts file holds the design and the coverage that the page
-        // renders; a past run is read from its blob.
-        definition: { past, higherIsBetter },
+        // renders; a past run and its speed record are read from their blobs.
+        definition: {
+          past,
+          speeds: Object.fromEntries([
+            ...speeds.blobs
+              .entries()
+              .map(([label, { blob }]) => [label, blob] as const),
+            ...speeds.missing.map(
+              ({ label, at, path }) =>
+                [label, { unrecorded: `${at}:${path}` }] as const,
+            ),
+          ]),
+          higherIsBetter,
+        },
         code: [stagesModule],
-        run: failsIfUnresolved((each) => report(root, loaded, paths, each)),
+        run: failsIfUnresolved(async (each) => {
+          if (speedError !== undefined) throw speedError;
+          await report(root, loaded, paths, each, speeds.blobs);
+        }),
       },
     );
   }
@@ -569,6 +605,50 @@ async function operandsOf(
       };
 }
 
+function unrecorded({ at, path }: UnresolvedOperand): string {
+  return `the revision ${at} has no ${path}`;
+}
+
+// A past operand's speed record: the hash of its blob, and the revision and
+// the path that name it in an error.
+type PastSpeed = { readonly blob: string; readonly file: string };
+
+// The blob of each past operand's speed record at its revision, by label.
+// Only report reads it, so a revision that lacks it blocks the report and
+// not the comparison.
+async function pastSpeedsOf(
+  root: string,
+  operands: readonly Operand[],
+  speedFile: (system: string) => string,
+): Promise<{
+  readonly blobs: ReadonlyMap<string, PastSpeed>;
+  readonly missing: readonly UnresolvedOperand[];
+}> {
+  const blobs = new Map<string, PastSpeed>();
+  const missing: UnresolvedOperand[] = [];
+  for (const operand of operands) {
+    if (operand.kind === 'now') continue;
+    const path = speedFile(operand.system);
+    const resolved = await git(root, [
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      '--end-of-options',
+      `${operand.at}:./${path}`,
+    ]);
+    if (resolved.exitCode === 1) {
+      missing.push({ label: operand.label, at: operand.at, path });
+      continue;
+    }
+    if (resolved.exitCode !== 0) throw new ExitError('git rev-parse', resolved);
+    blobs.set(operand.label, {
+      blob: resolved.stdout.trim(),
+      file: `${operand.at}:${path}`,
+    });
+  }
+  return { blobs, missing };
+}
+
 function git(root: string, args: readonly string[]): Promise<Completed> {
   return new Command('git', args, {
     env: process.env,
@@ -632,15 +712,14 @@ export async function runSystem(
   // factory times the indexing (#7989).
   const started = performance.now();
   const retriever = await system(collection, scope, snapshot);
-  console.log(
-    `${name}: indexed in ${Math.round(performance.now() - started)} ms`,
-  );
+  const buildMs = performance.now() - started;
+  console.log(`${name}: indexed in ${Math.round(buildMs)} ms`);
   // An abort rejects before any run file is written.
   const runs = await new Runner({
     depth: evaluation.depth,
     concurrency,
   }).run(collection, new Map([[name, retriever]]), { signal });
-  for (const run of runs) {
+  for (const { run, wallMs, latencyMs } of runs) {
     const path = paths.run(name);
     await mkdir(dirname(path), { recursive: true });
     // A second Ctrl-C takes Node's default exit during this write, so one
@@ -649,8 +728,36 @@ export async function runSystem(
       clock: globalThis,
     });
     console.log(`${shown(path)}: ${run.queries.size} queries`);
+    // Every run calls the factory, so its build is new: no factory says that
+    // it reused an index.
+    const speed: SpeedRecord = {
+      build: { replayed: false, latencyMs: buildMs },
+      concurrency,
+      wallMs,
+      latencyMs: Object.fromEntries(latencyMs),
+    };
+    const speedPath = paths.speed(name);
+    await atomicWrite(speedPath, `${JSON.stringify(speed, null, 2)}\n`, {
+      clock: globalThis,
+    });
+    console.log(`${shown(speedPath)}: ${latencyMs.size} query times`);
   }
 }
+
+// The speed record of a run (ADR 0003): its build, the concurrency of its
+// queries, their wall time and each query's time of retrieve by query id, all
+// in ms as @zukhruf/evals' Call keeps them. Nothing derived is stored: report
+// derives the percentiles and the queries per second.
+const speedRecord = z.strictObject({
+  build: z.discriminatedUnion('replayed', [
+    z.strictObject({ replayed: z.literal(false), latencyMs: z.number() }),
+    z.strictObject({ replayed: z.literal(true) }),
+  ]),
+  concurrency: z.int().positive(),
+  wallMs: z.number().positive(),
+  latencyMs: z.record(z.string(), z.number()),
+});
+type SpeedRecord = z.infer<typeof speedRecord>;
 
 export type JudgeStage = 'judge' | 'judge-check';
 
@@ -1104,25 +1211,40 @@ export async function report(
   { evaluation }: LoadedComparison,
   paths: ComparisonPaths,
   operands: readonly Operand[],
+  pastSpeeds: ReadonlyMap<string, PastSpeed>,
 ): Promise<void> {
   const result = await readVerdicts(paths.verdicts);
   const logs = await Promise.all(
     operands.map(async (operand) => {
       const scores = scoresPathOf(paths, operand);
+      const { file, record } =
+        operand.kind === 'now'
+          ? await readSpeed(paths.speed(operand.system), evaluation.name)
+          : await pastSpeed(root, operand, pastSpeeds);
+      const samples = new RunScorecards({
+        ...(await readScores(scores)),
+        run: operand.label,
+      }).samples(
+        operand.kind === 'now'
+          ? await readRun(paths.run(operand.system))
+          : renamed(await pastRun(root, operand), operand.label),
+      );
       return new RunLog(
         {
           id: operand.label,
           label: operand.label,
           createdAt: (await stat(scores)).mtime,
+          build: record.build,
+          wall: { ms: record.wallMs, concurrency: record.concurrency },
         },
-        new RunScorecards({
-          ...(await readScores(scores)),
-          run: operand.label,
-        }).samples(
-          operand.kind === 'now'
-            ? await readRun(paths.run(operand.system))
-            : renamed(await pastRun(root, operand), operand.label),
-        ),
+        samples.map((sample) => {
+          const latencyMs = record.latencyMs[sample.test];
+          if (latencyMs === undefined)
+            throw new RangeError(
+              `${file} holds no time of query ${sample.test}, which the scores of its run hold: the record is of another run`,
+            );
+          return { ...sample, call: { replayed: false, latencyMs } as const };
+        }),
       );
     }),
   );
@@ -1132,6 +1254,46 @@ export async function report(
   await mkdir(dirname(paths.report), { recursive: true });
   await writeFile(paths.report, html);
   console.log(shown(paths.report));
+}
+
+// A run's speed record, and the file it names in an error.
+type ReadSpeed = { readonly file: string; readonly record: SpeedRecord };
+
+async function readSpeed(path: string, evaluation: string): Promise<ReadSpeed> {
+  const file = shown(path);
+  let text: string;
+  try {
+    text = await readFile(path, 'utf8');
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+      throw new MissingSpeedRecordError([`${file} does not exist`], evaluation);
+    throw error;
+  }
+  return { file, record: speedRecordOf(file, text) };
+}
+
+async function pastSpeed(
+  root: string,
+  { label }: Extract<Operand, { readonly kind: 'past' }>,
+  speeds: ReadonlyMap<string, PastSpeed>,
+): Promise<ReadSpeed> {
+  const speed = speeds.get(label);
+  if (speed === undefined)
+    throw new TypeError(`No speed record was resolved for ${label}`);
+  const read = await git(root, ['cat-file', 'blob', speed.blob]);
+  if (read.exitCode !== 0) throw new ExitError('git cat-file', read);
+  return { file: speed.file, record: speedRecordOf(speed.file, read.stdout) };
+}
+
+// The schema refuses another shape with a ZodError; the error names the file.
+function speedRecordOf(file: string, text: string): SpeedRecord {
+  try {
+    return speedRecord.parse(JSON.parse(text));
+  } catch (error) {
+    if (error instanceof SyntaxError || error instanceof z.ZodError)
+      throw new SyntaxError(`${file}: ${error.message}`, { cause: error });
+    throw error;
+  }
 }
 
 // The baseline first.

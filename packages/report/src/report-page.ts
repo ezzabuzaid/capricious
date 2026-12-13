@@ -1,5 +1,5 @@
 import { RunPair, Table } from '@zukhruf/evals';
-import type { RunLog, Section, Weighted } from '@zukhruf/evals';
+import type { Call, RunLog, Section, Weighted } from '@zukhruf/evals';
 import type {
   AllPairsResult,
   ComparisonResult,
@@ -8,23 +8,38 @@ import type {
 } from '@zukhruf/evals/ranking';
 import {
   AllPairs,
+  Build,
   Influence,
+  Latency,
   Page,
   type Score,
   TestScores,
   TestsMoved,
+  Throughput,
   Verdicts,
 } from '@zukhruf/evals/report';
 
 type Measures = Readonly<Record<string, { readonly higherIsBetter: boolean }>>;
 
+// A run's log with its speed (@zukhruf/evals ADRs 0016, 0017): the time of
+// each query's retrieve, its build and its wall time at its concurrency.
+export type TimedLog<Answer, C extends Weighted> = RunLog<
+  Answer,
+  C,
+  { readonly call: Call },
+  {
+    readonly build: Call;
+    readonly wall: { readonly ms: number; readonly concurrency: number };
+  }
+>;
+
 export class ReportPage {
   page<Answer, C extends Weighted>(
-    logs: readonly RunLog<Answer, C>[],
+    logs: readonly TimedLog<Answer, C>[],
     result: ComparisonResult,
     measures: Measures,
   ): Page {
-    const logOf = (system: string): RunLog<Answer, C> => {
+    const logOf = (system: string): TimedLog<Answer, C> => {
       const found = logs.find(({ info }) => info.id === system);
       if (found === undefined)
         throw new TypeError(
@@ -40,7 +55,7 @@ export class ReportPage {
 
 function manyToOne<Answer, C extends Weighted>(
   result: ManyToOneResult,
-  logOf: (system: string) => RunLog<Answer, C>,
+  logOf: (system: string) => TimedLog<Answer, C>,
   measures: Measures,
 ): Page {
   const { design } = result;
@@ -67,6 +82,7 @@ function manyToOne<Answer, C extends Weighted>(
         pair.change,
       ]),
     ),
+    ...speed([baseline, ...pairs.map(({ pair }) => pair.change)]),
     ...pairs.flatMap(({ pair }) => [
       new TestScores(pair, { score: primary.name }),
       new TestsMoved(pair, { scores: [primary], widest: 20 }),
@@ -78,16 +94,28 @@ function manyToOne<Answer, C extends Weighted>(
 // AllPairs needs the runs in the order AllPairsVerdicts compared them.
 function allPairs<Answer, C extends Weighted>(
   result: AllPairsResult,
-  logOf: (system: string) => RunLog<Answer, C>,
+  logOf: (system: string) => TimedLog<Answer, C>,
 ): Page {
   const [first, second, ...rest] = result.design.systems;
   const runs = [logOf(first), logOf(second), ...rest.map(logOf)] as const;
   return new Page(
     `Every pair of ${runs.map(({ info }) => info.label).join(', ')}`,
-    result.families.map(({ pairs }) =>
-      covered(new AllPairs(runs, { verdicts: pairs }), result, runs),
-    ),
+    [
+      ...result.families.map(({ pairs }) =>
+        covered(new AllPairs(runs, { verdicts: pairs }), result, runs),
+      ),
+      ...speed(runs),
+    ],
   );
+}
+
+// The speed of the runs beside their verdicts, one row per run in the order
+// of the page, as VectorDBBench and ann-benchmarks put the build time, the
+// latency percentiles and the queries per second beside recall and nDCG.
+function speed<Answer, C extends Weighted>(
+  runs: readonly [TimedLog<Answer, C>, ...TimedLog<Answer, C>[]],
+): Section[] {
+  return [new Build(runs), new Latency(runs), new Throughput(runs)];
 }
 
 // A verdict section with each of its runs' unjudged@k in a table under its

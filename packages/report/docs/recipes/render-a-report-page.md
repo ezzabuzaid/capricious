@@ -2,17 +2,17 @@
 
 **Use case.** Stage 5 says that the plain `unicode61` tokenizer is worse than porter on SciFact, in a few lines of a terminal. A reader then asks which queries it lost, by how much, and whether one query alone makes the difference. The report page answers these questions in one HTML file: the verdicts of each change with both runs' means and coverage, each query's score in both runs, the queries that moved most, and the query whose removal moves each measure most.
 
-**What you need.** A comparison, many-to-one or all pairs, and the files of the stages before: the run file of each of its systems (stage 2), their scores files (stage 4) and the comparison's verdicts file (stage 5). Then `ReportPage` of `@capricious/report`, `RunScorecards` and `JsonVerdicts` of `@zukhruf/evals/ranking`, `RunLog` of `@zukhruf/evals` and `HtmlRenderer` of `@zukhruf/evals/report`. The example is SciFact, a root of the retrieval-eval repo (`apps/scifact`) that uses these packages; its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
+**What you need.** A comparison, many-to-one or all pairs, and the files of the stages before: the run file and the speed record of each of its systems (stage 2), their scores files (stage 4) and the comparison's verdicts file (stage 5). Then `ReportPage` of `@capricious/report`, `RunScorecards` and `JsonVerdicts` of `@zukhruf/evals/ranking`, `RunLog` of `@zukhruf/evals` and `HtmlRenderer` of `@zukhruf/evals/report`. The example is SciFact, a root of the retrieval-eval repo (`apps/scifact`) that uses these packages; its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
 
 ## The steps
 
 1. **Stage 5 writes the verdicts file**, `output/verdicts/porter-vs-unicode61.json` ([compare recipe](../../../cli/docs/recipes/compare-the-runs-of-a-comparison.md)), and `new JsonVerdicts().parse` reads it back.
-2. **`RunScorecards` turns each system's scores and run into the samples of a run log** (`RunLog` of `@zukhruf/evals`, the input of its report sections): one sample for each query, its scorecard the query's measures, its answer the documents the run returned.
-3. **`ReportPage` composes the page** from the logs, the evaluation's measures (for the direction of each) and the verdicts file, whose verdicts it shows as they are, each run's coverage under them: the `Verdicts` of every change first, then the detail of each change's pair. `HtmlRenderer` writes it as one HTML file, `output/reports/<comparison>.html`.
+2. **`RunScorecards` turns each system's scores and run into the samples of a run log** (`RunLog` of `@zukhruf/evals`, the input of its report sections): one sample for each query, its scorecard the query's measures, its answer the documents the run returned. The run's speed record, `output/runs/<collection>/<system>.json`, gives each sample its `call` (the ms of the query's retrieve) and the log its `build` and its `wall` time at its concurrency ([ADR 0003](../../../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md)).
+3. **`ReportPage` composes the page** from the logs, the evaluation's measures (for the direction of each) and the verdicts file, whose verdicts it shows as they are, each run's coverage under them: the `Verdicts` of every change first, then the speed of every run (`Build`, `Latency` and `Throughput` of `@zukhruf/evals/report`, one row per run), then the detail of each change's pair. `HtmlRenderer` writes it as one HTML file, `output/reports/<comparison>.html`.
 
 ## The program
 
-`report` in `packages/cli/src/stages.ts`, the work of the `report:<comparison>` stage, which the `capricious report <comparison>` command runs on `@zukhruf/incremental` (#7756). Its operands are the design's systems, each a system as it runs now, read from its run file, or a past version `{ system, at }`, read from git at that revision and named by its label `<system>@<at>` (#7762):
+`report` in `packages/cli/src/stages.ts`, the work of the `report:<comparison>` stage, which the `capricious report <comparison>` command runs on `@zukhruf/incremental` (#7756). Its operands are the design's systems, each a system as it runs now, read from its run file and its speed record, or a past version `{ system, at }`, both read from git at that revision and named by its label `<system>@<at>` (#7762):
 
 ```ts
 export async function report(
@@ -20,25 +20,40 @@ export async function report(
   { evaluation }: LoadedComparison,
   paths: ComparisonPaths,
   operands: readonly Operand[],
+  pastSpeeds: ReadonlyMap<string, PastSpeed>,
 ): Promise<void> {
   const result = await readVerdicts(paths.verdicts);
   const logs = await Promise.all(
     operands.map(async (operand) => {
       const scores = scoresPathOf(paths, operand);
+      const { file, record } =
+        operand.kind === 'now'
+          ? await readSpeed(paths.speed(operand.system), evaluation.name)
+          : await pastSpeed(root, operand, pastSpeeds);
+      const samples = new RunScorecards({
+        ...(await readScores(scores)),
+        run: operand.label,
+      }).samples(
+        operand.kind === 'now'
+          ? await readRun(paths.run(operand.system))
+          : renamed(await pastRun(root, operand), operand.label),
+      );
       return new RunLog(
         {
           id: operand.label,
           label: operand.label,
           createdAt: (await stat(scores)).mtime,
+          build: record.build,
+          wall: { ms: record.wallMs, concurrency: record.concurrency },
         },
-        new RunScorecards({
-          ...(await readScores(scores)),
-          run: operand.label,
-        }).samples(
-          operand.kind === 'now'
-            ? await readRun(paths.run(operand.system))
-            : renamed(await pastRun(root, operand), operand.label),
-        ),
+        samples.map((sample) => {
+          const latencyMs = record.latencyMs[sample.test];
+          if (latencyMs === undefined)
+            throw new RangeError(
+              `${file} holds no time of query ${sample.test}, which the scores of its run hold: the record is of another run`,
+            );
+          return { ...sample, call: { replayed: false, latencyMs } as const };
+        }),
       );
     }),
   );
@@ -88,6 +103,27 @@ sqlite-bm25-unicode61 scores higher than sqlite-bm25 on nDCG@10 on 42 of 300 tes
 Leaving out 300 (0.3% of the whole) moves the difference of sqlite-bm25-unicode61 over sqlite-bm25 on nDCG@10 most, from -0.030 to -0.027
 ```
 
+The speed sections of a scratch root over the same SciFact test split and the same two system files, at concurrency 1, with the tags removed (2026-12-13, the bin of this repository's sources, `@zukhruf/evals` 0.8.499):
+
+```text
+build: All 2 runs built, in 135 ms to 137 ms
+run build
+sqlite-bm25-unicode61 137 ms
+sqlite-bm25 135 ms
+
+latency: An answer took 7.03 ms to 8.02 ms at the median and 14 ms to 46.3 ms at the 99th percentile across all 2 runs
+run answers new calls latency p50 latency p95 latency p99
+sqlite-bm25-unicode61 300 300 7.03 ms 11.6 ms 14 ms
+sqlite-bm25 300 300 8.02 ms 30.2 ms 46.3 ms
+
+throughput: sqlite-bm25-unicode61 gave the most answers per second, 137.2, and sqlite-bm25 the fewest, 88.2
+run answers concurrency wall time answers/s
+sqlite-bm25-unicode61 300 1 2.19 s 137.2
+sqlite-bm25 300 1 3.40 s 88.2
+```
+
+A run with no speed record is refused before the page: `<file> does not exist`, or `the revision <at> has no <path>` for a past version, with the command that writes it, `capricious run <evaluation>`.
+
 No single query makes the difference: without query 300, nDCG@10 still drops by 0.027. The verdicts section holds two tables: the verdict of each measure with both runs' means, then each run's coverage, its `unjudged@10` (trec_eval's `unj`), the share of its top 10 that no one graded. Its text, with the tags removed:
 
 ```text
@@ -111,18 +147,29 @@ class ReportPage {
   // @zukhruf/evals/ranking), and the evaluation's measures, each read for
   // its direction.
   page<Answer, C extends Weighted>(
-    logs: readonly RunLog<Answer, C>[],
+    logs: readonly TimedLog<Answer, C>[],
     result: ComparisonResult,
     measures: Readonly<Record<string, { readonly higherIsBetter: boolean }>>,
   ): Page;
 }
+// A run's log with its speed: each sample's call, the run's build and its
+// wall time at its concurrency (@zukhruf/evals ADRs 0016, 0017).
+type TimedLog<Answer, C extends Weighted> = RunLog<
+  Answer,
+  C,
+  { readonly call: Call },
+  {
+    readonly build: Call;
+    readonly wall: { readonly ms: number; readonly concurrency: number };
+  }
+>;
 // Page and HtmlRenderer: @zukhruf/evals/report. new HtmlRenderer().render(page) gives the HTML.
 ```
 
-| Part         | What happens underneath                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| a sample     | one query of `new RunScorecards(scores).samples(run)`: epoch 0, its case `{ weight: 1 }` (trec_eval weighs each query the same), each measure a `Ratio(value, 1)`, so a measure's ratio of sums is its mean over the queries, as stage 5's `RunComparison` builds its experiments; its answer the run's ranking of the query, which no section of the page reads; a run whose name is not the scores' run is refused; a retrieval run calls no model, so the sample is `@zukhruf/evals`' core `Sample` with no call part |
-| coverage     | under the table of each `Verdicts` and `AllPairs` section, a table of `run` and `unjudged@<k>` for each of its runs, to 3 decimals, from the verdicts file's `coverage`; a run with no coverage is refused                                                                                                                                                                                                                                                                                                               |
-| the sections | `Verdicts` of each change, in the order of the changes; then for each change, `TestScores` and `TestsMoved` on the primary measure and `Influence` on every measure, the primary first, each in the direction of its `Scorer` (`higherIsBetter`), so a drop of `unjudged@10` counts as a better test. `Verdicts` already shows each run's mean, so the page has no `Summary` of each run                                                                                                                                 |
-| two changes  | a page of two or more changes repeats a section; `HtmlRenderer` of `@zukhruf/evals` 0.8.425 gives the second `id="verdicts-1"`, as pandoc numbers a repeated heading (#7794)                                                                                                                                                                                                                                                                                                                                             |
-| all-pairs    | one `AllPairs` section of `@zukhruf/evals/report` (0.8.425, #7795) for each measure's family, in the order of the design's measures, over the logs in the order of the design's systems: each run's mean and the runs it is better than, and each pair's difference, p and Holm-adjusted p. The page is `Every pair of <runs>`                                                                                                                                                                                           |
+| Part         | What happens underneath                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a sample     | one query of `new RunScorecards(scores).samples(run)`: epoch 0, its case `{ weight: 1 }` (trec_eval weighs each query the same), each measure a `Ratio(value, 1)`, so a measure's ratio of sums is its mean over the queries, as stage 5's `RunComparison` builds its experiments; its answer the run's ranking of the query, which no section of the page reads; a run whose name is not the scores' run is refused; a retrieval run calls no model, so the sample is `@zukhruf/evals`' core `Sample` with no call part                                                      |
+| coverage     | under the table of each `Verdicts` and `AllPairs` section, a table of `run` and `unjudged@<k>` for each of its runs, to 3 decimals, from the verdicts file's `coverage`; a run with no coverage is refused                                                                                                                                                                                                                                                                                                                                                                    |
+| the sections | `Verdicts` of each change, in the order of the changes; then `Build`, `Latency` (p50, p95 and p99 of the retrieves) and `Throughput` (queries per second over the wall time, at the run's concurrency), one row per run, the baseline first; then for each change, `TestScores` and `TestsMoved` on the primary measure and `Influence` on every measure, the primary first, each in the direction of its `Scorer` (`higherIsBetter`), so a drop of `unjudged@10` counts as a better test. `Verdicts` already shows each run's mean, so the page has no `Summary` of each run |
+| two changes  | a page of two or more changes repeats a section; `HtmlRenderer` of `@zukhruf/evals` 0.8.425 gives the second `id="verdicts-1"`, as pandoc numbers a repeated heading (#7794)                                                                                                                                                                                                                                                                                                                                                                                                  |
+| all-pairs    | one `AllPairs` section of `@zukhruf/evals/report` (0.8.425, #7795) for each measure's family, in the order of the design's measures, over the logs in the order of the design's systems: each run's mean and the runs it is better than, and each pair's difference, p and Holm-adjusted p; then `Build`, `Latency` and `Throughput` in the same order. The page is `Every pair of <runs>`                                                                                                                                                                                    |

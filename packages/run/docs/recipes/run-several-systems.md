@@ -1,14 +1,14 @@
 # Recipe: Run several systems on a test collection
 
-**Use case.** You compare retrieval systems on one test collection. A `Runner` asks each system every query, and each system's answers become a TREC run file: the only thing the next stages read. Stage 2 only runs; scoring is stage 4, which reads the run files (`packages/cli/docs/recipes/score-the-runs-of-an-evaluation.md`).
+**Use case.** You compare retrieval systems on one test collection. A `Runner` asks each system every query, and each system's answers become a TREC run file: the only thing the next stages read to score. Beside each run, the runner gives how long each query's retrieve took and the wall time of all of them, which the `capricious` bin writes to the run's speed record for the report ([ADR 0003](../../../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md)). Stage 2 only runs; scoring is stage 4, which reads the run files (`packages/cli/docs/recipes/score-the-runs-of-an-evaluation.md`).
 
 **What you need.** A `TestCollection` (stage 1), a ready `Retriever` of `@zukhruf/retrieval` for each system, and `Runner` of `@capricious/run`. The example is SciFact, a root of the retrieval-eval repo (`apps/scifact`) that uses these packages; its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
 
 ## The steps
 
 1. Index the collection's corpus yourself, before the run, as TREC and Pyserini build the index before any search: stage 2 assumes the corpus is indexed, and the host owns the index and frees it.
-2. Give the collection and the systems to a `Runner`: a `Map` from each system's name (the run file's tag) to its retriever. `run()` asks every retriever, one system after the other, for the first `depth` passages of each query, at most `concurrency` queries at once, and gives one `Run` of `@zukhruf/evals/ranking` for each system. Give it a `signal` to stop it: an abort rejects with the signal's reason.
-3. Write each run with `new TrecRun().stringify(run)`, and read it back with `new TrecRun().parse(text)`.
+2. Give the collection and the systems to a `Runner`: a `Map` from each system's name (the run file's tag) to its retriever. `run()` asks every retriever, one system after the other, for the first `depth` passages of each query, at most `concurrency` queries at once, and gives one `TimedRun` for each system: its `Run` of `@zukhruf/evals/ranking`, the ms of each query's retrieve by query id (`latencyMs`) and the wall ms of all its queries (`wallMs`). Give it a `signal` to stop it: an abort rejects with the signal's reason.
+3. Write each run with `new TrecRun().stringify(run)`, and read it back with `new TrecRun().parse(text)`. The times stay out of the run file: a TREC line has no column for them.
 
 ## The program
 
@@ -33,7 +33,7 @@ export default async function sqliteBm25(
 }
 ```
 
-`runSystem` of `packages/cli/src/stages.ts`, the work of each `run:<collection>/<system>` stage, gives one system to a `Runner` and writes its run file; `npx capricious run scifact-bm25 --root apps/scifact` runs it for each system of the evaluation. It loads the collection with `loadCollection`, which the command's stages share, so the command parses each collection once (`loadEachCollectionOnce`):
+`runSystem` of `packages/cli/src/stages.ts`, the work of each `run:<collection>/<system>` stage, gives one system to a `Runner` and writes its run file and its speed record; `npx capricious run scifact-bm25 --root apps/scifact` runs it for each system of the evaluation. It loads the collection with `loadCollection`, which the command's stages share, so the command parses each collection once (`loadEachCollectionOnce`):
 
 ```ts
 export async function runSystem(
@@ -57,15 +57,14 @@ export async function runSystem(
   // factory times the indexing (#7989).
   const started = performance.now();
   const retriever = await system(collection, scope, snapshot);
-  console.log(
-    `${name}: indexed in ${Math.round(performance.now() - started)} ms`,
-  );
+  const buildMs = performance.now() - started;
+  console.log(`${name}: indexed in ${Math.round(buildMs)} ms`);
   // An abort rejects before any run file is written.
   const runs = await new Runner({
     depth: evaluation.depth,
     concurrency,
   }).run(collection, new Map([[name, retriever]]), { signal });
-  for (const run of runs) {
+  for (const { run, wallMs, latencyMs } of runs) {
     const path = paths.run(name);
     await mkdir(dirname(path), { recursive: true });
     // A second Ctrl-C takes Node's default exit during this write, so one
@@ -74,22 +73,39 @@ export async function runSystem(
       clock: globalThis,
     });
     console.log(`${shown(path)}: ${run.queries.size} queries`);
+    // Every run calls the factory, so its build is new: no factory says that
+    // it reused an index.
+    const speed: SpeedRecord = {
+      build: { replayed: false, latencyMs: buildMs },
+      concurrency,
+      wallMs,
+      latencyMs: Object.fromEntries(latencyMs),
+    };
+    const speedPath = paths.speed(name);
+    await atomicWrite(speedPath, `${JSON.stringify(speed, null, 2)}\n`, {
+      clock: globalThis,
+    });
+    console.log(`${shown(speedPath)}: ${latencyMs.size} query times`);
   }
 }
 ```
 
-Output of `npx capricious run scifact-bm25`, run from the root, so each path is under it, after the two run files were removed so that both run stages ran (2026-12-13, `retrieval-eval` 0.1.0; each system first prints how long its factory, its index time, took):
+Output of `capricious run scifact-bm25` on a scratch root over the same SciFact test split and the same two system files, run from the root, so each path is under it (2026-12-13, the bin of this repository's sources; each system first prints how long its factory, its index time, took):
 
 ```text
 run:scifact/sqlite-bm25: running
-sqlite-bm25: indexed in 124 ms
+sqlite-bm25: indexed in 135 ms
 output/runs/scifact/sqlite-bm25.txt: 300 queries
+output/runs/scifact/sqlite-bm25.json: 300 query times
 run:scifact/sqlite-bm25: done
 run:scifact/sqlite-bm25-unicode61: running
-sqlite-bm25-unicode61: indexed in 116 ms
+sqlite-bm25-unicode61: indexed in 137 ms
 output/runs/scifact/sqlite-bm25-unicode61.txt: 300 queries
+output/runs/scifact/sqlite-bm25-unicode61.json: 300 query times
 run:scifact/sqlite-bm25-unicode61: done
 ```
+
+Both run files are byte-identical to the ones `@capricious/cli` 0.1.2 wrote before the speed record and to `apps/scifact/output/runs/scifact/` of retrieval-eval (`cmp`, 2026-12-13).
 
 The first lines of `apps/scifact/output/runs/scifact/sqlite-bm25.txt` (300 queries, 100 documents each; 2026-12-07):
 
@@ -122,8 +138,13 @@ class Runner {
     collection: TestCollection,
     systems: Systems,
     options?: { readonly signal?: AbortSignal }, // its abort stops the run
-  ): Promise<Run[]>; // one Run of @zukhruf/evals/ranking for each system
+  ): Promise<TimedRun[]>; // one for each system
 }
+type TimedRun = {
+  readonly run: Run; // of @zukhruf/evals/ranking
+  readonly wallMs: number; // all the system's queries, at its concurrency
+  readonly latencyMs: ReadonlyMap<string, number>; // query id → ms of its retrieve
+};
 class RunError extends Error {
   readonly failures: ReadonlyMap<string, ReadonlyMap<string, string>>; // system → query → what went wrong
 }
@@ -136,6 +157,7 @@ class RunError extends Error {
 | the systems                    | one after the other, in the `Map`'s order; a `Map` has each name once. The runner indexes nothing and disposes nothing: the host owns what its retrievers hold                                                                                                                                                                                                                                                                         |
 | the queries                    | `ErrGroup.map` of `@zukhruf/async` calls `retriever.retrieve(text, { topK: depth, signal })` for each query, at most `concurrency` at once, reduces each answer to its outcome as its query ends (a failure, or its documents' ids and scores, so no passage is held until the system ends), and gives the outcomes in the collection's query order                                                                                    |
 | a result line                  | `{ id: passage.source, score }`: the document a passage comes from, and its score; the first passage of each source in the ranking gives its document the rank and score, and later passages of that source are dropped (MaxP); a query with no passage is not in the run, as a TREC run file cannot hold it, and a system with no passage for any query is the `RangeError` of `new Run`                                              |
+| the times                      | `performance.now()` before and after each `retriever.retrieve`, so a query's time is the system's alone and not the runner's reduction of its answer; every query of the collection has one, a query with no passage too. `wallMs` spans `ErrGroup.map` of the system: the queries per second are its queries over it, at its `concurrency`                                                                                            |
 | a failed query                 | a result with `failures` fails the query with each failure's name and message; the other queries still run, and `run()` throws one `RunError` that lists each system's failed queries. A passage whose source the corpus does not hold fails its query too: a system that indexes chunks gives each chunk the id of its document as its source. A retrieval that throws is a bug: it stops the run and aborts the retrievals in flight |
 | an abort                       | an abort of the `signal` starts no further query and gives each retrieval in flight the abort through its `signal`; `run()` rejects with the signal's reason once they have settled, and gives no run of any system                                                                                                                                                                                                                    |
 | `new TrecRun().stringify(run)` | `TrecRun` of `@zukhruf/evals/ranking`: each query's documents in trec_eval's order, the score from the highest, then the greater id; `rank` counts from 1; the real score, so ties order as trec_eval orders them                                                                                                                                                                                                                      |

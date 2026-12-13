@@ -146,6 +146,21 @@ export class UnresolvedOperandError extends Error {
   }
 }
 
+// Runs with no speed record, which report reads (ADR 0003): a run file made
+// before runs wrote one, or a past revision that did not commit it. Each
+// entry names the file, or the revision and the path.
+export class MissingSpeedRecordError extends Error {
+  readonly missing: readonly [string, ...string[]];
+
+  constructor(missing: readonly [string, ...string[]], evaluation: string) {
+    super(
+      `${missing.join('; ')}: report reads the speed record of each run, which capricious run ${evaluation} writes beside its run file; a past revision needs it committed with its run file`,
+    );
+    this.name = 'MissingSpeedRecordError';
+    this.missing = missing;
+  }
+}
+
 // US dollars as every line of the bin prints them.
 export function usd(amount: number): string {
   return `$${amount.toFixed(4)}`;

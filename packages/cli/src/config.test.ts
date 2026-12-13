@@ -143,7 +143,9 @@ async function lockedPaths(folder: string): Promise<string[]> {
 
 const outputs = [
   'reports/words-vs-reverse.html',
+  'runs/tiny/reverse.json',
   'runs/tiny/reverse.txt',
+  'runs/tiny/words.json',
   'runs/tiny/words.txt',
   'scores/tiny-eval/coverage/reverse.txt',
   'scores/tiny-eval/coverage/words.txt',

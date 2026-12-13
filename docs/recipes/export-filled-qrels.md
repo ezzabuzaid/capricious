@@ -60,11 +60,11 @@ Both views come from the judgments files in `apps/scifact/output/judgments/scifa
 
 - It prints the filled qrels to stdout as ranx's qrels JSON: `{ query: { document: grade } }`, with a 2-space indent and a newline at the end. `new JsonQrels().stringify(qrels)` of `@zukhruf/evals/ranking` writes this text. `new JsonQrels().parse(text)` reads it back.
 - It is not a stage. It writes no file and no lock entry, and it runs no other stage first.
-- It computes the qrels with `filledCollection` of `packages/cli/src/stages.ts:1212`. The `score` stage calls the same function (`stages.ts:952`), so the printed qrels are the ones the scores use.
-- `filledCollection` starts from the collection's qrels. It adds the judge grade of each hole, from every `*.json` file of `<outDir>/judgments/<collection>/<judge>/`, the folder of the evaluation's collection and judge, except a `*.batch.json` file (`stages.ts:1220`). Every evaluation of one collection and one judge prints the same grades of the judge. `HoleFilling` of `@capricious/assessor` puts each judge grade on the collection's grade scale. SciFact is binary at relevance level 2, so every grade is 0 or 1. With no judgments file, the output is the human qrels.
-- A judged pair whose query or document is not in the collection is left out. The command then prints one line on stderr for each judgments file that holds such pairs (`stages.ts:1249`). stdout stays valid JSON.
+- It computes the qrels with `filledCollection` of `packages/cli/src/stages.ts:1374`. The `score` stage calls the same function (`stages.ts:1059`), so the printed qrels are the ones the scores use.
+- `filledCollection` starts from the collection's qrels. It adds the judge grade of each hole, from every `*.json` file of `<outDir>/judgments/<collection>/<judge>/`, the folder of the evaluation's collection and judge, except a `*.batch.json` file (`stages.ts:1382`). Every evaluation of one collection and one judge prints the same grades of the judge. `HoleFilling` of `@capricious/assessor` puts each judge grade on the collection's grade scale. SciFact is binary at relevance level 2, so every grade is 0 or 1. With no judgments file, the output is the human qrels.
+- A judged pair whose query or document is not in the collection is left out. The command then prints one line on stderr for each judgments file that holds such pairs (`stages.ts:1411`). stdout stays valid JSON.
 - Judgments made from another snapshot than the collection's stop the command with a `StaleJudgmentsFileError`. Its message names the file, and tells you to move it out of the judgments folder and judge the new collection (`packages/cli/src/errors.ts:104`).
-- Its options are `--root <folder>` (default `.`) and `-h`, `--help` (`packages/cli/src/cli.ts:137`).
+- Its options are `--root <folder>` (default `.`) and `-h`, `--help` (`packages/cli/src/cli.ts:138`).
 
 ## The TREC text
 

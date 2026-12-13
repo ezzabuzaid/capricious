@@ -70,7 +70,7 @@ export type System = (
 ) => Promise<Retriever<string, Passage, ScoredPassage<Passage>>>;
 ```
 
-The function gets the loaded test collection, a `TestCollection` of `@zukhruf/evals/ranking`, and gives a ready `Retriever`. The snapshot names the collection's files, so a system that keeps its index between runs, as agent-backlog's systems do, keeps one for each snapshot; SciFact's systems leave it out. It indexes the corpus itself. It puts what it holds, such as an index, on `scope`. The run stage disposes the scope after the run (`packages/cli/src/stages.ts:627`). The evaluation never sees how a system indexes. A system over a search API or over an index that already exists does not read the corpus. It only gives a retriever.
+The function gets the loaded test collection, a `TestCollection` of `@zukhruf/evals/ranking`, and gives a ready `Retriever`. The snapshot names the collection's files, so a system that keeps its index between runs, as agent-backlog's systems do, keeps one for each snapshot; SciFact's systems leave it out. It indexes the corpus itself. It puts what it holds, such as an index, on `scope`. The run stage disposes the scope after the run (`packages/cli/src/stages.ts:707`). The evaluation never sees how a system indexes. A system over a search API or over an index that already exists does not read the corpus. It only gives a retriever.
 
 ```ts title="apps/scifact/src/systems/sqlite-bm25.ts"
 import type { TestCollection } from '@zukhruf/evals/ranking';
@@ -91,7 +91,7 @@ export default async function sqliteBm25(
 
 `apps/scifact/src/systems/sqlite-bm25-unicode61.ts` is the same file with `tokenize: 'unicode61'`. `Fts5Indexer` is in `src/indexing/`, a folder that the bin does not read: a declared file can import any module.
 
-**A system returns passages whose source is a document id of the collection's corpus.** A run file ranks documents, so each passage's `source` becomes a line of the run file: the first passage of each source in the answer gives its document the rank and score, and later passages of that source are dropped (MaxP, Dai and Callan, SIGIR 2019). `Runner` fails a query when its answer holds a source that the corpus does not hold (`packages/run/src/runner.ts:67-79`). The reason of the failed query reads:
+**A system returns passages whose source is a document id of the collection's corpus.** A run file ranks documents, so each passage's `source` becomes a line of the run file: the first passage of each source in the answer gives its document the rank and score, and later passages of that source are dropped (MaxP, Dai and Callan, SIGIR 2019). `Runner` fails a query when its answer holds a source that the corpus does not hold (`packages/run/src/runner.ts:85-98`). The reason of the failed query reads:
 
 ```text
 <n> of <m> passages come from documents the corpus does not hold, the first "<source>": a run ranks documents of the corpus, so give each passage the id of its document as its source
@@ -293,6 +293,7 @@ Each output is under the outDir, in a folder of the declarations that it depends
 | Output                   | Depends on                | Path                                                                                     |
 | ------------------------ | ------------------------- | ---------------------------------------------------------------------------------------- |
 | Run file                 | a collection and a system | `runs/<collection>/<system>.txt`                                                         |
+| Speed record of a run    | a collection and a system | `runs/<collection>/<system>.json`                                                        |
 | Judgments                | a collection and a judge  | `judgments/<collection>/<judge>/<id>.json`                                               |
 | Judge check              | a collection and a judge  | `judge-checks/<collection>/<judge>/<id>.json`                                            |
 | Scores                   | an evaluation             | `scores/<evaluation>/<system>.txt`                                                       |
@@ -301,7 +302,7 @@ Each output is under the outDir, in a folder of the declarations that it depends
 | Verdicts                 | a comparison              | `verdicts/<comparison>.json`                                                             |
 | Report page              | a comparison              | `reports/<comparison>.html`                                                              |
 
-So two evaluations of one collection and one judge read one folder of judgments, and one judge stage grades the pool of both: a grade belongs to a (query, document) pair, not to an evaluation (`collectionJudgePathsOf`, `paths.ts:20-39`; [Run a declared evaluation](./run-a-declared-evaluation.md#the-stages-and-the-lock)). An evaluation with another judge of the same collection has its own folder. The filled qrels are no output: the judge and score stages compute them in memory ([Export an evaluation's filled qrels](./export-filled-qrels.md)).
+So two evaluations of one collection and one judge read one folder of judgments, and one judge stage grades the pool of both: a grade belongs to a (query, document) pair, not to an evaluation (`collectionJudgePathsOf`, `paths.ts:23-43`; [Run a declared evaluation](./run-a-declared-evaluation.md#the-stages-and-the-lock)). An evaluation with another judge of the same collection has its own folder. The filled qrels are no output: the judge and score stages compute them in memory ([Export an evaluation's filled qrels](./export-filled-qrels.md)).
 
 ## Things to know
 

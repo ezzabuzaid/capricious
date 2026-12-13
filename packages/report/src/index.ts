@@ -1,1 +1,1 @@
-export { ReportPage } from './report-page.ts';
+export { ReportPage, type TimedLog } from './report-page.ts';
