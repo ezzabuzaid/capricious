@@ -2,9 +2,15 @@
 // .husky/pre-push is a link to this file. Build builds each pushed commit in
 // its own snapshot, never the working tree. NODE_ENV is set for the tools, so a
 // shell that sets another value builds the same.
-import { Build, MergeUpstream, prePush } from '@zukhruf/git-hooks';
+import {
+  Build,
+  MergeUpstream,
+  NewestRelease,
+  prePush,
+} from '@zukhruf/git-hooks';
 
 await prePush([
   new MergeUpstream(),
+  new NewestRelease({ scope: '@zukhruf' }),
   new Build({ env: { NODE_ENV: 'production' } }),
 ]);
