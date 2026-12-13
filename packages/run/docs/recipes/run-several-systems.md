@@ -139,7 +139,22 @@ class Runner {
     systems: Systems,
     options?: { readonly signal?: AbortSignal }, // its abort stops the run
   ): Promise<TimedRun[]>; // one for each system
+  answer(
+    collection: TestCollection,
+    retriever: Retriever<string, Passage, ScoredPassage<Passage>>,
+    query: readonly [string, string], // id, text
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<Outcome>; // one query's outcome
+  assemble(
+    name: string,
+    outcomes: readonly Outcome[], // in the collection's order of queries
+    wallMs: number,
+  ): TimedRun; // a failure throws a RunError of that system
 }
+type Outcome = { readonly query: string; readonly latencyMs: number } & (
+  | { readonly failure: string }
+  | { readonly documents: readonly ScoredDocument[] }
+);
 type TimedRun = {
   readonly run: Run; // of @zukhruf/evals/ranking
   readonly wallMs: number; // all the system's queries, at its concurrency

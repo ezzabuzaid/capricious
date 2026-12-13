@@ -13,7 +13,7 @@
 
 ## The program
 
-`compare` in `packages/cli/src/stages.ts:1150-1205`, the work of the `compare:<comparison>` stage, which the `capricious compare <comparison>` command runs on `@zukhruf/incremental` (#7756). Its operands are the design's systems, each a system as it runs now or a past version `{ system, at }` (#7762), and each operand's scores and coverage go by its label (`<system>` or `<system>@<at>`). The coverage of each is the mean of its coverage file over the queries (#7865):
+`compare` in `packages/cli/src/stages.ts:1230-1285`, the work of the `compare:<comparison>` stage, which the `capricious compare <comparison>` command runs on `@zukhruf/incremental` (#7756). Its operands are the design's systems, each a system as it runs now or a past version `{ system, at }` (#7762), and each operand's scores and coverage go by its label (`<system>` or `<system>@<at>`). The coverage of each is the mean of its coverage file over the queries (#7865):
 
 ```ts
 export async function compare(
