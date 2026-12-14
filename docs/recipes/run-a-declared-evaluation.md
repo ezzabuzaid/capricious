@@ -245,13 +245,13 @@ A stage prints its own lines between `running` and `done`:
 
 `run <evaluation>` runs every stale run stage of the evaluation. When one system needs a new run file and the others call a paid model as they answer, `repro <stage>` runs that one stage. As `dvc repro <stage>` does, it runs the stale automatic stages upstream of the stage, then the stage, and nothing else (`repro`, `commands.ts:497-531`). The stage is a name that `plan` prints: `run:<collection>/<system>`, `score:<evaluation>`, `compare:<comparison>` or `report:<comparison>`.
 
-Meddit's evaluation `holdout-8026` has one free system, `today-replay`, which replays answers, and two systems that call a paid reranker. After a package upgrade all three run stages were stale, and `run holdout-8026` would pay the reranker again to refresh the replay (#8220). To run the replay alone:
+On 2026-12-14, Meddit's evaluation `holdout-8026` had one free system, `today`, and three systems that called Cohere's paid reranker: `cross-encoder`, `ce-label-protected` and `ce-label-protected-per-document`. After a package upgrade all four run stages were stale, and `run holdout-8026` would pay the reranker again to refresh `today` (#8220). To run `today` alone:
 
 ```sh
-npx capricious repro run:evidence-holdout/today-replay --root <root>
+npx capricious repro run:evidence-holdout/today --root <root>
 ```
 
-Only that run file and its lock entry change. `score:holdout-8026` stays stale until its other two runs are new too, and `repro score:holdout-8026` runs them first.
+Only that run file and its lock entry change. `score:holdout-8026` stays stale until its other three runs are new too, and `repro score:holdout-8026` runs them first. Meddit retired the reranker systems later (361aed0, #8193), so `holdout-8026` now declares only `today`.
 
 On a scratch root of one evaluation, `tiny-eval`, with two free systems, `words` and `reverse`, run from the root (2026-12-14, the built bin):
 
