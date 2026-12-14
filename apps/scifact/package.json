@@ -13,7 +13,7 @@
     "@zukhruf/fs": "0.8.505",
     "@zukhruf/retrieval": "0.8.505",
     "@zukhruf/schema-drift": "0.8.505",
-    "@zukhruf/sqlite-open": "0.8.505",
+    "@zukhruf/sqlite-open": "0.8.506",
     "@zukhruf/sqlite-transaction": "0.8.505"
   },
   "devDependencies": {
