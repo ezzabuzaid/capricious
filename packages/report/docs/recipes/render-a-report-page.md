@@ -35,7 +35,7 @@ export async function report(
         run: operand.label,
       }).samples(
         operand.kind === 'now'
-          ? await readRun(paths.run(operand.system))
+          ? await readRun(paths.run(operand.system), operand.system)
           : renamed(await pastRun(root, operand), operand.label),
       );
       return new RunLog(
@@ -69,15 +69,16 @@ export async function report(
   console.log(shown(paths.report));
 }
 
-async function readRun(path: string): Promise<Run> {
-  return parseRun(shown(path), await readFile(path, 'utf8'));
+async function readRun(path: string, system: string): Promise<Run> {
+  return parseRun(shown(path), await readFile(path, 'utf8'), system);
 }
 
-// TrecRun refuses a line with a RangeError or a SyntaxError that names the
-// line; the error names the file too.
-function parseRun(file: string, trec: string): Run {
+// The run stage tags each line with the system's key, so TrecRun refuses a
+// line of another tag, as it refuses a bad line, with a RangeError or a
+// SyntaxError that names the line; the error names the file too.
+function parseRun(file: string, trec: string, system: string): Run {
   try {
-    return new TrecRun().parse(trec);
+    return new TrecRun().parse(trec, { name: system });
   } catch (error) {
     if (error instanceof RangeError || error instanceof SyntaxError)
       throw new RunFileError(file, { cause: error });

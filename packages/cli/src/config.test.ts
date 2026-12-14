@@ -467,6 +467,39 @@ void test('plan after a complete run shows every run stage up to date', async ()
   ]);
 });
 
+void test('a system that retrieves nothing for every query writes an empty run file, and score gives it 0 on every judged query', async () => {
+  await using folder = await root({
+    ...declarations('src'),
+    'src/systems/reverse.ts': `export default async function reverse() {
+  return { retrieve: async () => ({ passages: [], failures: new Map() }) };
+}
+`,
+  });
+
+  const result = await capricious('score', 'tiny-eval', '--root', folder.path);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(
+    await readFile(join(folder.path, 'output/runs/tiny/reverse.txt'), 'utf8'),
+    '',
+  );
+  const scores = await readFile(
+    join(folder.path, 'output/scores/tiny-eval/reverse.txt'),
+    'utf8',
+  );
+  assert.deepEqual(
+    scores
+      .split('\n')
+      .filter((line) => /^nDCG@10\tq\d/.test(line))
+      .map((line) => line.split('\t').slice(1)),
+    [
+      ['q1', '0'],
+      ['q2', '0'],
+      ['q3', '0'],
+    ],
+  );
+});
+
 void test('a second run of an evaluation runs none of its systems', async () => {
   await using folder = await root(declarations('src'));
   const first = await capricious('run', 'tiny-eval', '--root', folder.path);

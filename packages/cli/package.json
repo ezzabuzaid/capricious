@@ -46,7 +46,6 @@
     "@zukhruf/fs": "^0.8.514",
     "@zukhruf/incremental": "^0.8.514",
     "@zukhruf/process": "^0.8.514",
-    "@zukhruf/random": "^0.8.514",
     "@zukhruf/retrieval": "^0.8.514",
     "ai": "^7.1.5",
     "zod": "^4.6.7"
