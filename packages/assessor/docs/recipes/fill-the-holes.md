@@ -75,9 +75,9 @@ async function filling(
 }
 
 function filledQrels(
-  holeFilling: HoleFilling,
+  holeFilling: HoleFilling<number>,
   loaded: LoadedCollection,
-  judgments: readonly Judgments[],
+  judgments: readonly Judgments<number>[],
 ): FilledBy {
   const { qrels, outside, changed } = holeFilling.fill(loaded, judgments);
   const { snapshot, collection } = loaded;
@@ -152,21 +152,22 @@ On the human qrels the verdict was nDCG@10 -0.0289 [-0.0472, -0.0112], p 0.0006.
 ## The API
 
 ```ts
-class HoleFilling {
-  constructor(judge: RubricJudge, model: JudgeModel); // the judge that grades the holes now, and its model
+// Any judge's judgments fill: a grade that is not one of G is a changed pair.
+class HoleFilling<G extends number> {
+  constructor(judge: RubricJudge<G>, model: JudgeModel); // the judge that grades the holes now, and its model
   // The filled qrels on scale, and the judged pairs left out of them.
   fill(
     loaded: {
       readonly collection: TestCollection; // of @zukhruf/evals/ranking
       readonly scale: GradeScale;
     },
-    judgments: readonly Judgments[],
+    judgments: readonly Judgments<number>[],
   ): Filled; // a hole graded twice: a TypeError
   // The judge's grades of topics that no one graded, as given.
   fill(
     topics: { readonly topics: Topics }, // of @zukhruf/evals/ranking
-    judgments: readonly Judgments[],
-  ): FilledTopics; // { grades, outside, changed }
+    judgments: readonly Judgments<number>[],
+  ): FilledTopics<G>; // { grades, outside, changed }
 }
 
 type Filled = {

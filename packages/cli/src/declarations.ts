@@ -29,8 +29,10 @@ export type System = (
   snapshot: string,
 ) => Promise<Retriever<string, Passage, RankedPassage<Passage>>>;
 
+// The bin runs any judge's grades: a judge file's own type, such as
+// RubricJudge<0 | 1 | 2 | 3> of an UmbrelaJudge, holds the judge's.
 export type Judge = {
-  readonly prompt: RubricJudge;
+  readonly prompt: RubricJudge<number>;
   // The batch API, such as anthropic.experimental_batch(): @zukhruf/batch
   // prices each result for its provider and model.
   readonly provider: ConstructorParameters<typeof ProviderBatch>[0]['provider'];

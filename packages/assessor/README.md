@@ -31,18 +31,20 @@ The recipe [Judge the pool](./docs/recipes/judge-the-pool.md) grades the holes o
 
 ```ts
 // The grades a judge may answer with, least first: whole numbers of 0 or more.
-export type JudgeGrades = readonly [number, ...number[]];
+// G is their union, so a grade the judge cannot give does not type-check.
+export type JudgeGrades<G extends number> = readonly [G, ...G[]];
 
-export class RubricJudge {
+// new RubricJudge({ template, grades: [0, 1, 2] }) is a RubricJudge<0 | 1 | 2>.
+export class RubricJudge<const G extends number> {
   // A template without {query} or {passage}, or grades that are empty,
   // repeated, negative, not whole or not least first: a RangeError.
   constructor(rubric: {
     readonly template: string;
-    readonly grades: JudgeGrades;
+    readonly grades: JudgeGrades<G>;
   });
   readonly prompt: string; // "sha256:<hex>" of the template: names the prompt's text
-  readonly grades: JudgeGrades;
-  readonly output: Output.Output<{ score: number }>; // score: a literal union of the grades
+  readonly grades: JudgeGrades<G>;
+  readonly output: Output.Output<{ score: G }>; // score: a literal union of the grades
   prompts(
     topics: Topics, // a TestCollection is Topics with its qrels
     pairs: readonly Pair[],
@@ -52,11 +54,11 @@ export class RubricJudge {
   read(
     prompts: readonly Prompt[],
     results: AsyncIterable<BatchResult>,
-  ): Promise<Grades>;
+  ): Promise<Grades<G>>;
 }
 
 // UMBRELA's zero-shot Bing template, grades [0, 1, 2, 3].
-export class UmbrelaJudge extends RubricJudge {
+export class UmbrelaJudge extends RubricJudge<0 | 1 | 2 | 3> {
   constructor();
 }
 
@@ -72,12 +74,17 @@ export type Prompt = {
   readonly prompt: string;
   readonly request: string; // "sha256:<hex>" of the JSON of { model, prompt, settings }, keys sorted
 };
-export type Graded = { readonly grade: number; readonly request: string };
+export type Graded<G extends number> = {
+  readonly grade: G;
+  readonly request: string;
+};
 
+// A file does not name its judge's grades: it reads any whole grade of 0 or
+// more.
 export class JudgmentsFile {
   constructor(path: string);
-  write(judgments: Judgments): Promise<void>;
-  read(): Promise<Judgments>; // another shape: a JudgmentsFileError
+  write(judgments: Judgments<number>): Promise<void>;
+  read(): Promise<Judgments<number>>; // another shape: a JudgmentsFileError
 }
 
 export type GradeScale =
@@ -85,20 +92,21 @@ export type GradeScale =
   | { readonly relevance: 'graded' };
 export function gradesOffScale(qrels: Qrels, scale: GradeScale): string[]; // 0 or 1 binary, 0 or more graded
 
-export class HoleFilling {
-  constructor(judge: RubricJudge, model: JudgeModel); // the judge that grades the holes now, and its model
+// Any judge's judgments fill: a grade that is not one of G is a changed pair.
+export class HoleFilling<G extends number> {
+  constructor(judge: RubricJudge<G>, model: JudgeModel); // the judge that grades the holes now, and its model
   // A graded collection: its people's grades, and each judge's grade of a
   // hole on its scale.
   fill(
     collection: JudgedCollection, // { collection: TestCollection, scale: GradeScale }
-    judgments: readonly Judgments[],
+    judgments: readonly Judgments<number>[],
   ): Filled; // { qrels, outside, changed }
   // Topics that no one graded: each judge's grade as given, none before the
   // first judging, which Qrels refuses, so a map.
   fill(
     topics: UngradedTopics, // { topics: Topics }
-    judgments: readonly Judgments[],
-  ): FilledTopics; // { grades, outside, changed }; a TestCollection as topics: a TypeError
+    judgments: readonly Judgments<number>[],
+  ): FilledTopics<G>; // { grades, outside, changed }; a TestCollection as topics: a TypeError
 }
 
 export class JudgmentsFileError extends Error {

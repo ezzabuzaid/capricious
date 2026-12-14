@@ -44,7 +44,7 @@ export type JudgedCollection = {
 // judge's grades are its only grades, and stay as given.
 export type UngradedTopics = { readonly topics: Topics };
 
-type Grades = ReadonlyMap<string, ReadonlyMap<string, number>>;
+type Grades<S extends number> = ReadonlyMap<string, ReadonlyMap<string, S>>;
 
 type Unfilled = {
   // In the order of the judgments, then of their pairs.
@@ -56,19 +56,23 @@ export type Filled = Unfilled & { readonly qrels: Qrels };
 
 // The judge's grades of the topics: none before the first judging, which
 // Qrels refuses, so they are a map.
-export type FilledTopics = Unfilled & { readonly grades: Grades };
+export type FilledTopics<G extends number> = Unfilled & {
+  readonly grades: Grades<G>;
+};
 
 // A grade holds for the pair it answers, not for a version of the
 // collection: it fills a hole while the collection and the judge send the
 // pair as the request the grade keeps, as UMBRELA caches a grade by its pair.
 // The request holds the rendered prompt and not the grades, so a grade that
-// the judge cannot give now is a hole again too.
-export class HoleFilling {
-  readonly #judge: RubricJudge;
+// the judge cannot give now is a hole again too. A judgments file does not
+// name its judge's grades: fill takes any judge's, and a grade that fills a
+// hole is one of G.
+export class HoleFilling<G extends number> {
+  readonly #judge: RubricJudge<G>;
   readonly #model: JudgeModel;
 
   // The judge that grades the collection's holes now, and its model.
-  constructor(judge: RubricJudge, model: JudgeModel) {
+  constructor(judge: RubricJudge<G>, model: JudgeModel) {
     this.#judge = judge;
     this.#model = model;
   }
@@ -76,12 +80,18 @@ export class HoleFilling {
   // Each judge's grade is put on the scale of the collection's grades. One
   // qrels holds one scale, so a graded collection whose people gave a grade
   // that the judge cannot give is refused, with a RangeError that names each.
-  fill(topics: UngradedTopics, judgments: readonly Judgments[]): FilledTopics;
-  fill(collection: JudgedCollection, judgments: readonly Judgments[]): Filled;
+  fill(
+    topics: UngradedTopics,
+    judgments: readonly Judgments<number>[],
+  ): FilledTopics<G>;
+  fill(
+    collection: JudgedCollection,
+    judgments: readonly Judgments<number>[],
+  ): Filled;
   fill(
     fillable: JudgedCollection | UngradedTopics,
-    judgments: readonly Judgments[],
-  ): Filled | FilledTopics {
+    judgments: readonly Judgments<number>[],
+  ): Filled | FilledTopics<G> {
     if ('topics' in fillable) {
       // A TestCollection is Topics with its qrels: as topics, its human
       // grades would be dropped and each judge's grade kept beside none, so
@@ -92,7 +102,7 @@ export class HoleFilling {
         );
       const { grades, outside, changed } = this.#fill(
         fillable.topics,
-        new Map(),
+        new Map<string, ReadonlyMap<string, G>>(),
         (grade) => grade,
         judgments,
       );
@@ -116,12 +126,12 @@ export class HoleFilling {
   }
 
   // The human grades, and each judge's grade of a hole on the scale.
-  #fill(
+  #fill<S extends number>(
     topics: Topics,
-    human: Grades,
-    scaled: (grade: number) => number,
-    judgments: readonly Judgments[],
-  ): Unfilled & { readonly grades: Grades } {
+    human: Grades<S>,
+    scaled: (grade: G) => S,
+    judgments: readonly Judgments<number>[],
+  ): Unfilled & { readonly grades: Grades<S> } {
     const qrels = new Map(
       human.entries().map(([query, grades]) => [query, new Map(grades)]),
     );
@@ -129,7 +139,7 @@ export class HoleFilling {
     const outside: OutsidePair[] = [];
     const changed: ChangedPair[] = [];
     for (const judged of judgments) {
-      const holes: (Pair & { readonly graded: Graded })[] = [];
+      const holes: (Pair & { readonly graded: Graded<number> })[] = [];
       for (const [query, grades] of judged.qrels) {
         for (const [document, graded] of grades) {
           if (!topics.queries.has(query) || !topics.corpus.has(document)) {
@@ -142,10 +152,10 @@ export class HoleFilling {
       }
       const prompts = this.#judge.prompts(topics, holes, this.#model);
       for (const [at, { query, document, graded }] of holes.entries()) {
-        if (
-          prompts[at]?.request !== graded.request ||
-          !this.#judge.grades.includes(graded.grade)
-        ) {
+        const grade = this.#judge.grades.find(
+          (given) => given === graded.grade,
+        );
+        if (prompts[at]?.request !== graded.request || grade === undefined) {
           changed.push({ judgments: judged.id, query, document });
           continue;
         }
@@ -159,22 +169,20 @@ export class HoleFilling {
           .set(document, judged.id);
         qrels
           .getOrInsertComputed(query, () => new Map())
-          .set(document, scaled(graded.grade));
+          .set(document, scaled(grade));
       }
     }
     return { grades: qrels, outside, changed };
   }
 
-  #refuseOffJudge(
-    human: ReadonlyMap<string, ReadonlyMap<string, number>>,
-  ): void {
+  #refuseOffJudge(human: Grades<number>): void {
     const { grades } = this.#judge;
     const problems = human
       .entries()
       .flatMap(([query, documents]) =>
         documents
           .entries()
-          .filter(([, grade]) => !grades.includes(grade))
+          .filter(([, grade]) => !grades.some((given) => given === grade))
           .map(
             ([document, grade]) =>
               `the grade of "${document}" for query "${query}" is ${grade}`,

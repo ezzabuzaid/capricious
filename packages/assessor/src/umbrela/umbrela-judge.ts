@@ -22,7 +22,7 @@ const template = [
 ].join('\n');
 
 // UMBRELA's zero-shot Bing prompt and its 0 to 3, as a RubricJudge.
-export class UmbrelaJudge extends RubricJudge {
+export class UmbrelaJudge extends RubricJudge<0 | 1 | 2 | 3> {
   constructor() {
     super({ template, grades: [0, 1, 2, 3] });
   }

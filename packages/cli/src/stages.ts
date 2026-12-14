@@ -1582,7 +1582,7 @@ function printVerdicts(result: ComparisonResult): void {
   }
 }
 
-type Grades = FilledTopics['grades'];
+type Grades = FilledTopics<number>['grades'];
 
 // A graded collection with the filled qrels, or the topics of a collection
 // that no one graded with the judge's grades, none before the first judging.
@@ -1668,10 +1668,10 @@ async function filling(
 type FilledBy = Omit<Filled, 'qrels'> & { readonly filled: Filling };
 
 async function fillDeclared(
-  holeFilling: HoleFilling,
+  holeFilling: HoleFilling<number>,
   collection: Evaluation['collection'],
   loadCollection: LoadCollection,
-  judgments: readonly Judgments[],
+  judgments: readonly Judgments<number>[],
 ): Promise<FilledBy> {
   switch (collection.kind) {
     case 'judged':
@@ -1690,9 +1690,9 @@ async function fillDeclared(
 }
 
 function filledQrels(
-  holeFilling: HoleFilling,
+  holeFilling: HoleFilling<number>,
   loaded: LoadedCollection,
-  judgments: readonly Judgments[],
+  judgments: readonly Judgments<number>[],
 ): FilledBy {
   const { qrels, outside, changed } = holeFilling.fill(loaded, judgments);
   const { snapshot, collection } = loaded;
@@ -1713,9 +1713,9 @@ function filledQrels(
 }
 
 function filledTopics(
-  holeFilling: HoleFilling,
+  holeFilling: HoleFilling<number>,
   loaded: LoadedTopics,
-  judgments: readonly Judgments[],
+  judgments: readonly Judgments<number>[],
 ): FilledBy {
   const { grades, outside, changed } = holeFilling.fill(loaded, judgments);
   return { outside, changed, filled: { kind: 'topics', ...loaded, grades } };

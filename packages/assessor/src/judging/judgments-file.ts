@@ -17,7 +17,7 @@ export class JudgmentsFile {
   // The grades were paid for and the batch's reference is gone once they are
   // read, so a write that stops halfway must leave no truncated file: one
   // rename puts the whole file at the path, or nothing.
-  async write(judgments: Judgments): Promise<void> {
+  async write(judgments: Judgments<number>): Promise<void> {
     await mkdir(dirname(this.#path), { recursive: true });
     await atomicWrite(
       this.#path,
@@ -58,7 +58,7 @@ export class JudgmentsFile {
     );
   }
 
-  async read(): Promise<Judgments> {
+  async read(): Promise<Judgments<number>> {
     const parsed = judgments.safeParse(
       JSON.parse(await readFile(this.#path, 'utf8')),
     );

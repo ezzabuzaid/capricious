@@ -18,7 +18,7 @@ import {
 
 const judgeModel: JudgeModel = { model: 'a-model', settings: {} };
 
-type Loaded = Parameters<HoleFilling['fill']>[0];
+type Loaded = Parameters<HoleFilling<number>['fill']>[0];
 
 function collectionOf(
   qrels: Readonly<Record<string, Readonly<Record<string, number>>>>,
@@ -47,7 +47,7 @@ function judgmentsOf(
   { collection }: Loaded,
   model: JudgeModel,
   grades: Readonly<Record<string, number>>,
-): Judgments {
+): Judgments<number> {
   const prompts = new UmbrelaJudge().prompts(
     collection,
     Object.keys(grades).map((document) => ({ query: 'q1', document })),
@@ -155,7 +155,7 @@ test('grades that answer the prompt of another template are all holes again', ()
   const current = judgmentsOf(collection, judgeModel, { d2: 3, d3: 1 });
   // UMBRELA's template as the judge sent it before its last line went: the
   // query and the passage are the same, the prompt is not.
-  const earlier: Judgments = {
+  const earlier: Judgments<number> = {
     ...current,
     qrels: new Map(
       current.qrels.entries().map(([query, grades]) => [
@@ -317,15 +317,15 @@ test('topics that no one graded take each grade of the judge as given, and leave
     ],
     judgeModel,
   );
-  const judgments: Judgments = {
+  const judgments: Judgments<number> = {
     id: 'judgments-1',
     snapshot: 'memory',
     judge: { ...judgeModel, prompt: new UmbrelaJudge().prompt },
     qrels: new Map([
       [
         'q1',
-        new Map<string, Graded>([
-          ...prompts.map(({ document, request }): [string, Graded] => [
+        new Map<string, Graded<number>>([
+          ...prompts.map(({ document, request }): [string, Graded<number>] => [
             document,
             { grade: document === 'd1' ? 3 : 0, request },
           ]),

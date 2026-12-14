@@ -6,8 +6,9 @@ import { Output, tokenUsage } from 'ai';
 import { z } from 'zod';
 
 // The grades that a judge may give, least first: whole numbers of 0 or more,
-// as a qrels holds them, since a pool marks a hole with -1.
-export type JudgeGrades = readonly [number, ...number[]];
+// as a qrels holds them, since a pool marks a hole with -1. G is their union,
+// such as 0 | 1 | 2, so a grade the judge cannot give does not type-check.
+export type JudgeGrades<G extends number> = readonly [G, ...G[]];
 
 // The model that a judge's prompts are sent to, and the settings it is sent
 // them with, as a judgments file records them.
@@ -30,11 +31,14 @@ export type Prompt = {
 };
 
 // A grade and the request of the prompt it answers.
-export type Graded = { readonly grade: number; readonly request: string };
+export type Graded<G extends number> = {
+  readonly grade: G;
+  readonly request: string;
+};
 
-export type Grades = {
+export type Grades<G extends number> = {
   // query → document → graded
-  readonly qrels: ReadonlyMap<string, ReadonlyMap<string, Graded>>;
+  readonly qrels: ReadonlyMap<string, ReadonlyMap<string, Graded<G>>>;
   readonly failed: readonly {
     readonly query: string;
     readonly document: string;
@@ -55,20 +59,20 @@ export type Grades = {
 // DeepEval's G-Eval rubric take one: a template that holds {query} and
 // {passage}, and the grades that it asks the model to answer with, as a
 // structured { score } output whose score is one of them.
-export class RubricJudge {
+export class RubricJudge<const G extends number> {
   // "sha256:<hex>" of the template: names the prompt's text.
   readonly prompt: string;
-  readonly grades: JudgeGrades;
-  readonly output: Output.Output<{ score: number }>;
+  readonly grades: JudgeGrades<G>;
+  readonly output: Output.Output<{ score: G }>;
   readonly #template: string;
-  readonly #answer: z.ZodObject<{ score: z.ZodLiteral<number> }>;
+  readonly #answer: z.ZodObject<{ score: z.ZodLiteral<G> }>;
 
   constructor({
     template,
     grades,
   }: {
     readonly template: string;
-    readonly grades: JudgeGrades;
+    readonly grades: JudgeGrades<G>;
   }) {
     const problems = [
       ...['{query}', '{passage}']
@@ -118,10 +122,10 @@ export class RubricJudge {
   async read(
     prompts: readonly Prompt[],
     results: AsyncIterable<BatchResult>,
-  ): Promise<Grades> {
+  ): Promise<Grades<G>> {
     const sent = new Map(prompts.map((prompt) => [prompt.id, prompt]));
-    const qrels = new Map<string, Map<string, Graded>>();
-    const failed: Grades['failed'][number][] = [];
+    const qrels = new Map<string, Map<string, Graded<G>>>();
+    const failed: Grades<G>['failed'][number][] = [];
     const tokens = tokenUsage();
     let cost = 0;
     for await (const result of results) {

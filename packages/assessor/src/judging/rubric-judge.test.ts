@@ -6,6 +6,7 @@ import { JsonQrels, TestCollection } from '@zukhruf/evals/ranking';
 import { TemporaryFiles } from '@zukhruf/fs';
 
 import {
+  type Graded,
   HoleFilling,
   type JudgeGrades,
   type JudgeModel,
@@ -37,11 +38,11 @@ function collectionOf(
 
 // The grades of q1's documents, each with the request that judge sends the
 // model for its pair from the collection.
-function judgmentsOf(
-  judge: RubricJudge,
+function judgmentsOf<G extends number>(
+  judge: RubricJudge<G>,
   collection: TestCollection,
-  grades: Readonly<Record<string, number>>,
-): Judgments {
+  grades: Readonly<Record<string, G>>,
+): Judgments<G> {
   const prompts = judge.prompts(
     collection,
     Object.keys(grades).map((document) => ({ query: 'q1', document })),
@@ -118,7 +119,7 @@ test('a RubricJudge whose template lacks {query} or {passage} is refused when it
 
 test('a RubricJudge whose grades are repeated, negative, not whole or not least first is refused when it is built, and the refusal names the grade', () => {
   // Act
-  const built = (grades: JudgeGrades) => () =>
+  const built = (grades: JudgeGrades<number>) => () =>
     new RubricJudge({ template, grades });
 
   // Assert
@@ -150,6 +151,31 @@ test('a RubricJudge with no grades is refused when it is built, as an untyped de
     name: 'RangeError',
     message: 'A RubricJudge is refused: it has no grades',
   });
+});
+
+test('the type of a RubricJudge on 0 to 2 holds its grades, so a grade of 3 does not type-check, and an UmbrelaJudge gives 0 to 3', () => {
+  // Arrange
+  const judge = new RubricJudge({ template, grades: [0, 1, 2] });
+  const umbrela = new UmbrelaJudge();
+  const request = `sha256:${'0'.repeat(64)}`;
+
+  // Act
+  const graded: Graded<(typeof judge.grades)[number]>[] = [
+    { grade: 2, request },
+    // @ts-expect-error a judge on 0 to 2 cannot give 3
+    { grade: 3, request },
+  ];
+  const umbrelaGraded: Graded<(typeof umbrela.grades)[number]>[] = [
+    { grade: 3, request },
+    // @ts-expect-error UMBRELA grades 0 to 3
+    { grade: 4, request },
+  ];
+
+  // Assert
+  assert.deepEqual(
+    [...graded, ...umbrelaGraded].map(({ grade }) => grade),
+    [2, 3, 3, 4],
+  );
 });
 
 test('a judgments file of a RubricJudge on 0 to 2 keeps its grades, and a graded collection takes them as given', async () => {

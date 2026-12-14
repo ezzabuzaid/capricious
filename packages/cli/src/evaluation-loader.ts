@@ -186,7 +186,7 @@ const collection = members<Evaluation['collection']>(
 });
 
 const judge = z.strictObject({
-  prompt: members<RubricJudge>('a RubricJudge', {
+  prompt: members<RubricJudge<number>>('a RubricJudge', {
     prompt: 'string',
     grades: 'object',
     output: 'object',
