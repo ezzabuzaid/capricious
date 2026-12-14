@@ -1566,7 +1566,7 @@ async function readSpeed(path: string, evaluation: string): Promise<ReadSpeed> {
   try {
     text = await readFile(path, 'utf8');
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+    if (Error.isError(error) && 'code' in error && error.code === 'ENOENT')
       throw new MissingSpeedRecordError([`${file} does not exist`], evaluation);
     throw error;
   }

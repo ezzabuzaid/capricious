@@ -361,7 +361,7 @@ function exitCode(error: unknown): 1 | 2 | 130 {
   }
   const failed = error instanceof StageFailedError ? `${error.message}: ` : '';
   // Along the cause chain: StageFailedError wraps the stage's own error.
-  for (let link = error; link instanceof Error; link = link.cause) {
+  for (let link = error; Error.isError(link); link = link.cause) {
     const line = userErrorLine(link);
     if (line !== undefined) {
       console.error(`capricious: ${failed}${line}`);

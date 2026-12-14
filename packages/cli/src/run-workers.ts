@@ -1,5 +1,4 @@
 import { extname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 
 import type { ModelCall } from '@zukhruf/evals';
@@ -36,7 +35,7 @@ export type FromWorker =
   | { readonly kind: 'failed'; readonly error: unknown };
 
 // The modules beside this one: .ts from the sources, .js from dist.
-const extension = extname(fileURLToPath(import.meta.url));
+const extension = extname(import.meta.filename);
 
 // The entry of each worker thread, which finds the declarations.
 export const workerModule = new URL(

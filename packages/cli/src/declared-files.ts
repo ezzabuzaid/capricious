@@ -71,7 +71,7 @@ export async function findOwners(
 // A missing import inside file is another failure.
 export function isNotFound(error: unknown, file: string): boolean {
   return (
-    error instanceof Error &&
+    Error.isError(error) &&
     'code' in error &&
     error.code === 'ERR_MODULE_NOT_FOUND' &&
     'url' in error &&
