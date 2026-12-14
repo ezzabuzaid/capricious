@@ -17,10 +17,12 @@ import { recordModelCalls } from './model-calls.ts';
 import type { FromWorker, ToWorker } from './run-workers.ts';
 
 // The values of the declarations that a worker serves: the system that its
-// evaluation declares under the job's key, its collection and its depth.
+// evaluation declares under the job's key, its collection, the split that
+// the run answers and its depth.
 export type Served = {
   readonly system: System<QueryType>;
   readonly collection: Evaluation<QueryType>['collection'];
+  readonly split: string;
   readonly depth: number;
 };
 
@@ -59,9 +61,10 @@ export async function serveQueries(
   const scope = new AsyncDisposableStack();
   try {
     recordModelCalls();
-    const { system, collection: declared, depth } = await find();
+    const { system, collection: declared, split, depth } = await find();
     const { topics, snapshot } = await systemTopics(
       declared,
+      split,
       loadEachCollectionOnce(),
     );
     const started = performance.now();

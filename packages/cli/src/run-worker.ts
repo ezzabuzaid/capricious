@@ -21,5 +21,10 @@ await serveQueries(parentPort, async () => {
     throw new Error(
       `evaluation ${job.evaluation} declares no system ${job.system}`,
     );
-  return { system, collection: evaluation.collection, depth: evaluation.depth };
+  return {
+    system,
+    collection: evaluation.collection,
+    split: job.split,
+    depth: evaluation.depth,
+  };
 });

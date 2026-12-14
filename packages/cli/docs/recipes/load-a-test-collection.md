@@ -9,12 +9,12 @@
 1. Pick the **file system**, where the files come from:
    - `new HfFileSystem({ repo: { type: 'dataset', name }, revision, cacheDir: getHFHubCachePath() })` of `@zukhruf/fs/hugging-face`: a dataset repository on the Hugging Face Hub at one commit. Each file is downloaded once into the cache folder that you give; `getHFHubCachePath()` of `@huggingface/hub` gives the one that Python's `huggingface_hub` uses (`~/.cache/huggingface/hub`, or `HF_HUB_CACHE`), so a later load reads the cache and needs no network. A `revision` that is not a 40-character commit is refused with a `RangeError`, since a branch or a tag moves.
    - `new DirFileSystem(path)` of `@zukhruf/fs`: a folder on disk.
-2. Pick the **layout**, which files the collection is and how the qrels are written:
+2. Pick the **layout**, which files the collection is and how the qrels are written, as a function of the split, `(split) => layout`:
    - `new HfDatasetLayout({ subset, split })`: a Hugging Face dataset repo, whose `README.md` configs name the files of each subset and split; it reads the same through `DirFileSystem` and `HfFileSystem`. Both roots use it.
    - `new BeirLayout({ split })`: `corpus.jsonl`, `queries.jsonl` and `qrels/<split>.tsv`, as BEIR and MTEB's copies on the Hub hold them.
    - `new JsonQrelsLayout()`: `corpus.jsonl`, `queries.jsonl` and `qrels.json`, ranx's JSON map of query → document → whole-number grade.
 
-   Each way the collection keeps only the queries that its qrels judge, in the order of the qrels, as BEIR does.
+   Each way the collection keeps only the queries that its qrels judge, in the order of the qrels, as BEIR does. A layout that names no split, such as `JsonQrelsLayout`, reads the same files for any split, so its collection declares one.
 
 3. Declare the **scale** of the qrels' grades, a `GradeScale` of `@capricious/assessor`, so that a judge's grades enter the qrels on it (`HoleFilling` of `@capricious/assessor`):
    - `{ relevance: 'binary', relevanceLevel }`: 1 is relevant, as in BEIR's SciFact. A judge's grade becomes 1 at `relevanceLevel` or more, else 0; the level is a grade of the evaluation's judge above its least, which the evaluation's loader checks. SciFact's level is 2 of UMBRELA's 0 to 3, TREC DL's.
@@ -22,15 +22,16 @@
 
    The loader refuses a human grade outside the scale (`gradesOffScale` of `@capricious/assessor`): 0 or 1 in a binary collection, 0 or more in a graded one. The collection names no judge, so `HoleFilling.fill` refuses a graded collection's human grade that the evaluation's judge cannot give.
 
-4. Declare whether the queries are documents of the corpus under the same ids (a duplicate-question collection), `{ ignoreIdenticalIds }` as the fourth argument, as MTEB declares `ignore_identical_ids` for such a task. It is required: `true` for such a collection, `false` for any other. With `true`, `RelevanceEvaluator` of `@zukhruf/evals/ranking` drops the query's own document from each ranked list before it scores, as BEIR's `EvaluateRetrieval.evaluate(ignore_identical_ids=True)` does, and `DepthPool` of `@zukhruf/evals/ranking` drops it before it pools, so the judge never grades a query against itself.
-5. Give them to a `CollectionLoader`. `load()` reads the parts with `layout.read(fileSystem)`, builds a `TestCollection` of `@zukhruf/evals/ranking` from them and `ignoreIdenticalIds` ([ranking ADR 0014](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0014-a-test-collection-holds-ignore-identical-ids-and-refuses-a-judged-document-its-corpus-lacks-and-a-layout-reads-its-parts.md)), which refuses a judged document that its corpus lacks, checks each grade against the scale, and gives a `LoadedCollection`:
+4. Declare whether the queries are documents of the corpus under the same ids (a duplicate-question collection), `ignoreIdenticalIds` in the fourth argument, as MTEB declares `ignore_identical_ids` for such a task. It is required: `true` for such a collection, `false` for any other. With `true`, `RelevanceEvaluator` of `@zukhruf/evals/ranking` drops the query's own document from each ranked list before it scores, as BEIR's `EvaluateRetrieval.evaluate(ignore_identical_ids=True)` does, and `DepthPool` of `@zukhruf/evals/ranking` drops it before it pools, so the judge never grades a query against itself.
+5. Declare the **splits**, `splits` in the fourth argument: one or more names, such as `['dev', 'test']`, as MTEB's `eval_splits` ([ADR 0006](../../../../docs/adr/0006-a-collection-declares-its-splits.md)). Each split is run, judged and scored apart, in stages and folders of its own (`run:<collection>@<split>/<system>`, `runs/<collection>/<split>/`), so a name takes a system key's characters, letters, digits, `_`, `.` and `-`, is not `.` or `..`, and comes once, since it is also part of the glob of its judgments files; the evaluation's loader refuses any other.
+6. Give them to a `CollectionLoader`. `load(split)` reads the split's parts with `layout(split).read(fileSystem)`, refuses a split that the collection does not declare with an `UnknownSplitError`, builds a `TestCollection` of `@zukhruf/evals/ranking` from them and `ignoreIdenticalIds` ([ranking ADR 0014](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0014-a-test-collection-holds-ignore-identical-ids-and-refuses-a-judged-document-its-corpus-lacks-and-a-layout-reads-its-parts.md)), which refuses a judged document that its corpus lacks, checks each grade against the scale, and gives a `LoadedCollection`:
    - `collection`, the `TestCollection`: `corpus` (id → `{ title, text }`) and `queries` (id → the layout's `Q`: the text, or a host's record that a `QueryFormat` reads), each a `Map`, `qrels`, a `Qrels` of `@zukhruf/evals/ranking`, and `ignoreIdenticalIds` as declared. `RelevanceEvaluator` and `DepthPool` take it. A system and `Runner` take its `Topics` (a `TestCollection` is `Topics` with its qrels): the run stage gives a system `new Topics(collection)`, the corpus, the queries and `ignoreIdenticalIds` with no qrels on them, so no system reads a grade.
    - `scale`, as declared, which `HoleFilling` puts each judge's grade on.
    - `snapshot`, the snapshot of the file system, which names the bytes of all its files ([fs ADR 0015](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/fs/docs/adr/0015-a-snapshot-names-the-bytes-of-a-whole-file-system.md)):
      - For the Hub it is `hf://datasets/<name>@<commit>`: git already names the bytes of a commit.
      - For a folder it is `h1:` and the base64 of Go's `dirhash.Hash1` over every file under the folder. A copy of the folder at another path has the same snapshot, and one changed byte of any file changes it.
 
-   A judgments file does not hold the snapshot (#8181): a grade holds for the collection as long as the judge sends its pair, with the same model and settings, as the request the grade keeps ([Fill the holes](../../../assessor/docs/recipes/fill-the-holes.md)). The runner keys each stage by the snapshot and the layout's `toJSON()` (`loader.layout`), so another split of the same commit makes the stages stale. It takes the snapshot from `loader.snapshot()`, which returns the snapshot that `load()` gives and parses no file (`packages/cli/src/collection-loader.ts:46-50`), so a plan of the stages reads no corpus. A system gets the snapshot as its third argument, so one that keeps its index between runs keeps one for each snapshot.
+   A judgments file does not hold the snapshot (#8181): a grade holds for the collection as long as the judge sends its pair, with the same model and settings, as the request the grade keeps ([Fill the holes](../../../assessor/docs/recipes/fill-the-holes.md)). The runner keys each stage of a split by the snapshot and the `toJSON()` of the split's layout (`loader.layout(split)`), so a layout that reads other files for the split makes its stages stale. It takes the snapshot from `loader.snapshot()`, one for every split, which returns the snapshot that `load(split)` gives and parses no file (`CollectionLoader#snapshot` in `packages/cli/src/collection-loader.ts`), so a plan of the stages reads no corpus. A system gets the snapshot as its third argument, so one that keeps its index between runs keeps one for each snapshot.
 
 ## The program
 
@@ -48,10 +49,10 @@ const { snapshot, collection: scifact } = await new CollectionLoader(
     revision: 'd56462d0e63a25450459c4f213e49ffdb866f7f9',
     cacheDir: getHFHubCachePath(),
   }),
-  new BeirLayout({ split: 'test' }),
+  (split) => new BeirLayout({ split }),
   { relevance: 'binary', relevanceLevel: 2 },
-  { ignoreIdenticalIds: false },
-).load();
+  { ignoreIdenticalIds: false, splits: ['test'] },
+).load('test');
 
 let judgments = 0;
 for (const query of scifact.qrels.queries)
@@ -97,15 +98,15 @@ A folder whose qrels a judge wrote as `qrels.json`:
 ```ts
 const { collection } = await new CollectionLoader(
   new DirFileSystem('collections/my-collection'),
-  new JsonQrelsLayout(),
+  () => new JsonQrelsLayout(),
   { relevance: 'graded' },
-  { ignoreIdenticalIds: false },
-).load();
+  { ignoreIdenticalIds: false, splits: ['test'] },
+).load('test');
 ```
 
 ## A collection that no one graded yet
 
-A folder with the corpus and the queries and no qrels file, pooled first and then judged, as TREC pools its runs before its assessors judge ([Pool the runs to judge](./pool-the-runs-to-judge.md#pool-first-then-judge)). Declare it with `TopicsLoader` of `@capricious/cli/collection`: the same file system and layout, and `{ ignoreIdenticalIds }`, but no scale, since no person gave a grade for a judge's grade to be put beside; the judge's grades stay as given.
+A folder with the corpus and the queries and no qrels file, pooled first and then judged, as TREC pools its runs before its assessors judge ([Pool the runs to judge](./pool-the-runs-to-judge.md#pool-first-then-judge)). Declare it with `TopicsLoader` of `@capricious/cli/collection`: the same file system, layout of each split, and `{ ignoreIdenticalIds, splits }`, but no scale, since no person gave a grade for a judge's grade to be put beside; the judge's grades stay as given.
 
 ```ts
 import { fileURLToPath } from 'node:url';
@@ -118,12 +119,12 @@ import { TopicsLoader } from '@capricious/cli/collection';
 // collections/evidence.ts of a root: questions and passages, no grades yet.
 export default new TopicsLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
-  new JsonQrelsLayout(),
-  { ignoreIdenticalIds: false },
+  () => new JsonQrelsLayout(),
+  { ignoreIdenticalIds: false, splits: ['test'] },
 );
 ```
 
-`load()` reads the parts with `layout.readTopics(fileSystem)`, which reads the corpus and every query in the order of its file and opens no qrels file, and gives a `LoadedTopics`: `topics`, the `Topics` of `@zukhruf/evals/ranking` (`corpus`, `queries` and `ignoreIdenticalIds`), and `snapshot`, as above. A missing corpus or queries file, or a text the layout refuses, is the same `TestCollectionError` as `CollectionLoader`'s, such as `corpus.jsonl is missing`.
+`load(split)` reads the parts with `layout(split).readTopics(fileSystem)`, which reads the corpus and every query in the order of its file and opens no qrels file, and gives a `LoadedTopics`: `topics`, the `Topics` of `@zukhruf/evals/ranking` (`corpus`, `queries` and `ignoreIdenticalIds`), and `snapshot`, as above. A missing corpus or queries file, or a text the layout refuses, is the same `TestCollectionError` as `CollectionLoader`'s, such as `corpus.jsonl is missing`.
 
 The two loaders are two declarations, not one loader that guesses: a `CollectionLoader` whose folder lacks its qrels file is still refused with `qrels.json is missing`, so a judged collection whose qrels file went missing never reads as one that no one graded, which would make its judge grade every pair again and pay for each ([zukhruf ranking ADR 0018](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0018-topics-are-the-corpus-and-the-queries-with-no-grades-yet-and-a-depth-pool-pools-from-them-as-trectools-does.md)). An evaluation's `collection` is either, and each stage switches on its `kind`: `'judged'` for a `CollectionLoader`, `'topics'` for a `TopicsLoader`, a tag and not a class, since a declared file can resolve another copy of `@capricious/cli`.
 
@@ -152,8 +153,8 @@ const evidenceQuery: QueryFormat<QueryBundle> = {
 
 export default new TopicsLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
-  new JsonQrelsLayout({ queries: evidenceQuery }),
-  { ignoreIdenticalIds: false },
+  () => new JsonQrelsLayout({ queries: evidenceQuery }),
+  { ignoreIdenticalIds: false, splits: ['test'] },
 );
 ```
 
@@ -172,7 +173,7 @@ const read = new JsonQrels().parse(await readFile(path, 'utf8'));
 
 ## When the parts do not agree
 
-`load()` of either loader throws one `TestCollectionError` of `@capricious/cli/collection`, whose message names the root of the file system. A file of the layout that the file system lacks is a problem: the layout stops at the first one, a `FileNotFoundError` of `@zukhruf/fs`, which is the error's `cause`. A text that the layout refuses is one problem, its first, with the `RangeError`, `TypeError` or `SyntaxError` of `@zukhruf/evals` as the error's `cause`: an id twice in one file, a row without a field of BEIR's shape, a line that is not JSON, a grade that is not a whole number. Each names its file, such as `Line 2 of corpus.jsonl`. Then `TestCollection` refuses parts that disagree, at its first disagreement, with a `RangeError` that is the error's `cause`: a judged document that the corpus lacks, a query of the qrels that the queries lack. `problems` lists that refusal and every grade off the scale, so one round of fixes finds each grade.
+`load(split)` of either loader throws one `TestCollectionError` of `@capricious/cli/collection`, whose message names the root of the file system. A file of the layout that the file system lacks is a problem: the layout stops at the first one, a `FileNotFoundError` of `@zukhruf/fs`, which is the error's `cause`. A text that the layout refuses is one problem, its first, with the `RangeError`, `TypeError` or `SyntaxError` of `@zukhruf/evals` as the error's `cause`: an id twice in one file, a row without a field of BEIR's shape, a line that is not JSON, a grade that is not a whole number. Each names its file, such as `Line 2 of corpus.jsonl`. Then `TestCollection` refuses parts that disagree, at its first disagreement, with a `RangeError` that is the error's `cause`: a judged document that the corpus lacks, a query of the qrels that the queries lack. `problems` lists that refusal and every grade off the scale, so one round of fixes finds each grade.
 
 A folder whose qrels judge `d9` and `d8`, which its corpus lacks, and give the grades -2 and -1 on a graded scale has these `problems` (a run of `load()` on it, 2026-12-14):
 

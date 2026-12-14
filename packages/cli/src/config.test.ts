@@ -6,7 +6,13 @@ import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import {
+  JsonQrels,
+  JsonQrelsLayout,
+  JsonVerdicts,
+  TrecRes,
+  TrecRun,
+} from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { z } from 'zod';
@@ -47,9 +53,9 @@ import { CollectionLoader } from '@capricious/cli/collection';
 
 export default new CollectionLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
-  new JsonQrelsLayout(),
+  () => new JsonQrelsLayout(),
   { relevance: 'graded' },
-  { ignoreIdenticalIds: false },
+  { ignoreIdenticalIds: false, splits: ['test'] },
 );
 `,
     [`${srcDir}/judges/judge.ts`]: `import { UmbrelaJudge } from '@capricious/assessor';
@@ -148,14 +154,14 @@ async function lockedPaths(folder: string): Promise<string[]> {
 
 const outputs = [
   'reports/words-vs-reverse.html',
-  'runs/tiny/reverse.json',
-  'runs/tiny/reverse.txt',
-  'runs/tiny/words.json',
-  'runs/tiny/words.txt',
-  'scores/tiny-eval/reverse.txt',
-  'scores/tiny-eval/unjudged/reverse.txt',
-  'scores/tiny-eval/unjudged/words.txt',
-  'scores/tiny-eval/words.txt',
+  'runs/tiny/test/reverse.json',
+  'runs/tiny/test/reverse.txt',
+  'runs/tiny/test/words.json',
+  'runs/tiny/test/words.txt',
+  'scores/tiny-eval/test/reverse.txt',
+  'scores/tiny-eval/test/unjudged/reverse.txt',
+  'scores/tiny-eval/test/unjudged/words.txt',
+  'scores/tiny-eval/test/words.txt',
   'verdicts/words-vs-reverse.json',
 ];
 
@@ -341,20 +347,20 @@ void test('repro of one run stage runs only that system and locks only that stag
 
   const result = await capricious(
     'repro',
-    'run:tiny/words',
+    'run:tiny@test/words',
     '--root',
     folder.path,
   );
 
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(eventLines(result.stdout), [
-    'run:tiny/words: running',
-    'run:tiny/words: done',
+    'run:tiny@test/words: running',
+    'run:tiny@test/words: done',
   ]);
-  assert.deepEqual(await lockedStages(folder.path), ['run:tiny/words']);
-  await readFile(join(folder.path, 'output/runs/tiny/words.txt'), 'utf8');
+  assert.deepEqual(await lockedStages(folder.path), ['run:tiny@test/words']);
+  await readFile(join(folder.path, 'output/runs/tiny/test/words.txt'), 'utf8');
   await assert.rejects(
-    stat(join(folder.path, 'output/runs/tiny/reverse.txt')),
+    stat(join(folder.path, 'output/runs/tiny/test/reverse.txt')),
     { code: 'ENOENT' },
   );
 });
@@ -375,14 +381,14 @@ import { CollectionLoader } from '@capricious/cli/collection';
 
 export default new CollectionLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
-  new JsonQrelsLayout({
+  () => new JsonQrelsLayout({
     queries: {
       parse: ({ text, target }) => ({ query: text, target }),
       stringify: ({ query, target }) => ({ text: query, target }),
     },
   }),
   { relevance: 'graded' },
-  { ignoreIdenticalIds: false },
+  { ignoreIdenticalIds: false, splits: ['test'] },
 );
 `,
   'src/systems/words.ts': `export default async function target(collection) {
@@ -410,7 +416,7 @@ void test.each([{ workers: '1' }, { workers: '2' }], ({ workers }) =>
 
     const result = await capricious(
       'repro',
-      'run:tiny/words',
+      'run:tiny@test/words',
       '--workers',
       workers,
       '--root',
@@ -419,7 +425,10 @@ void test.each([{ workers: '1' }, { workers: '2' }], ({ workers }) =>
 
     assert.equal(result.code, 0, result.stderr);
     const firsts = (
-      await readFile(join(folder.path, 'output/runs/tiny/words.txt'), 'utf8')
+      await readFile(
+        join(folder.path, 'output/runs/tiny/test/words.txt'),
+        'utf8',
+      )
     )
       .split('\n')
       .map((line) => line.split(' '))
@@ -438,24 +447,24 @@ void test('repro of a score stage whose runs are stale runs the runs first, then
 
   const result = await capricious(
     'repro',
-    'score:tiny-eval',
+    'score:tiny-eval@test',
     '--root',
     folder.path,
   );
 
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(eventLines(result.stdout), [
-    'run:tiny/words: running',
-    'run:tiny/words: done',
-    'run:tiny/reverse: running',
-    'run:tiny/reverse: done',
-    'score:tiny-eval: running',
-    'score:tiny-eval: done',
+    'run:tiny@test/words: running',
+    'run:tiny@test/words: done',
+    'run:tiny@test/reverse: running',
+    'run:tiny@test/reverse: done',
+    'score:tiny-eval@test: running',
+    'score:tiny-eval@test: done',
   ]);
   assert.deepEqual((await lockedStages(folder.path)).toSorted(), [
-    'run:tiny/reverse',
-    'run:tiny/words',
-    'score:tiny-eval',
+    'run:tiny@test/reverse',
+    'run:tiny@test/words',
+    'score:tiny-eval@test',
   ]);
 });
 
@@ -463,23 +472,26 @@ void test('repro of a score stage whose inputs did not change does not run it, a
   await using folder = await root(declarations('src'));
   const first = await capricious(
     'repro',
-    'score:tiny-eval',
+    'score:tiny-eval@test',
     '--root',
     folder.path,
   );
   assert.equal(first.code, 0, first.stderr);
-  const scores = join(folder.path, 'output/scores/tiny-eval/words.txt');
+  const scores = join(folder.path, 'output/scores/tiny-eval/test/words.txt');
   const before = await stat(scores);
 
   const second = await capricious(
     'repro',
-    'score:tiny-eval',
+    'score:tiny-eval@test',
     '--root',
     folder.path,
   );
 
   assert.equal(second.code, 0, second.stderr);
-  assert.equal(eventLines(second.stdout).at(-1), 'score:tiny-eval: up to date');
+  assert.equal(
+    eventLines(second.stdout).at(-1),
+    'score:tiny-eval@test: up to date',
+  );
   assert.deepEqual(
     eventLines(second.stdout).filter((event) => event.endsWith(': running')),
     [],
@@ -489,8 +501,8 @@ void test('repro of a score stage whose inputs did not change does not run it, a
 
 void test.each<{ readonly stage: string; readonly command: string }>(
   [
-    { stage: 'judge:tiny/judge', command: 'judge' },
-    { stage: 'judge-check:tiny/judge', command: 'judge-check' },
+    { stage: 'judge:tiny@test/judge', command: 'judge' },
+    { stage: 'judge-check:tiny@test/judge', command: 'judge-check' },
   ],
   ({ stage, command }) =>
     test(`repro of ${stage} is refused with the command that sends its paid batch, and runs nothing`, async () => {
@@ -515,7 +527,7 @@ void test('repro of a name that no stage has is refused, with the command that p
 
   const result = await capricious(
     'repro',
-    'run:tiny/word',
+    'run:tiny@test/word',
     '--root',
     folder.path,
   );
@@ -523,7 +535,7 @@ void test('repro of a name that no stage has is refused, with the command that p
   assert.equal(result.code, 1, result.stdout);
   assert.equal(
     result.stderr,
-    'capricious: no stage is named "run:tiny/word"; capricious plan prints every stage\n',
+    'capricious: no stage is named "run:tiny@test/word"; capricious plan prints every stage\n',
   );
 });
 
@@ -541,8 +553,8 @@ void test('plan after a complete run shows every run stage up to date', async ()
 
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(runStepLines(result.stdout), [
-    'run:tiny/words: skip (automatic): up to date',
-    'run:tiny/reverse: skip (automatic): up to date',
+    'run:tiny@test/words: skip (automatic): up to date',
+    'run:tiny@test/reverse: skip (automatic): up to date',
   ]);
 });
 
@@ -559,11 +571,14 @@ void test('a system that retrieves nothing for every query writes an empty run f
 
   assert.equal(result.code, 0, result.stderr);
   assert.equal(
-    await readFile(join(folder.path, 'output/runs/tiny/reverse.txt'), 'utf8'),
+    await readFile(
+      join(folder.path, 'output/runs/tiny/test/reverse.txt'),
+      'utf8',
+    ),
     '',
   );
   const scores = await readFile(
-    join(folder.path, 'output/scores/tiny-eval/reverse.txt'),
+    join(folder.path, 'output/scores/tiny-eval/test/reverse.txt'),
     'utf8',
   );
   assert.deepEqual(
@@ -588,8 +603,8 @@ void test('a second run of an evaluation runs none of its systems', async () => 
 
   assert.equal(second.code, 0, second.stderr);
   assert.deepEqual(eventLines(second.stdout), [
-    'run:tiny/words: up to date',
-    'run:tiny/reverse: up to date',
+    'run:tiny@test/words: up to date',
+    'run:tiny@test/reverse: up to date',
   ]);
 });
 
@@ -603,8 +618,8 @@ void test("an edit of one system's file after a run makes only that system's run
 
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(runStepLines(result.stdout), [
-    'run:tiny/words: run (automatic): module "src/systems/words.ts" modified',
-    'run:tiny/reverse: skip (automatic): up to date',
+    'run:tiny@test/words: run (automatic): module "src/systems/words.ts" modified',
+    'run:tiny@test/reverse: skip (automatic): up to date',
   ]);
 });
 
@@ -614,10 +629,10 @@ void test("an edit of one system's file after a run makes only that system's run
 async function writeCurrentCheck(folder: string): Promise<void> {
   const { collection } = await new CollectionLoader(
     new DirFileSystem(join(folder, 'data')),
-    new JsonQrelsLayout(),
+    () => new JsonQrelsLayout(),
     { relevance: 'graded' },
-    { ignoreIdenticalIds: false },
-  ).load();
+    { ignoreIdenticalIds: false, splits: ['test'] },
+  ).load('test');
   const judge = { model: 'none', settings: {} };
   const pairs = [...collection.qrels.queries].flatMap((query) =>
     [...collection.qrels.case(query).expected.keys()].map((document) => ({
@@ -635,7 +650,7 @@ async function writeCurrentCheck(folder: string): Promise<void> {
       .getOrInsertComputed(query, () => new Map())
       .set(document, { grade: 2, request });
   await new JudgmentsFile(
-    join(folder, 'output/judge-checks/tiny/judge/check.json'),
+    join(folder, 'output/judge-checks/tiny/test/judge/check.json'),
   ).write({
     id: 'check',
     judge: { ...judge, prompt: new UmbrelaJudge().prompt },
@@ -649,7 +664,7 @@ async function writeCurrentCheck(folder: string): Promise<void> {
 function checkPairs(stdout: string): string | undefined {
   return stdout
     .split('\n')
-    .find((line) => line.startsWith('judge-check:tiny/judge: '))
+    .find((line) => line.startsWith('judge-check:tiny@test/judge: '))
     ?.split('; ')
     .at(-1)
     ?.split(',')[0];
@@ -698,5 +713,287 @@ export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}
 
       assert.equal(result.code, 0, result.stderr);
       assert.equal(checkPairs(result.stdout), '3 pairs');
+    }),
+);
+
+// tiny as one collection of two splits, as BEIR keeps a folder: the corpus
+// and the queries are shared, and qrels/<split>.tsv judges q1 and q2 in dev
+// and q3 in test.
+function twoSplits(splits: string): Record<string, string> {
+  return {
+    'data/qrels/dev.tsv': 'query-id\tcorpus-id\tscore\nq1\td1\t2\nq2\td2\t2\n',
+    'data/qrels/test.tsv': 'query-id\tcorpus-id\tscore\nq3\td3\t1\n',
+    'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
+import { BeirLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+import { CollectionLoader } from '@capricious/cli/collection';
+
+export default new CollectionLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  (split) => new BeirLayout({ split }),
+  { relevance: 'graded' },
+  { ignoreIdenticalIds: false, splits: ${splits} },
+);
+`,
+  };
+}
+
+// words-vs-reverse with the split it names, or none.
+function comparisonOfSplit(split: string | undefined): string {
+  return `import evaluation from '../evaluations/tiny-eval.ts';
+
+export default {
+  evaluation,
+  design: { kind: 'many-to-one', baseline: 'words', changes: ['reverse'], primary: 'nDCG@10', secondaries: [] },
+  test: { resamples: 100, seed: 1 },${split === undefined ? '' : `\n  split: '${split}',`}
+};
+`;
+}
+
+// The query ids of the run file of words.
+async function runQueries(path: string): Promise<string[]> {
+  const run = new TrecRun().parse(await readFile(path, 'utf8'), {
+    name: 'words',
+  });
+  return [...run.queries];
+}
+
+void test('a collection of two splits runs each split as stages of its own, each with a run file of its own queries', async () => {
+  await using folder = await root({
+    ...declarations('src'),
+    ...twoSplits(`['dev', 'test']`),
+    'src/comparisons/words-vs-reverse.ts': comparisonOfSplit('test'),
+  });
+
+  const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+  const planned = await capricious('plan', '--root', folder.path);
+
+  assert.equal(ran.code, 0, ran.stderr);
+  assert.deepEqual(eventLines(ran.stdout).toSorted(), [
+    'run:tiny@dev/reverse: done',
+    'run:tiny@dev/reverse: running',
+    'run:tiny@dev/words: done',
+    'run:tiny@dev/words: running',
+    'run:tiny@test/reverse: done',
+    'run:tiny@test/reverse: running',
+    'run:tiny@test/words: done',
+    'run:tiny@test/words: running',
+  ]);
+  const runs = join(folder.path, 'output/runs/tiny');
+  assert.deepEqual(await runQueries(join(runs, 'dev/words.txt')), ['q1', 'q2']);
+  assert.deepEqual(await runQueries(join(runs, 'test/words.txt')), ['q3']);
+  assert.equal(planned.code, 0, planned.stderr);
+  assert.deepEqual(
+    planned.stdout
+      .split('\n')
+      .filter((line) => /^(run|score):/.test(line))
+      .toSorted(),
+    [
+      'run:tiny@dev/reverse: skip (automatic): up to date',
+      'run:tiny@dev/words: skip (automatic): up to date',
+      'run:tiny@test/reverse: skip (automatic): up to date',
+      'run:tiny@test/words: skip (automatic): up to date',
+      'score:tiny-eval@dev: run (automatic): never run',
+      'score:tiny-eval@test: run (automatic): never run',
+    ],
+  );
+});
+
+void test.each<{
+  readonly name: string;
+  readonly split: string | undefined;
+  readonly problem: string;
+}>(
+  [
+    {
+      name: 'names no split',
+      split: undefined,
+      problem: 'split: no split is named, and the collection has 2: dev, test',
+    },
+    {
+      name: 'names a split the collection lacks',
+      split: 'train',
+      problem: 'split: the collection has no split "train"; it has: dev, test',
+    },
+  ],
+  ({ name, split, problem }) =>
+    test(`a comparison of a collection of two splits that ${name} is refused, and the problem names the splits`, async () => {
+      await using folder = await root({
+        ...declarations('src'),
+        ...twoSplits(`['dev', 'test']`),
+        'src/comparisons/words-vs-reverse.ts': comparisonOfSplit(split),
+      });
+
+      const result = await capricious('list', '--root', folder.path);
+
+      assert.equal(result.code, 1, result.stdout);
+      assert.ok(
+        result.stderr.split('\n').includes(`- ${problem}`),
+        result.stderr,
+      );
+    }),
+);
+
+void test.each<{
+  readonly name: string;
+  readonly splits: string;
+  readonly problem: string;
+}>(
+  [
+    {
+      name: 'a split with "@"',
+      splits: `['dev', 'test@1']`,
+      problem:
+        'collection.splits.1: names a stage, a folder and a glob: letters, digits, "_", "." and "-", not "." or ".."',
+    },
+    {
+      name: 'a split with "/"',
+      splits: `['dev/1']`,
+      problem:
+        'collection.splits.0: names a stage, a folder and a glob: letters, digits, "_", "." and "-", not "." or ".."',
+    },
+    {
+      name: 'a split with a glob character',
+      splits: `['dev', 'd?v']`,
+      problem:
+        'collection.splits.1: names a stage, a folder and a glob: letters, digits, "_", "." and "-", not "." or ".."',
+    },
+    {
+      name: 'a split named twice',
+      splits: `['dev', 'dev']`,
+      problem: 'collection.splits: names dev twice',
+    },
+  ],
+  ({ name, splits, problem }) =>
+    test(`a collection with ${name} is refused, and its evaluation names the problem`, async () => {
+      await using folder = await root({
+        ...declarations('src'),
+        ...twoSplits(splits),
+      });
+
+      const result = await capricious('list', '--root', folder.path);
+
+      assert.equal(result.code, 1, result.stdout);
+      assert.ok(
+        result.stderr.split('\n').includes(`- ${problem}`),
+        result.stderr,
+      );
+    }),
+);
+
+void test('qrels of a collection of two splits with no --split is refused, and the error names the splits', async () => {
+  await using folder = await root({
+    ...declarations('src'),
+    ...twoSplits(`['dev', 'test']`),
+    'src/comparisons/words-vs-reverse.ts': comparisonOfSplit('test'),
+  });
+
+  const result = await capricious('qrels', 'tiny-eval', '--root', folder.path);
+
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    'capricious: no split is named, and the collection has 2: dev, test\n',
+  );
+});
+
+void test('run on 2 workers writes each split a run file of its own queries', async () => {
+  await using folder = await root({
+    ...declarations('src'),
+    ...twoSplits(`['dev', 'test']`),
+    'src/comparisons/words-vs-reverse.ts': comparisonOfSplit('test'),
+  });
+
+  const ran = await capricious(
+    'run',
+    'tiny-eval',
+    '--root',
+    folder.path,
+    '--workers',
+    '2',
+  );
+
+  assert.equal(ran.code, 0, ran.stderr);
+  const runs = join(folder.path, 'output/runs/tiny');
+  assert.deepEqual(await runQueries(join(runs, 'dev/words.txt')), ['q1', 'q2']);
+  assert.deepEqual(await runQueries(join(runs, 'test/words.txt')), ['q3']);
+});
+
+// The queries that a scores file scores on nDCG@10, without its mean.
+async function scoredQueries(path: string): Promise<string[]> {
+  const { scores } = new TrecRes().parse(await readFile(path, 'utf8'));
+  return [...(scores.get('nDCG@10')?.keys() ?? [])];
+}
+
+void test('score of a collection of two splits scores each split on its own queries only', async () => {
+  await using folder = await root({
+    ...declarations('src'),
+    ...twoSplits(`['dev', 'test']`),
+    'src/comparisons/words-vs-reverse.ts': comparisonOfSplit('test'),
+  });
+
+  const scored = await capricious('score', 'tiny-eval', '--root', folder.path);
+
+  assert.equal(scored.code, 0, scored.stderr);
+  const scores = join(folder.path, 'output/scores/tiny-eval');
+  assert.deepEqual(await scoredQueries(join(scores, 'dev/words.txt')), [
+    'q1',
+    'q2',
+  ]);
+  assert.deepEqual(await scoredQueries(join(scores, 'test/words.txt')), ['q3']);
+});
+
+void test('qrels --split dev prints the qrels of the dev split only', async () => {
+  await using folder = await root({
+    ...declarations('src'),
+    ...twoSplits(`['dev', 'test']`),
+    'src/comparisons/words-vs-reverse.ts': comparisonOfSplit('test'),
+  });
+
+  const result = await capricious(
+    'qrels',
+    'tiny-eval',
+    '--split',
+    'dev',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(
+    [...new JsonQrels().parse(result.stdout).queries],
+    ['q1', 'q2'],
+  );
+});
+
+void test.each<{ readonly split: string; readonly queries: number }>(
+  [
+    { split: 'dev', queries: 2 },
+    { split: 'test', queries: 1 },
+  ],
+  ({ split, queries }) =>
+    test(`compare of a comparison of the ${split} split tests the queries of that split`, async () => {
+      await using folder = await root({
+        ...declarations('src'),
+        ...twoSplits(`['dev', 'test']`),
+        'src/comparisons/words-vs-reverse.ts': comparisonOfSplit(split),
+      });
+
+      const result = await capricious(
+        'compare',
+        'words-vs-reverse',
+        '--root',
+        folder.path,
+      );
+
+      assert.equal(result.code, 0, result.stderr);
+      const verdicts = new JsonVerdicts().parse(
+        await readFile(
+          join(folder.path, 'output/verdicts/words-vs-reverse.json'),
+          'utf8',
+        ),
+      );
+      assert.ok('verdicts' in verdicts);
+      assert.equal(verdicts.verdicts[0]?.primary.verdict.tests, queries);
     }),
 );

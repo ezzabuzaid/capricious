@@ -16,6 +16,7 @@ import {
   EvaluationLoader,
   type LoadedEvaluation,
 } from './evaluation-loader.ts';
+import { pickSplit } from './splits.ts';
 import { operandLabel, systemName } from './system-ref.ts';
 
 export type LoadedComparison = {
@@ -23,6 +24,9 @@ export type LoadedComparison = {
   readonly file: string;
   readonly comparison: Comparison;
   readonly evaluation: LoadedEvaluation;
+  // The split of the evaluation's collection whose scores it compares: the
+  // one it names, or the collection's only split.
+  readonly split: string;
 };
 
 export class ComparisonLoader {
@@ -83,8 +87,21 @@ export class ComparisonLoader {
       ]);
     }
     problems.push(...fitProblems(parsed.data, evaluation.evaluation));
-    if (problems.length > 0) throw new DeclarationError(file, problems);
-    return { name, file, comparison: parsed.data, evaluation };
+    const picked = pickSplit(
+      evaluation.evaluation.collection.splits,
+      parsed.data.split,
+    );
+    if (picked.kind === 'refused')
+      problems.push(`split: ${picked.error.message}`);
+    if (problems.length > 0 || picked.kind === 'refused')
+      throw new DeclarationError(file, problems);
+    return {
+      name,
+      file,
+      comparison: parsed.data,
+      evaluation,
+      split: picked.split,
+    };
   }
 }
 
@@ -169,4 +186,6 @@ const comparison: z.ZodType<Comparison> = z.strictObject({
     }),
   ]),
   test: z.strictObject({ resamples: z.int().min(1), seed: z.int() }),
+  // Checked against the evaluation's collection after.
+  split: z.string().optional(),
 });

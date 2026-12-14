@@ -3,10 +3,11 @@ import { join } from 'node:path';
 import type { LoadedComparison } from './comparison-loader.ts';
 import type { LoadedEvaluation } from './evaluation-loader.ts';
 
-// The files of one collection's grades by one judge. Every evaluation that
-// declares both shares them: a grade belongs to a (query, document) pair, not
-// to an evaluation, as TREC keeps qrels per collection and UMBRELA caches
-// them per collection and model.
+// The files of one split of a collection and of its grades by one judge.
+// Every evaluation that declares both shares them: a grade belongs to a
+// (query, document) pair, not to an evaluation, as TREC keeps qrels per
+// collection and UMBRELA caches them per collection and model. Each split has
+// a folder of its own beside the others' (ADR 0006).
 export type CollectionJudgePaths = {
   run(system: string): string;
   // The speed record of a run, beside its TREC run file, which has no column
@@ -25,23 +26,32 @@ export const CollectionJudgePaths = {
     outDir: string,
     {
       collection,
+      split,
       judge,
     }: {
       readonly collection: { readonly name: string };
+      readonly split: string;
       readonly judge: { readonly name: string };
     },
   ): CollectionJudgePaths {
-    const judgments = join(outDir, 'judgments', collection.name, judge.name);
+    const runs = join(outDir, 'runs', collection.name, split);
+    const judgments = join(
+      outDir,
+      'judgments',
+      collection.name,
+      split,
+      judge.name,
+    );
     const judgeChecks = join(
       outDir,
       'judge-checks',
       collection.name,
+      split,
       judge.name,
     );
     return {
-      run: (system) => join(outDir, 'runs', collection.name, `${system}.txt`),
-      speed: (system) =>
-        join(outDir, 'runs', collection.name, `${system}.json`),
+      run: (system) => join(runs, `${system}.txt`),
+      speed: (system) => join(runs, `${system}.json`),
       judgments,
       pendingBatch: join(judgments, 'pending.batch.json'),
       judgeChecks,
@@ -53,7 +63,7 @@ export const CollectionJudgePaths = {
 export type Paths = {
   run(system: string): string;
   speed(system: string): string;
-  // The grades of the evaluation's collection by its judge.
+  // The grades of the split of the evaluation's collection by its judge.
   readonly judgments: string;
   scores(system: string): string;
   // A past run file, by the hash of its git blob, scored today.
@@ -67,28 +77,27 @@ export type Paths = {
 };
 
 export const Paths = {
-  from(outDir: string, { name, collection, judge }: LoadedEvaluation): Paths {
+  from(
+    outDir: string,
+    { name, collection, judge }: LoadedEvaluation,
+    split: string,
+  ): Paths {
     const { run, speed, judgments } = CollectionJudgePaths.from(outDir, {
       collection,
+      split,
       judge,
     });
+    const scores = join(outDir, 'scores', name, split);
     return {
       run,
       speed,
       judgments,
-      scores: (system) => join(outDir, 'scores', name, `${system}.txt`),
+      scores: (system) => join(scores, `${system}.txt`),
       pastScores: (system, blob) =>
-        join(outDir, 'scores', name, `${system}@${blob.slice(0, 12)}.txt`),
-      coverage: (system) =>
-        join(outDir, 'scores', name, 'unjudged', `${system}.txt`),
+        join(scores, `${system}@${blob.slice(0, 12)}.txt`),
+      coverage: (system) => join(scores, 'unjudged', `${system}.txt`),
       pastCoverage: (system, blob) =>
-        join(
-          outDir,
-          'scores',
-          name,
-          'unjudged',
-          `${system}@${blob.slice(0, 12)}.txt`,
-        ),
+        join(scores, 'unjudged', `${system}@${blob.slice(0, 12)}.txt`),
     };
   },
 };
@@ -101,10 +110,10 @@ export type ComparisonPaths = Paths & {
 export const ComparisonPaths = {
   from(
     outDir: string,
-    { name, evaluation }: LoadedComparison,
+    { name, evaluation, split }: LoadedComparison,
   ): ComparisonPaths {
     return {
-      ...Paths.from(outDir, evaluation),
+      ...Paths.from(outDir, evaluation, split),
       verdicts: join(outDir, 'verdicts', `${name}.json`),
       report: join(outDir, 'reports', `${name}.html`),
     };

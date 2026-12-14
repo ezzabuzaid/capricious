@@ -157,11 +157,37 @@ const scale = z.discriminatedUnion('relevance', [
   z.strictObject({ relevance: z.literal('graded') }),
 ]);
 
-// A TopicsLoader declares no scale; a CollectionLoader's scale is checked.
+// A split names a stage, <collection>@<split>, as DVC names a stage of a
+// foreach <stage>@<item>, a folder of each output, and a part of the glob of
+// its judgments files, so it takes the system key's characters: none is "@",
+// a path separator or a glob character (ADR 0006).
+const splitName = z
+  .string()
+  .regex(
+    /^(?!\.{1,2}$)[\w.-]+$/,
+    'names a stage, a folder and a glob: letters, digits, "_", "." and "-", not "." or ".."',
+  );
+
+const splits = z.tuple([splitName], splitName).superRefine((names, context) => {
+  const repeated = names.filter((name, at) => names.indexOf(name) !== at);
+  for (const name of new Set(repeated))
+    context.addIssue({ code: 'custom', message: `names ${name} twice` });
+});
+
+// The splits of each loader are checked. A TopicsLoader declares no scale; a
+// CollectionLoader's scale is checked.
 const collection = members<Evaluation<QueryType>['collection']>(
   'a CollectionLoader or a TopicsLoader',
-  { load: 'function', kind: 'string' },
+  { load: 'function', kind: 'string', splits: 'object' },
 ).superRefine((loader, context) => {
+  const declaredSplits: unknown = Reflect.get(Object(loader), 'splits');
+  if (typeof declaredSplits === 'object' && declaredSplits !== null)
+    for (const issue of splits.safeParse(declaredSplits).error?.issues ?? [])
+      context.addIssue({
+        code: 'custom',
+        path: ['splits', ...issue.path],
+        message: issue.message,
+      });
   const kind: unknown = Reflect.get(Object(loader), 'kind');
   if (kind === 'topics' || typeof kind !== 'string') return;
   if (kind !== 'judged') {
@@ -213,12 +239,12 @@ const judge = z.strictObject({
   ).optional(),
 });
 
-// A collection and a judge each name a folder of outputs (runs/<collection>/,
-// judgments/<collection>/<judge>/), so each is the default export of one file
-// of its folder, whose stem is its name. The declared value, not the parsed
-// one: strictObject parses a judge into a new object, which no file of
-// judges/ default-exports. Each field apart, so its file is found when
-// another field has a problem too.
+// A collection and a judge each name a folder of outputs
+// (runs/<collection>/<split>/, judgments/<collection>/<split>/<judge>/), so
+// each is the default export of one file of its folder, whose stem is its
+// name. The declared value, not the parsed one: strictObject parses a judge
+// into a new object, which no file of judges/ default-exports. Each field
+// apart, so its file is found when another field has a problem too.
 type Owner =
   | { readonly kind: 'owned'; readonly file: DeclaredFile }
   | { readonly kind: 'not-owned'; readonly problem: string }

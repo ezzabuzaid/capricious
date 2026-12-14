@@ -2,7 +2,7 @@
 
 **Use case.** SciFact's people graded 339 pairs of its test queries, and they graded a pair only when they found the document relevant. A run that returns a relevant document that no one graded gets no credit for it: the scorer reads a hole as not relevant. The judge graded the holes of the pool on UMBRELA's 0 to 3 scale. To score the runs with those grades, each judge grade is put on SciFact's 0 or 1 scale and added to the human qrels. The runs are then scored on the filled qrels.
 
-**What you need.** A loaded collection from stage 1 (`{ snapshot, scale, collection }`, a `LoadedCollection` of `CollectionLoader.load()` in `@capricious/cli`), the judgments files of stage 3b read with `JudgmentsFile` and `HoleFilling` of `@capricious/assessor`, and `Qrels` of `@zukhruf/evals/ranking`. The example is SciFact, this repo's example root (`apps/scifact`); its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
+**What you need.** A loaded collection from stage 1 (`{ snapshot, scale, collection }`, a `LoadedCollection` of `CollectionLoader.load(split)` in `@capricious/cli`), the judgments files of stage 3b read with `JudgmentsFile` and `HoleFilling` of `@capricious/assessor`, and `Qrels` of `@zukhruf/evals/ranking`. The example is SciFact, this repo's example root (`apps/scifact`); its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
 
 ## The rule
 
@@ -26,7 +26,7 @@ Level 2 matches SciFact's meaning of relevant: an abstract that holds evidence t
 
 ## The program
 
-`filling` of `packages/cli/src/stages.ts`, which the `judge` stage of a collection and a judge (`poolFilled`) and the `score` stage of an evaluation (`filledCollection`) call: of a graded collection it fills the collection's qrels on the collection's scale (`{ relevance: 'binary', relevanceLevel: 2 }` in `apps/scifact/src/collections/scifact.ts`) from every judgments file in `<outDir>/judgments/<collection>/<judge>/`, the folder of the evaluation's collection and judge, by name: its `*.json` files, not a running judge's `pending.batch.json`, and not the judge check's files, which are in `<outDir>/judge-checks/<collection>/<judge>/`. For SciFact that is `apps/scifact/output/judgments/scifact/umbrela-deepseek/13d98323-63eb-4b5c-9a70-253a40d1808c.json` (DeepSeek on the pairs to grade); each `capricious judge scifact-bm25` adds one `<judging id>.json`. With no judgments file, the filled qrels are the human qrels. It loads the collection with `loadCollection`, which one command shares among its stages, so the command parses each collection once (`loadEachCollectionOnce`).
+`filling` of `packages/cli/src/stages.ts`, which the `judge` stage of a collection and a judge (`poolFilled`) and the `score` stage of an evaluation (`filledCollection`) call: of a graded collection it fills the collection's qrels on the collection's scale (`{ relevance: 'binary', relevanceLevel: 2 }` in `apps/scifact/src/collections/scifact.ts`) from every judgments file in `<outDir>/judgments/<collection>/<split>/<judge>/`, the folder of the evaluation's collection and judge, by name: its `*.json` files, not a running judge's `pending.batch.json`, and not the judge check's files, which are in `<outDir>/judge-checks/<collection>/<split>/<judge>/`. For SciFact that is `apps/scifact/output/judgments/scifact/test/umbrela-deepseek/13d98323-63eb-4b5c-9a70-253a40d1808c.json` (DeepSeek on the pairs to grade); each `capricious judge scifact-bm25` adds one `<judging id>.json`. With no judgments file, the filled qrels are the human qrels. It loads the collection with `loadCollection`, which one command shares among its stages, so the command parses each collection once (`loadEachCollectionOnce`).
 
 ```ts
 async function filling(
@@ -52,8 +52,16 @@ async function filling(
   const declared = evaluation.collection;
   const { filled, outside, changed } =
     'scale' in declared
-      ? filledQrels(holeFilling, await loadCollection(declared), judgments)
-      : filledTopics(holeFilling, await loadCollection(declared), judgments);
+      ? filledQrels(
+          holeFilling,
+          await loadCollection(declared, split),
+          judgments,
+        )
+      : filledTopics(
+          holeFilling,
+          await loadCollection(declared, split),
+          judgments,
+        );
   // Warnings, not refusals: the other grades of the file are still the
   // collection's, and they were paid for.
   for (const [at, { id }] of judgments.entries()) {
@@ -101,7 +109,7 @@ Of a collection that no one graded, a `TopicsLoader`'s, `filledTopics` calls `fi
 
 A judgments file of the earlier format, whose grades keep no request, stops the stage with exit 1 and one line, a `JudgmentsFileError` of `JudgmentsFile.read`: `<file> is not a judgments file: qrels.<query>.<document>: the bare grade <n> of a file written before each grade kept the SHA-256 of its request; migrate the file, or move it out of its folder and judge its pairs again`.
 
-Each judgments file that grades pairs outside the collection gets one line on stderr, for example `output/judgments/tiny/later.json: 2 judged pairs are not in the collection and are not scored, the first query q1 and document d-gone`; the `qrels` command prints the filled qrels on stdout as before. Each judgments file that holds changed pairs gets one line too, for example `output/judgments/tiny/judge/<id>.json: 2 judged pairs are holes again, as their query, their passage, or the judge's model, settings, prompt or grades changed since they were graded, the first query q1 and document d3; capricious judge tiny-eval grades them`.
+Each judgments file that grades pairs outside the collection gets one line on stderr, for example `output/judgments/tiny/test/later.json: 2 judged pairs are not in the collection and are not scored, the first query q1 and document d-gone`; the `qrels` command prints the filled qrels on stdout as before. Each judgments file that holds changed pairs gets one line too, for example `output/judgments/tiny/test/judge/<id>.json: 2 judged pairs are holes again, as their query, their passage, or the judge's model, settings, prompt or grades changed since they were graded, the first query q1 and document d3; capricious judge tiny-eval grades them`.
 
 `score` scores the runs against the filled qrels only, and `judge` pools them against the filled qrels too, so a hole a judge graded is not sent again. The human columns below were measured on 2026-12-09, when the scripts still scored both qrels.
 

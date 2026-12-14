@@ -7,12 +7,12 @@
 ## The steps
 
 1. Run `npx capricious score <evaluation> --root <root>`. It runs the stale run stages, then the score stage.
-2. Read each run's means in the `all` lines of `output/scores/<evaluation>/<system>.txt`, and its coverage in `output/scores/<evaluation>/unjudged/<system>.txt`.
+2. Read each run's means in the `all` lines of `output/scores/<evaluation>/<split>/<system>.txt`, and its coverage in `output/scores/<evaluation>/<split>/unjudged/<system>.txt`.
 3. When the stage warns that a run's top holds pairs that no one graded, run the judge ([recipe: Judge the pool](../../../assessor/docs/recipes/judge-the-pool.md)), then `score` again.
 
 ## The program
 
-`score` of `packages/cli/src/stages.ts:1156-1211`, the work of the `score:<evaluation>` stage. It scores the run file of each system of the evaluation against the filled qrels and writes each run's per-query scores as `output/scores/<evaluation>/<system>.txt`, and each run's coverage as `output/scores/<evaluation>/unjudged/<system>.txt`. The filled qrels are computed in memory, never written: the collection's qrels filled with every judgments file of `output/judgments/<collection>/<judge>/`, each judge grade put on the collection's grade scale (`HoleFilling` of `@capricious/assessor`, `filledCollection`). The human qrels are not scored: they leave about 91% of each run's top 10 ungraded (`docs/adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md`). The measures are the evaluation's, declared in `apps/scifact/src/evaluations/scifact-bm25.ts`:
+`score` of `packages/cli/src/stages.ts:1156-1211`, the work of the `score:<evaluation>@<split>` stage. It scores the run file of each system of the evaluation against the filled qrels and writes each run's per-query scores as `output/scores/<evaluation>/<split>/<system>.txt`, and each run's coverage as `output/scores/<evaluation>/<split>/unjudged/<system>.txt`. The filled qrels are computed in memory, never written: the collection's qrels filled with every judgments file of `output/judgments/<collection>/<split>/<judge>/`, each judge grade put on the collection's grade scale (`HoleFilling` of `@capricious/assessor`, `filledCollection`). The human qrels are not scored: they leave about 91% of each run's top 10 ungraded (`docs/adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md`). The measures are the evaluation's, declared in `apps/scifact/src/evaluations/scifact-bm25.ts`:
 
 ```ts
   measures: {
@@ -26,11 +26,17 @@
 ```ts
 export async function score(
   loaded: LoadedEvaluation,
+  split: string,
   paths: Paths,
   loadCollection: LoadCollection,
 ): Promise<void> {
   const { name, evaluation } = loaded;
-  const collection = await filledCollection(loaded, paths, loadCollection);
+  const collection = await filledCollection(
+    loaded,
+    split,
+    paths,
+    loadCollection,
+  );
   const runs = await readRuns(Object.keys(evaluation.systems), paths);
   const names = runs.map((run) => run.name);
   const repeated = names.filter((run, index) => names.indexOf(run) !== index);
@@ -124,10 +130,12 @@ output/scores/scifact-bm25/unjudged/sqlite-bm25-unicode61.txt: unjudged@10
 score:scifact-bm25: done
 ```
 
+Since 2026-12-15 ([ADR 0006](../../../../docs/adr/0006-a-collection-declares-its-splits.md)) the same stages are named `run:<collection>@<split>/<system>` and `score:<evaluation>@<split>`, and their files sit under `<split>/` folders.
+
 The means are the `all` lines of the scores files, read from the root of the retrieval-eval repo (2026-12-13):
 
 ```sh
-awk '$2 == "all"' apps/scifact/output/scores/scifact-bm25/sqlite-bm25.txt apps/scifact/output/scores/scifact-bm25/sqlite-bm25-unicode61.txt
+awk '$2 == "all"' apps/scifact/output/scores/scifact-bm25/test/sqlite-bm25.txt apps/scifact/output/scores/scifact-bm25/test/sqlite-bm25-unicode61.txt
 ```
 
 ```text

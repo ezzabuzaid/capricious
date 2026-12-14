@@ -51,10 +51,10 @@ void test.each(
       // Act
       const opened = new CollectionLoader(
         new DirFileSystem(folder.path),
-        new JsonQrelsLayout(),
+        () => new JsonQrelsLayout(),
         scale,
-        { ignoreIdenticalIds: false },
-      ).load();
+        { ignoreIdenticalIds: false, splits: ['test'] },
+      ).load('test');
 
       // Assert
       await assert.rejects(opened, (error) => {
@@ -92,10 +92,10 @@ void test.each(
       // Act
       const { collection } = await new CollectionLoader(
         new DirFileSystem(folder.path),
-        new JsonQrelsLayout(),
+        () => new JsonQrelsLayout(),
         scale,
-        { ignoreIdenticalIds: false },
-      ).load();
+        { ignoreIdenticalIds: false, splits: ['test'] },
+      ).load('test');
 
       // Assert
       assert.deepEqual(

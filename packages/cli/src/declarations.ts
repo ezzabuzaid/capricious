@@ -20,6 +20,7 @@ import type {
 import type { RubricJudge } from '@capricious/assessor';
 
 import type { CollectionLoader } from './collection-loader.ts';
+import type { Splits } from './splits.ts';
 import type { TopicsLoader } from './topics-loader.ts';
 
 // A system gets the collection's topics, its corpus and its queries, and no
@@ -67,7 +68,8 @@ type Judging =
 
 export type Evaluation<Q extends QueryType = string> = {
   // A collection that people graded, or one that no one graded yet, pooled
-  // first and then judged: each stage switches on its kind.
+  // first and then judged: each stage switches on its kind. Each of its
+  // splits is run, judged and scored apart.
   readonly collection: CollectionLoader<Q> | TopicsLoader<Q>;
   // Each key names a run file and its TREC tag.
   readonly systems: Readonly<Record<string, System<Q>>>;
@@ -78,15 +80,28 @@ export type Evaluation<Q extends QueryType = string> = {
 } & Judging;
 
 // What a comparison reads of its evaluation, whatever the evaluation's query:
-// the names of its systems and of its measures. A System<Q> takes Topics<Q>
-// and answers Q, so no one Evaluation<Q> holds every other; a System<never>
-// is one that any System<Q> is.
+// the names of its systems, of its measures and of its collection's splits.
+// A System<Q> takes Topics<Q> and answers Q, so no one Evaluation<Q> holds
+// every other; a System<never> is one that any System<Q> is.
 type Compared = Pick<Evaluation, 'measures'> & {
   readonly systems: Readonly<Record<string, System<never>>>;
+  readonly collection: { readonly splits: Splits };
 };
 
 type SystemOf<E extends Compared> = keyof E['systems'] & string;
 type MeasureOf<E extends Compared> = keyof E['measures'] & string;
+type SplitOf<E extends Compared> = E['collection']['splits'][number];
+
+// The split of the evaluation's collection whose scores a comparison
+// compares (ADR 0006): needed when the collection declares more than one, and
+// its only split when it declares one. A collection whose splits are not
+// literal, such as a loaded one, takes any name, which the loader checks.
+type SplitField<E extends Compared> =
+  string extends SplitOf<E>
+    ? { readonly split?: string }
+    : E['collection']['splits'] extends readonly [string]
+      ? { readonly split?: SplitOf<E> }
+      : { readonly split: SplitOf<E> };
 
 // A system as it runs now, by its name, or its run file as the root's git
 // holds it at a revision (a commit, a branch, a tag, HEAD), scored with
@@ -122,4 +137,4 @@ export type Comparison<E extends Compared = Evaluation<QueryType>> = {
   readonly evaluation: E;
   readonly design: ManyToOne<E> | AllPairs<E>;
   readonly test: { readonly resamples: number; readonly seed: number };
-};
+} & SplitField<E>;

@@ -3,6 +3,7 @@ import { FileNotFoundError } from '@zukhruf/fs';
 
 import type { RootedFileSystem } from './collection-loader.ts';
 import { TestCollectionError } from './errors.ts';
+import { type Splits, pickSplit } from './splits.ts';
 
 // The topics of a collection as a stage reads them: evals' Topics, which hold
 // the corpus, the queries and whether the queries are documents of the
@@ -15,39 +16,61 @@ export type LoadedTopics<Q = string> = {
 };
 
 // A collection that no one graded yet, pooled first and then judged, as TREC
-// pools its runs before any judgment: the layout reads its corpus and every
-// query and opens no qrels file. It has no scale: no person gave a grade for
-// a judge's grade to be put beside, so each judge's grade stays as given.
-export class TopicsLoader<Q = string> {
+// pools its runs before any judgment: the layout of each split reads its
+// corpus and every query and opens no qrels file. It has no scale: no person
+// gave a grade for a judge's grade to be put beside, so each judge's grade
+// stays as given.
+export class TopicsLoader<Q = string, const T extends Splits = Splits> {
   // Each stage switches on it, apart from a CollectionLoader's 'judged': a
   // tag, not a class, since a declared file can resolve another copy of this
   // package.
   readonly kind = 'topics';
-  // A stage keys its result by the snapshot and this layout's toJSON().
-  readonly layout: Layout<Q>;
+  // Each names its own stages and folders, which the evaluation's loader
+  // checks. Their literal type lets a comparison's split type-check.
+  readonly splits: T;
   // The queries are documents of the corpus, so a ranked document whose id
   // is the query's id is not scored (BEIR's ignore_identical_ids).
   readonly ignoreIdenticalIds: boolean;
   readonly #fileSystem: RootedFileSystem;
+  // A method's type, as CollectionLoader's.
+  readonly #layout: { of(split: T[number]): Layout<Q> };
 
   constructor(
     fileSystem: RootedFileSystem,
-    layout: Layout<Q>,
-    { ignoreIdenticalIds }: { readonly ignoreIdenticalIds: boolean },
+    layout: (split: T[number]) => Layout<Q>,
+    {
+      ignoreIdenticalIds,
+      splits,
+    }: { readonly ignoreIdenticalIds: boolean; readonly splits: T },
   ) {
     this.#fileSystem = fileSystem;
-    this.layout = layout;
+    this.#layout = { of: layout };
+    this.splits = splits;
     this.ignoreIdenticalIds = ignoreIdenticalIds;
   }
 
+  // A stage keys its result by the snapshot and the toJSON() of its split's
+  // layout.
+  layout(split: T[number]): Layout<Q> {
+    return this.#layout.of(split);
+  }
+
   // The identity of the collection's files, read with no parse: the commit of
-  // a Hub repo, the hash of a folder. load() returns the same snapshot.
+  // a Hub repo, the hash of a folder. The load() of each split returns it.
   snapshot(): Promise<string> {
     return this.#fileSystem.snapshot();
   }
 
-  async load(): Promise<LoadedTopics<Q>> {
-    const [data, snapshot] = await Promise.all([this.#read(), this.snapshot()]);
+  // A split that the collection does not declare is refused with an
+  // UnknownSplitError.
+  async load(split: T[number]): Promise<LoadedTopics<Q>> {
+    // A declaration that skips the types can name any split.
+    const picked = pickSplit(this.splits, split);
+    if (picked.kind === 'refused') throw picked.error;
+    const [data, snapshot] = await Promise.all([
+      this.#read(this.layout(split)),
+      this.snapshot(),
+    ]);
     // Topics stop at their first problem with a RangeError.
     try {
       return {
@@ -68,9 +91,9 @@ export class TopicsLoader<Q = string> {
   // A layout stops at the first missing file, or at the first problem of a
   // text with a RangeError, a TypeError or a SyntaxError. A copy of
   // CollectionLoader's #read (docs/copied-code.md).
-  async #read(): Promise<TopicsData<Q>> {
+  async #read(layout: Layout<Q>): Promise<TopicsData<Q>> {
     try {
-      return await this.layout.readTopics(this.#fileSystem);
+      return await layout.readTopics(this.#fileSystem);
     } catch (error) {
       if (error instanceof FileNotFoundError)
         throw new TestCollectionError(

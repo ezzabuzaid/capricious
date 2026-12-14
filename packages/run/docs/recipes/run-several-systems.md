@@ -33,7 +33,7 @@ export default async function sqliteBm25(
 }
 ```
 
-`runSystem` of `packages/cli/src/stages.ts`, the work of each `run:<collection>/<system>` stage, gives one system to a `Runner` and writes its run file and its speed record; `npx capricious run scifact-bm25 --root apps/scifact` runs it for each system of the evaluation. It loads the collection with `loadCollection`, which the command's stages share, so the command parses each collection once (`loadEachCollectionOnce`), and gives the system its topics alone, with no qrels on them, of a graded collection too (`systemTopics` of `packages/cli/src/load-collection.ts`):
+`runSystem` of `packages/cli/src/stages.ts`, the work of each `run:<collection>@<split>/<system>` stage, gives one system to a `Runner` and writes its run file and its speed record; `npx capricious run scifact-bm25 --root apps/scifact` runs it for each system of the evaluation. It loads the collection with `loadCollection`, which the command's stages share, so the command parses each collection once (`loadEachCollectionOnce`), and gives the system its topics alone, with no qrels on them, of a graded collection too (`systemTopics` of `packages/cli/src/load-collection.ts`):
 
 ```ts
 export async function runSystem(
@@ -57,6 +57,7 @@ export async function runSystem(
   const { evaluation } = loaded;
   const { topics, snapshot } = await systemTopics(
     evaluation.collection,
+    split,
     loadCollection,
   );
   await using scope = new AsyncDisposableStack();
@@ -116,7 +117,9 @@ output/runs/scifact/sqlite-bm25-unicode61.json: 300 query times
 run:scifact/sqlite-bm25-unicode61: done
 ```
 
-The first lines of `output/runs/scifact/sqlite-bm25.txt` (300 queries, 100 documents each; 2026-12-14, #8129): each document's score is its place from the last, 100 for the first of 100.
+Since 2026-12-15 ([ADR 0006](../../../../docs/adr/0006-a-collection-declares-its-splits.md)) the same stages are named `run:<collection>@<split>/<system>` and `score:<evaluation>@<split>`, and their files sit under `<split>/` folders.
+
+The first lines of `output/runs/scifact/sqlite-bm25.txt` (300 queries, 100 documents each; 2026-12-14, #8129; at `output/runs/scifact/test/sqlite-bm25.txt` since ADR 0006): each document's score is its place from the last, 100 for the first of 100.
 
 ```text
 1 Q0 18953920 1 100 sqlite-bm25

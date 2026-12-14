@@ -12,7 +12,7 @@ export default new CollectionLoader(
     revision: 'd56462d0e63a25450459c4f213e49ffdb866f7f9',
     cacheDir: getHFHubCachePath(),
   }),
-  new HfDatasetLayout({ split: 'test' }),
+  (split) => new HfDatasetLayout({ split }),
   { relevance: 'binary', relevanceLevel: 2 },
-  { ignoreIdenticalIds: false },
+  { ignoreIdenticalIds: false, splits: ['test'] },
 );

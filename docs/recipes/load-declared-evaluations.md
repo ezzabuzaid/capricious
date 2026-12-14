@@ -111,13 +111,13 @@ The `list` command of the bin loads and checks the same files. Run it from this 
 npx capricious list --root apps/scifact
 ```
 
-Output (2026-12-12):
+Output (2026-12-15):
 
 ```text
-scifact-bm25  collection scifact  judge umbrela-deepseek  systems sqlite-bm25, sqlite-bm25-unicode61
-porter-vs-unicode61  evaluation scifact-bm25  many-to-one  systems sqlite-bm25, sqlite-bm25-unicode61
-sqlite-bm25-unicode61-vs-head  evaluation scifact-bm25  many-to-one  systems sqlite-bm25-unicode61@HEAD, sqlite-bm25-unicode61
-sqlite-bm25-vs-head  evaluation scifact-bm25  many-to-one  systems sqlite-bm25@HEAD, sqlite-bm25
+scifact-bm25  collection scifact  splits test  judge umbrela-deepseek  systems sqlite-bm25, sqlite-bm25-unicode61
+porter-vs-unicode61  evaluation scifact-bm25  split test  many-to-one  systems sqlite-bm25, sqlite-bm25-unicode61
+sqlite-bm25-unicode61-vs-head  evaluation scifact-bm25  split test  many-to-one  systems sqlite-bm25-unicode61@HEAD, sqlite-bm25-unicode61
+sqlite-bm25-vs-head  evaluation scifact-bm25  split test  many-to-one  systems sqlite-bm25@HEAD, sqlite-bm25
 ```
 
 ## What the output shows

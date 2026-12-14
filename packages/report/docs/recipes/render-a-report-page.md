@@ -7,7 +7,7 @@
 ## The steps
 
 1. **Stage 5 writes the verdicts file**, `output/verdicts/porter-vs-unicode61.json` ([compare recipe](../../../cli/docs/recipes/compare-the-runs-of-a-comparison.md)), and `new JsonVerdicts().parse` reads it back.
-2. **`RunScorecards` turns each system's scores and run into the samples of a run log** (`RunLog` of `@zukhruf/evals`, the input of its report sections): one sample for each query, its scorecard the query's measures, its answer the documents the run returned. The run's speed record, `output/runs/<collection>/<system>.json`, gives each sample its `call` (the ms of the query's retrieve) and its `calls` (the model calls of the query's retrieve, #8119) and the log its `build` and its `wall` time at its concurrency ([ADR 0003](../../../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md)).
+2. **`RunScorecards` turns each system's scores and run into the samples of a run log** (`RunLog` of `@zukhruf/evals`, the input of its report sections): one sample for each query, its scorecard the query's measures, its answer the documents the run returned. The run's speed record, `output/runs/<collection>/<split>/<system>.json`, gives each sample its `call` (the ms of the query's retrieve) and its `calls` (the model calls of the query's retrieve, #8119) and the log its `build` and its `wall` time at its concurrency ([ADR 0003](../../../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md)).
 3. **`ReportPage` composes the page** from the logs, the evaluation's measures (for the direction of each) and the verdicts file, whose verdicts it shows as they are, each run's coverage under them: the `Verdicts` of every change first, then the speed and the cost of every run (`Build`, `Latency`, `Cost` and `Throughput` of `@zukhruf/evals/report`, one row per run), then the detail of each change's pair. `HtmlRenderer` writes it as one HTML file, `output/reports/<comparison>.html`.
 
 ## The program
@@ -107,6 +107,8 @@ report:porter-vs-unicode61: running
 output/reports/porter-vs-unicode61.html
 report:porter-vs-unicode61: done
 ```
+
+Since 2026-12-15 ([ADR 0006](../../../../docs/adr/0006-a-collection-declares-its-splits.md)) the same stages are named `run:<collection>@<split>/<system>` and `score:<evaluation>@<split>`, and their files sit under `<split>/` folders.
 
 The page, `sqlite-bm25-unicode61 against sqlite-bm25`, has four sections. The claim at the top of each (a "test" is a query; 2026-12-12, `@zukhruf/evals` 0.8.477):
 

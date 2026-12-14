@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { JsonQrelsLayout, NormalizedDcg } from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 
 import { CollectionLoader } from './collection-loader.ts';
-import { TestCollectionError } from './errors.ts';
+import type { Comparison, System } from './declarations.ts';
+import { TestCollectionError, UnknownSplitError } from './errors.ts';
 
 function jsonl(rows: readonly unknown[]): string {
   return `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`;
@@ -72,10 +73,10 @@ void test.each(
       // Act
       const opened = new CollectionLoader(
         new DirFileSystem(folder.path),
-        new JsonQrelsLayout(),
+        () => new JsonQrelsLayout(),
         { relevance: 'graded' },
-        { ignoreIdenticalIds: false },
-      ).load();
+        { ignoreIdenticalIds: false, splits: ['test'] },
+      ).load('test');
 
       // Assert
       await assert.rejects(opened, (error) => {
@@ -101,10 +102,10 @@ test('load gives the refusal of a file that @zukhruf/evals reads as the problem,
   // Act
   const opened = new CollectionLoader(
     new DirFileSystem(folder.path),
-    new JsonQrelsLayout(),
+    () => new JsonQrelsLayout(),
     { relevance: 'graded' },
-    { ignoreIdenticalIds: false },
-  ).load();
+    { ignoreIdenticalIds: false, splits: ['test'] },
+  ).load('test');
 
   // Assert
   await assert.rejects(opened, (error) => {
@@ -124,10 +125,10 @@ test('load gives each document, query and grade of the folder as written', async
   // Act
   const { collection } = await new CollectionLoader(
     new DirFileSystem(folder.path),
-    new JsonQrelsLayout(),
+    () => new JsonQrelsLayout(),
     { relevance: 'graded' },
-    { ignoreIdenticalIds: false },
-  ).load();
+    { ignoreIdenticalIds: false, splits: ['test'] },
+  ).load('test');
 
   // Assert
   assert.deepEqual(
@@ -174,10 +175,10 @@ test('the message of the error names the folder and lists each problem', async (
   // Act
   const opened = new CollectionLoader(
     new DirFileSystem(folder.path),
-    new JsonQrelsLayout(),
+    () => new JsonQrelsLayout(),
     { relevance: 'graded' },
-    { ignoreIdenticalIds: false },
-  ).load();
+    { ignoreIdenticalIds: false, splits: ['test'] },
+  ).load('test');
 
   // Assert
   await assert.rejects(opened, {
@@ -193,14 +194,14 @@ test('two loads of the same folder give the same snapshot', async () => {
   });
   const loader = new CollectionLoader(
     new DirFileSystem(folder.path),
-    new JsonQrelsLayout(),
+    () => new JsonQrelsLayout(),
     { relevance: 'graded' },
-    { ignoreIdenticalIds: false },
+    { ignoreIdenticalIds: false, splits: ['test'] },
   );
 
   // Act
-  const first = await loader.load();
-  const second = await loader.load();
+  const first = await loader.load('test');
+  const second = await loader.load('test');
 
   // Assert
   assert.equal(first.snapshot, second.snapshot);
@@ -213,18 +214,18 @@ test('one changed byte of corpus.jsonl changes the snapshot', async () => {
   });
   const loader = new CollectionLoader(
     new DirFileSystem(folder.path),
-    new JsonQrelsLayout(),
+    () => new JsonQrelsLayout(),
     { relevance: 'graded' },
-    { ignoreIdenticalIds: false },
+    { ignoreIdenticalIds: false, splits: ['test'] },
   );
-  const original = await loader.load();
+  const original = await loader.load('test');
   await writeFile(
     join(folder.path, 'corpus.jsonl'),
     valid['corpus.jsonl'].replace('one', 'onf'),
   );
 
   // Act
-  const edited = await loader.load();
+  const edited = await loader.load('test');
 
   // Assert
   assert.notEqual(edited.snapshot, original.snapshot);
@@ -242,17 +243,94 @@ test('a copy of the folder at another path gives the same snapshot', async () =>
   // Act
   const original = await new CollectionLoader(
     new DirFileSystem(folder.path),
-    new JsonQrelsLayout(),
+    () => new JsonQrelsLayout(),
     { relevance: 'graded' },
-    { ignoreIdenticalIds: false },
-  ).load();
+    { ignoreIdenticalIds: false, splits: ['test'] },
+  ).load('test');
   const copied = await new CollectionLoader(
     new DirFileSystem(copy.path),
-    new JsonQrelsLayout(),
+    () => new JsonQrelsLayout(),
     { relevance: 'graded' },
-    { ignoreIdenticalIds: false },
-  ).load();
+    { ignoreIdenticalIds: false, splits: ['test'] },
+  ).load('test');
 
   // Assert
   assert.equal(copied.snapshot, original.snapshot);
 });
+
+test('load of a split that the collection does not declare is refused with the splits it has, and does not type-check', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('collection-', {
+    files: valid,
+  });
+  const loader = new CollectionLoader(
+    new DirFileSystem(folder.path),
+    () => new JsonQrelsLayout(),
+    { relevance: 'graded' },
+    { ignoreIdenticalIds: false, splits: ['dev', 'test'] },
+  );
+
+  // Act
+  // @ts-expect-error the collection has no split "train"
+  const loaded = loader.load('train');
+
+  // Assert
+  await assert.rejects(loaded, {
+    name: UnknownSplitError.name,
+    message: 'the collection has no split "train"; it has: dev, test',
+  });
+});
+
+test("the type of a comparison names one of its collection's splits: it needs one of two splits, and may name the only one", () => {
+  // Arrange
+  const fileSystem = new DirFileSystem('collection');
+  const evaluation = <const Splits extends readonly [string, ...string[]]>(
+    splits: Splits,
+  ) => ({
+    collection: new CollectionLoader(
+      fileSystem,
+      () => new JsonQrelsLayout(),
+      { relevance: 'graded' },
+      { ignoreIdenticalIds: false, splits },
+    ),
+    systems: { words, reverse: words },
+    measures: { 'nDCG@10': new NormalizedDcg({ k: 10 }) },
+  });
+  const one = evaluation(['test']);
+  const two = evaluation(['dev', 'test']);
+  const design = {
+    kind: 'all-pairs',
+    systems: ['words', 'reverse'],
+    measures: ['nDCG@10'],
+  } as const;
+  const test = { resamples: 1, seed: 1 };
+
+  // Act
+  const comparisons = [
+    { evaluation: one, design, test } satisfies Comparison<typeof one>,
+    { evaluation: two, design, test, split: 'dev' } satisfies Comparison<
+      typeof two
+    >,
+    // @ts-expect-error a collection of two splits needs a split
+    { evaluation: two, design, test } satisfies Comparison<typeof two>,
+    {
+      evaluation: two,
+      design,
+      test,
+      // @ts-expect-error the collection has no split "train"
+      split: 'train',
+    } satisfies Comparison<typeof two>,
+  ];
+
+  // Assert
+  assert.deepEqual(
+    comparisons.map((comparison) =>
+      'split' in comparison ? comparison.split : undefined,
+    ),
+    [undefined, 'dev', undefined, 'train'],
+  );
+});
+
+const words: System<never> = () => {
+  throw new Error('no system runs in a type test');
+};

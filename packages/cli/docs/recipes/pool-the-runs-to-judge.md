@@ -7,11 +7,11 @@
 ## The steps
 
 1. Run `npx capricious plan --root <root>`. For each held judge stage it pools the runs as the stage would, and prints how many pairs it would send and what they would cost.
-2. Run `npx capricious judge <evaluation> --root <root> --env-file <file>` to grade the pairs that no one graded, or `judge-check` to grade the pairs that people graded and that no file of `judge-checks/<collection>/<judge>/` holds with the request the judge sends now ([recipe: Judge the pool](../../../assessor/docs/recipes/judge-the-pool.md)). Both send paid calls.
+2. Run `npx capricious judge <evaluation> --root <root> --env-file <file>` to grade the pairs that no one graded, or `judge-check` to grade the pairs that people graded and that no file of `judge-checks/<collection>/<split>/<judge>/` holds with the request the judge sends now ([recipe: Judge the pool](../../../assessor/docs/recipes/judge-the-pool.md)). Both send paid calls.
 
 ## The program
 
-`poolRuns` of `packages/cli/src/stages.ts:971-978`, the first step of the two manual stages of a collection and a judge. It pools the run file of each system of every evaluation that declares that collection and that judge, each system once, at the deepest pool depth among them (`pooledSystems` and `poolDepth`, `stages.ts:172-186`): a grade belongs to a (query, document) pair, and a pool of depth k keeps every measure at a cutoff of k or less exact (TREC DL 2019). SciFact has one such evaluation, so its pool is `pool: { depth: 10 }` of `apps/scifact/src/evaluations/scifact-bm25.ts` on its two systems. The function is private to its module, and it prints nothing:
+`poolRuns` of `packages/cli/src/stages.ts:971-978`, the first step of the two manual stages of a split of a collection and a judge. It pools the run file of each system of every evaluation that declares that collection and that judge, each system once, at the deepest pool depth among them (`pooledSystems` and `poolDepth`, `stages.ts:172-186`): a grade belongs to a (query, document) pair, and a pool of depth k keeps every measure at a cutoff of k or less exact (TREC DL 2019). SciFact has one such evaluation, so its pool is `pool: { depth: 10 }` of `apps/scifact/src/evaluations/scifact-bm25.ts` on its two systems. The function is private to its module, and it prints nothing:
 
 ```ts
 async function poolRuns(
@@ -45,8 +45,8 @@ capricious plan | grep -E '^judge' | sed -E 's/: hold \(manual\): .*; / … /'
 ```
 
 ```text
-judge:scifact/umbrela-deepseek … 0 pairs, 0 input tokens, $0.0000 to $0.0000
-judge-check:scifact/umbrela-deepseek … 277 pairs, cost unknown: the judge has no counter
+judge:scifact@test/umbrela-deepseek … 0 pairs, 0 input tokens, $0.0000 to $0.0000
+judge-check:scifact@test/umbrela-deepseek … 277 pairs, cost unknown: the judge has no counter
 ```
 
 The check's 277 pairs were the 277 that its check `e5708928` holds already, with the requests the judge sends now. Since #8278 the judge check drops each such pair, and its estimate for the same pool is `0 pairs, 0 input tokens, $0.0000 to $0.0000` (2026-12-14, `estimateJudging` from the built bin on the run files as committed).
@@ -65,6 +65,8 @@ judge:tiny/judge: hold (manual): stale: never run; 9 pairs, not counted: genai-p
 judge-check:tiny/judge: hold (manual): stale: never run; 0 pairs, 0 input tokens, $0.0000 to $0.0000
 score:tiny-eval: run (automatic): never run
 ```
+
+Since 2026-12-15 ([ADR 0006](../../../../docs/adr/0006-a-collection-declares-its-splits.md)) the same stages are named `run:<collection>@<split>/<system>` and `score:<evaluation>@<split>`, and their files sit under `<split>/` folders.
 
 ## What happens underneath
 

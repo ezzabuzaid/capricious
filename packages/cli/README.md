@@ -21,7 +21,7 @@ A collection file default-exports a `CollectionLoader`. Import it from the subpa
 import { CollectionLoader } from '@capricious/cli/collection';
 ```
 
-The recipe [Load a test collection](./docs/recipes/load-a-test-collection.md) gives the file systems, the layouts and the grade scales.
+The recipe [Load a test collection](./docs/recipes/load-a-test-collection.md) gives the file systems, the layouts, the grade scales and the splits. A collection declares its splits, and each split is run, judged and scored in stages and folders of its own ([ADR 0006](../../docs/adr/0006-a-collection-declares-its-splits.md)).
 
 ## Load the declarations in a script
 
@@ -29,12 +29,13 @@ The recipe [Load a test collection](./docs/recipes/load-a-test-collection.md) gi
 
 ## Errors
 
-| Error                    | When                                                                                                                          |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `DeclarationError`       | A declared file does not load, or its default export does not have the declared shape. It lists each problem of the file.     |
-| `UnknownEvaluationError` | No file of `evaluations/` has the name. `known` lists the names that the folder has.                                          |
-| `UnknownComparisonError` | No file of `comparisons/` has the name. `known` lists the names that the folder has.                                          |
-| `TestCollectionError`    | The parts of a collection do not agree, or a file of its layout is missing. It lists each problem, and names the file system. |
+| Error                    | When                                                                                                                                                                                |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DeclarationError`       | A declared file does not load, or its default export does not have the declared shape. It lists each problem of the file.                                                           |
+| `UnknownEvaluationError` | No file of `evaluations/` has the name. `known` lists the names that the folder has.                                                                                                |
+| `UnknownComparisonError` | No file of `comparisons/` has the name. `known` lists the names that the folder has.                                                                                                |
+| `TestCollectionError`    | The parts of a collection do not agree, or a file of its layout is missing. It lists each problem, and names the file system.                                                       |
+| `UnknownSplitError`      | A loader's `load(split)`, or `qrels --split`, names a split that the collection does not declare, or `qrels` names none of a collection of more than one. `known` lists the splits. |
 
 The bin exits 1 with one `capricious: <message>` line for an error that a person can fix, 2 for a wrong command line, and 130 after Ctrl-C ([Exit codes](../../docs/recipes/run-a-declared-evaluation.md#exit-codes)).
 
@@ -67,29 +68,35 @@ export class UnknownEvaluationError extends Error {}
 export class UnknownComparisonError extends Error {}
 
 // @capricious/cli/collection
-export class CollectionLoader<Q = string> {
+type Splits = readonly [string, ...string[]];
+export class CollectionLoader<Q = string, const T extends Splits = Splits> {
   readonly kind: 'judged';
+  readonly splits: T; // the literal tuple, so a comparison's split type-checks
   constructor(
     fileSystem: FileSystem & { readonly root: string },
-    layout: Layout<Q>,
+    layout: (split: T[number]) => Layout<Q>,
     scale: GradeScale,
-    options: { readonly ignoreIdenticalIds: boolean },
+    options: { readonly ignoreIdenticalIds: boolean; readonly splits: T },
   );
-  snapshot(): Promise<string>;
-  load(): Promise<LoadedCollection<Q>>; // { snapshot, scale, collection }
+  layout(split: T[number]): Layout<Q>;
+  snapshot(): Promise<string>; // one for every split
+  load(split: T[number]): Promise<LoadedCollection<Q>>; // { snapshot, scale, collection }
 }
 // A collection that no one graded yet: no qrels file, no scale.
-export class TopicsLoader<Q = string> {
+export class TopicsLoader<Q = string, const T extends Splits = Splits> {
   readonly kind: 'topics';
+  readonly splits: T;
   constructor(
     fileSystem: FileSystem & { readonly root: string },
-    layout: Layout<Q>,
-    options: { readonly ignoreIdenticalIds: boolean },
+    layout: (split: T[number]) => Layout<Q>,
+    options: { readonly ignoreIdenticalIds: boolean; readonly splits: T },
   );
+  layout(split: T[number]): Layout<Q>;
   snapshot(): Promise<string>;
-  load(): Promise<LoadedTopics<Q>>; // { snapshot, topics }
+  load(split: T[number]): Promise<LoadedTopics<Q>>; // { snapshot, topics }
 }
 export class TestCollectionError extends Error {}
+export class UnknownSplitError extends Error {}
 ```
 
 ## Documentation
@@ -117,6 +124,7 @@ export class TestCollectionError extends Error {}
 - [ADR 0003](../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md): a run's speed is a JSON record beside its TREC run file.
 - [ADR 0004](../../docs/adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md): a run answers its queries on worker threads, each with its own system.
 - [ADR 0005](../../docs/adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md): a system gets each query of its collection as the layout read it.
+- [ADR 0006](../../docs/adr/0006-a-collection-declares-its-splits.md): a collection declares its splits.
 
 **Copied code**
 

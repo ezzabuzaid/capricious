@@ -59,6 +59,24 @@ export class UnknownNameError extends Error {
   }
 }
 
+// A split that the collection does not declare, or none of a collection that
+// declares more than one.
+export class UnknownSplitError extends Error {
+  readonly split: string | undefined;
+  readonly known: readonly string[];
+
+  constructor(split: string | undefined, known: readonly string[]) {
+    super(
+      split === undefined
+        ? `no split is named, and the collection has ${known.length}: ${known.join(', ')}`
+        : `the collection has no split "${split}"; it has: ${known.join(', ')}`,
+    );
+    this.name = 'UnknownSplitError';
+    this.split = split;
+    this.known = known;
+  }
+}
+
 // A test collection that CollectionLoader or TopicsLoader refuses, with each
 // problem it found: a missing file, a refusal of a file or of the collection
 // by @zukhruf/evals, a grade off the scale.

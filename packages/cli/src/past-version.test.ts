@@ -55,9 +55,9 @@ import { CollectionLoader } from '@capricious/cli/collection';
 
 export default new CollectionLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
-  new JsonQrelsLayout(),
+  () => new JsonQrelsLayout(),
   { relevance: 'graded' },
-  { ignoreIdenticalIds: false },
+  { ignoreIdenticalIds: false, splits: ['test'] },
 );
 `,
   'src/judges/judge.ts': `import { UmbrelaJudge } from '@capricious/assessor';
@@ -153,7 +153,7 @@ async function capricious(...args: string[]) {
 async function commitRun(folder: string, edit = (run: string) => run) {
   const ran = await capricious('run', 'tiny-eval', '--root', folder);
   assert.equal(ran.code, 0, ran.stderr);
-  const path = join(folder, 'output/runs/tiny/words.txt');
+  const path = join(folder, 'output/runs/tiny/test/words.txt');
   await writeFile(path, edit(await readFile(path, 'utf8')));
   await git(folder, 'add', 'output/runs');
   await git(folder, 'commit', '--quiet', '--message', 'runs');
@@ -193,7 +193,7 @@ void test('a revision that does not hold the run file is a problem of the compar
   assert.equal(result.code, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `words: unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\ncapricious: The stage "compare:words-vs-first" failed: ${file}: the revision HEAD~1 has no output/runs/tiny/words.txt\n`,
+    `words: unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\ncapricious: The stage "compare:words-vs-first" failed: ${file}: the revision HEAD~1 has no output/runs/tiny/test/words.txt\n`,
   );
 });
 
@@ -235,7 +235,7 @@ void test('a run of an evaluation succeeds while a comparison names a revision t
 
   assert.equal(result.code, 0, result.stderr);
   const run = await readFile(
-    join(folder.path, 'output/runs/tiny/new-system.txt'),
+    join(folder.path, 'output/runs/tiny/test/new-system.txt'),
     'utf8',
   );
   assert.deepEqual(
@@ -263,7 +263,7 @@ void test('a comparison whose revision lacks the run file fails in one line that
   assert.equal(result.code, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `words: unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\nnew-system: unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\ncapricious: The stage "compare:new-system-vs-head" failed: ${file}: the revision HEAD has no output/runs/tiny/new-system.txt\n`,
+    `words: unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\nnew-system: unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\ncapricious: The stage "compare:new-system-vs-head" failed: ${file}: the revision HEAD has no output/runs/tiny/test/new-system.txt\n`,
   );
 });
 
@@ -279,15 +279,15 @@ void test('plan shows the stages of a comparison whose revision lacks the run fi
     .filter(Boolean)
     .map((line) => /^(.+?: \w+ \(\w+\))/.exec(line)?.[1]);
   assert.deepEqual(steps, [
-    'run:tiny/words: run (automatic)',
-    'run:tiny/new-system: run (automatic)',
-    'judge:tiny/judge: hold (manual)',
-    'judge-check:tiny/judge: hold (manual)',
-    'score:tiny-eval: run (automatic)',
+    'run:tiny@test/words: run (automatic)',
+    'run:tiny@test/new-system: run (automatic)',
+    'judge:tiny@test/judge: hold (manual)',
+    'judge-check:tiny@test/judge: hold (manual)',
+    'score:tiny-eval@test: run (automatic)',
     'compare:new-system-vs-head: blocked (automatic)',
     'report:new-system-vs-head: blocked (automatic)',
   ]);
-  const reason = `${file}: the revision HEAD has no output/runs/tiny/new-system.txt`;
+  const reason = `${file}: the revision HEAD has no output/runs/tiny/test/new-system.txt`;
   assert.deepEqual(
     result.lines.filter((line) => line.includes(': blocked (')),
     [
@@ -367,15 +367,15 @@ void test('a past run is scored with the judgments added after its commit', asyn
   // A judge grades a hole of q1, the third document that words ranks.
   const { collection } = await new CollectionLoader(
     new DirFileSystem(join(folder.path, 'data')),
-    new JsonQrelsLayout(),
+    () => new JsonQrelsLayout(),
     { relevance: 'graded' },
-    { ignoreIdenticalIds: false },
-  ).load();
+    { ignoreIdenticalIds: false, splits: ['test'] },
+  ).load('test');
   const judge = new UmbrelaJudge();
   // The model of the root's judge, which declares no settings.
   const model = { model: 'none', settings: {} };
   await new JudgmentsFile(
-    join(folder.path, 'output/judgments/tiny/judge/later.json'),
+    join(folder.path, 'output/judgments/tiny/test/judge/later.json'),
   ).write({
     id: 'later',
     judge: { ...model, prompt: judge.prompt },
@@ -410,7 +410,7 @@ void test('a past run is scored with the judgments added after its commit', asyn
 
   assert.equal(result.code, 0, result.stderr);
   const [past, ...others] = await Array.fromAsync(
-    glob('output/scores/tiny-eval/words@*.txt', { cwd: folder.path }),
+    glob('output/scores/tiny-eval/test/words@*.txt', { cwd: folder.path }),
   );
   assert.ok(past !== undefined && others.length === 0, `${past} ${others}`);
   const nDcgOfQ1 = async (path: string) =>
@@ -418,7 +418,7 @@ void test('a past run is scored with the judgments added after its commit', asyn
       .parse(await readFile(join(folder.path, path), 'utf8'))
       .scores.get('nDCG@10')
       ?.get('q1');
-  const today = await nDcgOfQ1('output/scores/tiny-eval/words.txt');
+  const today = await nDcgOfQ1('output/scores/tiny-eval/test/words.txt');
   // d1, the one document of q1 that people graded, is first: 1 on their
   // grades alone.
   assert.ok(today !== undefined && today < 1, `${today}`);
@@ -461,7 +461,7 @@ void test('a comparison with HEAD stays up to date when HEAD moves with the same
 // output changed, so the engine runs it again and the file is rewritten.
 void test('a past run file that the TREC reader refuses fails its score in one line that names the revision, the path and the line', async () => {
   await using folder = await root();
-  const path = join(folder.path, 'output/runs/tiny/words.txt');
+  const path = join(folder.path, 'output/runs/tiny/test/words.txt');
   // A merge conflict committed in the run file.
   await commitRun(folder.path, (run) => `<<<<<<< HEAD\n${run}`);
   // The run of now is the run as words made it; only the committed one is bad.
@@ -486,7 +486,7 @@ void test('a past run file that the TREC reader refuses fails its score in one l
   assert.match(
     result.stderr,
     new RegExp(
-      `^${RegExp.escape('words: unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval')}\\ncapricious: The stage "score:tiny-eval:words@[0-9a-f]{12}" failed: HEAD:output/runs/tiny/words\\.txt: ${RegExp.escape('Line 1 of the TREC run has 6 fields or more, query iteration document rank score name, not 2: "<<<<<<< HEAD"')}\\n$`,
+      `^${RegExp.escape('words: unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval')}\\ncapricious: The stage "score:tiny-eval@test:words@[0-9a-f]{12}" failed: HEAD:output/runs/tiny/test/words\\.txt: ${RegExp.escape('Line 1 of the TREC run has 6 fields or more, query iteration document rank score name, not 2: "<<<<<<< HEAD"')}\\n$`,
     ),
   );
 });
@@ -621,7 +621,7 @@ void test('judge refuses a model that genai-prices has no price for in one line 
   assert.equal(result.code, 1, result.stdout);
   assert.equal(
     result.stderr,
-    'capricious: The stage "judge:tiny/judge" failed: genai-prices has no price for the model fake-judge of anthropic\n',
+    'capricious: The stage "judge:tiny@test/judge" failed: genai-prices has no price for the model fake-judge of anthropic\n',
   );
   await assert.rejects(readFile(join(folder.path, 'provider.log')), {
     code: 'ENOENT',
@@ -727,7 +727,7 @@ void test("judge with a RubricJudge on 0 to 2 counts each of its grades, fails a
     judged.stdout,
   );
   const [path] = await Array.fromAsync(
-    glob(join(folder.path, 'output/judgments/tiny/judge/*.json')),
+    glob(join(folder.path, 'output/judgments/tiny/test/judge/*.json')),
   );
   const judgments = await new JudgmentsFile(path!).read();
   assert.deepEqual(
@@ -779,8 +779,8 @@ void test("an evaluation whose binary collection's relevance level is a grade it
 void test('a judgments file of the format before each grade kept its request is refused in one line that names the file and its first bare grade', async () => {
   // Arrange
   await using folder = await root();
-  const old = join(folder.path, 'output/judgments/tiny/judge/old.json');
-  await mkdir(join(folder.path, 'output/judgments/tiny/judge'), {
+  const old = join(folder.path, 'output/judgments/tiny/test/judge/old.json');
+  await mkdir(join(folder.path, 'output/judgments/tiny/test/judge'), {
     recursive: true,
   });
   await writeFile(
@@ -829,11 +829,14 @@ void test('run writes the run file in the system order and beside it the speed r
 
   assert.equal(result.code, 0, result.stderr);
   assert.equal(
-    await readFile(join(folder.path, 'output/runs/tiny/words.txt'), 'utf8'),
+    await readFile(
+      join(folder.path, 'output/runs/tiny/test/words.txt'),
+      'utf8',
+    ),
     wordsRun,
   );
   const text = await readFile(
-    join(folder.path, 'output/runs/tiny/words.json'),
+    join(folder.path, 'output/runs/tiny/test/words.json'),
     'utf8',
   );
   const record = z
@@ -879,7 +882,7 @@ void test('a new speed record stales the report and not the scores', async () =>
     capricious('report', 'words-vs-head', '--root', folder.path);
   const first = await report();
   assert.equal(first.code, 0, first.stderr);
-  const path = join(folder.path, 'output/runs/tiny/words.json');
+  const path = join(folder.path, 'output/runs/tiny/test/words.json');
   const before = await readFile(path, 'utf8');
 
   // An edit of the record changes run's output, so the engine runs it again
@@ -890,7 +893,9 @@ void test('a new speed record stales the report and not the scores', async () =>
   assert.equal(second.code, 0, second.stderr);
   assert.notEqual(await readFile(path, 'utf8'), before);
   assert.ok(
-    second.lines.some((line) => line.startsWith('score:tiny-eval: up to date')),
+    second.lines.some((line) =>
+      line.startsWith('score:tiny-eval@test: up to date'),
+    ),
     second.stdout,
   );
   assert.ok(second.lines.includes('report:words-vs-head: done'), second.stdout);
@@ -936,7 +941,7 @@ void test('a revision with the run file and no speed record blocks the report wi
   await using folder = await root();
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
   assert.equal(ran.code, 0, ran.stderr);
-  await git(folder.path, 'add', 'output/runs/tiny/words.txt');
+  await git(folder.path, 'add', 'output/runs/tiny/test/words.txt');
   await git(folder.path, 'commit', '--quiet', '--message', 'run file only');
   await declareComparison(
     folder.path,
@@ -958,7 +963,7 @@ void test('a revision with the run file and no speed record blocks the report wi
   );
   assert.ok(
     result.stderr.endsWith(
-      'capricious: The stage "report:words-vs-head" failed: the revision HEAD has no output/runs/tiny/words.json: report reads the speed record of each run, which capricious run tiny-eval writes beside its run file; a past revision needs it committed with its run file\n',
+      'capricious: The stage "report:words-vs-head" failed: the revision HEAD has no output/runs/tiny/test/words.json: report reads the speed record of each run, which capricious run tiny-eval writes beside its run file; a past revision needs it committed with its run file\n',
     ),
     result.stderr,
   );
@@ -1090,7 +1095,7 @@ void test.each<{ readonly workers: number; readonly concurrency: number }>(
       const { build, calls } = recordedCalls.parse(
         JSON.parse(
           await readFile(
-            join(folder.path, 'output/runs/tiny/words.json'),
+            join(folder.path, 'output/runs/tiny/test/words.json'),
             'utf8',
           ),
         ),
@@ -1170,7 +1175,7 @@ void test('a past speed record of the format before it held model calls reads as
   await using folder = await root();
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
   assert.equal(ran.code, 0, ran.stderr);
-  const path = join(folder.path, 'output/runs/tiny/words.json');
+  const path = join(folder.path, 'output/runs/tiny/test/words.json');
   const { build, calls, ...older } = z
     .looseObject({
       build: z.looseObject({ calls: z.array(z.unknown()) }),
@@ -1260,7 +1265,10 @@ void test.each<{ readonly workers: number; readonly concurrency: number }>(
 
       assert.equal(result.code, 0, result.stderr);
       assert.equal(
-        await readFile(join(folder.path, 'output/runs/tiny/words.txt'), 'utf8'),
+        await readFile(
+          join(folder.path, 'output/runs/tiny/test/words.txt'),
+          'utf8',
+        ),
         wordsRun,
       );
       const record = z
@@ -1272,7 +1280,7 @@ void test.each<{ readonly workers: number; readonly concurrency: number }>(
         .parse(
           JSON.parse(
             await readFile(
-              join(folder.path, 'output/runs/tiny/words.json'),
+              join(folder.path, 'output/runs/tiny/test/words.json'),
               'utf8',
             ),
           ),
@@ -1344,7 +1352,7 @@ void test('an error thrown by a retrieve on a worker ends the run with that erro
   assert.ok(result.stderr.includes('the cherry index is gone'), result.stderr);
   assert.equal((await disposals(folder.path)).length, 2);
   await assert.rejects(
-    readFile(join(folder.path, 'output/runs/tiny/words.txt')),
+    readFile(join(folder.path, 'output/runs/tiny/test/words.txt')),
     { code: 'ENOENT' },
   );
 });
@@ -1381,7 +1389,7 @@ void test('SIGINT during a run on workers aborts the retrievals of every worker,
   assert.equal(child.exitCode, 130, await stderr);
   assert.equal((await disposals(folder.path)).length, 3);
   await assert.rejects(
-    readFile(join(folder.path, 'output/runs/tiny/words.txt')),
+    readFile(join(folder.path, 'output/runs/tiny/test/words.txt')),
     { code: 'ENOENT' },
   );
 });
@@ -1399,8 +1407,8 @@ import { TopicsLoader } from '@capricious/cli/collection';
 
 export default new TopicsLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
-  new JsonQrelsLayout(),
-  { ignoreIdenticalIds: false },
+  () => new JsonQrelsLayout(),
+  { ignoreIdenticalIds: false, splits: ['test'] },
 );
 `,
   );
@@ -1423,15 +1431,18 @@ void test('a collection of topics, a folder with no qrels file, plans each stage
       .filter(Boolean)
       .map((line) => /^(.+?: \w+ \(\w+\))/.exec(line)?.[1]),
     [
-      'run:tiny/words: run (automatic)',
-      'judge:tiny/judge: hold (manual)',
-      'judge-check:tiny/judge: hold (manual)',
-      'score:tiny-eval: run (automatic)',
+      'run:tiny@test/words: run (automatic)',
+      'judge:tiny@test/judge: hold (manual)',
+      'judge-check:tiny@test/judge: hold (manual)',
+      'score:tiny-eval@test: run (automatic)',
     ],
   );
   assert.equal(ran.code, 0, ran.stderr);
   assert.equal(
-    await readFile(join(folder.path, 'output/runs/tiny/words.txt'), 'utf8'),
+    await readFile(
+      join(folder.path, 'output/runs/tiny/test/words.txt'),
+      'utf8',
+    ),
     wordsRun,
   );
 });
@@ -1463,15 +1474,15 @@ void test('after a judgments file that grades two pairs of q1 in a collection of
   assert.equal(ran.code, 0, ran.stderr);
   const { topics } = await new TopicsLoader(
     new DirFileSystem(join(folder.path, 'data')),
-    new JsonQrelsLayout(),
-    { ignoreIdenticalIds: false },
-  ).load();
+    () => new JsonQrelsLayout(),
+    { ignoreIdenticalIds: false, splits: ['test'] },
+  ).load('test');
   const judge = new UmbrelaJudge();
   // The model of the root's judge, which declares no settings.
   const model = { model: 'none', settings: {} };
   // A judge, by hand, grades q1's d1 3 and its d2 0.
   await new JudgmentsFile(
-    join(folder.path, 'output/judgments/tiny/judge/by-hand.json'),
+    join(folder.path, 'output/judgments/tiny/test/judge/by-hand.json'),
   ).write({
     id: 'by-hand',
     judge: { ...model, prompt: judge.prompt },
@@ -1511,7 +1522,7 @@ void test('after a judgments file that grades two pairs of q1 in a collection of
   assert.equal(scored.code, 0, scored.stderr);
   const scores = new TrecRes().parse(
     await readFile(
-      join(folder.path, 'output/scores/tiny-eval/words.txt'),
+      join(folder.path, 'output/scores/tiny-eval/test/words.txt'),
       'utf8',
     ),
   ).scores;
@@ -1536,7 +1547,7 @@ void test('score of a collection of topics that no judge graded yet is refused i
   assert.equal(result.code, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `capricious: The stage "score:tiny-eval" failed: ${relative(process.cwd(), join(folder.path, 'output/judgments/tiny/judge'))} holds no grade, and the collection of tiny-eval has no human grade: a score needs one graded query or more; capricious judge tiny-eval grades the pool\n`,
+    `capricious: The stage "score:tiny-eval@test" failed: ${relative(process.cwd(), join(folder.path, 'output/judgments/tiny/test/judge'))} holds no grade, and the collection of tiny-eval has no human grade: a score needs one graded query or more; capricious judge tiny-eval grades the pool\n`,
   );
 });
 

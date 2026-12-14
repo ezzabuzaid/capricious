@@ -7,10 +7,12 @@ import type { Topics } from '@zukhruf/evals/ranking';
 import type { Outcome } from '@capricious/run';
 
 // What each worker builds: the system that the evaluation declares under its
-// key, loaded from the srcDir as the main thread loaded it.
+// key, loaded from the srcDir as the main thread loaded it, on the split of
+// the evaluation's collection that the run answers.
 export type WorkerJob = {
   readonly srcDir: string;
   readonly evaluation: string;
+  readonly split: string;
   readonly system: string;
 };
 

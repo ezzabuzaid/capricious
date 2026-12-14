@@ -32,6 +32,7 @@ import {
   loadEachCollectionOnce,
 } from './load-collection.ts';
 import { CollectionJudgePaths, Paths } from './paths.ts';
+import { pickSplit } from './splits.ts';
 import {
   type Declared,
   type JudgeEstimate,
@@ -61,14 +62,16 @@ export async function list({
     ({ name, collection, judge, evaluation }: LoadedEvaluation) => ({
       name,
       collection: collection.name,
+      splits: evaluation.collection.splits,
       judge: judge.name,
       systems: Object.keys(evaluation.systems),
     }),
   );
   const comparisonRows = comparisons.map(
-    ({ name, evaluation, comparison }: LoadedComparison) => ({
+    ({ name, evaluation, split, comparison }: LoadedComparison) => ({
       name,
       evaluation: evaluation.name,
+      split,
       design: comparison.design.kind,
       systems: ComparisonDesign.from(comparison.design).systems.map(
         operandLabel,
@@ -86,11 +89,11 @@ export async function list({
   else {
     for (const row of evaluationRows)
       console.log(
-        `${row.name}  collection ${row.collection}  judge ${row.judge}  systems ${row.systems.join(', ')}`,
+        `${row.name}  collection ${row.collection}  splits ${row.splits.join(', ')}  judge ${row.judge}  systems ${row.systems.join(', ')}`,
       );
     for (const row of comparisonRows)
       console.log(
-        `${row.name}  evaluation ${row.evaluation}  ${row.design}  systems ${row.systems.join(', ')}`,
+        `${row.name}  evaluation ${row.evaluation}  split ${row.split}  ${row.design}  systems ${row.systems.join(', ')}`,
       );
   }
   if (failed !== undefined) throw failed;
@@ -110,7 +113,7 @@ export async function plan({
   const selection =
     name === undefined
       ? {}
-      : { targets: [lastStage(named(config, declared, name))] as const };
+      : { targets: lastStages(named(config, declared, name)) };
   // The stage keys parse no collection; the estimates of held judges parse
   // each of theirs once.
   const loadCollection = loadEachCollectionOnce();
@@ -172,11 +175,11 @@ async function estimateHeldJudges(
 ): Promise<Map<string, JudgeEstimate>> {
   const estimates = new Map<string, JudgeEstimate>();
   for (const collectionJudge of groupCollectionJudges(evaluations)) {
-    const { collection, judge } = collectionJudge;
+    const { collection, split, judge } = collectionJudge;
     const held = (
       ['judge', 'judge-check'] as const satisfies readonly JudgeStage[]
     ).filter((stage) => {
-      const name = stageNames[stage](collection.name, judge.name);
+      const name = stageNames[stage](collection.name, split, judge.name);
       const step = steps.find((each) => each.stage === name);
       return step?.action === 'hold' && step.status.state === 'stale';
     });
@@ -184,12 +187,12 @@ async function estimateHeldJudges(
     const runsUpToDate = await upToDate(
       pipeline,
       collectionJudge.pooledSystems.map((system) =>
-        stageNames.run(collection.name, system),
+        stageNames.run(collection.name, split, system),
       ),
     );
     for (const stage of held)
       estimates.set(
-        stageNames[stage](collection.name, judge.name),
+        stageNames[stage](collection.name, split, judge.name),
         runsUpToDate
           ? await estimateJudging(
               collectionJudge,
@@ -235,19 +238,26 @@ export async function dag({
   console.log(pipeline.graph().toMermaid());
 }
 
-// Not a stage: it prints the qrels that score computes, and writes nothing.
+// Not a stage: it prints the qrels that score computes on the split, and
+// writes nothing. The split is needed when the collection has more than one,
+// as a comparison's is.
 export async function qrels({
   root,
   evaluation,
+  split,
 }: {
   readonly root: string;
   readonly evaluation: string;
+  readonly split: string | undefined;
 }): Promise<void> {
   const { srcDir, outDir } = await loadConfig(root);
   const loaded = await new EvaluationLoader({ srcDir }).load(evaluation);
+  const picked = pickSplit(loaded.evaluation.collection.splits, split);
+  if (picked.kind === 'refused') throw picked.error;
   const collection = await filledCollection(
     loaded,
-    Paths.from(outDir, loaded),
+    picked.split,
+    Paths.from(outDir, loaded, picked.split),
     loadEachCollectionOnce(),
   );
   process.stdout.write(new JsonQrels().stringify(collection.qrels));
@@ -310,19 +320,22 @@ function commandTargets(
         judge,
         evaluation: declaredEvaluation,
       } = evaluationNamed(config, declared, evaluation);
-      switch (command) {
-        case 'run':
-          return Object.keys(declaredEvaluation.systems).map((system) =>
-            stageNames.run(collection.name, system),
-          );
-        // The stage of the evaluation's collection and judge, which pools the
-        // runs of every evaluation that declares both.
-        case 'judge':
-        case 'judge-check':
-          return [stageNames[command](collection.name, judge.name)];
-        case 'score':
-          return [stageNames.score(evaluation)];
-      }
+      // Each split of the evaluation's collection.
+      return declaredEvaluation.collection.splits.flatMap((split) => {
+        switch (command) {
+          case 'run':
+            return Object.keys(declaredEvaluation.systems).map((system) =>
+              stageNames.run(collection.name, split, system),
+            );
+          // The stage of the split and the evaluation's judge, which pools
+          // the runs of every evaluation that declares both.
+          case 'judge':
+          case 'judge-check':
+            return [stageNames[command](collection.name, split, judge.name)];
+          case 'score':
+            return [stageNames.score(evaluation, split)];
+        }
+      });
     }
   }
 }
@@ -363,10 +376,14 @@ function named(
   ]);
 }
 
-function lastStage({ kind, loaded }: Named): string {
-  return kind === 'comparison'
-    ? stageNames.report(loaded.name)
-    : stageNames.score(loaded.name);
+// An evaluation's last stages are the score stages of its splits.
+function lastStages({ kind, loaded }: Named): readonly [string, ...string[]] {
+  if (kind === 'comparison') return [stageNames.report(loaded.name)];
+  const [split, ...more] = loaded.evaluation.collection.splits;
+  return [
+    stageNames.score(loaded.name, split),
+    ...more.map((each) => stageNames.score(loaded.name, each)),
+  ];
 }
 
 // The name's stages, with the evaluations that share its judge stages: those
@@ -374,12 +391,17 @@ function lastStage({ kind, loaded }: Named): string {
 function declaredBy({ evaluations }: Declared, each: Named): Declared {
   const evaluation =
     each.kind === 'comparison' ? each.loaded.evaluation : each.loaded;
-  const [collectionJudge] = groupCollectionJudges(evaluations).filter(
-    (collectionJudge) =>
-      collectionJudge.evaluations.some(({ name }) => name === evaluation.name),
+  const sharing = new Set(
+    groupCollectionJudges(evaluations)
+      .filter((collectionJudge) =>
+        collectionJudge.evaluations.some(
+          ({ name }) => name === evaluation.name,
+        ),
+      )
+      .flatMap((collectionJudge) => collectionJudge.evaluations),
   );
   return {
-    evaluations: collectionJudge?.evaluations ?? [evaluation],
+    evaluations: sharing.size === 0 ? [evaluation] : [...sharing],
     comparisons: each.kind === 'comparison' ? [each.loaded] : [],
   };
 }
@@ -539,11 +561,11 @@ function paidStages({
 > {
   return new Map(
     groupCollectionJudges(evaluations).flatMap(
-      ({ collection, judge, evaluations: [first] }) =>
+      ({ collection, split, judge, evaluations: [first] }) =>
         (['judge', 'judge-check'] as const satisfies readonly JudgeStage[]).map(
           (command) =>
             [
-              stageNames[command](collection.name, judge.name),
+              stageNames[command](collection.name, split, judge.name),
               { command, evaluation: first.name },
             ] as const,
         ),

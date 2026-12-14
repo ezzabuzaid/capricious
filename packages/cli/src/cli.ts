@@ -27,6 +27,7 @@ import {
   UnknownComparisonError,
   UnknownEvaluationError,
   UnknownNameError,
+  UnknownSplitError,
   UnknownStageError,
   UnresolvedOperandError,
 } from './errors.ts';
@@ -42,7 +43,7 @@ Commands:
                        what blocks it; a stale judge stage with its pairs
                        and their estimated cost
   dag [name]           a Mermaid graph of the same stages and their files
-  run <evaluation>     run the systems
+  run <evaluation>     run the systems on each split of the collection
   judge <evaluation>   grade the new holes in one paid batch: the holes of
                        the evaluation's collection by its judge, pooled
                        from every evaluation that declares both
@@ -50,14 +51,14 @@ Commands:
                        grade the pairs people graded of the same pool, but
                        those a check holds with the same request, in one
                        paid batch, to compare the judge with them
-  score <evaluation>   score the runs
+  score <evaluation>   score the runs of each split
   compare <comparison> compare the scores as the comparison's design says
   report <comparison>  render the comparison's report page
   repro <stage>        bring one stage that plan names up to date: its
                        stale upstream stages, then it; never a judge or
                        judge-check stage, which sends a paid batch
-  qrels <evaluation>   print the filled qrels that score uses, as ranx's
-                       qrels JSON
+  qrels <evaluation>   print the filled qrels that score uses on one split,
+                       as ranx's qrels JSON
 
 Options:
   --root <folder>      the folder of capricious.config.ts and the lock;
@@ -71,6 +72,8 @@ Options:
                        (default: 1)
   --env-file <file>    load the provider's key from a file: plan, run,
                        judge, judge-check, score, compare, report, repro
+  --split <split>      the split of the collection: qrels, needed when the
+                       collection has more than one
   --json               print JSON: list, plan
   -h, --help           print this help`;
 
@@ -151,7 +154,7 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
     case 'qrels': {
       const { values, positionals } = parseArgs({
         args,
-        options: { root, help },
+        options: { root, split: { type: 'string' }, help },
         strict: true,
         allowPositionals: true,
       });
@@ -159,6 +162,7 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       return qrels({
         root: resolve(values.root),
         evaluation: oneName(command, positionals, 'evaluation'),
+        split: values.split,
       });
     }
     case 'run':
@@ -387,6 +391,7 @@ function userErrorLine(error: Error): string | undefined {
     error instanceof UnknownEvaluationError ||
     error instanceof UnknownComparisonError ||
     error instanceof UnknownNameError ||
+    error instanceof UnknownSplitError ||
     error instanceof UnknownStageError ||
     error instanceof PaidStageError ||
     error instanceof UnknownPriceError ||

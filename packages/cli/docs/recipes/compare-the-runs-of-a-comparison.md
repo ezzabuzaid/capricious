@@ -7,7 +7,7 @@
 ## The steps
 
 1. **Stage 2 runs both systems** in one eval: `SqliteBM25Retriever` with `OrMatch` over an FTS5 index with the porter tokenizer (`sqlite-bm25`), and over one with the plain `unicode61` tokenizer (`sqlite-bm25-unicode61`): retrieval ADR 0018's two SciFact forms. The ADR gives 0.689 and 0.662 because its probe removed repeated query words; the shipped `OrMatch` keeps them and scores 0.6863 and 0.6573 (#7612).
-2. **Stage 4 scores both** and writes each run's per-query scores as `new TrecRes().stringify(scores)` text into `output/scores/<evaluation>/<system>.txt`, in trec_eval's per-query format (`trec_eval -q`). It writes each run's coverage, its own `unjudged@<pool depth>`, the same way into `output/scores/<evaluation>/unjudged/<system>.txt` ([recipe: Score the runs of an evaluation](./score-the-runs-of-an-evaluation.md)).
+2. **Stage 4 scores both** and writes each run's per-query scores as `new TrecRes().stringify(scores)` text into `output/scores/<evaluation>/<split>/<system>.txt`, in trec_eval's per-query format (`trec_eval -q`). It writes each run's coverage, its own `unjudged@<pool depth>`, the same way into `output/scores/<evaluation>/<split>/unjudged/<system>.txt` ([recipe: Score the runs of an evaluation](./score-the-runs-of-an-evaluation.md)).
 3. **The comparison is declared before the scores**, in `apps/scifact/src/comparisons/porter-vs-unicode61.ts`: porter is the baseline, unicode61 the one change, nDCG@10 the primary measure, MRR and R@100 the secondary measures, 10,000 resamples with the seed 42.
 4. **Stage 5 reads the scores files and the coverage files of the design's systems**, gives the family's verdicts with each run's coverage beside them and writes them as `new JsonVerdicts().stringify(result)` into `output/verdicts/<comparison>.json`, the file that stage 6 reads ([report recipe](../../../report/docs/recipes/render-a-report-page.md)).
 
@@ -83,6 +83,8 @@ sqlite-bm25-unicode61 against sqlite-bm25: gate closed, family of 1
 output/verdicts/porter-vs-unicode61.json
 compare:porter-vs-unicode61: done
 ```
+
+Since 2026-12-15 ([ADR 0006](../../../../docs/adr/0006-a-collection-declares-its-splits.md)) the same stages are named `run:<collection>@<split>/<system>` and `score:<evaluation>@<split>`, and their files sit under `<split>/` folders.
 
 The plain tokenizer is worse on nDCG@10, the primary measure, beyond chance. MRR and R@100 are inconclusive although their raw p is below 0.05: a primary measure observed worse closes the gate, and its secondary measures get no share of alpha, so their adjusted p is 1 (evals ADR 0013, rule (c)). Before 0.8.418, `PairedVerdicts` read them as worse (on Haiku's grades, with Holm p 0.0036); the raw verdict of each measure is the same in both versions, field for field.
 

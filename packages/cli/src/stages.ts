@@ -114,16 +114,21 @@ type Operands =
 
 // Each stage loads the collection itself: the pipeline may skip any other.
 
+// A split follows its collection or its evaluation after "@", as DVC names
+// each stage of a foreach <stage>@<item> (ADR 0006).
 export const stageNames = {
-  // A run file is the collection's and the system's, so its stage is too:
-  // evaluations of one collection share it, and of two collections do not.
-  run: (collection: string, system: string) => `run:${collection}/${system}`,
-  // A grade is the collection's and the judge's (CollectionJudge), so its
-  // stages are too: evaluations that declare both share them.
-  judge: (collection: string, judge: string) => `judge:${collection}/${judge}`,
-  'judge-check': (collection: string, judge: string) =>
-    `judge-check:${collection}/${judge}`,
-  score: (evaluation: string) => `score:${evaluation}`,
+  // A run file is the split's and the system's, so its stage is too:
+  // evaluations of one collection share it, and of two collections or two
+  // splits do not.
+  run: (collection: string, split: string, system: string) =>
+    `run:${collection}@${split}/${system}`,
+  // A grade is the split's and the judge's (CollectionJudge), so its stages
+  // are too: evaluations that declare both share them.
+  judge: (collection: string, split: string, judge: string) =>
+    `judge:${collection}@${split}/${judge}`,
+  'judge-check': (collection: string, split: string, judge: string) =>
+    `judge-check:${collection}@${split}/${judge}`,
+  score: (evaluation: string, split: string) => `score:${evaluation}@${split}`,
   compare: (comparison: string) => `compare:${comparison}`,
   report: (comparison: string) => `report:${comparison}`,
 };
@@ -133,21 +138,27 @@ export type Declared = {
   readonly comparisons: readonly LoadedComparison[];
 };
 
-// The evaluations that grade one collection with one judge. Its judge and
-// judge-check stages pool the runs of all of them, at the deepest of their
-// pools: a grade belongs to a (query, document) pair, not to an evaluation,
-// and a pool of depth k keeps every measure at a cutoff of k or less exact
-// (TREC DL 2019). No pair is paid twice, and no evaluation holds a copy.
+// The evaluations that grade one split of a collection with one judge. Its
+// judge and judge-check stages pool the runs of all of them on the split, at
+// the deepest of their pools: a grade belongs to a (query, document) pair,
+// not to an evaluation, and a pool of depth k keeps every measure at a cutoff
+// of k or less exact (TREC DL 2019). No pair is paid twice, and no evaluation
+// holds a copy.
 export class CollectionJudge {
   readonly collection: DeclaredFile;
+  readonly split: string;
   readonly judge: DeclaredFile;
   readonly evaluations: readonly [LoadedEvaluation, ...LoadedEvaluation[]];
 
   // groupCollectionJudges builds each, so its evaluations share a
-  // collection and a judge.
-  constructor(evaluations: readonly [LoadedEvaluation, ...LoadedEvaluation[]]) {
+  // collection, whose splits are one declaration's, and a judge.
+  constructor(
+    split: string,
+    evaluations: readonly [LoadedEvaluation, ...LoadedEvaluation[]],
+  ) {
     const [first] = evaluations;
     this.collection = first.collection;
+    this.split = split;
     this.judge = first.judge;
     this.evaluations = evaluations;
   }
@@ -193,15 +204,26 @@ export class CollectionJudge {
   }
 }
 
+// One for each split of each collection and judge.
 export function groupCollectionJudges(
   evaluations: readonly LoadedEvaluation[],
 ): CollectionJudge[] {
-  return Map.groupBy(evaluations, ({ collection, judge }) =>
-    stageNames.judge(collection.name, judge.name),
+  const bySplit = evaluations.flatMap((loaded) =>
+    loaded.evaluation.collection.splits.map((split) => ({ split, loaded })),
+  );
+  return Map.groupBy(bySplit, ({ split, loaded: { collection, judge } }) =>
+    stageNames.judge(collection.name, split, judge.name),
   )
     .values()
     .flatMap(([first, ...rest]) =>
-      first === undefined ? [] : [new CollectionJudge([first, ...rest])],
+      first === undefined
+        ? []
+        : [
+            new CollectionJudge(first.split, [
+              first.loaded,
+              ...rest.map(({ loaded }) => loaded),
+            ]),
+          ],
     )
     .toArray();
 }
@@ -226,9 +248,9 @@ export type Stages = {
   readonly blocked: ReadonlyMap<string, Error>;
 };
 
-// Each definition holds the collection's snapshot and its declared layout,
-// as Bazel and Nx key by declared inputs: the key parses no file of the
-// collection, so declaring the stages parses none. concurrency and workers
+// Each definition holds the collection's snapshot and the declared layout of
+// its split, as Bazel and Nx key by declared inputs: the key parses no file of
+// the collection, so declaring the stages parses none. concurrency and workers
 // change no output, so no definition holds them.
 export const Stages = {
   async from(
@@ -248,13 +270,18 @@ export const Stages = {
     const url = (file: string) => pathToFileURL(file);
     const keys = new Map<
       Evaluation<QueryType>['collection'],
-      Promise<JsonValue>
+      Map<string, Promise<JsonValue>>
     >();
-    const snapshotKey = (collection: Evaluation<QueryType>['collection']) =>
-      keys.getOrInsertComputed(collection, async () => ({
-        snapshot: await collection.snapshot(),
-        layout: collection.layout.toJSON(),
-      }));
+    const snapshotKey = (
+      collection: Evaluation<QueryType>['collection'],
+      split: string,
+    ) =>
+      keys
+        .getOrInsertComputed(collection, () => new Map())
+        .getOrInsertComputed(split, async () => ({
+          snapshot: await collection.snapshot(),
+          layout: collection.layout(split).toJSON(),
+        }));
     // Two evaluations share a run only with the same collection, system and
     // depth: both would write its one file, so any other pair is refused.
     const runs = new Map<
@@ -278,106 +305,112 @@ export const Stages = {
     >();
     const stages: Stage[] = [];
     const collectionJudges = groupCollectionJudges(evaluations);
-    for (const loaded of evaluations) {
-      const { name, evaluation, collection } = loaded;
-      const paths = Paths.from(outDir, loaded);
-      const collectionKey = await snapshotKey(evaluation.collection);
-      const systems = Object.keys(evaluation.systems);
-      const runFiles = systems.map((system) => under(paths.run(system)));
-      const judgments = under(paths.judgments);
+    for (const loaded of evaluations)
+      for (const split of loaded.evaluation.collection.splits) {
+        const { name, evaluation, collection } = loaded;
+        const paths = Paths.from(outDir, loaded, split);
+        const collectionKey = await snapshotKey(evaluation.collection, split);
+        const systems = Object.keys(evaluation.systems);
+        const runFiles = systems.map((system) => under(paths.run(system)));
+        const judgments = under(paths.judgments);
 
-      for (const [system, build] of Object.entries(evaluation.systems)) {
-        const made = [evaluation.collection, build, evaluation.depth] as const;
-        const stage = stageNames.run(collection.name, system);
-        const shared = runs.get(stage);
-        if (shared !== undefined) {
-          if (shared.made.every((part, at) => part === made[at])) continue;
-          const [, , sharedDepth] = shared.made;
-          const differs =
-            sharedDepth === evaluation.depth
-              ? 'another system'
-              : `depth ${sharedDepth} and ${evaluation.depth}`;
-          throw new DeclarationError(loaded.file, [
-            `evaluations ${shared.evaluation} and ${name} declare system "${system}" of collection ${collection.name} with ${differs}, and both would write ${paths.run(system)}: give one of them another system key`,
-          ]);
+        for (const [system, build] of Object.entries(evaluation.systems)) {
+          const made = [
+            evaluation.collection,
+            build,
+            evaluation.depth,
+          ] as const;
+          const stage = stageNames.run(collection.name, split, system);
+          const shared = runs.get(stage);
+          if (shared !== undefined) {
+            if (shared.made.every((part, at) => part === made[at])) continue;
+            const [, , sharedDepth] = shared.made;
+            const differs =
+              sharedDepth === evaluation.depth
+                ? 'another system'
+                : `depth ${sharedDepth} and ${evaluation.depth}`;
+            throw new DeclarationError(loaded.file, [
+              `evaluations ${shared.evaluation} and ${name} declare system "${system}" of collection ${collection.name} with ${differs}, and both would write ${paths.run(system)}: give one of them another system key`,
+            ]);
+          }
+          runs.set(stage, { made, evaluation: name });
+          stages.push({
+            name: stage,
+            trigger: 'automatic',
+            inputs: [],
+            // The speed record changes with each run, and no stage but report
+            // reads it, so a new time stales no score (ADR 0003).
+            outputs: [under(paths.run(system)), under(paths.speed(system))],
+            definition: { depth: evaluation.depth, collection: collectionKey },
+            code: [
+              stagesModule,
+              servingModule,
+              url(loaded.systemFiles[system] ?? loaded.file),
+              url(collection.file),
+            ],
+            run: ({ signal }) =>
+              runSystem(loaded, split, paths, [system, build], {
+                srcDir,
+                concurrency,
+                workers,
+                loadCollection,
+                signal,
+              }),
+          });
         }
-        runs.set(stage, { made, evaluation: name });
-        stages.push({
-          name: stage,
-          trigger: 'automatic',
-          inputs: [],
-          // The speed record changes with each run, and no stage but report
-          // reads it, so a new time stales no score (ADR 0003).
-          outputs: [under(paths.run(system)), under(paths.speed(system))],
-          definition: { depth: evaluation.depth, collection: collectionKey },
-          code: [
-            stagesModule,
-            servingModule,
-            url(loaded.systemFiles[system] ?? loaded.file),
-            url(collection.file),
-          ],
-          run: ({ signal }) =>
-            runSystem(loaded, paths, [system, build], {
-              srcDir,
-              concurrency,
-              workers,
+
+        // The judge stages of a split and a judge follow the runs of their first
+        // evaluation on the split.
+        const [collectionJudge] = collectionJudges.filter(
+          (each) => each.evaluations[0] === loaded && each.split === split,
+        );
+        if (collectionJudge !== undefined)
+          stages.push(
+            ...judgeStages(collectionJudge, {
+              paths: CollectionJudgePaths.from(outDir, collectionJudge),
+              collectionKey,
+              under,
               loadCollection,
-              signal,
             }),
+          );
+
+        const scoring = {
+          judgments: {
+            glob: `${judgments}/*.json`,
+            exclude: [`${judgments}/*.batch.json`],
+          },
+          definition: {
+            measures: Object.keys(evaluation.measures),
+            // The depth of each run's coverage, unjudged@<pool depth>.
+            pool: evaluation.pool.depth,
+            ...scaleEntry(evaluation.collection),
+            ignoreIdenticalIds: evaluation.collection.ignoreIdenticalIds,
+            collection: collectionKey,
+          },
+        };
+        scorings.set(stageNames.score(name, split), scoring);
+        stages.push({
+          name: stageNames.score(name, split),
+          trigger: 'automatic',
+          inputs: [...runFiles, scoring.judgments],
+          outputs: systems.flatMap((system) => [
+            under(paths.scores(system)),
+            under(paths.coverage(system)),
+          ]),
+          definition: scoring.definition,
+          // The evaluation's file declares the measures, and imports the rest.
+          code: [stagesModule, url(loaded.file)],
+          run: () => score(loaded, split, paths, loadCollection),
         });
       }
-
-      // The judge stages of a collection and a judge follow the runs of their
-      // first evaluation.
-      const [collectionJudge] = collectionJudges.filter(
-        ({ evaluations: [first] }) => first === loaded,
-      );
-      if (collectionJudge !== undefined)
-        stages.push(
-          ...judgeStages(collectionJudge, {
-            paths: CollectionJudgePaths.from(outDir, collectionJudge),
-            collectionKey,
-            under,
-            loadCollection,
-          }),
-        );
-
-      const scoring = {
-        judgments: {
-          glob: `${judgments}/*.json`,
-          exclude: [`${judgments}/*.batch.json`],
-        },
-        definition: {
-          measures: Object.keys(evaluation.measures),
-          // The depth of each run's coverage, unjudged@<pool depth>.
-          pool: evaluation.pool.depth,
-          ...scaleEntry(evaluation.collection),
-          ignoreIdenticalIds: evaluation.collection.ignoreIdenticalIds,
-          collection: collectionKey,
-        },
-      };
-      scorings.set(name, scoring);
-      stages.push({
-        name: stageNames.score(name),
-        trigger: 'automatic',
-        inputs: [...runFiles, scoring.judgments],
-        outputs: systems.flatMap((system) => [
-          under(paths.scores(system)),
-          under(paths.coverage(system)),
-        ]),
-        definition: scoring.definition,
-        // The evaluation's file declares the measures, and imports the rest.
-        code: [stagesModule, url(loaded.file)],
-        run: () => score(loaded, paths, loadCollection),
-      });
-    }
 
     const pastScores = new Set<string>();
     const blocked = new Map<string, Error>();
     for (const loaded of comparisons) {
-      const { name, comparison, evaluation } = loaded;
+      const { name, comparison, evaluation, split } = loaded;
       const paths = ComparisonPaths.from(outDir, loaded);
-      const scoring = scorings.get(evaluation.name);
+      const scoreStage = stageNames.score(evaluation.name, split);
+      const scoring = scorings.get(scoreStage);
       if (scoring === undefined)
         throw new TypeError(
           `The comparison ${name} is declared without its evaluation ${evaluation.name}`,
@@ -390,7 +423,7 @@ export const Stages = {
       // evaluations share a run.
       for (const operand of operands) {
         if (operand.kind === 'now') continue;
-        const stage = `${stageNames.score(evaluation.name)}:${operand.system}@${operand.blob.slice(0, 12)}`;
+        const stage = `${scoreStage}:${operand.system}@${operand.blob.slice(0, 12)}`;
         if (pastScores.has(stage)) continue;
         pastScores.add(stage);
         stages.push({
@@ -404,7 +437,7 @@ export const Stages = {
           definition: { blob: operand.blob, ...scoring.definition },
           code: [stagesModule, url(evaluation.file)],
           run: () =>
-            scorePast(root, evaluation, paths, operand, loadCollection),
+            scorePast(root, evaluation, split, paths, operand, loadCollection),
         });
       }
       const scoresFiles = operands.map((operand) =>
@@ -521,8 +554,8 @@ export const Stages = {
   },
 };
 
-// One judge stage and one judge-check stage of a collection and a judge:
-// each pools the runs of every evaluation that declares both.
+// One judge stage and one judge-check stage of a split and a judge: each
+// pools the runs on the split of every evaluation that declares both.
 function judgeStages(
   collectionJudge: CollectionJudge,
   {
@@ -537,7 +570,7 @@ function judgeStages(
     readonly loadCollection: LoadCollection;
   },
 ): Stage[] {
-  const { collection, judge: judgeFile } = collectionJudge;
+  const { collection, split, judge: judgeFile } = collectionJudge;
   const declared = collectionJudge.declared.judge;
   const runFiles = collectionJudge.pooledSystems.map((system) =>
     under(paths.run(system)),
@@ -561,7 +594,7 @@ function judgeStages(
   ] as const;
   return [
     {
-      name: stageNames.judge(collection.name, judgeFile.name),
+      name: stageNames.judge(collection.name, split, judgeFile.name),
       trigger: 'manual',
       // Its earlier judgments are its output, not an input: an edit of one
       // makes it stale through its output fingerprints.
@@ -573,7 +606,7 @@ function judgeStages(
         judge(collectionJudge, paths, 'judge', { loadCollection, signal }),
     },
     {
-      name: stageNames['judge-check'](collection.name, judgeFile.name),
+      name: stageNames['judge-check'](collection.name, split, judgeFile.name),
       trigger: 'manual',
       inputs: runFiles,
       outputs: [under(paths.judgeChecks)],
@@ -723,6 +756,7 @@ const stagesModule = new URL(import.meta.url);
 
 export async function runSystem(
   loaded: LoadedEvaluation,
+  split: string,
   paths: Paths,
   [name, system]: readonly [string, System<QueryType>],
   {
@@ -742,6 +776,7 @@ export async function runSystem(
   const { evaluation } = loaded;
   const { topics, snapshot } = await systemTopics(
     evaluation.collection,
+    split,
     loadCollection,
   );
   // An abort rejects before any run file is written.
@@ -758,7 +793,7 @@ export async function runSystem(
         )
       : await runOnWorkers(
           new Runner({ depth: evaluation.depth, concurrency }),
-          { srcDir, evaluation: loaded.name, system: name },
+          { srcDir, evaluation: loaded.name, split, system: name },
           {
             topics,
             workers,
@@ -982,6 +1017,7 @@ async function readSending(
   }
   const topics = await humanGraded(
     collectionJudge.declared.collection,
+    collectionJudge.split,
     loadCollection,
   );
   const pool = await poolRuns(collectionJudge, paths, topics);
@@ -1032,13 +1068,14 @@ type Pooled = { readonly topics: Topics<QueryType>; readonly pool: Pool };
 // has none, so its pool holds no pair to check.
 async function humanGraded(
   collection: Evaluation<QueryType>['collection'],
+  split: string,
   loadCollection: LoadCollection,
 ): Promise<Topics<QueryType>> {
   switch (collection.kind) {
     case 'judged':
-      return (await loadCollection(collection)).collection;
+      return (await loadCollection(collection, split)).collection;
     case 'topics':
-      return (await loadCollection(collection)).topics;
+      return (await loadCollection(collection, split)).topics;
   }
 }
 
@@ -1051,6 +1088,7 @@ async function poolFilled(
 ): Promise<Pooled> {
   const filled = await filling(
     collectionJudge.evaluations[0],
+    collectionJudge.split,
     paths,
     loadCollection,
   );
@@ -1358,11 +1396,17 @@ export function estimateLine(estimate: JudgeEstimate): string {
 
 export async function score(
   loaded: LoadedEvaluation,
+  split: string,
   paths: Paths,
   loadCollection: LoadCollection,
 ): Promise<void> {
   const { name, evaluation } = loaded;
-  const collection = await filledCollection(loaded, paths, loadCollection);
+  const collection = await filledCollection(
+    loaded,
+    split,
+    paths,
+    loadCollection,
+  );
   const runs = await readRuns(Object.keys(evaluation.systems), paths);
   const names = runs.map((run) => run.name);
   const repeated = names.filter((run, index) => names.indexOf(run) !== index);
@@ -1418,11 +1462,17 @@ export async function score(
 export async function scorePast(
   root: string,
   loaded: LoadedEvaluation,
+  split: string,
   paths: Paths,
   operand: Extract<Operand, { readonly kind: 'past' }>,
   loadCollection: LoadCollection,
 ): Promise<void> {
-  const collection = await filledCollection(loaded, paths, loadCollection);
+  const collection = await filledCollection(
+    loaded,
+    split,
+    paths,
+    loadCollection,
+  );
   const run = await pastRun(root, operand);
   const scores = new RelevanceEvaluator(
     collection,
@@ -1705,14 +1755,15 @@ type TopicsFilling = {
   readonly grades: Grades;
 };
 
-// The collection that score scores: of a collection that no one graded, only
-// the queries that the judge graded.
+// The split that score scores: of a collection that no one graded, only the
+// queries that the judge graded.
 export async function filledCollection(
   loaded: LoadedEvaluation,
+  split: string,
   paths: { readonly judgments: string },
   loadCollection: LoadCollection,
 ): Promise<TestCollection<QueryType>> {
-  const filled = await filling(loaded, paths, loadCollection);
+  const filled = await filling(loaded, split, paths, loadCollection);
   switch (filled.kind) {
     case 'judged':
       return filled.collection;
@@ -1725,6 +1776,7 @@ export async function filledCollection(
 
 async function filling(
   { name, evaluation }: LoadedEvaluation,
+  split: string,
   paths: { readonly judgments: string },
   loadCollection: LoadCollection,
 ): Promise<Filling> {
@@ -1736,6 +1788,7 @@ async function filling(
   const { filled, outside, changed } = await fillDeclared(
     holeFilling,
     evaluation.collection,
+    split,
     loadCollection,
     judgments,
   );
@@ -1785,6 +1838,7 @@ type FilledBy = Omit<Filled, 'qrels'> & { readonly filled: Filling };
 async function fillDeclared(
   holeFilling: HoleFilling<number>,
   collection: Evaluation<QueryType>['collection'],
+  split: string,
   loadCollection: LoadCollection,
   judgments: readonly Judgments<number>[],
 ): Promise<FilledBy> {
@@ -1792,13 +1846,13 @@ async function fillDeclared(
     case 'judged':
       return filledQrels(
         holeFilling,
-        await loadCollection(collection),
+        await loadCollection(collection, split),
         judgments,
       );
     case 'topics':
       return filledTopics(
         holeFilling,
-        await loadCollection(collection),
+        await loadCollection(collection, split),
         judgments,
       );
   }
@@ -1839,8 +1893,9 @@ function filledTopics(
   };
 }
 
-// The runs of the systems named, not every file of runs/<collection>/: the
-// evaluations of a collection share that folder.
+// The runs of the systems named, not every file of
+// runs/<collection>/<split>/: the evaluations of a collection share that
+// folder.
 async function readRuns(
   systems: readonly string[],
   paths: { run(system: string): string },

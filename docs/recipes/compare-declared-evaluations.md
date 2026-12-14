@@ -6,7 +6,7 @@
 
 ## The steps
 
-1. Write one file in the srcDir's `comparisons/`. It imports its evaluation and declares the design and the test.
+1. Write one file in the srcDir's `comparisons/`. It imports its evaluation and declares the design and the test, and the split whose scores it compares when the evaluation's collection has more than one (`split: 'test'`); with one split it names none ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)). `satisfies Comparison<typeof evaluation>` refuses a missing or unknown split before the bin runs.
 2. Run `npx capricious plan <comparison> --root <root>` to see the stages that the comparison needs, and which of them will run.
 3. Run `npx capricious compare <comparison> --root <root>`. It writes the verdicts file, `<outDir>/verdicts/<comparison>.json`.
 4. Run `npx capricious report <comparison> --root <root>`. It writes the report page, `<outDir>/reports/<comparison>.html`.
@@ -72,6 +72,8 @@ compare:porter-vs-unicode61: skip (automatic): up to date
 report:porter-vs-unicode61: skip (automatic): up to date
 ```
 
+Since 2026-12-15 ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)) the same stages are named `run:<collection>@<split>/<system>` and `score:<evaluation>@<split>`, and their files sit under `<split>/` folders.
+
 Then the comparison and its page:
 
 ```sh
@@ -92,6 +94,8 @@ score:scifact-bm25: up to date
 compare:porter-vs-unicode61: up to date
 report:porter-vs-unicode61: up to date
 ```
+
+Since 2026-12-15 ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)) the same stages are named `run:<collection>@<split>/<system>` and `score:<evaluation>@<split>`, and their files sit under `<split>/` folders.
 
 Every stage was up to date, so no stage ran. The lines that `compare` prints when its stage runs are in [Compare the runs of a comparison](../../packages/cli/docs/recipes/compare-the-runs-of-a-comparison.md#the-program). The verdicts file is 2,341 bytes. This view of it, made with jq on 2026-12-12, gives the family of the one change and each measure's result, p and adjusted p:
 
@@ -168,7 +172,7 @@ The `design` of a comparison has one of two shapes (`ManyToOne` and `AllPairs`, 
   } satisfies Comparison<typeof evaluation>;
   ```
 
-  `list` of that root printed it as `every-tokenizer  evaluation scifact-bm25  all-pairs  systems sqlite-bm25, sqlite-bm25-unicode61`.
+  `list` of that root printed it as `every-tokenizer  evaluation scifact-bm25  all-pairs  systems sqlite-bm25, sqlite-bm25-unicode61`; since 2026-12-15 (ADR 0006) the line also names the split, `split test`, after the evaluation.
 
 - **Only the design's systems and measures are read.** A scores file holds every measure of the evaluation, and `compareRuns` of `@zukhruf/evals/ranking` keeps only the design's. Each system must hold the same queries for each measure, because the test is paired ([recipe: Compare runs from their per-query scores](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/recipes/compare-runs-from-their-scores.md#things-to-know)).
 - **The loader refuses a design that the type cannot**, such as the baseline among the changes, or one system twice. The list is in [What the loaders refuse](./declare-an-evaluation-in-folders.md#what-the-loaders-refuse).
@@ -179,7 +183,7 @@ Each measure is compared and shown in the direction that its `Scorer` declares, 
 
 - **`compare` gives the evaluation's measures to `compareRuns`**, as `compareRuns(declared, scores, measures, coverage)` (`stages.ts:1352-1362`). `compareRuns` of `@zukhruf/evals/ranking` reads the direction of each design measure. `report` gives the same measures to `ReportPage`, as `page(logs, result, measures)` (`stages.ts:1418`).
 - **A design can name any measure of the evaluation, `unjudged@10` too.** `Unjudged` declares `higherIsBetter: false`, so a drop of `unjudged@10` is better, and the report page counts it as a better query. Both read the direction from the `Score` they give `@zukhruf/evals` (`compareRuns` of `@zukhruf/evals/ranking`, `packages/report/src/report-page.ts:62-69`): a test that rejects is `better` when the observed difference times the direction, 1 or -1, is above 0 (`resultOf` in `@zukhruf/evals`' `scoring/paired-comparison.js`), and the page counts a moved query as better the same way (`better` in its `report/tests-moved.js`).
-- **The coverage is the runner's own measure.** The score stage scores `unjudged@<pool depth>` itself, whether or not the evaluation declares `unjudged@10` (`unjudgedCoverage`, `stages.ts:693-705`). It writes the result to a coverage file, `scores/<evaluation>/unjudged/<system>.txt`, not to the scores file, and warns when a run's mean is above 0 (`stages.ts:1191-1210`). So the coverage beside the verdicts and the warning do not depend on the measures you declare.
+- **The coverage is the runner's own measure.** The score stage scores `unjudged@<pool depth>` itself, whether or not the evaluation declares `unjudged@10` (`unjudgedCoverage`, `stages.ts:693-705`). It writes the result to a coverage file, `scores/<evaluation>/<split>/unjudged/<system>.txt`, not to the scores file, and warns when a run's mean is above 0 (`stages.ts:1191-1210`). So the coverage beside the verdicts and the warning do not depend on the measures you declare.
 
 ## The test
 
@@ -189,7 +193,8 @@ Each measure is compared and shown in the direction that its `Scorer` declares, 
 
 A system in a design is its name, or `{ system, at }`: its run file as the root's git holds it at the revision `at`. Its label is `<system>@<at>`, in the verdicts and on the page ([Past version](../../GLOSSARY.md)).
 
-- **The revision resolves to the run file's git blob when the stages are built** (`stages.ts:570-615`). A stage `score:<evaluation>:<system>@<first 12 characters of the blob>` scores that blob with today's judgments and measures (`stages.ts:372-391`). So `HEAD` that moves with the same run file keeps the comparison up to date, and a new run file at `HEAD` makes it stale (`packages/cli/src/past-version.test.ts`).
+- **The revision resolves to the run file's git blob when the stages are built** (`stages.ts:570-615`). A stage `score:<evaluation>@<split>:<system>@<first 12 characters of the blob>` scores that blob with today's judgments and measures (`stages.ts:372-391`). So `HEAD` that moves with the same run file keeps the comparison up to date, and a new run file at `HEAD` makes it stale (`packages/cli/src/past-version.test.ts`).
+- **A revision from before [ADR 0006](../adr/0006-a-collection-declares-its-splits.md) does not hold the run file.** The run file moved once, from `runs/<collection>/<system>.txt` to `runs/<collection>/<split>/<system>.txt`, and a past version is read from the new path only, so such a revision is unresolved, as below. Commit the run files at their new paths, and name a revision from then on.
 - **A revision that does not hold the run file blocks only that comparison.** `plan` shows its `compare` and `report` stages as `blocked`, with the reason. The stage fails with `UnresolvedOperandError`, `<file>: the revision <at> has no <path>` (`packages/cli/src/errors.ts:108-123`). The other stages run (`past-version.test.ts`).
 - **A revision that holds the run file and not its speed record blocks only the report.** The comparison compares; `plan` shows its `report` stage as `blocked`, and the stage fails with `MissingSpeedRecordError`: `the revision <at> has no <path of the .json>: report reads the speed record of each run, which capricious run <evaluation> writes beside its run file; a past revision needs it committed with its run file` ([ADR 0003](../adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md)).
 
@@ -199,7 +204,7 @@ A system in a design is its name, or `{ system, at }`: its run file as the root'
 
 ## The report page
 
-`report` writes one HTML page for each comparison, `<outDir>/reports/<comparison>.html` (`paths.ts:101`). It reads the verdicts file, including each run's coverage, and each system's scores file, run file and speed record, `runs/<collection>/<system>.json`, whose times give the page its `Build`, `Latency` and `Throughput` sections and whose model calls (`calls`) its `Cost` section, after `Latency`, beside the verdicts. A past version's run and speed record are read from their git blobs (`stages.ts:1303-1355`). SciFact's page is `sqlite-bm25-unicode61 against sqlite-bm25`.
+`report` writes one HTML page for each comparison, `<outDir>/reports/<comparison>.html` (`paths.ts:101`). It reads the verdicts file, including each run's coverage, and each system's scores file, run file and speed record, `runs/<collection>/<split>/<system>.json`, whose times give the page its `Build`, `Latency` and `Throughput` sections and whose model calls (`calls`) its `Cost` section, after `Latency`, beside the verdicts. A past version's run and speed record are read from their git blobs (`stages.ts:1303-1355`). SciFact's page is `sqlite-bm25-unicode61 against sqlite-bm25`.
 
 - **Each verdict section has a table of its runs' coverage** under the table of its verdicts: `run` and `unjudged@10`, to 3 decimals as the page's other numbers (`covered`, `report-page.ts:121-151`).
 - **Many-to-one:** the verdicts of each change first, then for each change the query scores and the queries that moved most on the primary measure, and the query whose removal moves each measure most (`packages/report/src/report-page.ts:56-92`).
