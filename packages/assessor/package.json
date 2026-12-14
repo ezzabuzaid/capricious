@@ -28,9 +28,9 @@
     "access": "public"
   },
   "dependencies": {
-    "@zukhruf/batch": "^0.8.508",
-    "@zukhruf/evals": "^0.8.508",
-    "@zukhruf/fs": "^0.8.508",
+    "@zukhruf/batch": "^0.8.511",
+    "@zukhruf/evals": "^0.8.511",
+    "@zukhruf/fs": "^0.8.511",
     "ai": "^7.1.5",
     "zod": "^4.6.7"
   },
