@@ -206,7 +206,7 @@ export default {
 
 ### What compare prints
 
-Meddit's root does not declare these measures yet (#8178), so the bin has not printed them. The lines below are from a script, run on 2026-12-14, that calls the pieces that `compare` calls: `RelevanceEvaluator` and `RunComparison` of `@zukhruf/evals/ranking` 0.8.502, on Meddit's three holdout runs at `7767675` and the filled qrels that `capricious qrels holdout-8026` printed. It uses the comparison's seed and resamples, and prints each change in the format of `printVerdicts` (`packages/cli/src/stages.ts:1427-1487`). Its nDCG@10 lines equal the committed verdicts file, `output/verdicts/protected-vs-today-holdout.json`. `off-topic@10` is left out of the design, so the adjusted p values differ from the ones the bin would print with it:
+Meddit's root declares these measures since `a719af8` (#8178), and their regression counts match its old `report/dropped.ts` question by question. The lines below were printed before that, by a script run on 2026-12-14 that calls the pieces that `compare` calls: `RelevanceEvaluator` and `RunComparison` of `@zukhruf/evals/ranking` 0.8.502, on Meddit's three holdout runs at `7767675` and the filled qrels that `capricious qrels holdout-8026` printed. It uses the comparison's seed and resamples, and prints each change in the format of `printVerdicts` (`packages/cli/src/stages.ts:1427-1487`). Its nDCG@10 lines equal the committed verdicts file, `output/verdicts/protected-vs-today-holdout.json`. `off-topic@10` is left out of the design, so the adjusted p values differ from the ones the bin would print with it:
 
 ```text
 ce-label-protected against today: gate open, family of 2
