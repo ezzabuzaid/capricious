@@ -13,6 +13,6 @@ The words of these documents are in [GLOSSARY.md](./GLOSSARY.md). Start with the
 
 Each run writes two files under `runs/<collection>/`: `<system>.txt`, the TREC run that the scores read, and `<system>.json`, its speed record in ms (the build, the workers, the concurrency, the wall time and each query's time), which only the report reads ([ADR 0003](./docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md)). `--workers <n>` answers a system's queries on n worker threads, each with its own system, for a system whose search holds a core ([ADR 0004](./docs/adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md)).
 
-The packages were built in the retrieval-eval repo, where SciFact (`apps/scifact`), the example of the docs, stays as a consumer of them.
+SciFact, the example of the docs, is this repo's example root in [`apps/scifact`](./apps/scifact). The agent-backlog root lives in the [agent-backlog repo](https://github.com/ezzabuzaid/agent-backlog), in `apps/eval`.
 
 The commands are in [AGENTS.md](./AGENTS.md).

@@ -1,0 +1,6 @@
+{
+  "name": "scifact",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/scifact/src",
+  "projectType": "application"
+}

@@ -2,7 +2,7 @@
 
 Retrieval evaluation scores what a retrieval system returns for the queries of a test collection, against the collection's qrels. It then compares two systems on the same queries and tells whether the difference is beyond chance. Each stage writes a file that the next stage reads.
 
-The examples name two roots of the retrieval-eval repo, which use these packages: SciFact (`apps/scifact`) and agent-backlog (`apps/agent-backlog`). Each `apps/` path below is in that repo.
+The examples name two roots that use these packages: SciFact, the example root of this repo in `apps/scifact`, and agent-backlog, whose root lives in the [agent-backlog repo](https://github.com/ezzabuzaid/agent-backlog), in `apps/eval`.
 
 ## Language
 
@@ -43,7 +43,7 @@ The name of the bytes of the whole file system that a test collection is read fr
 Where the files of a test collection come from (`FileSystem` of `@zukhruf/fs`, the first argument of `CollectionLoader`): `DirFileSystem`, a folder on disk, or `HfFileSystem` of `@zukhruf/fs/hugging-face`, a dataset repository on the Hugging Face Hub at one commit. It opens a file by its name, and gives the snapshot of all its files.
 
 **Collection layout**:
-Which files of the file system a test collection is, and how its qrels are written (`Layout` of `@zukhruf/evals/ranking`, the second argument of `CollectionLoader`), which reads and parses them. `new BeirLayout({ split })` reads BEIR's folder, which MTEB's copies on the Hub keep: `corpus.jsonl`, `queries.jsonl` and `qrels/<split>.tsv`. `new JsonQrelsLayout()` reads ranx's `qrels.json` in place of the TSV file. `new HfDatasetLayout({ subset, split })` reads one subset and split of a Hugging Face dataset repo, by the configs its `README.md` names under MTEB's names (`<subset>-corpus`, `<subset>-queries`, `<subset>-qrels`, or with no subset `corpus`, `queries` and `default`), and its `write` adds a subset and split to such a repo; both roots of the retrieval-eval repo read through it.
+Which files of the file system a test collection is, and how its qrels are written (`Layout` of `@zukhruf/evals/ranking`, the second argument of `CollectionLoader`), which reads and parses them. `new BeirLayout({ split })` reads BEIR's folder, which MTEB's copies on the Hub keep: `corpus.jsonl`, `queries.jsonl` and `qrels/<split>.tsv`. `new JsonQrelsLayout()` reads ranx's `qrels.json` in place of the TSV file. `new HfDatasetLayout({ subset, split })` reads one subset and split of a Hugging Face dataset repo, by the configs its `README.md` names under MTEB's names (`<subset>-corpus`, `<subset>-queries`, `<subset>-qrels`, or with no subset `corpus`, `queries` and `default`), and its `write` adds a subset and split to such a repo; both example roots read through it.
 
 ### Runs
 

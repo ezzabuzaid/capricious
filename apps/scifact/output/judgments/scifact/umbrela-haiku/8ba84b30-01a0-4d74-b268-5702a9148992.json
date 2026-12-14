@@ -1,0 +1,150 @@
+{
+  "id": "8ba84b30-01a0-4d74-b268-5702a9148992",
+  "snapshot": "hf://datasets/mteb/scifact@d56462d0e63a25450459c4f213e49ffdb866f7f9",
+  "judge": {
+    "model": "claude-haiku-5-5",
+    "settings": {
+      "providerOptions": {
+        "anthropic": {
+          "effort": "low"
+        }
+      },
+      "maxOutputTokens": 4096
+    },
+    "prompt": "umbrela qrel_zeroshot_bing sha256:b79b0657c2ef2633857f835c6a9371092b73662afcd2c344aa828e5c4a44a6ea"
+  },
+  "qrels": {
+    "314": {
+      "4231060": 0,
+      "6820680": 0,
+      "37727521": 0,
+      "44366096": 0
+    },
+    "380": {
+      "10648422": 0,
+      "11328820": 0,
+      "15425958": 0,
+      "23912923": 0
+    },
+    "507": {
+      "19851614": 0,
+      "23801039": 1,
+      "35079452": 1
+    },
+    "903": {
+      "1360607": 0
+    },
+    "904": {
+      "4417558": 0,
+      "8563659": 0,
+      "8997410": 0,
+      "15491404": 0
+    },
+    "936": {
+      "4816339": 0,
+      "23100962": 1,
+      "23122306": 1,
+      "26751583": 0,
+      "27134931": 0,
+      "46328296": 0
+    }
+  },
+  "failed": [
+    {
+      "query": "115",
+      "document": "22490293",
+      "reason": "No output generated."
+    },
+    {
+      "query": "115",
+      "document": "15462523",
+      "reason": "No output generated."
+    },
+    {
+      "query": "314",
+      "document": "14376683",
+      "reason": "No output generated."
+    },
+    {
+      "query": "1021",
+      "document": "10559501",
+      "reason": "No output generated."
+    },
+    {
+      "query": "115",
+      "document": "20101846",
+      "reason": "No output generated."
+    },
+    {
+      "query": "1021",
+      "document": "34287602",
+      "reason": "No output generated."
+    },
+    {
+      "query": "115",
+      "document": "13915464",
+      "reason": "No output generated."
+    },
+    {
+      "query": "115",
+      "document": "8604837",
+      "reason": "No output generated."
+    },
+    {
+      "query": "115",
+      "document": "4942718",
+      "reason": "No output generated."
+    },
+    {
+      "query": "115",
+      "document": "1631583",
+      "reason": "No output generated."
+    },
+    {
+      "query": "115",
+      "document": "14717500",
+      "reason": "No output generated."
+    },
+    {
+      "query": "1020",
+      "document": "12885341",
+      "reason": "No output generated."
+    },
+    {
+      "query": "115",
+      "document": "2140513",
+      "reason": "No output generated."
+    },
+    {
+      "query": "887",
+      "document": "33872649",
+      "reason": "No output generated."
+    },
+    {
+      "query": "115",
+      "document": "21789744",
+      "reason": "No output generated."
+    },
+    {
+      "query": "115",
+      "document": "19756935",
+      "reason": "No output generated."
+    },
+    {
+      "query": "115",
+      "document": "109946221",
+      "reason": "No output generated."
+    },
+    {
+      "query": "115",
+      "document": "109795294",
+      "reason": "No output generated."
+    }
+  ],
+  "usage": {
+    "calls": 40,
+    "inputTokens": 45265,
+    "outputTokens": 198,
+    "cost": 0.00231275
+  }
+}
