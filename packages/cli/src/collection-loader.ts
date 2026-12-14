@@ -14,8 +14,9 @@ export type RootedFileSystem = FileSystem & { readonly root: string };
 
 // A test collection as a stage reads it: evals' TestCollection, which holds
 // the parts and whether the queries are documents of the corpus; the snapshot
-// of the files it was read from, which each judgments file is tied to; and the
-// scale its grades were checked on, which a judge's grade is put on.
+// of the files it was read from, which a system gets to key the index it keeps
+// between runs; and the scale its grades were checked on, which a judge's
+// grade is put on.
 export type LoadedCollection = {
   readonly snapshot: string;
   readonly scale: GradeScale;

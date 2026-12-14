@@ -6,8 +6,8 @@ import { TestCollectionError } from './errors.ts';
 
 // The topics of a collection as a stage reads them: evals' Topics, which hold
 // the corpus, the queries and whether the queries are documents of the
-// corpus, and the snapshot of the files they were read from, which each
-// judgments file is tied to.
+// corpus, and the snapshot of the files they were read from, which a system
+// gets to key the index it keeps between runs.
 export type LoadedTopics = {
   readonly snapshot: string;
   readonly topics: Topics;

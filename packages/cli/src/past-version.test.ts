@@ -364,7 +364,7 @@ void test('a past run is scored with the judgments added after its commit', asyn
   await using folder = await root();
   await commitRun(folder.path);
   // A judge grades a hole of q1, the third document that words ranks.
-  const { snapshot, collection } = await new CollectionLoader(
+  const { collection } = await new CollectionLoader(
     new DirFileSystem(join(folder.path, 'data')),
     new JsonQrelsLayout(),
     { relevance: 'graded' },
@@ -377,7 +377,6 @@ void test('a past run is scored with the judgments added after its commit', asyn
     join(folder.path, 'output/judgments/tiny/judge/later.json'),
   ).write({
     id: 'later',
-    snapshot,
     judge: { ...model, prompt: judge.prompt },
     qrels: new Map([
       [
@@ -1213,7 +1212,7 @@ void test('after a judgments file that grades two pairs of q1 in a collection of
   await using folder = await topicsRoot();
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
   assert.equal(ran.code, 0, ran.stderr);
-  const { snapshot, topics } = await new TopicsLoader(
+  const { topics } = await new TopicsLoader(
     new DirFileSystem(join(folder.path, 'data')),
     new JsonQrelsLayout(),
     { ignoreIdenticalIds: false },
@@ -1226,7 +1225,6 @@ void test('after a judgments file that grades two pairs of q1 in a collection of
     join(folder.path, 'output/judgments/tiny/judge/by-hand.json'),
   ).write({
     id: 'by-hand',
-    snapshot,
     judge: { ...model, prompt: judge.prompt },
     qrels: new Map([
       [

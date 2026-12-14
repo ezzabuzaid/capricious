@@ -50,7 +50,6 @@ function q1Judgments<G extends number>(
   );
   return {
     id: 'judgments-1',
-    snapshot: 'memory',
     judge: { ...judgeModel, prompt: judge.prompt },
     qrels: new Map([
       [

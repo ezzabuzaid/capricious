@@ -538,7 +538,7 @@ void test("an edit of one system's file after a run makes only that system's run
 // the declared judge sends now: UmbrelaJudge on the model "none", which the
 // file records with no settings.
 async function writeCurrentCheck(folder: string): Promise<void> {
-  const { snapshot, collection } = await new CollectionLoader(
+  const { collection } = await new CollectionLoader(
     new DirFileSystem(join(folder, 'data')),
     new JsonQrelsLayout(),
     { relevance: 'graded' },
@@ -564,7 +564,6 @@ async function writeCurrentCheck(folder: string): Promise<void> {
     join(folder, 'output/judge-checks/tiny/judge/check.json'),
   ).write({
     id: 'check',
-    snapshot,
     judge: { ...judge, prompt: new UmbrelaJudge().prompt },
     qrels,
     failed: [],

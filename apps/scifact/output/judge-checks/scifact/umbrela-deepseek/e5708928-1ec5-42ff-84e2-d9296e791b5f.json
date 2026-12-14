@@ -1,6 +1,5 @@
 {
   "id": "e5708928-1ec5-42ff-84e2-d9296e791b5f",
-  "snapshot": "hf://datasets/mteb/scifact@d56462d0e63a25450459c4f213e49ffdb866f7f9",
   "judge": {
     "model": "deepseek/deepseek-v4.1-flash-1017:batch",
     "settings": {

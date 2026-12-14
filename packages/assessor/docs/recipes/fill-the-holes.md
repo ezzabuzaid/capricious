@@ -80,12 +80,12 @@ function filledQrels(
   judgments: readonly Judgments<number>[],
 ): FilledBy {
   const { qrels, outside, changed } = holeFilling.fill(loaded, judgments);
-  const { snapshot, collection } = loaded;
+  const { collection } = loaded;
   return {
     outside,
     changed,
     filled: {
-      snapshot,
+      kind: 'judged',
       collection: new TestCollection({
         corpus: collection.corpus,
         queries: collection.queries,

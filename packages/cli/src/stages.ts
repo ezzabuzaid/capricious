@@ -850,9 +850,8 @@ type SpeedRecord = z.infer<typeof speedRecord>;
 export type JudgeStage = 'judge' | 'judge-check';
 
 // What a judge stage sends: the prompts of its pairs, each rendered once with
-// its request, the pool they are drawn from, the snapshot its judgments are
-// made from, the folder of its judgments files and the file of its running
-// batch.
+// its request, the pool they are drawn from, the folder of its judgments
+// files and the file of its running batch.
 type Sending = Pooled & {
   readonly prompts: readonly Prompt[];
   readonly folder: string;
@@ -880,7 +879,7 @@ async function readSending(
       pendingBatch: paths.pendingBatch,
     };
   }
-  const { snapshot, topics } = await humanGraded(
+  const topics = await humanGraded(
     collectionJudge.declared.collection,
     loadCollection,
   );
@@ -890,7 +889,6 @@ async function readSending(
     declared.prompt.grades,
   );
   return {
-    snapshot,
     topics,
     pool,
     prompts: declared.prompt
@@ -926,7 +924,7 @@ function checkedRequests(
 }
 
 // The pool of a judge stage and the topics that hold the texts of its pairs.
-type Pooled = LoadedTopics & { readonly pool: Pool };
+type Pooled = { readonly topics: Topics; readonly pool: Pool };
 
 // The topics that the judge check pools, with their human grades: DepthPool
 // keeps each grade of a TestCollection, and a collection that no one graded
@@ -934,14 +932,12 @@ type Pooled = LoadedTopics & { readonly pool: Pool };
 async function humanGraded(
   collection: Evaluation['collection'],
   loadCollection: LoadCollection,
-): Promise<LoadedTopics> {
+): Promise<Topics> {
   switch (collection.kind) {
-    case 'judged': {
-      const { snapshot, collection: graded } = await loadCollection(collection);
-      return { snapshot, topics: graded };
-    }
+    case 'judged':
+      return (await loadCollection(collection)).collection;
     case 'topics':
-      return loadCollection(collection);
+      return (await loadCollection(collection)).topics;
   }
 }
 
@@ -959,9 +955,8 @@ async function poolFilled(
   );
   switch (filled.kind) {
     case 'judged': {
-      const { snapshot, collection } = filled;
+      const { collection } = filled;
       return {
-        snapshot,
         topics: collection,
         pool: await poolRuns(collectionJudge, paths, collection),
       };
@@ -970,7 +965,7 @@ async function poolFilled(
       // DepthPool keeps the grades of TopicsWithQrels and marks every other
       // pooled pair a hole. Qrels hold one query or more, so before the first
       // grade the topics pool alone.
-      const { snapshot, topics, grades } = filled;
+      const { topics, grades } = filled;
       const { corpus, queries, ignoreIdenticalIds } = topics;
       const graded =
         grades.size === 0
@@ -982,7 +977,6 @@ async function poolFilled(
               ignoreIdenticalIds,
             });
       return {
-        snapshot,
         topics,
         pool: await poolRuns(collectionJudge, paths, graded),
       };
@@ -1090,7 +1084,7 @@ async function grade(
   sending: Sending,
   signal: AbortSignal,
 ): Promise<void> {
-  const { snapshot, prompts, folder, pendingBatch } = sending;
+  const { prompts, folder, pendingBatch } = sending;
   if (prompts.length === 0) {
     console.log('0 pairs to grade');
     return;
@@ -1127,7 +1121,6 @@ async function grade(
   // can fail comes between the grades and their file.
   const judgments = {
     id: randomUUID(),
-    snapshot,
     judge: { ...model, prompt: declared.prompt.prompt },
     qrels: graded.qrels,
     failed: graded.failed,
@@ -1592,13 +1585,13 @@ type Grades = FilledTopics<number>['grades'];
 type Filling =
   | {
       readonly kind: 'judged';
-      readonly snapshot: string;
       readonly collection: TestCollection;
     }
   | TopicsFilling;
 
-type TopicsFilling = LoadedTopics & {
+type TopicsFilling = {
   readonly kind: 'topics';
+  readonly topics: Topics;
   readonly grades: Grades;
 };
 
@@ -1707,13 +1700,12 @@ function filledQrels(
   judgments: readonly Judgments<number>[],
 ): FilledBy {
   const { qrels, outside, changed } = holeFilling.fill(loaded, judgments);
-  const { snapshot, collection } = loaded;
+  const { collection } = loaded;
   return {
     outside,
     changed,
     filled: {
       kind: 'judged',
-      snapshot,
       collection: new TestCollection({
         corpus: collection.corpus,
         queries: collection.queries,
@@ -1730,7 +1722,11 @@ function filledTopics(
   judgments: readonly Judgments<number>[],
 ): FilledBy {
   const { grades, outside, changed } = holeFilling.fill(loaded, judgments);
-  return { outside, changed, filled: { kind: 'topics', ...loaded, grades } };
+  return {
+    outside,
+    changed,
+    filled: { kind: 'topics', topics: loaded.topics, grades },
+  };
 }
 
 // The runs of the systems named, not every file of runs/<collection>/: the

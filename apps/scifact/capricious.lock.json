@@ -8,14 +8,14 @@
         "../../packages/assessor/dist/filling/hole-filling.js": "sha256:597bfc1fe85e80d147a9834f01142eaac6e9809aa89ee1bdb72a70b67bc6270d",
         "../../packages/assessor/dist/index.js": "sha256:07e5cab26ae79e59f3b032f5dee63c30df52b75d91bf1c9bc3d58d7dc5bc7f90",
         "../../packages/assessor/dist/judging/judgments-file-error.js": "sha256:c3768a2ba120ef48a0518f87bda75bf06e0d963764ad705cc0f33a150488c729",
-        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:a1db12d1ad0834dd50de878c8c6c1e18c87eb1219028f04a315f4bcd01756323",
+        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:abd521599f57c2488d36bfd63061691fc5962caa8a71da50118bac181e537340",
         "../../packages/assessor/dist/judging/rubric-judge.js": "sha256:46cc0a5c09647e90ab1ae481b94d76f536be4de0019af0d58020d08c462e80e7",
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/errors.js": "sha256:fce136ce89624ac76cd3369d971ec4bcdf89ab0cb41b6d88e5e12690ac9b6e89",
         "../../packages/cli/dist/load-collection.js": "sha256:6e93885ee616517b85648f01a77f920d8ef7b6cddddf817f87a7a02cb55eb137",
         "../../packages/cli/dist/paths.js": "sha256:045d81e22f328b99e82d297b73dc2c6a0dc0745349e9f8d1b4ff0d8a16a3d2ad",
         "../../packages/cli/dist/run-workers.js": "sha256:2c24f574ea33c79b0da41fbc3266883ebff06212869b3f6e1e475eb2971830e0",
-        "../../packages/cli/dist/stages.js": "sha256:5d9574b96596d7640a95628787807c3fea23fc9290c8d86d6da5f1be06b2be13",
+        "../../packages/cli/dist/stages.js": "sha256:2d23f9c82de9c0d2bc420144daa218e445e682706d315950601ccd49915c6c83",
         "../../packages/cli/dist/system-ref.js": "sha256:d37d53bfcd5debf60ebb6b6f059a6bd16d17607ed6b646d087f016dcb1459eac",
         "../../packages/report/dist/index.js": "sha256:b731364345635138da2b14482f58bf533b3f9ed1faee5d862850e0c31e2d0213",
         "../../packages/report/dist/report-page.js": "sha256:6900d09f8a55b2e6f1d93e9c2d85f38c5a2ef6a442e0edb4fdbfc5d9935a3390",
@@ -259,14 +259,14 @@
         "../../packages/assessor/dist/filling/hole-filling.js": "sha256:597bfc1fe85e80d147a9834f01142eaac6e9809aa89ee1bdb72a70b67bc6270d",
         "../../packages/assessor/dist/index.js": "sha256:07e5cab26ae79e59f3b032f5dee63c30df52b75d91bf1c9bc3d58d7dc5bc7f90",
         "../../packages/assessor/dist/judging/judgments-file-error.js": "sha256:c3768a2ba120ef48a0518f87bda75bf06e0d963764ad705cc0f33a150488c729",
-        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:a1db12d1ad0834dd50de878c8c6c1e18c87eb1219028f04a315f4bcd01756323",
+        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:abd521599f57c2488d36bfd63061691fc5962caa8a71da50118bac181e537340",
         "../../packages/assessor/dist/judging/rubric-judge.js": "sha256:46cc0a5c09647e90ab1ae481b94d76f536be4de0019af0d58020d08c462e80e7",
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/errors.js": "sha256:fce136ce89624ac76cd3369d971ec4bcdf89ab0cb41b6d88e5e12690ac9b6e89",
         "../../packages/cli/dist/load-collection.js": "sha256:6e93885ee616517b85648f01a77f920d8ef7b6cddddf817f87a7a02cb55eb137",
         "../../packages/cli/dist/paths.js": "sha256:045d81e22f328b99e82d297b73dc2c6a0dc0745349e9f8d1b4ff0d8a16a3d2ad",
         "../../packages/cli/dist/run-workers.js": "sha256:2c24f574ea33c79b0da41fbc3266883ebff06212869b3f6e1e475eb2971830e0",
-        "../../packages/cli/dist/stages.js": "sha256:5d9574b96596d7640a95628787807c3fea23fc9290c8d86d6da5f1be06b2be13",
+        "../../packages/cli/dist/stages.js": "sha256:2d23f9c82de9c0d2bc420144daa218e445e682706d315950601ccd49915c6c83",
         "../../packages/cli/dist/system-ref.js": "sha256:d37d53bfcd5debf60ebb6b6f059a6bd16d17607ed6b646d087f016dcb1459eac",
         "../../packages/report/dist/index.js": "sha256:b731364345635138da2b14482f58bf533b3f9ed1faee5d862850e0c31e2d0213",
         "../../packages/report/dist/report-page.js": "sha256:6900d09f8a55b2e6f1d93e9c2d85f38c5a2ef6a442e0edb4fdbfc5d9935a3390",
@@ -510,14 +510,14 @@
         "../../packages/assessor/dist/filling/hole-filling.js": "sha256:597bfc1fe85e80d147a9834f01142eaac6e9809aa89ee1bdb72a70b67bc6270d",
         "../../packages/assessor/dist/index.js": "sha256:07e5cab26ae79e59f3b032f5dee63c30df52b75d91bf1c9bc3d58d7dc5bc7f90",
         "../../packages/assessor/dist/judging/judgments-file-error.js": "sha256:c3768a2ba120ef48a0518f87bda75bf06e0d963764ad705cc0f33a150488c729",
-        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:a1db12d1ad0834dd50de878c8c6c1e18c87eb1219028f04a315f4bcd01756323",
+        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:abd521599f57c2488d36bfd63061691fc5962caa8a71da50118bac181e537340",
         "../../packages/assessor/dist/judging/rubric-judge.js": "sha256:46cc0a5c09647e90ab1ae481b94d76f536be4de0019af0d58020d08c462e80e7",
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/errors.js": "sha256:fce136ce89624ac76cd3369d971ec4bcdf89ab0cb41b6d88e5e12690ac9b6e89",
         "../../packages/cli/dist/load-collection.js": "sha256:6e93885ee616517b85648f01a77f920d8ef7b6cddddf817f87a7a02cb55eb137",
         "../../packages/cli/dist/paths.js": "sha256:045d81e22f328b99e82d297b73dc2c6a0dc0745349e9f8d1b4ff0d8a16a3d2ad",
         "../../packages/cli/dist/run-workers.js": "sha256:2c24f574ea33c79b0da41fbc3266883ebff06212869b3f6e1e475eb2971830e0",
-        "../../packages/cli/dist/stages.js": "sha256:5d9574b96596d7640a95628787807c3fea23fc9290c8d86d6da5f1be06b2be13",
+        "../../packages/cli/dist/stages.js": "sha256:2d23f9c82de9c0d2bc420144daa218e445e682706d315950601ccd49915c6c83",
         "../../packages/cli/dist/system-ref.js": "sha256:d37d53bfcd5debf60ebb6b6f059a6bd16d17607ed6b646d087f016dcb1459eac",
         "../../packages/report/dist/index.js": "sha256:b731364345635138da2b14482f58bf533b3f9ed1faee5d862850e0c31e2d0213",
         "../../packages/report/dist/report-page.js": "sha256:6900d09f8a55b2e6f1d93e9c2d85f38c5a2ef6a442e0edb4fdbfc5d9935a3390",
@@ -761,7 +761,7 @@
         "../../packages/assessor/dist/filling/hole-filling.js": "sha256:597bfc1fe85e80d147a9834f01142eaac6e9809aa89ee1bdb72a70b67bc6270d",
         "../../packages/assessor/dist/index.js": "sha256:07e5cab26ae79e59f3b032f5dee63c30df52b75d91bf1c9bc3d58d7dc5bc7f90",
         "../../packages/assessor/dist/judging/judgments-file-error.js": "sha256:c3768a2ba120ef48a0518f87bda75bf06e0d963764ad705cc0f33a150488c729",
-        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:a1db12d1ad0834dd50de878c8c6c1e18c87eb1219028f04a315f4bcd01756323",
+        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:abd521599f57c2488d36bfd63061691fc5962caa8a71da50118bac181e537340",
         "../../packages/assessor/dist/judging/rubric-judge.js": "sha256:46cc0a5c09647e90ab1ae481b94d76f536be4de0019af0d58020d08c462e80e7",
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/collection-loader.js": "sha256:75bb8f32aed2b6a0434db19c56202430890c6a3802675b16078e6c72c17f609f",
@@ -770,7 +770,7 @@
         "../../packages/cli/dist/load-collection.js": "sha256:6e93885ee616517b85648f01a77f920d8ef7b6cddddf817f87a7a02cb55eb137",
         "../../packages/cli/dist/paths.js": "sha256:045d81e22f328b99e82d297b73dc2c6a0dc0745349e9f8d1b4ff0d8a16a3d2ad",
         "../../packages/cli/dist/run-workers.js": "sha256:2c24f574ea33c79b0da41fbc3266883ebff06212869b3f6e1e475eb2971830e0",
-        "../../packages/cli/dist/stages.js": "sha256:5d9574b96596d7640a95628787807c3fea23fc9290c8d86d6da5f1be06b2be13",
+        "../../packages/cli/dist/stages.js": "sha256:2d23f9c82de9c0d2bc420144daa218e445e682706d315950601ccd49915c6c83",
         "../../packages/cli/dist/system-ref.js": "sha256:d37d53bfcd5debf60ebb6b6f059a6bd16d17607ed6b646d087f016dcb1459eac",
         "../../packages/cli/dist/topics-loader.js": "sha256:066383d23c3e82786d9c5c1c8feed24fa68d3111cc85c84358f26e15da763e80",
         "../../packages/report/dist/index.js": "sha256:b731364345635138da2b14482f58bf533b3f9ed1faee5d862850e0c31e2d0213",
@@ -1010,8 +1010,8 @@
         "output/runs/scifact/sqlite-bm25.txt": "sha256:ea7a16b9bb2a3c2b92cecea1241dbb9b59104b6693a88ceb1c25f9e32986a671"
       },
       "outputs": {
-        "output/judge-checks/scifact/umbrela-deepseek/80900abe-a6ae-4f4f-bd71-daab4f11b34b.json": "sha256:d380dc263f969f3af8b66bdcc8f8f896720fded551940b108ffdfa1a7d867562",
-        "output/judge-checks/scifact/umbrela-deepseek/e5708928-1ec5-42ff-84e2-d9296e791b5f.json": "sha256:721442fb6215b66ef0a72b5289c253a9f1a168184d084ddeb543b1877a58e6fb"
+        "output/judge-checks/scifact/umbrela-deepseek/80900abe-a6ae-4f4f-bd71-daab4f11b34b.json": "sha256:31c77f0818cf6d3ff1e038a3c263b378b7358805c2459e9fa8fcc0af2736028a",
+        "output/judge-checks/scifact/umbrela-deepseek/e5708928-1ec5-42ff-84e2-d9296e791b5f.json": "sha256:a59f499ffc22d08f69ff54f0d5d769c40818e771053f51d62faf4ca5d16831fc"
       }
     },
     "judge:scifact/umbrela-deepseek": {
@@ -1021,7 +1021,7 @@
         "../../packages/assessor/dist/filling/hole-filling.js": "sha256:597bfc1fe85e80d147a9834f01142eaac6e9809aa89ee1bdb72a70b67bc6270d",
         "../../packages/assessor/dist/index.js": "sha256:07e5cab26ae79e59f3b032f5dee63c30df52b75d91bf1c9bc3d58d7dc5bc7f90",
         "../../packages/assessor/dist/judging/judgments-file-error.js": "sha256:c3768a2ba120ef48a0518f87bda75bf06e0d963764ad705cc0f33a150488c729",
-        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:a1db12d1ad0834dd50de878c8c6c1e18c87eb1219028f04a315f4bcd01756323",
+        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:abd521599f57c2488d36bfd63061691fc5962caa8a71da50118bac181e537340",
         "../../packages/assessor/dist/judging/rubric-judge.js": "sha256:46cc0a5c09647e90ab1ae481b94d76f536be4de0019af0d58020d08c462e80e7",
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/collection-loader.js": "sha256:75bb8f32aed2b6a0434db19c56202430890c6a3802675b16078e6c72c17f609f",
@@ -1030,7 +1030,7 @@
         "../../packages/cli/dist/load-collection.js": "sha256:6e93885ee616517b85648f01a77f920d8ef7b6cddddf817f87a7a02cb55eb137",
         "../../packages/cli/dist/paths.js": "sha256:045d81e22f328b99e82d297b73dc2c6a0dc0745349e9f8d1b4ff0d8a16a3d2ad",
         "../../packages/cli/dist/run-workers.js": "sha256:2c24f574ea33c79b0da41fbc3266883ebff06212869b3f6e1e475eb2971830e0",
-        "../../packages/cli/dist/stages.js": "sha256:5d9574b96596d7640a95628787807c3fea23fc9290c8d86d6da5f1be06b2be13",
+        "../../packages/cli/dist/stages.js": "sha256:2d23f9c82de9c0d2bc420144daa218e445e682706d315950601ccd49915c6c83",
         "../../packages/cli/dist/system-ref.js": "sha256:d37d53bfcd5debf60ebb6b6f059a6bd16d17607ed6b646d087f016dcb1459eac",
         "../../packages/cli/dist/topics-loader.js": "sha256:066383d23c3e82786d9c5c1c8feed24fa68d3111cc85c84358f26e15da763e80",
         "../../packages/report/dist/index.js": "sha256:b731364345635138da2b14482f58bf533b3f9ed1faee5d862850e0c31e2d0213",
@@ -1270,7 +1270,7 @@
         "output/runs/scifact/sqlite-bm25.txt": "sha256:ea7a16b9bb2a3c2b92cecea1241dbb9b59104b6693a88ceb1c25f9e32986a671"
       },
       "outputs": {
-        "output/judgments/scifact/umbrela-deepseek/13d98323-63eb-4b5c-9a70-253a40d1808c.json": "sha256:53d53af86dc5bfebb2188388e02572276ef71210e591e1c23d6ffa3616187543"
+        "output/judgments/scifact/umbrela-deepseek/13d98323-63eb-4b5c-9a70-253a40d1808c.json": "sha256:905018ca9624a552ca555fa53aecb3974197df7349437e6b23b02426d5ad4a16"
       }
     },
     "report:porter-vs-unicode61": {
@@ -1280,14 +1280,14 @@
         "../../packages/assessor/dist/filling/hole-filling.js": "sha256:597bfc1fe85e80d147a9834f01142eaac6e9809aa89ee1bdb72a70b67bc6270d",
         "../../packages/assessor/dist/index.js": "sha256:07e5cab26ae79e59f3b032f5dee63c30df52b75d91bf1c9bc3d58d7dc5bc7f90",
         "../../packages/assessor/dist/judging/judgments-file-error.js": "sha256:c3768a2ba120ef48a0518f87bda75bf06e0d963764ad705cc0f33a150488c729",
-        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:a1db12d1ad0834dd50de878c8c6c1e18c87eb1219028f04a315f4bcd01756323",
+        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:abd521599f57c2488d36bfd63061691fc5962caa8a71da50118bac181e537340",
         "../../packages/assessor/dist/judging/rubric-judge.js": "sha256:46cc0a5c09647e90ab1ae481b94d76f536be4de0019af0d58020d08c462e80e7",
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/errors.js": "sha256:fce136ce89624ac76cd3369d971ec4bcdf89ab0cb41b6d88e5e12690ac9b6e89",
         "../../packages/cli/dist/load-collection.js": "sha256:6e93885ee616517b85648f01a77f920d8ef7b6cddddf817f87a7a02cb55eb137",
         "../../packages/cli/dist/paths.js": "sha256:045d81e22f328b99e82d297b73dc2c6a0dc0745349e9f8d1b4ff0d8a16a3d2ad",
         "../../packages/cli/dist/run-workers.js": "sha256:2c24f574ea33c79b0da41fbc3266883ebff06212869b3f6e1e475eb2971830e0",
-        "../../packages/cli/dist/stages.js": "sha256:5d9574b96596d7640a95628787807c3fea23fc9290c8d86d6da5f1be06b2be13",
+        "../../packages/cli/dist/stages.js": "sha256:2d23f9c82de9c0d2bc420144daa218e445e682706d315950601ccd49915c6c83",
         "../../packages/cli/dist/system-ref.js": "sha256:d37d53bfcd5debf60ebb6b6f059a6bd16d17607ed6b646d087f016dcb1459eac",
         "../../packages/report/dist/index.js": "sha256:b731364345635138da2b14482f58bf533b3f9ed1faee5d862850e0c31e2d0213",
         "../../packages/report/dist/report-page.js": "sha256:6900d09f8a55b2e6f1d93e9c2d85f38c5a2ef6a442e0edb4fdbfc5d9935a3390",
@@ -1515,16 +1515,16 @@
         "zod": "4.6.7"
       },
       "inputs": {
-        "output/runs/scifact/sqlite-bm25-unicode61.json": "sha256:f48182f7b164fe71a62e0b27395e0619350740ce3c7fa6c3fe863ae007d2b32d",
+        "output/runs/scifact/sqlite-bm25-unicode61.json": "sha256:80cccc33ebe6dbdcc653b64c6ea1168ae569857d85e58bb3f6bf583b35074ca5",
         "output/runs/scifact/sqlite-bm25-unicode61.txt": "sha256:4a2b1f6901d25348f57b5d8b02263b8886de7e1ae62d68490930a9dbb3fb7171",
-        "output/runs/scifact/sqlite-bm25.json": "sha256:551f903182c1142db769f38dca62f1f09ba224f3cda2dbbe2cd3ccf19ec790f2",
+        "output/runs/scifact/sqlite-bm25.json": "sha256:19d34c0d013152a1feac709cc0d83e8c43fdcc1605e544ae1b61958b16092e1c",
         "output/runs/scifact/sqlite-bm25.txt": "sha256:ea7a16b9bb2a3c2b92cecea1241dbb9b59104b6693a88ceb1c25f9e32986a671",
         "output/scores/scifact-bm25/sqlite-bm25-unicode61.txt": "sha256:494800d41dcd6733cc7570118b9f60cc0d2b6ca13845e677fdbcf5e7ee0ec9e2",
         "output/scores/scifact-bm25/sqlite-bm25.txt": "sha256:01c06c3e7ba3c0b55601781c12ec43d284b3bf4eaab557b5ac4692c6fab5ab46",
         "output/verdicts/porter-vs-unicode61.json": "sha256:43c632183ec206833880dcc0925cbfe3a1ee6430ca4a135c309b4c0773df8c69"
       },
       "outputs": {
-        "output/reports/porter-vs-unicode61.html": "sha256:b293c06088b6baa3e3528ec87b39467c34ffc53f21b62ebe238e4c6c9e920b2b"
+        "output/reports/porter-vs-unicode61.html": "sha256:d65ebc522cc2e1e41236f5761e308582f9b913821912dd093e59e99a2a1783e3"
       }
     },
     "report:sqlite-bm25-unicode61-vs-head": {
@@ -1534,14 +1534,14 @@
         "../../packages/assessor/dist/filling/hole-filling.js": "sha256:597bfc1fe85e80d147a9834f01142eaac6e9809aa89ee1bdb72a70b67bc6270d",
         "../../packages/assessor/dist/index.js": "sha256:07e5cab26ae79e59f3b032f5dee63c30df52b75d91bf1c9bc3d58d7dc5bc7f90",
         "../../packages/assessor/dist/judging/judgments-file-error.js": "sha256:c3768a2ba120ef48a0518f87bda75bf06e0d963764ad705cc0f33a150488c729",
-        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:a1db12d1ad0834dd50de878c8c6c1e18c87eb1219028f04a315f4bcd01756323",
+        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:abd521599f57c2488d36bfd63061691fc5962caa8a71da50118bac181e537340",
         "../../packages/assessor/dist/judging/rubric-judge.js": "sha256:46cc0a5c09647e90ab1ae481b94d76f536be4de0019af0d58020d08c462e80e7",
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/errors.js": "sha256:fce136ce89624ac76cd3369d971ec4bcdf89ab0cb41b6d88e5e12690ac9b6e89",
         "../../packages/cli/dist/load-collection.js": "sha256:6e93885ee616517b85648f01a77f920d8ef7b6cddddf817f87a7a02cb55eb137",
         "../../packages/cli/dist/paths.js": "sha256:045d81e22f328b99e82d297b73dc2c6a0dc0745349e9f8d1b4ff0d8a16a3d2ad",
         "../../packages/cli/dist/run-workers.js": "sha256:2c24f574ea33c79b0da41fbc3266883ebff06212869b3f6e1e475eb2971830e0",
-        "../../packages/cli/dist/stages.js": "sha256:5d9574b96596d7640a95628787807c3fea23fc9290c8d86d6da5f1be06b2be13",
+        "../../packages/cli/dist/stages.js": "sha256:2d23f9c82de9c0d2bc420144daa218e445e682706d315950601ccd49915c6c83",
         "../../packages/cli/dist/system-ref.js": "sha256:d37d53bfcd5debf60ebb6b6f059a6bd16d17607ed6b646d087f016dcb1459eac",
         "../../packages/report/dist/index.js": "sha256:b731364345635138da2b14482f58bf533b3f9ed1faee5d862850e0c31e2d0213",
         "../../packages/report/dist/report-page.js": "sha256:6900d09f8a55b2e6f1d93e9c2d85f38c5a2ef6a442e0edb4fdbfc5d9935a3390",
@@ -1769,14 +1769,14 @@
         "zod": "4.6.7"
       },
       "inputs": {
-        "output/runs/scifact/sqlite-bm25-unicode61.json": "sha256:f48182f7b164fe71a62e0b27395e0619350740ce3c7fa6c3fe863ae007d2b32d",
+        "output/runs/scifact/sqlite-bm25-unicode61.json": "sha256:80cccc33ebe6dbdcc653b64c6ea1168ae569857d85e58bb3f6bf583b35074ca5",
         "output/runs/scifact/sqlite-bm25-unicode61.txt": "sha256:4a2b1f6901d25348f57b5d8b02263b8886de7e1ae62d68490930a9dbb3fb7171",
         "output/scores/scifact-bm25/sqlite-bm25-unicode61.txt": "sha256:494800d41dcd6733cc7570118b9f60cc0d2b6ca13845e677fdbcf5e7ee0ec9e2",
         "output/scores/scifact-bm25/sqlite-bm25-unicode61@527011e4a084.txt": "sha256:494800d41dcd6733cc7570118b9f60cc0d2b6ca13845e677fdbcf5e7ee0ec9e2",
         "output/verdicts/sqlite-bm25-unicode61-vs-head.json": "sha256:8cb7f83beca2c6c854802096a488dcf6d0a0cd2b18bf1cb9d659cec6c8c7fbb7"
       },
       "outputs": {
-        "output/reports/sqlite-bm25-unicode61-vs-head.html": "sha256:926d4a02dfbb2e7316a765bf5470820820238edf171b4f567a5050a0940f0d40"
+        "output/reports/sqlite-bm25-unicode61-vs-head.html": "sha256:d5dd4851d6d76c20d3dbeeeaaf2fb6e1ac3b2b8e84f237e03ed6fcbc74b889b4"
       }
     },
     "report:sqlite-bm25-vs-head": {
@@ -1786,14 +1786,14 @@
         "../../packages/assessor/dist/filling/hole-filling.js": "sha256:597bfc1fe85e80d147a9834f01142eaac6e9809aa89ee1bdb72a70b67bc6270d",
         "../../packages/assessor/dist/index.js": "sha256:07e5cab26ae79e59f3b032f5dee63c30df52b75d91bf1c9bc3d58d7dc5bc7f90",
         "../../packages/assessor/dist/judging/judgments-file-error.js": "sha256:c3768a2ba120ef48a0518f87bda75bf06e0d963764ad705cc0f33a150488c729",
-        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:a1db12d1ad0834dd50de878c8c6c1e18c87eb1219028f04a315f4bcd01756323",
+        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:abd521599f57c2488d36bfd63061691fc5962caa8a71da50118bac181e537340",
         "../../packages/assessor/dist/judging/rubric-judge.js": "sha256:46cc0a5c09647e90ab1ae481b94d76f536be4de0019af0d58020d08c462e80e7",
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/errors.js": "sha256:fce136ce89624ac76cd3369d971ec4bcdf89ab0cb41b6d88e5e12690ac9b6e89",
         "../../packages/cli/dist/load-collection.js": "sha256:6e93885ee616517b85648f01a77f920d8ef7b6cddddf817f87a7a02cb55eb137",
         "../../packages/cli/dist/paths.js": "sha256:045d81e22f328b99e82d297b73dc2c6a0dc0745349e9f8d1b4ff0d8a16a3d2ad",
         "../../packages/cli/dist/run-workers.js": "sha256:2c24f574ea33c79b0da41fbc3266883ebff06212869b3f6e1e475eb2971830e0",
-        "../../packages/cli/dist/stages.js": "sha256:5d9574b96596d7640a95628787807c3fea23fc9290c8d86d6da5f1be06b2be13",
+        "../../packages/cli/dist/stages.js": "sha256:2d23f9c82de9c0d2bc420144daa218e445e682706d315950601ccd49915c6c83",
         "../../packages/cli/dist/system-ref.js": "sha256:d37d53bfcd5debf60ebb6b6f059a6bd16d17607ed6b646d087f016dcb1459eac",
         "../../packages/report/dist/index.js": "sha256:b731364345635138da2b14482f58bf533b3f9ed1faee5d862850e0c31e2d0213",
         "../../packages/report/dist/report-page.js": "sha256:6900d09f8a55b2e6f1d93e9c2d85f38c5a2ef6a442e0edb4fdbfc5d9935a3390",
@@ -2021,14 +2021,14 @@
         "zod": "4.6.7"
       },
       "inputs": {
-        "output/runs/scifact/sqlite-bm25.json": "sha256:551f903182c1142db769f38dca62f1f09ba224f3cda2dbbe2cd3ccf19ec790f2",
+        "output/runs/scifact/sqlite-bm25.json": "sha256:19d34c0d013152a1feac709cc0d83e8c43fdcc1605e544ae1b61958b16092e1c",
         "output/runs/scifact/sqlite-bm25.txt": "sha256:ea7a16b9bb2a3c2b92cecea1241dbb9b59104b6693a88ceb1c25f9e32986a671",
         "output/scores/scifact-bm25/sqlite-bm25.txt": "sha256:01c06c3e7ba3c0b55601781c12ec43d284b3bf4eaab557b5ac4692c6fab5ab46",
         "output/scores/scifact-bm25/sqlite-bm25@464fb56d80f7.txt": "sha256:01c06c3e7ba3c0b55601781c12ec43d284b3bf4eaab557b5ac4692c6fab5ab46",
         "output/verdicts/sqlite-bm25-vs-head.json": "sha256:4750821af32a01c4148c4e270dcc8d4465d2c578fac73eef0604ffb3481bba7d"
       },
       "outputs": {
-        "output/reports/sqlite-bm25-vs-head.html": "sha256:eaf2dc591d383a53e5ceb8181a2ad4b6f124c9330c0f0ad3da79356e0942605c"
+        "output/reports/sqlite-bm25-vs-head.html": "sha256:c0e2ef766468b76f946d87d45787f0e382cbe5fdac85f05110b3376073ecb515"
       }
     },
     "run:scifact/sqlite-bm25": {
@@ -2038,7 +2038,7 @@
         "../../packages/assessor/dist/filling/hole-filling.js": "sha256:597bfc1fe85e80d147a9834f01142eaac6e9809aa89ee1bdb72a70b67bc6270d",
         "../../packages/assessor/dist/index.js": "sha256:07e5cab26ae79e59f3b032f5dee63c30df52b75d91bf1c9bc3d58d7dc5bc7f90",
         "../../packages/assessor/dist/judging/judgments-file-error.js": "sha256:c3768a2ba120ef48a0518f87bda75bf06e0d963764ad705cc0f33a150488c729",
-        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:a1db12d1ad0834dd50de878c8c6c1e18c87eb1219028f04a315f4bcd01756323",
+        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:abd521599f57c2488d36bfd63061691fc5962caa8a71da50118bac181e537340",
         "../../packages/assessor/dist/judging/rubric-judge.js": "sha256:46cc0a5c09647e90ab1ae481b94d76f536be4de0019af0d58020d08c462e80e7",
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/collection-loader.js": "sha256:75bb8f32aed2b6a0434db19c56202430890c6a3802675b16078e6c72c17f609f",
@@ -2048,7 +2048,7 @@
         "../../packages/cli/dist/paths.js": "sha256:045d81e22f328b99e82d297b73dc2c6a0dc0745349e9f8d1b4ff0d8a16a3d2ad",
         "../../packages/cli/dist/run-workers.js": "sha256:2c24f574ea33c79b0da41fbc3266883ebff06212869b3f6e1e475eb2971830e0",
         "../../packages/cli/dist/serve-queries.js": "sha256:4403f5b9cbd6681e9eef94a9f22d87934d17c269aeeab1eb6972e5c2d59b4293",
-        "../../packages/cli/dist/stages.js": "sha256:5d9574b96596d7640a95628787807c3fea23fc9290c8d86d6da5f1be06b2be13",
+        "../../packages/cli/dist/stages.js": "sha256:2d23f9c82de9c0d2bc420144daa218e445e682706d315950601ccd49915c6c83",
         "../../packages/cli/dist/system-ref.js": "sha256:d37d53bfcd5debf60ebb6b6f059a6bd16d17607ed6b646d087f016dcb1459eac",
         "../../packages/cli/dist/topics-loader.js": "sha256:066383d23c3e82786d9c5c1c8feed24fa68d3111cc85c84358f26e15da763e80",
         "../../packages/report/dist/index.js": "sha256:b731364345635138da2b14482f58bf533b3f9ed1faee5d862850e0c31e2d0213",
@@ -2365,7 +2365,7 @@
       },
       "inputs": {},
       "outputs": {
-        "output/runs/scifact/sqlite-bm25.json": "sha256:551f903182c1142db769f38dca62f1f09ba224f3cda2dbbe2cd3ccf19ec790f2",
+        "output/runs/scifact/sqlite-bm25.json": "sha256:19d34c0d013152a1feac709cc0d83e8c43fdcc1605e544ae1b61958b16092e1c",
         "output/runs/scifact/sqlite-bm25.txt": "sha256:ea7a16b9bb2a3c2b92cecea1241dbb9b59104b6693a88ceb1c25f9e32986a671"
       }
     },
@@ -2376,7 +2376,7 @@
         "../../packages/assessor/dist/filling/hole-filling.js": "sha256:597bfc1fe85e80d147a9834f01142eaac6e9809aa89ee1bdb72a70b67bc6270d",
         "../../packages/assessor/dist/index.js": "sha256:07e5cab26ae79e59f3b032f5dee63c30df52b75d91bf1c9bc3d58d7dc5bc7f90",
         "../../packages/assessor/dist/judging/judgments-file-error.js": "sha256:c3768a2ba120ef48a0518f87bda75bf06e0d963764ad705cc0f33a150488c729",
-        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:a1db12d1ad0834dd50de878c8c6c1e18c87eb1219028f04a315f4bcd01756323",
+        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:abd521599f57c2488d36bfd63061691fc5962caa8a71da50118bac181e537340",
         "../../packages/assessor/dist/judging/rubric-judge.js": "sha256:46cc0a5c09647e90ab1ae481b94d76f536be4de0019af0d58020d08c462e80e7",
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/collection-loader.js": "sha256:75bb8f32aed2b6a0434db19c56202430890c6a3802675b16078e6c72c17f609f",
@@ -2386,7 +2386,7 @@
         "../../packages/cli/dist/paths.js": "sha256:045d81e22f328b99e82d297b73dc2c6a0dc0745349e9f8d1b4ff0d8a16a3d2ad",
         "../../packages/cli/dist/run-workers.js": "sha256:2c24f574ea33c79b0da41fbc3266883ebff06212869b3f6e1e475eb2971830e0",
         "../../packages/cli/dist/serve-queries.js": "sha256:4403f5b9cbd6681e9eef94a9f22d87934d17c269aeeab1eb6972e5c2d59b4293",
-        "../../packages/cli/dist/stages.js": "sha256:5d9574b96596d7640a95628787807c3fea23fc9290c8d86d6da5f1be06b2be13",
+        "../../packages/cli/dist/stages.js": "sha256:2d23f9c82de9c0d2bc420144daa218e445e682706d315950601ccd49915c6c83",
         "../../packages/cli/dist/system-ref.js": "sha256:d37d53bfcd5debf60ebb6b6f059a6bd16d17607ed6b646d087f016dcb1459eac",
         "../../packages/cli/dist/topics-loader.js": "sha256:066383d23c3e82786d9c5c1c8feed24fa68d3111cc85c84358f26e15da763e80",
         "../../packages/report/dist/index.js": "sha256:b731364345635138da2b14482f58bf533b3f9ed1faee5d862850e0c31e2d0213",
@@ -2703,7 +2703,7 @@
       },
       "inputs": {},
       "outputs": {
-        "output/runs/scifact/sqlite-bm25-unicode61.json": "sha256:f48182f7b164fe71a62e0b27395e0619350740ce3c7fa6c3fe863ae007d2b32d",
+        "output/runs/scifact/sqlite-bm25-unicode61.json": "sha256:80cccc33ebe6dbdcc653b64c6ea1168ae569857d85e58bb3f6bf583b35074ca5",
         "output/runs/scifact/sqlite-bm25-unicode61.txt": "sha256:4a2b1f6901d25348f57b5d8b02263b8886de7e1ae62d68490930a9dbb3fb7171"
       }
     },
@@ -2714,7 +2714,7 @@
         "../../packages/assessor/dist/filling/hole-filling.js": "sha256:597bfc1fe85e80d147a9834f01142eaac6e9809aa89ee1bdb72a70b67bc6270d",
         "../../packages/assessor/dist/index.js": "sha256:07e5cab26ae79e59f3b032f5dee63c30df52b75d91bf1c9bc3d58d7dc5bc7f90",
         "../../packages/assessor/dist/judging/judgments-file-error.js": "sha256:c3768a2ba120ef48a0518f87bda75bf06e0d963764ad705cc0f33a150488c729",
-        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:a1db12d1ad0834dd50de878c8c6c1e18c87eb1219028f04a315f4bcd01756323",
+        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:abd521599f57c2488d36bfd63061691fc5962caa8a71da50118bac181e537340",
         "../../packages/assessor/dist/judging/rubric-judge.js": "sha256:46cc0a5c09647e90ab1ae481b94d76f536be4de0019af0d58020d08c462e80e7",
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/collection-loader.js": "sha256:75bb8f32aed2b6a0434db19c56202430890c6a3802675b16078e6c72c17f609f",
@@ -2723,7 +2723,7 @@
         "../../packages/cli/dist/load-collection.js": "sha256:6e93885ee616517b85648f01a77f920d8ef7b6cddddf817f87a7a02cb55eb137",
         "../../packages/cli/dist/paths.js": "sha256:045d81e22f328b99e82d297b73dc2c6a0dc0745349e9f8d1b4ff0d8a16a3d2ad",
         "../../packages/cli/dist/run-workers.js": "sha256:2c24f574ea33c79b0da41fbc3266883ebff06212869b3f6e1e475eb2971830e0",
-        "../../packages/cli/dist/stages.js": "sha256:5d9574b96596d7640a95628787807c3fea23fc9290c8d86d6da5f1be06b2be13",
+        "../../packages/cli/dist/stages.js": "sha256:2d23f9c82de9c0d2bc420144daa218e445e682706d315950601ccd49915c6c83",
         "../../packages/cli/dist/system-ref.js": "sha256:d37d53bfcd5debf60ebb6b6f059a6bd16d17607ed6b646d087f016dcb1459eac",
         "../../packages/cli/dist/topics-loader.js": "sha256:066383d23c3e82786d9c5c1c8feed24fa68d3111cc85c84358f26e15da763e80",
         "../../packages/report/dist/index.js": "sha256:b731364345635138da2b14482f58bf533b3f9ed1faee5d862850e0c31e2d0213",
@@ -3042,7 +3042,7 @@
         "zod": "4.6.7"
       },
       "inputs": {
-        "output/judgments/scifact/umbrela-deepseek/13d98323-63eb-4b5c-9a70-253a40d1808c.json": "sha256:53d53af86dc5bfebb2188388e02572276ef71210e591e1c23d6ffa3616187543",
+        "output/judgments/scifact/umbrela-deepseek/13d98323-63eb-4b5c-9a70-253a40d1808c.json": "sha256:905018ca9624a552ca555fa53aecb3974197df7349437e6b23b02426d5ad4a16",
         "output/runs/scifact/sqlite-bm25-unicode61.txt": "sha256:4a2b1f6901d25348f57b5d8b02263b8886de7e1ae62d68490930a9dbb3fb7171",
         "output/runs/scifact/sqlite-bm25.txt": "sha256:ea7a16b9bb2a3c2b92cecea1241dbb9b59104b6693a88ceb1c25f9e32986a671"
       },
@@ -3060,7 +3060,7 @@
         "../../packages/assessor/dist/filling/hole-filling.js": "sha256:597bfc1fe85e80d147a9834f01142eaac6e9809aa89ee1bdb72a70b67bc6270d",
         "../../packages/assessor/dist/index.js": "sha256:07e5cab26ae79e59f3b032f5dee63c30df52b75d91bf1c9bc3d58d7dc5bc7f90",
         "../../packages/assessor/dist/judging/judgments-file-error.js": "sha256:c3768a2ba120ef48a0518f87bda75bf06e0d963764ad705cc0f33a150488c729",
-        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:a1db12d1ad0834dd50de878c8c6c1e18c87eb1219028f04a315f4bcd01756323",
+        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:abd521599f57c2488d36bfd63061691fc5962caa8a71da50118bac181e537340",
         "../../packages/assessor/dist/judging/rubric-judge.js": "sha256:46cc0a5c09647e90ab1ae481b94d76f536be4de0019af0d58020d08c462e80e7",
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/collection-loader.js": "sha256:75bb8f32aed2b6a0434db19c56202430890c6a3802675b16078e6c72c17f609f",
@@ -3069,7 +3069,7 @@
         "../../packages/cli/dist/load-collection.js": "sha256:6e93885ee616517b85648f01a77f920d8ef7b6cddddf817f87a7a02cb55eb137",
         "../../packages/cli/dist/paths.js": "sha256:045d81e22f328b99e82d297b73dc2c6a0dc0745349e9f8d1b4ff0d8a16a3d2ad",
         "../../packages/cli/dist/run-workers.js": "sha256:2c24f574ea33c79b0da41fbc3266883ebff06212869b3f6e1e475eb2971830e0",
-        "../../packages/cli/dist/stages.js": "sha256:5d9574b96596d7640a95628787807c3fea23fc9290c8d86d6da5f1be06b2be13",
+        "../../packages/cli/dist/stages.js": "sha256:2d23f9c82de9c0d2bc420144daa218e445e682706d315950601ccd49915c6c83",
         "../../packages/cli/dist/system-ref.js": "sha256:d37d53bfcd5debf60ebb6b6f059a6bd16d17607ed6b646d087f016dcb1459eac",
         "../../packages/cli/dist/topics-loader.js": "sha256:066383d23c3e82786d9c5c1c8feed24fa68d3111cc85c84358f26e15da763e80",
         "../../packages/report/dist/index.js": "sha256:b731364345635138da2b14482f58bf533b3f9ed1faee5d862850e0c31e2d0213",
@@ -3388,7 +3388,7 @@
         "zod": "4.6.7"
       },
       "inputs": {
-        "output/judgments/scifact/umbrela-deepseek/13d98323-63eb-4b5c-9a70-253a40d1808c.json": "sha256:53d53af86dc5bfebb2188388e02572276ef71210e591e1c23d6ffa3616187543"
+        "output/judgments/scifact/umbrela-deepseek/13d98323-63eb-4b5c-9a70-253a40d1808c.json": "sha256:905018ca9624a552ca555fa53aecb3974197df7349437e6b23b02426d5ad4a16"
       },
       "outputs": {
         "output/scores/scifact-bm25/sqlite-bm25-unicode61@527011e4a084.txt": "sha256:494800d41dcd6733cc7570118b9f60cc0d2b6ca13845e677fdbcf5e7ee0ec9e2",
@@ -3402,7 +3402,7 @@
         "../../packages/assessor/dist/filling/hole-filling.js": "sha256:597bfc1fe85e80d147a9834f01142eaac6e9809aa89ee1bdb72a70b67bc6270d",
         "../../packages/assessor/dist/index.js": "sha256:07e5cab26ae79e59f3b032f5dee63c30df52b75d91bf1c9bc3d58d7dc5bc7f90",
         "../../packages/assessor/dist/judging/judgments-file-error.js": "sha256:c3768a2ba120ef48a0518f87bda75bf06e0d963764ad705cc0f33a150488c729",
-        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:a1db12d1ad0834dd50de878c8c6c1e18c87eb1219028f04a315f4bcd01756323",
+        "../../packages/assessor/dist/judging/judgments-file.js": "sha256:abd521599f57c2488d36bfd63061691fc5962caa8a71da50118bac181e537340",
         "../../packages/assessor/dist/judging/rubric-judge.js": "sha256:46cc0a5c09647e90ab1ae481b94d76f536be4de0019af0d58020d08c462e80e7",
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/collection-loader.js": "sha256:75bb8f32aed2b6a0434db19c56202430890c6a3802675b16078e6c72c17f609f",
@@ -3411,7 +3411,7 @@
         "../../packages/cli/dist/load-collection.js": "sha256:6e93885ee616517b85648f01a77f920d8ef7b6cddddf817f87a7a02cb55eb137",
         "../../packages/cli/dist/paths.js": "sha256:045d81e22f328b99e82d297b73dc2c6a0dc0745349e9f8d1b4ff0d8a16a3d2ad",
         "../../packages/cli/dist/run-workers.js": "sha256:2c24f574ea33c79b0da41fbc3266883ebff06212869b3f6e1e475eb2971830e0",
-        "../../packages/cli/dist/stages.js": "sha256:5d9574b96596d7640a95628787807c3fea23fc9290c8d86d6da5f1be06b2be13",
+        "../../packages/cli/dist/stages.js": "sha256:2d23f9c82de9c0d2bc420144daa218e445e682706d315950601ccd49915c6c83",
         "../../packages/cli/dist/system-ref.js": "sha256:d37d53bfcd5debf60ebb6b6f059a6bd16d17607ed6b646d087f016dcb1459eac",
         "../../packages/cli/dist/topics-loader.js": "sha256:066383d23c3e82786d9c5c1c8feed24fa68d3111cc85c84358f26e15da763e80",
         "../../packages/report/dist/index.js": "sha256:b731364345635138da2b14482f58bf533b3f9ed1faee5d862850e0c31e2d0213",
@@ -3730,7 +3730,7 @@
         "zod": "4.6.7"
       },
       "inputs": {
-        "output/judgments/scifact/umbrela-deepseek/13d98323-63eb-4b5c-9a70-253a40d1808c.json": "sha256:53d53af86dc5bfebb2188388e02572276ef71210e591e1c23d6ffa3616187543"
+        "output/judgments/scifact/umbrela-deepseek/13d98323-63eb-4b5c-9a70-253a40d1808c.json": "sha256:905018ca9624a552ca555fa53aecb3974197df7349437e6b23b02426d5ad4a16"
       },
       "outputs": {
         "output/scores/scifact-bm25/sqlite-bm25@464fb56d80f7.txt": "sha256:01c06c3e7ba3c0b55601781c12ec43d284b3bf4eaab557b5ac4692c6fab5ab46",

@@ -55,7 +55,6 @@ function q1Judgments(
   );
   return {
     id: 'judgments-1',
-    snapshot: 'memory',
     judge: { ...model, prompt: new UmbrelaJudge().prompt },
     qrels: new Map([
       [
@@ -331,7 +330,6 @@ test('topics that no one graded take each grade of the judge as given, and leave
   );
   const judgments: Judgments<number> = {
     id: 'judgments-1',
-    snapshot: 'memory',
     judge: { ...judgeModel, prompt: new UmbrelaJudge().prompt },
     qrels: new Map([
       [

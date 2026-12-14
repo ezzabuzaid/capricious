@@ -24,7 +24,6 @@ export class JudgmentsFile {
       `${JSON.stringify(
         {
           id: judgments.id,
-          snapshot: judgments.snapshot,
           judge: judgments.judge,
           qrels: Object.fromEntries(
             judgments.qrels
@@ -103,7 +102,6 @@ const graded = z.object(
 
 const judgments = z.object({
   id: z.string(),
-  snapshot: z.string(),
   judge: z.object({
     model: z.string(),
     settings: z.record(z.string(), z.json()),

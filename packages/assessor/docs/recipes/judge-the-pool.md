@@ -29,7 +29,7 @@ async function grade(
   sending: Sending,
   signal: AbortSignal,
 ): Promise<void> {
-  const { snapshot, prompts, folder, pendingBatch } = sending;
+  const { prompts, folder, pendingBatch } = sending;
   if (prompts.length === 0) {
     console.log('0 pairs to grade');
     return;
@@ -66,7 +66,6 @@ async function grade(
   // can fail comes between the grades and their file.
   const judgments = {
     id: randomUUID(),
-    snapshot: loaded.snapshot,
     judge: { ...model, prompt: declared.prompt.prompt },
     qrels: graded.qrels,
     failed: graded.failed,
@@ -169,7 +168,6 @@ Anthropic returns no price. A full raw Messages API response (2026-12-09, `claud
 // JudgmentsFile.read gives Judgments<number>.
 type Judgments<G extends number> = {
   readonly id: string; // names the judging
-  readonly snapshot: string; // where the grades were made; it gates nothing
   readonly judge: {
     readonly model: string; // 'deepseek/deepseek-v4.1-flash-1017:batch'
     readonly settings: Readonly<Record<string, unknown>>; // { maxOutputTokens: 4096 }

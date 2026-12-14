@@ -1,6 +1,5 @@
 {
   "id": "8ba84b30-01a0-4d74-b268-5702a9148992",
-  "snapshot": "hf://datasets/mteb/scifact@d56462d0e63a25450459c4f213e49ffdb866f7f9",
   "judge": {
     "model": "claude-haiku-5-5",
     "settings": {
