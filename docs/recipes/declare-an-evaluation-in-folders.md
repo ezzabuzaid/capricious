@@ -91,7 +91,7 @@ export default async function sqliteBm25(
 
 `apps/scifact/src/systems/sqlite-bm25-unicode61.ts` is the same file with `tokenize: 'unicode61'`. `Fts5Indexer` is in `src/indexing/`, a folder that the bin does not read: a declared file can import any module.
 
-**A system returns passages whose source is a document id of the collection's corpus.** A run file ranks documents, so each passage's `source` becomes a line of the run file: the first passage of each source in the answer gives its document the rank and score, and later passages of that source are dropped (MaxP, Dai and Callan, SIGIR 2019). `Runner` fails a query when its answer holds a source that the corpus does not hold (`packages/run/src/runner.ts:113-125`). The reason of the failed query reads:
+**A system returns passages whose source is a document id of the collection's corpus.** A run file ranks documents, so each passage's `source` becomes a line of the run file: the first passage of each source in the answer gives its document its place, the document in place i of n scores n - i, and later passages of that source are dropped (MaxP, Dai and Callan, SIGIR 2019). `Runner` fails a query when its answer holds a source that the corpus does not hold (`packages/run/src/runner.ts:112-124`). The reason of the failed query reads:
 
 ```text
 <n> of <m> passages come from documents the corpus does not hold, the first "<source>": a run ranks documents of the corpus, so give each passage the id of its document as its source
@@ -128,7 +128,7 @@ export default {
 
 ### The evaluation
 
-An evaluation file default-exports an `Evaluation` (`declarations.ts:40-59`): the collection, the systems by name, the run depth, the pool depth, the judge, an optional budget and the measures. It imports each piece, so each reference has a type, and "go to definition" works:
+An evaluation file default-exports an `Evaluation` (`declarations.ts:46-65`): the collection, the systems by name, the run depth, the pool depth, the judge, an optional budget and the measures. It imports each piece, so each reference has a type, and "go to definition" works:
 
 ```ts title="apps/scifact/src/evaluations/scifact-bm25.ts"
 import { Recall } from '@zukhruf/evals';
@@ -161,19 +161,19 @@ export default {
 } satisfies Evaluation;
 ```
 
-- The key of a system is its name. It names the run file and the TREC run (`declarations.ts:53-54`). A renamed system file renames nothing.
+- The key of a system is its name. It names the run file and the TREC run (`declarations.ts:59-60`). A renamed system file renames nothing.
 - `depth` is how many documents each system returns for each query. `pool.depth` is how many documents of each run go into the pool. Every evaluation of one collection and one judge shares one pool, at the deepest `pool.depth` among them.
 - The key of a measure names it in the scores file and in the comparisons.
 - `budget` is optional: the most, in US dollars, that one `judge` or `judge-check` batch may cost at the high bound of its estimate. Only a judge with a `counter` takes one, because the cost of an uncounted batch is not known before it is paid; the type and the loader both refuse a budget beside a judge with no counter. Before each send, the judge stage counts the pairs, and refuses a batch whose high bound is above the budget, in one line, with nothing sent. A judge stage pools every evaluation of its collection and judge, so it keeps the lowest budget that one of them declares. SciFact declares none, since its judge has no counter.
 
 ### A comparison
 
-A comparison file default-exports a `Comparison` (`declarations.ts:94-98`): the evaluation that it imports, the design and the paired test's resamples and seed. You write it before the scores exist ([GLOSSARY.md](../../GLOSSARY.md)). The design has one of two shapes:
+A comparison file default-exports a `Comparison` (`declarations.ts:100-104`): the evaluation that it imports, the design and the paired test's resamples and seed. You write it before the scores exist ([GLOSSARY.md](../../GLOSSARY.md)). The design has one of two shapes:
 
 - `many-to-one`: a baseline, its changes, a primary measure and secondary measures.
 - `all-pairs`: the systems, at least two, and the measures.
 
-The design decides the correction, so a comparison names no alpha and no correction (`declarations.ts:92-93`). SciFact compares the two tokenizers:
+The design decides the correction, so a comparison names no alpha and no correction (`declarations.ts:98-99`). SciFact compares the two tokenizers:
 
 ```ts title="apps/scifact/src/comparisons/porter-vs-unicode61.ts"
 import type { Comparison } from '@capricious/cli';
@@ -193,7 +193,7 @@ export default {
 } satisfies Comparison<typeof evaluation>;
 ```
 
-A system in a design is a `SystemRef` (`declarations.ts:67-68`): its name, or `{ system, at }`, its past version. A past version is the system's run file as the root's git holds it at the revision `at`, scored with today's judgments and measures. Its label is `<system>@<at>`. SciFact compares each system with itself at `HEAD`:
+A system in a design is a `SystemRef` (`declarations.ts:70-74`): its name, or `{ system, at }`, its past version. A past version is the system's run file as the root's git holds it at the revision `at`, scored with today's judgments and measures. Its label is `<system>@<at>`. SciFact compares each system with itself at `HEAD`:
 
 ```ts title="apps/scifact/src/comparisons/sqlite-bm25-vs-head.ts"
 import type { Comparison } from '@capricious/cli';
@@ -213,7 +213,7 @@ export default {
 } satisfies Comparison<typeof evaluation>;
 ```
 
-`satisfies Comparison<typeof evaluation>` narrows each system name to a key of the evaluation's `systems`, and each measure name to a key of its `measures` (`declarations.ts:61-62`). So a misspelled name does not compile.
+`satisfies Comparison<typeof evaluation>` narrows each system name to a key of the evaluation's `systems`, and each measure name to a key of its `measures` (`declarations.ts:67-68`). So a misspelled name does not compile.
 
 ### List what the root declares
 
@@ -266,7 +266,7 @@ An evaluation (`evaluation-loader.ts`):
 | A pool depth more than the depth                                                                         | `pool.depth: is more than depth: a pool takes the top documents of runs that hold depth documents`                                                                                                                          | 271-278         |
 | A key that the type does not have                                                                        | `the default export: Unrecognized key: "<key>"` (zod's message)                                                                                                                                                             | 236-237         |
 
-A system does not have to be in `systems/`. The loader then records the evaluation's own file as its file (`evaluation-loader.ts:74-78`). A judge has to be in `judges/`, as a collection has to be in `collections/`: the name of its file names the folder of its grades, `judgments/<collection>/<judge>/` (`ownerOf`, `evaluation-loader.ts:196-234`, #7862).
+A system does not have to be in `systems/`. The loader then records the evaluation's own file as its file (`evaluation-loader.ts:74-78`). A judge has to be in `judges/`, as a collection has to be in `collections/`: the name of its file names the folder of its grades, `judgments/<collection>/<judge>/` (`ownerOf`, `evaluation-loader.ts:198-236`, #7862).
 
 A comparison (`comparison-loader.ts`):
 

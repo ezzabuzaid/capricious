@@ -87,6 +87,7 @@ export class TestCollectionError extends Error {}
 - [Declare an evaluation in folders](../../docs/recipes/declare-an-evaluation-in-folders.md)
 - [Run a declared evaluation](../../docs/recipes/run-a-declared-evaluation.md)
 - [Compare declared evaluations](../../docs/recipes/compare-declared-evaluations.md)
+- [A safety rule is a measure and its regression count](../../docs/recipes/a-safety-rule-is-a-measure-and-its-regression-count.md)
 - [Load declared evaluations](../../docs/recipes/load-declared-evaluations.md)
 - [Export an evaluation's filled qrels](../../docs/recipes/export-filled-qrels.md)
 
