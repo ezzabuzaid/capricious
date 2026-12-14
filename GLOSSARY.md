@@ -78,7 +78,7 @@ How many documents of a ranking a stage takes for each query. `Runner({ depth })
 ### Judging
 
 **Pool**:
-The pairs that runs returned within a depth for each query of a snapshot, as a qrels map: a pair that people graded keeps its grade, and a hole has -1. A pair outside the pool is absent (`Pool` of `@zukhruf/evals/ranking`). It is pooled from topics (`DepthPool.pool(topics, runs)`): a test collection keeps its grades in the pool, and each pair of topics that no one graded is a hole, so a collection can be pooled before any grade, as TREC pools its runs before its assessors judge.
+The pairs that runs returned within a depth for each query of a snapshot, as a qrels map: a pair that people graded keeps its grade, and a hole has -1. A pair outside the pool is absent (`Pool` of `@zukhruf/evals/ranking`). It is pooled from topics (`DepthPool.pool(topics, runs)`): `TopicsWithQrels` (a test collection is one) keeps its grades in the pool and marks every other pooled pair a hole, and each pair of plain topics is a hole, so a collection can be pooled before any grade, as TREC pools its runs before its assessors judge.
 
 **Depth-k pool**:
 TREC's pool: for each query, the union of every run's top k documents, in the run's order, after the query's own document leaves the run when the collection ignores identical ids (`DepthPool` of `@zukhruf/evals/ranking`).
