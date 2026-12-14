@@ -6,9 +6,14 @@ import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 
-import { TemporaryFiles } from '@zukhruf/fs';
+import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { z } from 'zod';
+
+import { type Graded, JudgmentsFile, UmbrelaJudge } from '@capricious/assessor';
+
+import { CollectionLoader } from './collection-loader.ts';
 
 const cli = fileURLToPath(new URL('./cli.ts', import.meta.url));
 const nodeModules = fileURLToPath(
@@ -528,3 +533,97 @@ void test("an edit of one system's file after a run makes only that system's run
     'run:tiny/reverse: skip (automatic): up to date',
   ]);
 });
+
+// A check file of the tiny collection whose grades carry the requests that
+// the declared judge sends now: UmbrelaJudge on the model "none", which the
+// file records with no settings.
+async function writeCurrentCheck(folder: string): Promise<void> {
+  const { snapshot, collection } = await new CollectionLoader(
+    new DirFileSystem(join(folder, 'data')),
+    new JsonQrelsLayout(),
+    { relevance: 'graded' },
+    { ignoreIdenticalIds: false },
+  ).load();
+  const judge = { model: 'none', settings: {} };
+  const pairs = [...collection.qrels.queries].flatMap((query) =>
+    [...collection.qrels.case(query).expected.keys()].map((document) => ({
+      query,
+      document,
+    })),
+  );
+  const qrels = new Map<string, Map<string, Graded<number>>>();
+  for (const { query, document, request } of new UmbrelaJudge().prompts(
+    collection,
+    pairs,
+    judge,
+  ))
+    qrels
+      .getOrInsertComputed(query, () => new Map())
+      .set(document, { grade: 2, request });
+  await new JudgmentsFile(
+    join(folder, 'output/judge-checks/tiny/judge/check.json'),
+  ).write({
+    id: 'check',
+    snapshot,
+    judge: { ...judge, prompt: new UmbrelaJudge().prompt },
+    qrels,
+    failed: [],
+    usage: { calls: 3, inputTokens: 0, outputTokens: 0, cost: 0 },
+  });
+}
+
+// The number of pairs that plan says the held judge check sends.
+function checkPairs(stdout: string): string | undefined {
+  return stdout
+    .split('\n')
+    .find((line) => line.startsWith('judge-check:tiny/judge: '))
+    ?.split('; ')
+    .at(-1)
+    ?.split(',')[0];
+}
+
+void test('plan of a judge check whose every graded pair a check holds with the request the judge sends now shows 0 pairs', async () => {
+  await using folder = await root(declarations('src'));
+  const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.equal(ran.code, 0, ran.stderr);
+  await writeCurrentCheck(folder.path);
+
+  const result = await capricious('plan', '--root', folder.path);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(checkPairs(result.stdout), '0 pairs');
+});
+
+void test.each<{ readonly change: string; readonly judge: string }>(
+  [
+    {
+      change: 'model',
+      judge: `import { UmbrelaJudge } from '@capricious/assessor';
+
+export default { prompt: new UmbrelaJudge(), provider: { provider: 'none', doStartBatch() {} }, model: 'other' };
+`,
+    },
+    {
+      change: 'prompt',
+      judge: `import { RubricJudge } from '@capricious/assessor';
+
+export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}?', grades: [0, 1, 2, 3] }), provider: { provider: 'none', doStartBatch() {} }, model: 'none' };
+`,
+    },
+  ],
+  ({ change, judge }) =>
+    test(`plan of a judge check after a change of the judge's ${change} shows every graded pair again`, async () => {
+      await using folder = await root({
+        ...declarations('src'),
+        'src/judges/judge.ts': judge,
+      });
+      const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+      assert.equal(ran.code, 0, ran.stderr);
+      await writeCurrentCheck(folder.path);
+
+      const result = await capricious('plan', '--root', folder.path);
+
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(checkPairs(result.stdout), '3 pairs');
+    }),
+);

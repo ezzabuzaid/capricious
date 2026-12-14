@@ -47,8 +47,9 @@ Commands:
                        the evaluation's collection by its judge, pooled
                        from every evaluation that declares both
   judge-check <evaluation>
-                       grade the pairs people graded of the same pool in
-                       one paid batch, to compare the judge with them
+                       grade the pairs people graded of the same pool, but
+                       those a check holds with the same request, in one
+                       paid batch, to compare the judge with them
   score <evaluation>   score the runs
   compare <comparison> compare the scores as the comparison's design says
   report <comparison>  render the comparison's report page

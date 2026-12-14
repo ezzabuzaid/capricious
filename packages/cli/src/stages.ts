@@ -18,7 +18,6 @@ import {
   DepthPool,
   JsonVerdicts,
   type ManyToOneDesign,
-  type Pair,
   Pool,
   Qrels,
   type Ranking,
@@ -850,11 +849,12 @@ type SpeedRecord = z.infer<typeof speedRecord>;
 
 export type JudgeStage = 'judge' | 'judge-check';
 
-// What a judge stage sends: the pairs of its pool, the topics that hold their
-// texts, the snapshot its judgments are made from, the folder of its
-// judgments files and the file of its running batch.
+// What a judge stage sends: the prompts of its pairs, each rendered once with
+// its request, the pool they are drawn from, the snapshot its judgments are
+// made from, the folder of its judgments files and the file of its running
+// batch.
 type Sending = Pooled & {
-  readonly pairs: readonly Pair[];
+  readonly prompts: readonly Prompt[];
   readonly folder: string;
   readonly pendingBatch: string;
 };
@@ -865,11 +865,17 @@ async function readSending(
   stage: JudgeStage,
   loadCollection: LoadCollection,
 ): Promise<Sending> {
+  const declared = collectionJudge.declared.judge;
+  const model = judgeModel(declared);
   if (stage === 'judge') {
     const pooled = await poolFilled(collectionJudge, paths, loadCollection);
     return {
       ...pooled,
-      pairs: pooled.pool.select('to-grade'),
+      prompts: declared.prompt.prompts(
+        pooled.topics,
+        pooled.pool.select('to-grade'),
+        model,
+      ),
       folder: paths.judgments,
       pendingBatch: paths.pendingBatch,
     };
@@ -879,14 +885,44 @@ async function readSending(
     loadCollection,
   );
   const pool = await poolRuns(collectionJudge, paths, topics);
+  const checked = checkedRequests(
+    (await readJudgments(paths.judgeChecks)).judgments,
+    declared.prompt.grades,
+  );
   return {
     snapshot,
     topics,
     pool,
-    pairs: pool.select('graded'),
+    prompts: declared.prompt
+      .prompts(topics, pool.select('graded'), model)
+      .filter(
+        ({ query, document, request }) =>
+          !checked.get(query)?.get(document)?.has(request),
+      ),
     folder: paths.judgeChecks,
     pendingBatch: paths.pendingCheckBatch,
   };
+}
+
+// The requests that a check holds a grade of, by query and document. A grade
+// is checked while the judge would send its pair as the same request and can
+// give the grade still, as HoleFilling keeps a judge's grade: the request
+// holds the rendered prompt and not the grades. A failed pair is no grade,
+// so it is sent again.
+function checkedRequests(
+  checks: readonly Judgments<number>[],
+  grades: readonly number[],
+): ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>> {
+  const checked = new Map<string, Map<string, Set<string>>>();
+  for (const check of checks)
+    for (const [query, documents] of check.qrels)
+      for (const [document, { grade, request }] of documents)
+        if (grades.includes(grade))
+          checked
+            .getOrInsertComputed(query, () => new Map())
+            .getOrInsertComputed(document, () => new Set())
+            .add(request);
+  return checked;
 }
 
 // The pool of a judge stage and the topics that hold the texts of its pairs.
@@ -995,10 +1031,12 @@ export async function judge(
     stage,
     loadCollection,
   );
-  const { pool } = sending;
+  const { pool, prompts } = sending;
   await mkdir(sending.folder, { recursive: true });
   console.log(
-    `${pool.pairs} pairs: ${pool.judged} judged, ${pool.toGrade} to grade`,
+    stage === 'judge'
+      ? `${pool.pairs} pairs: ${pool.judged} judged, ${pool.toGrade} to grade`
+      : `${pool.judged} graded pairs: ${pool.judged - prompts.length} checked with the same request, ${prompts.length} to check`,
   );
   await grade(collectionJudge, sending, signal);
 }
@@ -1052,8 +1090,8 @@ async function grade(
   sending: Sending,
   signal: AbortSignal,
 ): Promise<void> {
-  const { snapshot, topics, pairs, folder, pendingBatch } = sending;
-  if (pairs.length === 0) {
+  const { snapshot, prompts, folder, pendingBatch } = sending;
+  if (prompts.length === 0) {
     console.log('0 pairs to grade');
     return;
   }
@@ -1063,7 +1101,6 @@ async function grade(
   // One rendering: the batch is sent these prompts, and each grade keeps the
   // request of its own.
   const model = judgeModel(declared);
-  const prompts = declared.prompt.prompts(topics, pairs, model);
   const options = batchOptions(declared, prompts, signal);
   // The count is free and the batch is not: a budget is kept before the send.
   // A resumed batch is paid already.
@@ -1158,13 +1195,8 @@ export async function estimateJudging(
   );
   const declared = collectionJudge.declared.judge;
   try {
-    const prompts = declared.prompt.prompts(
-      sending.topics,
-      sending.pairs,
-      judgeModel(declared),
-    );
     const estimate = await newBatch(declared, sending.pendingBatch).estimate(
-      batchOptions(declared, prompts, undefined),
+      batchOptions(declared, sending.prompts, undefined),
     );
     return estimated(estimate, collectionJudge.budget?.usd);
   } catch (error) {
@@ -1179,7 +1211,7 @@ export async function estimateJudging(
     )
       return {
         status: 'not-counted',
-        pairs: sending.pairs.length,
+        pairs: sending.prompts.length,
         reason: error.message,
       };
     throw error;
@@ -1593,19 +1625,7 @@ async function filling(
   paths: { readonly judgments: string },
   loadCollection: LoadCollection,
 ): Promise<Filling> {
-  const sources = (
-    await Array.fromAsync(
-      glob(join(paths.judgments, '*.json'), {
-        exclude: [join(paths.judgments, '*.batch.json')],
-      }),
-    )
-  )
-    .map(shown)
-    .toSorted();
-  const judgments = await Promise.all(
-    sources.map((source) => new JudgmentsFile(source).read()),
-  );
-
+  const { sources, judgments } = await readJudgments(paths.judgments);
   const holeFilling = new HoleFilling(
     evaluation.judge.prompt,
     judgeModel(evaluation.judge),
@@ -1634,6 +1654,27 @@ async function filling(
       );
   }
   return filled;
+}
+
+// Each judgments file of a folder, as the working directory names it, but
+// the running batch's reference.
+async function readJudgments(folder: string): Promise<{
+  readonly sources: readonly string[];
+  readonly judgments: readonly Judgments<number>[];
+}> {
+  const sources = (
+    await Array.fromAsync(
+      glob(join(folder, '*.json'), {
+        exclude: [join(folder, '*.batch.json')],
+      }),
+    )
+  )
+    .map(shown)
+    .toSorted();
+  const judgments = await Promise.all(
+    sources.map((source) => new JudgmentsFile(source).read()),
+  );
+  return { sources, judgments };
 }
 
 type FilledBy = Omit<Filled, 'qrels'> & { readonly filled: Filling };
