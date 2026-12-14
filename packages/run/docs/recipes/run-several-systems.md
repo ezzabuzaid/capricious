@@ -132,14 +132,15 @@ Each tied query keeps SQLite's order among its tied documents; query 128 of `sql
 
 ```ts
 // What you give: each system's ready retriever, by its name (the port of
-// @zukhruf/retrieval: a query text in, passages out, best first). The host
+// @zukhruf/retrieval: a query in, passages out, best first; Q is the query of
+// the topics, a string or the host's record). The host
 // builds each one over the frozen snapshot of stage 1, never a live store
 // (Ezz, 2026-12-08); plain passages are enough, since a run line is the
 // passage's source, which must be a document id of the corpus. The runner
 // reads the order only, so a scored answer fits and its scores are not read.
-type Systems = ReadonlyMap<
+type Systems<Q extends QueryType> = ReadonlyMap<
   string, // the run file's tag
-  Retriever<string, Passage, RankedPassage<Passage>>
+  Retriever<Q, Passage, RankedPassage<Passage>>
 >;
 
 // What the package gives.
@@ -148,15 +149,15 @@ class Runner {
     readonly depth: number; // the retriever's topK
     readonly concurrency: number; // the most retrievals of a system at once
   });
-  run(
-    topics: Topics,
-    systems: Systems,
+  run<Q extends QueryType>(
+    topics: Topics<Q>, // each retriever gets each query as it is
+    systems: Systems<Q>,
     options?: { readonly signal?: AbortSignal }, // its abort stops the run
   ): Promise<TimedRun[]>; // one for each system
-  answer(
-    topics: Topics,
-    retriever: Retriever<string, Passage, RankedPassage<Passage>>,
-    query: readonly [string, string], // id, text
+  answer<Q extends QueryType>(
+    topics: Topics<Q>,
+    retriever: Retriever<Q, Passage, RankedPassage<Passage>>,
+    query: readonly [string, Q], // id, query
     options?: { readonly signal?: AbortSignal },
   ): Promise<Outcome>; // one query's outcome
   assemble(

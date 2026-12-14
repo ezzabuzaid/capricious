@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import type { TokenCounter } from '@zukhruf/batch';
 import type { Scorer } from '@zukhruf/evals';
 import type { Ranking } from '@zukhruf/evals/ranking';
+import type { QueryType } from '@zukhruf/retrieval';
 import { z } from 'zod';
 
 import type { RubricJudge } from '@capricious/assessor';
@@ -21,7 +22,9 @@ import { DeclarationError, UnknownEvaluationError } from './errors.ts';
 export type LoadedEvaluation = {
   readonly name: string;
   readonly file: string;
-  readonly evaluation: Evaluation;
+  // Its query is the bin's to pass on, not to read: a system gets each query
+  // of its collection as the collection's layout read it.
+  readonly evaluation: Evaluation<QueryType>;
   readonly collection: DeclaredFile;
   readonly judge: DeclaredFile;
   // The file of systems/ that default-exports each, else this evaluation's
@@ -155,7 +158,7 @@ const scale = z.discriminatedUnion('relevance', [
 ]);
 
 // A TopicsLoader declares no scale; a CollectionLoader's scale is checked.
-const collection = members<Evaluation['collection']>(
+const collection = members<Evaluation<QueryType>['collection']>(
   'a CollectionLoader or a TopicsLoader',
   { load: 'function', kind: 'string' },
 ).superRefine((loader, context) => {
@@ -250,7 +253,7 @@ async function findOwner(
   return { kind: 'owned', file: owner };
 }
 
-const evaluation: z.ZodType<Evaluation> = z
+const evaluation: z.ZodType<Evaluation<QueryType>> = z
   .strictObject({
     collection,
     systems: record(
@@ -258,7 +261,7 @@ const evaluation: z.ZodType<Evaluation> = z
         runName.test(name)
           ? undefined
           : 'names a run file and a TREC run: letters, digits, "_", "." and "-"',
-      z.custom<System>(
+      z.custom<System<QueryType>>(
         (value) => typeof value === 'function',
         'is not a system: a function from the collection to a retriever',
       ),
@@ -318,7 +321,7 @@ const evaluation: z.ZodType<Evaluation> = z
     },
   )
   // Evaluation's union, built: a budget only beside a judge that counts.
-  .transform(({ judge, budget, ...rest }, context): Evaluation => {
+  .transform(({ judge, budget, ...rest }, context): Evaluation<QueryType> => {
     if (budget === undefined) return { ...rest, judge };
     const { counter } = judge;
     if (counter !== undefined)

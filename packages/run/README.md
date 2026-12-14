@@ -10,7 +10,7 @@ The words in these documents have one meaning each. See the glossary in [GLOSSAR
 npm install @capricious/run
 ```
 
-`new Runner({ depth, concurrency }).run(topics, systems, { signal })` runs the systems one after another. `topics` is a `Topics` of `@zukhruf/evals/ranking`, the corpus and the queries: a run needs no grade, so a collection that no one graded yet runs, and a `TestCollection`, which is `Topics` with its qrels, runs as its topics. `depth` is how many passages it asks each system for, and `concurrency` bounds the retrievals of one system at once. `answer()` gives one query's outcome and `assemble()` a run from the outcomes of its queries, so a host that answers the queries elsewhere, such as the worker threads of `@capricious/cli` ([ADR 0004](../../docs/adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md)), builds the same run. The recipe [Run several systems](./docs/recipes/run-several-systems.md) gives the full program.
+`new Runner({ depth, concurrency }).run(topics, systems, { signal })` runs the systems one after another. `topics` is a `Topics` of `@zukhruf/evals/ranking`, the corpus and the queries: each retriever gets each query as `topics.queries` holds it, a string or a record of the host's that its layout's `QueryFormat` read, so `Q` is a `QueryType` of `@zukhruf/retrieval` ([ADR 0005](../../docs/adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md)). A run needs no grade, so a collection that no one graded yet runs, and a `TestCollection`, which is `Topics` with its qrels, runs as its topics. `depth` is how many passages it asks each system for, and `concurrency` bounds the retrievals of one system at once. `answer()` gives one query's outcome and `assemble()` a run from the outcomes of its queries, so a host that answers the queries elsewhere, such as the worker threads of `@capricious/cli` ([ADR 0004](../../docs/adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md)), builds the same run. The recipe [Run several systems](./docs/recipes/run-several-systems.md) gives the full program.
 
 ## Errors
 
@@ -32,18 +32,15 @@ export class Runner {
     readonly depth: number;
     readonly concurrency: number;
   });
-  run(
-    topics: Topics,
-    systems: ReadonlyMap<
-      string,
-      Retriever<string, Passage, RankedPassage<Passage>>
-    >,
+  run<Q extends QueryType>(
+    topics: Topics<Q>,
+    systems: ReadonlyMap<string, Retriever<Q, Passage, RankedPassage<Passage>>>,
     options?: { readonly signal?: AbortSignal },
   ): Promise<TimedRun[]>;
-  answer(
-    topics: Topics,
-    retriever: Retriever<string, Passage, RankedPassage<Passage>>,
-    query: readonly [string, string], // id, text
+  answer<Q extends QueryType>(
+    topics: Topics<Q>,
+    retriever: Retriever<Q, Passage, RankedPassage<Passage>>,
+    query: readonly [string, Q], // id, query
     options?: { readonly signal?: AbortSignal },
   ): Promise<Outcome>;
   // The outcomes in the topics' order of queries; a failure throws a

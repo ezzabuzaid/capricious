@@ -42,6 +42,7 @@ import { HtmlRenderer } from '@zukhruf/evals/report';
 import { atomicWrite } from '@zukhruf/fs';
 import type { Input, JsonValue, Stage } from '@zukhruf/incremental';
 import { Command, type Completed, ExitError } from '@zukhruf/process';
+import type { QueryType } from '@zukhruf/retrieval';
 import { APICallError, LoadAPIKeyError } from 'ai';
 import { z } from 'zod';
 
@@ -173,7 +174,7 @@ export class CollectionJudge {
   // collection of one file of collections/.
   get declared(): {
     readonly judge: Judge;
-    readonly collection: Evaluation['collection'];
+    readonly collection: Evaluation<QueryType>['collection'];
   } {
     const [{ evaluation }] = this.evaluations;
     return { judge: evaluation.judge, collection: evaluation.collection };
@@ -207,7 +208,7 @@ export function groupCollectionJudges(
 
 // A collection that no one graded has no scale: the judge's grades stay as
 // given, so its score stage's definition holds none.
-function scaleEntry(collection: Evaluation['collection']): {
+function scaleEntry(collection: Evaluation<QueryType>['collection']): {
   readonly [key: string]: JsonValue;
 } {
   switch (collection.kind) {
@@ -245,8 +246,11 @@ export const Stages = {
   ): Promise<Stages> {
     const under = (path: string) => relative(root, path).split(sep).join('/');
     const url = (file: string) => pathToFileURL(file);
-    const keys = new Map<Evaluation['collection'], Promise<JsonValue>>();
-    const snapshotKey = (collection: Evaluation['collection']) =>
+    const keys = new Map<
+      Evaluation<QueryType>['collection'],
+      Promise<JsonValue>
+    >();
+    const snapshotKey = (collection: Evaluation<QueryType>['collection']) =>
       keys.getOrInsertComputed(collection, async () => ({
         snapshot: await collection.snapshot(),
         layout: collection.layout.toJSON(),
@@ -256,7 +260,11 @@ export const Stages = {
     const runs = new Map<
       string,
       {
-        readonly made: readonly [Evaluation['collection'], System, number];
+        readonly made: readonly [
+          Evaluation<QueryType>['collection'],
+          System<QueryType>,
+          number,
+        ];
         readonly evaluation: string;
       }
     >();
@@ -716,7 +724,7 @@ const stagesModule = new URL(import.meta.url);
 export async function runSystem(
   loaded: LoadedEvaluation,
   paths: Paths,
-  [name, system]: readonly [string, System],
+  [name, system]: readonly [string, System<QueryType>],
   {
     srcDir,
     concurrency,
@@ -800,13 +808,13 @@ export async function runSystem(
 // so the model calls of the AI SDK that it makes are the build's.
 async function runInThread(
   runner: CallScopedRunner,
-  [name, system]: readonly [string, System],
+  [name, system]: readonly [string, System<QueryType>],
   {
     topics,
     snapshot,
     signal,
   }: {
-    readonly topics: Topics;
+    readonly topics: Topics<QueryType>;
     readonly snapshot: string;
     readonly signal: AbortSignal;
   },
@@ -836,7 +844,7 @@ async function runOnWorkers(
     concurrency,
     signal,
   }: {
-    readonly topics: Topics;
+    readonly topics: Topics<unknown>;
     readonly workers: number;
     readonly concurrency: number;
     readonly signal: AbortSignal;
@@ -1017,15 +1025,15 @@ function checkedRequests(
 }
 
 // The pool of a judge stage and the topics that hold the texts of its pairs.
-type Pooled = { readonly topics: Topics; readonly pool: Pool };
+type Pooled = { readonly topics: Topics<QueryType>; readonly pool: Pool };
 
 // The topics that the judge check pools, with their human grades: DepthPool
 // keeps each grade of a TestCollection, and a collection that no one graded
 // has none, so its pool holds no pair to check.
 async function humanGraded(
-  collection: Evaluation['collection'],
+  collection: Evaluation<QueryType>['collection'],
   loadCollection: LoadCollection,
-): Promise<Topics> {
+): Promise<Topics<QueryType>> {
   switch (collection.kind) {
     case 'judged':
       return (await loadCollection(collection)).collection;
@@ -1080,9 +1088,9 @@ async function poolFilled(
 // The topics' queries that the grades judge, with the grades as their qrels:
 // trec_eval and BEIR score only the queries that the qrels judge.
 function gradedCollection(
-  { corpus, queries, ignoreIdenticalIds }: Topics,
+  { corpus, queries, ignoreIdenticalIds }: Topics<QueryType>,
   grades: Grades,
-): TestCollection {
+): TestCollection<QueryType> {
   return new TestCollection({
     corpus,
     queries: new Map(queries.entries().filter(([query]) => grades.has(query))),
@@ -1094,7 +1102,7 @@ function gradedCollection(
 async function poolRuns(
   collectionJudge: CollectionJudge,
   paths: CollectionJudgePaths,
-  topics: Topics,
+  topics: Topics<unknown>,
 ): Promise<Pool> {
   const runs = await readRuns(collectionJudge.pooledSystems, paths);
   return new DepthPool({ depth: collectionJudge.poolDepth }).pool(topics, runs);
@@ -1687,13 +1695,13 @@ type Grades = FilledTopics<number>['grades'];
 type Filling =
   | {
       readonly kind: 'judged';
-      readonly collection: TestCollection;
+      readonly collection: TestCollection<QueryType>;
     }
   | TopicsFilling;
 
 type TopicsFilling = {
   readonly kind: 'topics';
-  readonly topics: Topics;
+  readonly topics: Topics<QueryType>;
   readonly grades: Grades;
 };
 
@@ -1703,7 +1711,7 @@ export async function filledCollection(
   loaded: LoadedEvaluation,
   paths: { readonly judgments: string },
   loadCollection: LoadCollection,
-): Promise<TestCollection> {
+): Promise<TestCollection<QueryType>> {
   const filled = await filling(loaded, paths, loadCollection);
   switch (filled.kind) {
     case 'judged':
@@ -1776,7 +1784,7 @@ type FilledBy = Omit<Filled, 'qrels'> & { readonly filled: Filling };
 
 async function fillDeclared(
   holeFilling: HoleFilling<number>,
-  collection: Evaluation['collection'],
+  collection: Evaluation<QueryType>['collection'],
   loadCollection: LoadCollection,
   judgments: readonly Judgments<number>[],
 ): Promise<FilledBy> {
@@ -1798,7 +1806,7 @@ async function fillDeclared(
 
 function filledQrels(
   holeFilling: HoleFilling<number>,
-  loaded: LoadedCollection,
+  loaded: LoadedCollection<QueryType>,
   judgments: readonly Judgments<number>[],
 ): FilledBy {
   const { qrels, outside, changed } = holeFilling.fill(loaded, judgments);
@@ -1820,7 +1828,7 @@ function filledQrels(
 
 function filledTopics(
   holeFilling: HoleFilling<number>,
-  loaded: LoadedTopics,
+  loaded: LoadedTopics<QueryType>,
   judgments: readonly Judgments<number>[],
 ): FilledBy {
   const { grades, outside, changed } = holeFilling.fill(loaded, judgments);

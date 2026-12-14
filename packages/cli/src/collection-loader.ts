@@ -16,20 +16,20 @@ export type RootedFileSystem = FileSystem & { readonly root: string };
 // the parts and whether the queries are documents of the corpus; the snapshot
 // of the files it was read from, which a system gets to key the index it keeps
 // between runs; and the scale its grades were checked on, which a judge's
-// grade is put on.
-export type LoadedCollection = {
+// grade is put on. Q is each query, as the layout reads it.
+export type LoadedCollection<Q = string> = {
   readonly snapshot: string;
   readonly scale: GradeScale;
-  readonly collection: TestCollection;
+  readonly collection: TestCollection<Q>;
 };
 
-export class CollectionLoader {
+export class CollectionLoader<Q = string> {
   // Each stage switches on it, apart from a TopicsLoader's 'topics': a tag,
   // not a class, since a declared file can resolve another copy of this
   // package.
   readonly kind = 'judged';
   // A stage keys its result by the snapshot and this layout's toJSON().
-  readonly layout: Layout;
+  readonly layout: Layout<Q>;
   readonly scale: GradeScale;
   // The queries are documents of the corpus, so a ranked document whose id
   // is the query's id is not scored (BEIR's ignore_identical_ids).
@@ -38,7 +38,7 @@ export class CollectionLoader {
 
   constructor(
     fileSystem: RootedFileSystem,
-    layout: Layout,
+    layout: Layout<Q>,
     scale: GradeScale,
     { ignoreIdenticalIds }: { readonly ignoreIdenticalIds: boolean },
   ) {
@@ -54,7 +54,7 @@ export class CollectionLoader {
     return this.#fileSystem.snapshot();
   }
 
-  async load(): Promise<LoadedCollection> {
+  async load(): Promise<LoadedCollection<Q>> {
     const [split, snapshot] = await Promise.all([
       this.#read(),
       this.snapshot(),
@@ -68,7 +68,7 @@ export class CollectionLoader {
 
   // A layout stops at the first missing file, or at the first problem of a
   // text with a RangeError, a TypeError or a SyntaxError.
-  async #read(): Promise<SplitData> {
+  async #read(): Promise<SplitData<Q>> {
     try {
       return await this.layout.read(this.#fileSystem);
     } catch (error) {
@@ -92,9 +92,9 @@ export class CollectionLoader {
 
   // TestCollection stops at its first problem with a RangeError; each grade
   // off the scale is a problem of the same error.
-  #testCollection(split: SplitData): TestCollection {
+  #testCollection(split: SplitData<Q>): TestCollection<Q> {
     const offScale = gradesOffScale(split.qrels, this.scale);
-    let collection: TestCollection;
+    let collection: TestCollection<Q>;
     try {
       collection = new TestCollection({
         ...split,

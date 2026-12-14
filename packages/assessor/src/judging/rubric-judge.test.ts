@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { JsonQrels, TestCollection } from '@zukhruf/evals/ranking';
+import { JsonQrels, TestCollection, Topics } from '@zukhruf/evals/ranking';
 import { TemporaryFiles } from '@zukhruf/fs';
 
 import {
@@ -83,6 +83,62 @@ test('a RubricJudge renders its template with the query and the passage of each 
     prompt?.prompt,
     'Is the passage directly useful to a prescribing decision?\nQuery: what lowers fever\nPassage: Aspirin lowers fever\nAnswer 0, 1 or 2.',
   );
+});
+
+test("a RubricJudge renders a record query's information need, its query, and no other field", () => {
+  // Arrange
+  const judge = new RubricJudge({ template, grades: [0, 1, 2] });
+  const topics = new Topics({
+    ignoreIdenticalIds: false,
+    corpus: new Map([['d1', { title: 'Aspirin', text: 'lowers fever' }]]),
+    queries: new Map([
+      [
+        'q1',
+        { query: 'what lowers fever', keywords: ['antipyretic'] as const },
+      ],
+    ]),
+  });
+
+  // Act
+  const [prompt] = judge.prompts(
+    topics,
+    [{ query: 'q1', document: 'd1' }],
+    judgeModel,
+  );
+
+  // Assert
+  assert.equal(
+    prompt?.prompt,
+    'Is the passage directly useful to a prescribing decision?\nQuery: what lowers fever\nPassage: Aspirin lowers fever\nAnswer 0, 1 or 2.',
+  );
+});
+
+test("a string query's request is the request that judgments made before record queries keep, and a record of the same need sends it too", () => {
+  // Arrange
+  const judge = new RubricJudge({ template, grades: [0, 1, 2] });
+  const corpus = new Map([['d1', { title: 'Aspirin', text: 'lowers fever' }]]);
+  const pairs = [{ query: 'q1', document: 'd1' }];
+  const text = new Topics({
+    ignoreIdenticalIds: false,
+    corpus,
+    queries: new Map([['q1', 'what lowers fever']]),
+  });
+  const record = new Topics({
+    ignoreIdenticalIds: false,
+    corpus,
+    queries: new Map([['q1', { query: 'what lowers fever' }]]),
+  });
+
+  // Act
+  const [fromText] = judge.prompts(text, pairs, judgeModel);
+  const [fromRecord] = judge.prompts(record, pairs, judgeModel);
+
+  // Assert: the request of this pair as 66ecabd, before #8168, sent it.
+  assert.equal(
+    fromText?.request,
+    'sha256:35fc171864091badea9a902b1378ea464609187400b66a8fe55dc346f46d53f7',
+  );
+  assert.equal(fromRecord?.request, fromText?.request);
 });
 
 test("an UmbrelaJudge is a RubricJudge of UMBRELA's zero-shot Bing template and its 0 to 3", () => {

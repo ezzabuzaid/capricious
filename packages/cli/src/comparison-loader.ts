@@ -1,5 +1,6 @@
 import { basename, join } from 'node:path';
 
+import type { QueryType } from '@zukhruf/retrieval';
 import { z } from 'zod';
 
 import type { Comparison, Evaluation } from './declarations.ts';
@@ -92,7 +93,7 @@ export class ComparisonLoader {
 // system and its past version are two.
 function fitProblems(
   { design }: Comparison,
-  { systems, measures }: Evaluation,
+  { systems, measures }: Evaluation<QueryType>,
 ): string[] {
   const problems: string[] = [];
   const check = (
@@ -149,7 +150,7 @@ const systemRef = z.union([
 
 const comparison: z.ZodType<Comparison> = z.strictObject({
   // Which file declares it is checked by identity after.
-  evaluation: z.custom<Evaluation>(
+  evaluation: z.custom<Evaluation<QueryType>>(
     (value) => typeof value === 'object' && value !== null,
     'is not an evaluation',
   ),

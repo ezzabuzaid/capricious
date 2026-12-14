@@ -24,7 +24,7 @@ _Avoid_: Unjudged collection, empty qrels
 The documents that a retrieval system searches, each one by its id, with a title and a text.
 
 **Query**:
-A question of the test collection, by its id, with its text. The collection keeps only the queries that its qrels grade, as BEIR and MTEB evaluate them (the layouts of `@zukhruf/evals/ranking`, since 149fb2a).
+A question of the test collection, by its id: its text, or a record of the host's that the layout's `QueryFormat` reads from its row, such as a `QueryBundle` of `@zukhruf/retrieval` with keywords beside the question. A system's retriever gets it as read, and the judge reads its information need, the text or the record's `query` (ADR 0005). The collection keeps only the queries that its qrels grade, as BEIR and MTEB evaluate them (the layouts of `@zukhruf/evals/ranking`, since 149fb2a).
 
 **Qrels**:
 The grades of the test collection: for each query, the grade of each document that someone graded (query → document → grade, ranx's qrels map). A document that the qrels do not grade counts as not relevant in nDCG@10, MRR and R@100. SciFact's qrels are made by people and are binary: people graded a pair only when they found the document relevant (`packages/assessor/docs/recipes/fill-the-holes.md`).
@@ -52,7 +52,7 @@ Which files of the file system a test collection is, and how its qrels are writt
 ### Runs
 
 **Retrieval system**:
-A ready `Retriever` of `@zukhruf/retrieval`, by its name: a query text in, passages out, best first (`RankedPassage`; a scored list fits, and its scores are not read). `Runner` only asks it. A system file default-exports a `System`: a function from the test collection to the retriever, which indexes the corpus itself and puts what it holds (an index) on the scope that the caller disposes after the run (`apps/scifact/src/systems/*.ts`, `packages/cli/src/declarations.ts`).
+A ready `Retriever` of `@zukhruf/retrieval`, by its name: a query in, as the collection's layout read it, passages out, best first (`RankedPassage`; a scored list fits, and its scores are not read). `Runner` only asks it. A system file default-exports a `System`: a function from the test collection to the retriever, which indexes the corpus itself and puts what it holds (an index) on the scope that the caller disposes after the run (`apps/scifact/src/systems/*.ts`, `packages/cli/src/declarations.ts`).
 
 **Evaluation**:
 What makes the scores, declared in one file of the srcDir's `evaluations/`: the collection, the systems by name, the run depth, the pool depth, the judge and the measures (`Evaluation`, `packages/cli/src/declarations.ts`). `EvaluationLoader` loads it by its file's name and checks each field by its shape (`apps/scifact/src/evaluations/scifact-bm25.ts`, ADR 0002).

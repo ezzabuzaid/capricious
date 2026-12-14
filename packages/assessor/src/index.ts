@@ -7,6 +7,7 @@ export type {
   Grades,
   JudgeGrades,
   JudgeModel,
+  JudgedQuery,
   Prompt,
 } from './judging/rubric-judge.ts';
 export { UmbrelaJudge } from './umbrela/umbrela-judge.ts';

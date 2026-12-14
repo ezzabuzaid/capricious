@@ -1,6 +1,11 @@
 import { ErrGroup } from '@zukhruf/async';
 import { Run, type ScoredDocument, type Topics } from '@zukhruf/evals/ranking';
-import type { Passage, RankedPassage, Retriever } from '@zukhruf/retrieval';
+import type {
+  Passage,
+  QueryType,
+  RankedPassage,
+  Retriever,
+} from '@zukhruf/retrieval';
 
 import { RunError } from './run-error.ts';
 
@@ -48,12 +53,11 @@ export class Runner {
     this.#concurrency = concurrency;
   }
 
-  async run(
-    topics: Topics,
-    systems: ReadonlyMap<
-      string,
-      Retriever<string, Passage, RankedPassage<Passage>>
-    >,
+  // Each retriever gets each query of the topics as it is: a string, or the
+  // host's record (ADR 0005).
+  async run<Q extends QueryType>(
+    topics: Topics<Q>,
+    systems: ReadonlyMap<string, Retriever<Q, Passage, RankedPassage<Passage>>>,
     { signal }: { readonly signal?: AbortSignal } = {},
   ): Promise<TimedRun[]> {
     const queries = [...topics.queries];
@@ -81,16 +85,17 @@ export class Runner {
     return runs;
   }
 
-  // One query's outcome. Only the retrieve is the system's query time; what
-  // follows is the runner's.
-  async answer(
-    topics: Topics,
-    retriever: Retriever<string, Passage, RankedPassage<Passage>>,
-    [query, text]: readonly [string, string],
+  // One query's outcome, of its id and its query, which the retriever gets as
+  // it is. Only the retrieve is the system's query time; what follows is the
+  // runner's.
+  async answer<Q extends QueryType>(
+    topics: Topics<Q>,
+    retriever: Retriever<Q, Passage, RankedPassage<Passage>>,
+    [query, topic]: readonly [string, Q],
     { signal }: { readonly signal?: AbortSignal } = {},
   ): Promise<Outcome> {
     const asked = performance.now();
-    const answer = await retriever.retrieve(text, {
+    const answer = await retriever.retrieve(topic, {
       topK: this.#depth,
       signal,
     });

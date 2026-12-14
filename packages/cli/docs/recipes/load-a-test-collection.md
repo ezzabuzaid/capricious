@@ -127,6 +127,38 @@ export default new TopicsLoader(
 
 The two loaders are two declarations, not one loader that guesses: a `CollectionLoader` whose folder lacks its qrels file is still refused with `qrels.json is missing`, so a judged collection whose qrels file went missing never reads as one that no one graded, which would make its judge grade every pair again and pay for each ([zukhruf ranking ADR 0018](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0018-topics-are-the-corpus-and-the-queries-with-no-grades-yet-and-a-depth-pool-pools-from-them-as-trectools-does.md)). An evaluation's `collection` is either, and each stage switches on its `kind`: `'judged'` for a `CollectionLoader`, `'topics'` for a `TopicsLoader`, a tag and not a class, since a declared file can resolve another copy of `@capricious/cli`.
 
+## A collection whose queries are records
+
+A query is the `text` of its row of `queries.jsonl` unless the layout takes a `QueryFormat` of `@zukhruf/evals/ranking`, which reads each row into a record of yours and writes it back (`parse` and `stringify`; ranking ADR 0019). `HfDatasetLayout`, `BeirLayout` and `JsonQrelsLayout` take it as `queries`, and the loader is a `CollectionLoader<YourRecord>` or a `TopicsLoader<YourRecord>`, whose `collection` or `topics` hold each record by its query id. A record that is a `QueryBundle` of `@zukhruf/retrieval` reaches each system's retriever unchanged, and the judge reads its `query` ([ADR 0005](../../../../docs/adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md)):
+
+```ts
+import { fileURLToPath } from 'node:url';
+
+import { JsonQrelsLayout, type QueryFormat } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+import type { QueryBundle } from '@zukhruf/retrieval';
+import { z } from 'zod';
+
+import { TopicsLoader } from '@capricious/cli/collection';
+
+// queries.jsonl: {"_id":"q1","text":"What dose of apixaban…","keywords":["apixaban","dose"]}
+const evidenceQuery: QueryFormat<QueryBundle> = {
+  parse: ({ text, keywords }) => ({
+    query: z.string().parse(text),
+    keywords: z.tuple([z.string()], z.string()).parse(keywords),
+  }),
+  stringify: ({ query, keywords }) => ({ text: query, keywords }),
+};
+
+export default new TopicsLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  new JsonQrelsLayout({ queries: evidenceQuery }),
+  { ignoreIdenticalIds: false },
+);
+```
+
+A row that `parse` refuses is a `TestCollectionError` that names its line, as a text that the layout refuses is.
+
 ## Write a qrels JSON file
 
 A later stage that makes qrels (a pool, filled qrels) writes them in the shape that `JsonQrelsLayout` reads, so ranx reads them too: `new JsonQrels().stringify(qrels)` of `@zukhruf/evals/ranking` gives the file's text, the JSON map query → document → grade, 2-space indent and a final newline, and `new JsonQrels().parse(text)` reads it back.

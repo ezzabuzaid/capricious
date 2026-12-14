@@ -10,6 +10,12 @@ import { z } from 'zod';
 // such as 0 | 1 | 2, so a grade the judge cannot give does not type-check.
 export type JudgeGrades<G extends number> = readonly [G, ...G[]];
 
+// A query as the judge reads it: a string, or a host's record whose query is
+// its information need (@zukhruf/retrieval's QueryBundle, ADR 0013). The
+// judge renders the need alone, so a string query's prompt is the prompt of
+// its record { query } too.
+export type JudgedQuery = string | { readonly query: string };
+
 // The model that a judge's prompts are sent to, and the settings it is sent
 // them with, as a judgments file records them.
 export type JudgeModel = {
@@ -19,9 +25,10 @@ export type JudgeModel = {
 
 // The prompt of one pair as the judge sends it. request is the SHA-256 of the
 // whole batch request, "sha256:<hex>": the model, its settings and the prompt,
-// the judge's template, which its prompt id names, with the query's text and
-// the passage's text in it. A grade keeps it, so it holds for a collection
-// only while the collection and the judge send the same request for its pair.
+// the judge's template, which its prompt id names, with the query's
+// information need and the passage's text in it. A grade keeps it, so it holds
+// for a collection only while the collection and the judge send the same
+// request for its pair.
 export type Prompt = {
   readonly id: string;
   readonly query: string;
@@ -93,19 +100,20 @@ export class RubricJudge<const G extends number> {
   // the pair's index: Anthropic request ids take only letters, digits, "_"
   // and "-".
   prompts(
-    topics: Topics,
+    topics: Topics<JudgedQuery>,
     pairs: readonly Pair[],
     { model, settings }: JudgeModel,
   ): Prompt[] {
     return pairs.map(({ query, document }, index) => {
-      const queryText = topics.queries.get(query);
+      const asked = topics.queries.get(query);
       const found = topics.corpus.get(document);
-      if (queryText === undefined || found === undefined)
+      if (asked === undefined || found === undefined)
         throw new TypeError(
           `The pair of query ${query} and document ${document} is not in the collection's queries and corpus`,
         );
+      const need = typeof asked === 'string' ? asked : asked.query;
       const passage = [found.title, found.text].filter(Boolean).join(' ');
-      const prompt = this.#render(queryText, passage);
+      const prompt = this.#render(need, passage);
       return {
         id: String(index),
         query,

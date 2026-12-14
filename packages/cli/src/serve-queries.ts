@@ -6,6 +6,8 @@
 // that it reaches.
 import type { MessagePort } from 'node:worker_threads';
 
+import type { QueryType } from '@zukhruf/retrieval';
+
 import { Runner } from '@capricious/run';
 
 import { collectCalls } from './call-scope.ts';
@@ -17,8 +19,8 @@ import type { FromWorker, ToWorker } from './run-workers.ts';
 // The values of the declarations that a worker serves: the system that its
 // evaluation declares under the job's key, its collection and its depth.
 export type Served = {
-  readonly system: System;
-  readonly collection: Evaluation['collection'];
+  readonly system: System<QueryType>;
+  readonly collection: Evaluation<QueryType>['collection'];
   readonly depth: number;
 };
 
@@ -40,7 +42,7 @@ export async function serveQueries(
   // Queries come only after ready, so the handler that answers them is set
   // before ready is sent.
   const answering: {
-    answer?: (query: readonly [string, string]) => void;
+    answer?: (query: string) => void;
   } = {};
   port.on('message', (message: ToWorker) => {
     switch (message.kind) {
@@ -69,9 +71,14 @@ export async function serveQueries(
     const buildMs = performance.now() - started;
     const runner = new Runner({ depth, concurrency: 1 });
     answering.answer = (query) => {
-      const task = collectCalls(() =>
-        runner.answer(topics, retriever, query, { signal: controller.signal }),
-      )
+      const task = collectCalls(() => {
+        const topic = topics.queries.get(query);
+        if (topic === undefined)
+          throw new Error(`the topics of the worker hold no query ${query}`);
+        return runner.answer(topics, retriever, [query, topic], {
+          signal: controller.signal,
+        });
+      })
         .then(
           ({ value: outcome, calls }) =>
             send({ kind: 'outcome', outcome, calls }),

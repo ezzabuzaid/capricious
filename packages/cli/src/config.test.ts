@@ -359,6 +359,80 @@ void test('repro of one run stage runs only that system and locks only that stag
   );
 });
 
+// A collection whose queries are a host's records: each row of queries.jsonl
+// holds the document that its query asks for, beside its text.
+const recordQueries = {
+  'data/queries.jsonl': [
+    '{"_id":"q1","text":"apple","target":"d3"}',
+    '{"_id":"q2","text":"banana","target":"d1"}',
+    '{"_id":"q3","text":"cherry","target":"d2"}',
+    '',
+  ].join('\n'),
+  'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
+import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+import { CollectionLoader } from '@capricious/cli/collection';
+
+export default new CollectionLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  new JsonQrelsLayout({
+    queries: {
+      parse: ({ text, target }) => ({ query: text, target }),
+      stringify: ({ query, target }) => ({ text: query, target }),
+    },
+  }),
+  { relevance: 'graded' },
+  { ignoreIdenticalIds: false },
+);
+`,
+  'src/systems/words.ts': `export default async function target(collection) {
+  return {
+    retrieve: async (query) => ({
+      passages: [...collection.corpus.keys()]
+        .map((id) => ({
+          passage: { id, source: id, content: id },
+          score: id === query.target ? 1 : 0,
+        }))
+        .toSorted((a, b) => b.score - a.score),
+      failures: new Map(),
+    }),
+  };
+}
+`,
+};
+
+void test.each([{ workers: '1' }, { workers: '2' }], ({ workers }) =>
+  test(`a system of a collection whose queries are records gets each record as its layout read it, with --workers ${workers}`, async () => {
+    await using folder = await root({
+      ...declarations('src'),
+      ...recordQueries,
+    });
+
+    const result = await capricious(
+      'repro',
+      'run:tiny/words',
+      '--workers',
+      workers,
+      '--root',
+      folder.path,
+    );
+
+    assert.equal(result.code, 0, result.stderr);
+    const firsts = (
+      await readFile(join(folder.path, 'output/runs/tiny/words.txt'), 'utf8')
+    )
+      .split('\n')
+      .map((line) => line.split(' '))
+      .filter(([, , , rank]) => rank === '1')
+      .map(([query, , document]) => [query, document]);
+    assert.deepEqual(firsts, [
+      ['q1', 'd3'],
+      ['q2', 'd1'],
+      ['q3', 'd2'],
+    ]);
+  }),
+);
+
 void test('repro of a score stage whose runs are stale runs the runs first, then the score', async () => {
   await using folder = await root(declarations('src'));
 

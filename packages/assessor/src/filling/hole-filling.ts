@@ -9,6 +9,7 @@ import type { Judgments } from '../judging/judgments.ts';
 import type {
   Graded,
   JudgeModel,
+  JudgedQuery,
   RubricJudge,
 } from '../judging/rubric-judge.ts';
 import type { GradeScale } from './grade-scale.ts';
@@ -36,13 +37,13 @@ export type ChangedPair = {
 
 // A collection that people graded, on the scale of its grades.
 export type JudgedCollection = {
-  readonly collection: TestCollection;
+  readonly collection: TestCollection<JudgedQuery>;
   readonly scale: GradeScale;
 };
 
 // The corpus and the queries of a collection that no one graded yet: a
 // judge's grades are its only grades, and stay as given.
-export type UngradedTopics = { readonly topics: Topics };
+export type UngradedTopics = { readonly topics: Topics<JudgedQuery> };
 
 type Grades<S extends number> = ReadonlyMap<string, ReadonlyMap<string, S>>;
 
@@ -127,7 +128,7 @@ export class HoleFilling<G extends number> {
 
   // The human grades, and each judge's grade of a hole on the scale.
   #fill<S extends number>(
-    topics: Topics,
+    topics: Topics<JudgedQuery>,
     human: Grades<S>,
     scaled: (grade: G) => S,
     judgments: readonly Judgments<number>[],

@@ -15,8 +15,10 @@ export type WorkerJob = {
   readonly system: string;
 };
 
+// A query goes by its id: the worker reads the query from its own topics, so
+// a host's record is never cloned for the message (ADR 0005).
 export type ToWorker =
-  | { readonly kind: 'query'; readonly query: readonly [string, string] }
+  | { readonly kind: 'query'; readonly query: string }
   | { readonly kind: 'close' }
   | { readonly kind: 'abort' };
 
@@ -67,7 +69,7 @@ export async function answerOnWorkers(
     signal,
     built,
   }: {
-    readonly topics: Topics;
+    readonly topics: Topics<unknown>;
     readonly workers: number;
     readonly concurrency: number;
     readonly signal: AbortSignal;
@@ -83,7 +85,7 @@ export async function answerOnWorkers(
   readonly calls: ReadonlyMap<string, readonly ModelCall[]>;
 }> {
   signal.throwIfAborted();
-  const queries = [...topics.queries];
+  const queries = [...topics.queries.keys()];
   const threads = Array.from(
     { length: workers },
     () => new Worker(workerModule, { workerData: job satisfies WorkerJob }),
@@ -179,7 +181,7 @@ export async function answerOnWorkers(
     buildMs: Math.max(...builds),
     buildCalls,
     wallMs,
-    outcomes: queries.map(([query]) => {
+    outcomes: queries.map((query) => {
       const outcome = outcomes.get(query);
       if (outcome === undefined)
         throw new Error(`no worker answered query ${query}`);

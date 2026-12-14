@@ -62,15 +62,17 @@ The file systems and the layouts are in [Load a test collection](../../packages/
 
 ### A system
 
-A system file default-exports a `System` (`packages/cli/src/declarations.ts:20-30`):
+A system file default-exports a `System` (`packages/cli/src/declarations.ts`):
 
 ```ts
-export type System = (
-  collection: Topics,
+export type System<Q extends QueryType = string> = (
+  collection: Topics<Q>,
   scope: AsyncDisposableStack,
   snapshot: string,
-) => Promise<Retriever<string, Passage, RankedPassage<Passage>>>;
+) => Promise<Retriever<Q, Passage, RankedPassage<Passage>>>;
 ```
+
+`Q` is the collection's query: a string, as SciFact's, or a record that the collection's layout reads with a `QueryFormat` of `@zukhruf/evals/ranking` ([A collection whose queries are records](../../packages/cli/docs/recipes/load-a-test-collection.md#a-collection-whose-queries-are-records)). The retriever gets each query as the layout read it, so a record that is a `QueryBundle` of `@zukhruf/retrieval` (`query`, `keywords`, `customEmbeddings`) reaches it whole: a keyword retriever matches its `keywords`, and the judge's `{query}` is its `query` ([ADR 0005](../adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md)). Such an evaluation writes `satisfies Evaluation<ItsRecord>`.
 
 The function gets the topics of the loaded collection, a `Topics` of `@zukhruf/evals/ranking` (its corpus, its queries and `ignoreIdenticalIds`, with no qrels on them, of a graded collection too, so a system never reads a grade), and gives a ready `Retriever`. Its answer is a list of passages, best first; the run file keeps that order, tied documents too, and scores each document by its place, so a scored answer fits and its scores are not read. The snapshot names the collection's files, so a system that keeps its index between runs, as agent-backlog's systems do, keeps one for each snapshot; SciFact's systems leave it out. It indexes the corpus itself. It puts what it holds, such as an index, on `scope`. The run stage disposes the scope after the run (`packages/cli/src/stages.ts:794`); with `--workers` above 1, each worker builds the system on its own scope and disposes it before it exits (`packages/cli/src/serve-queries.ts:55`, `serve-queries.ts:85`). The evaluation never sees how a system indexes. A system over a search API or over an index that already exists does not read the corpus. It only gives a retriever.
 

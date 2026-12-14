@@ -5,6 +5,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { ModelCall } from '@zukhruf/evals';
+import type { QueryType } from '@zukhruf/retrieval';
 
 import { type Outcome, Runner } from '@capricious/run';
 
@@ -36,8 +37,8 @@ export async function collectCalls<T>(
 export class CallScopedRunner extends Runner {
   readonly #calls = new Map<string, readonly ModelCall[]>();
 
-  override async answer(
-    ...args: Parameters<Runner['answer']>
+  override async answer<Q extends QueryType>(
+    ...args: Parameters<typeof Runner.prototype.answer<Q>>
   ): Promise<Outcome> {
     const [, , [query]] = args;
     const { value, calls } = await collectCalls(() => super.answer(...args));

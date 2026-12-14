@@ -10,7 +10,12 @@ import type {
   Ranking,
   Topics,
 } from '@zukhruf/evals/ranking';
-import type { Passage, RankedPassage, Retriever } from '@zukhruf/retrieval';
+import type {
+  Passage,
+  QueryType,
+  RankedPassage,
+  Retriever,
+} from '@zukhruf/retrieval';
 
 import type { RubricJudge } from '@capricious/assessor';
 
@@ -23,11 +28,13 @@ import type { TopicsLoader } from './topics-loader.ts';
 // The snapshot names the collection's files, so a system that keeps its index
 // between runs keeps one for each snapshot. The run reads only the order of
 // its answer, best first, so a scored answer fits and its scores are not read.
-export type System = (
-  collection: Topics,
+// Q is the collection's query: a string, or the host's record that its
+// layout's QueryFormat reads, which the retriever gets unchanged (ADR 0005).
+export type System<Q extends QueryType = string> = (
+  collection: Topics<Q>,
   scope: AsyncDisposableStack,
   snapshot: string,
-) => Promise<Retriever<string, Passage, RankedPassage<Passage>>>;
+) => Promise<Retriever<Q, Passage, RankedPassage<Passage>>>;
 
 // The bin runs any judge's grades: a judge file's own type, such as
 // RubricJudge<0 | 1 | 2 | 3> of an UmbrelaJudge, holds the judge's.
@@ -58,20 +65,28 @@ type Judging =
       readonly budget: number;
     };
 
-export type Evaluation = {
+export type Evaluation<Q extends QueryType = string> = {
   // A collection that people graded, or one that no one graded yet, pooled
   // first and then judged: each stage switches on its kind.
-  readonly collection: CollectionLoader | TopicsLoader;
+  readonly collection: CollectionLoader<Q> | TopicsLoader<Q>;
   // Each key names a run file and its TREC tag.
-  readonly systems: Readonly<Record<string, System>>;
+  readonly systems: Readonly<Record<string, System<Q>>>;
   // Documents each system returns per query.
   readonly depth: number;
   readonly pool: { readonly depth: number };
   readonly measures: Readonly<Record<string, Scorer<Ranking>>>;
 } & Judging;
 
-type SystemOf<E extends Evaluation> = keyof E['systems'] & string;
-type MeasureOf<E extends Evaluation> = keyof E['measures'] & string;
+// What a comparison reads of its evaluation, whatever the evaluation's query:
+// the names of its systems and of its measures. A System<Q> takes Topics<Q>
+// and answers Q, so no one Evaluation<Q> holds every other; a System<never>
+// is one that any System<Q> is.
+type Compared = Pick<Evaluation, 'measures'> & {
+  readonly systems: Readonly<Record<string, System<never>>>;
+};
+
+type SystemOf<E extends Compared> = keyof E['systems'] & string;
+type MeasureOf<E extends Compared> = keyof E['measures'] & string;
 
 // A system as it runs now, by its name, or its run file as the root's git
 // holds it at a revision (a commit, a branch, a tag, HEAD), scored with
@@ -79,7 +94,7 @@ type MeasureOf<E extends Evaluation> = keyof E['measures'] & string;
 export type SystemRef<System extends string = string> =
   System | { readonly system: System; readonly at: string };
 
-export type ManyToOne<E extends Evaluation = Evaluation> = Omit<
+export type ManyToOne<E extends Compared = Evaluation<QueryType>> = Omit<
   ManyToOneDesign<string, MeasureOf<E>>,
   'baseline' | 'changes'
 > & {
@@ -90,7 +105,7 @@ export type ManyToOne<E extends Evaluation = Evaluation> = Omit<
   ];
 };
 
-export type AllPairs<E extends Evaluation = Evaluation> = Omit<
+export type AllPairs<E extends Compared = Evaluation<QueryType>> = Omit<
   AllPairsDesign<string, MeasureOf<E>>,
   'systems'
 > & {
@@ -103,7 +118,7 @@ export type AllPairs<E extends Evaluation = Evaluation> = Omit<
 
 // No alpha (evals' ALPHA, 0.05) and no correction: the design decides the
 // procedure.
-export type Comparison<E extends Evaluation = Evaluation> = {
+export type Comparison<E extends Compared = Evaluation<QueryType>> = {
   readonly evaluation: E;
   readonly design: ManyToOne<E> | AllPairs<E>;
   readonly test: { readonly resamples: number; readonly seed: number };
