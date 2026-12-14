@@ -10,7 +10,12 @@ import {
   ProviderBatch,
   UnknownPriceError,
 } from '@zukhruf/batch';
-import { RunLog, type Scorer, type TestedVerdict } from '@zukhruf/evals';
+import {
+  type ModelCall,
+  RunLog,
+  type Scorer,
+  type TestedVerdict,
+} from '@zukhruf/evals';
 import {
   type AllPairsDesign,
   ComparisonDesign,
@@ -52,6 +57,7 @@ import {
 import { ReportPage } from '@capricious/report';
 import { Runner, type TimedRun } from '@capricious/run';
 
+import { CallScopedRunner, collectCalls } from './call-scope.ts';
 import type { LoadedCollection } from './collection-loader.ts';
 import type { LoadedComparison } from './comparison-loader.ts';
 import type { ResolvedConfig } from './config.ts';
@@ -69,6 +75,7 @@ import {
 } from './errors.ts';
 import type { LoadedEvaluation } from './evaluation-loader.ts';
 import { type LoadCollection, systemTopics } from './load-collection.ts';
+import { recordModelCalls } from './model-calls.ts';
 import { CollectionJudgePaths, ComparisonPaths, Paths } from './paths.ts';
 import {
   type WorkerJob,
@@ -729,17 +736,20 @@ export async function runSystem(
     evaluation.collection,
     loadCollection,
   );
-  const runner = new Runner({ depth: evaluation.depth, concurrency });
   // An abort rejects before any run file is written.
-  const { buildMs, runs } =
+  const { buildMs, buildCalls, runs, calls } =
     workers === 1
-      ? await runInThread(runner, [name, system], {
-          topics,
-          snapshot,
-          signal,
-        })
+      ? await runInThread(
+          new CallScopedRunner({ depth: evaluation.depth, concurrency }),
+          [name, system],
+          {
+            topics,
+            snapshot,
+            signal,
+          },
+        )
       : await runOnWorkers(
-          runner,
+          new Runner({ depth: evaluation.depth, concurrency }),
           { srcDir, evaluation: loaded.name, system: name },
           {
             topics,
@@ -760,11 +770,21 @@ export async function runSystem(
     // Every run calls the factory, so its build is new: no factory says that
     // it reused an index.
     const speed: SpeedRecord = {
-      build: { replayed: false, latencyMs: buildMs },
+      build: { replayed: false, latencyMs: buildMs, calls: buildCalls },
       workers,
       concurrency,
       wallMs,
       latencyMs: Object.fromEntries(latencyMs),
+      // In the order of the topics' queries, as latencyMs, not the order in
+      // which their answers ended.
+      calls: Object.fromEntries(
+        [...latencyMs.keys()].map((query) => {
+          const made = calls.get(query);
+          if (made === undefined)
+            throw new Error(`no model calls were kept of query ${query}`);
+          return [query, made];
+        }),
+      ),
     };
     const speedPath = paths.speed(name);
     await atomicWrite(speedPath, `${JSON.stringify(speed, null, 2)}\n`, {
@@ -776,9 +796,10 @@ export async function runSystem(
 
 // The factory is a system's index time (MTEB's index(corpus)), and the
 // retriever's retrieve is its query time (search(queries)), so timing the
-// factory times the indexing (#7989).
+// factory times the indexing (#7989). The factory runs in a scope of its own,
+// so the model calls of the AI SDK that it makes are the build's.
 async function runInThread(
-  runner: Runner,
+  runner: CallScopedRunner,
   [name, system]: readonly [string, System],
   {
     topics,
@@ -789,16 +810,19 @@ async function runInThread(
     readonly snapshot: string;
     readonly signal: AbortSignal;
   },
-): Promise<{ readonly buildMs: number; readonly runs: readonly TimedRun[] }> {
+): Promise<Built> {
+  recordModelCalls();
   await using scope = new AsyncDisposableStack();
   const started = performance.now();
-  const retriever = await system(topics, scope, snapshot);
+  const { value: retriever, calls: buildCalls } = await collectCalls(() =>
+    system(topics, scope, snapshot),
+  );
   const buildMs = performance.now() - started;
   console.log(`${name}: indexed in ${Math.round(buildMs)} ms`);
   const runs = await runner.run(topics, new Map([[name, retriever]]), {
     signal,
   });
-  return { buildMs, runs };
+  return { buildMs, buildCalls, runs, calls: runner.calls };
 }
 
 // Each worker builds its own system and answers a share of the queries
@@ -817,34 +841,103 @@ async function runOnWorkers(
     readonly concurrency: number;
     readonly signal: AbortSignal;
   },
-): Promise<{ readonly buildMs: number; readonly runs: readonly TimedRun[] }> {
-  const { buildMs, wallMs, outcomes } = await answerOnWorkers(job, {
-    topics,
-    workers,
-    concurrency,
-    signal,
-    built: (buildMs) =>
-      console.log(
-        `${job.system}: indexed in ${Math.round(buildMs)} ms, the slowest of ${workers} workers`,
-      ),
-  });
-  return { buildMs, runs: [runner.assemble(job.system, outcomes, wallMs)] };
+): Promise<Built> {
+  const { buildMs, buildCalls, wallMs, outcomes, calls } =
+    await answerOnWorkers(job, {
+      topics,
+      workers,
+      concurrency,
+      signal,
+      built: (buildMs) =>
+        console.log(
+          `${job.system}: indexed in ${Math.round(buildMs)} ms, the slowest of ${workers} workers`,
+        ),
+    });
+  return {
+    buildMs,
+    buildCalls,
+    runs: [runner.assemble(job.system, outcomes, wallMs)],
+    calls,
+  };
 }
 
-// The speed record of a run (ADR 0003): its build, the concurrency of its
-// queries, their wall time and each query's time of retrieve by query id, all
-// in ms as @zukhruf/evals' Call keeps them. Nothing derived is stored: report
-// derives the percentiles and the queries per second.
-const speedRecord = z.strictObject({
-  build: z.discriminatedUnion('replayed', [
-    z.strictObject({ replayed: z.literal(false), latencyMs: z.number() }),
-    z.strictObject({ replayed: z.literal(true) }),
-  ]),
-  workers: z.int().positive(),
-  concurrency: z.int().positive(),
-  wallMs: z.number().positive(),
-  latencyMs: z.record(z.string(), z.number()),
-});
+// What the run stage keeps of a system: the ms of its slowest factory, the
+// model calls of every factory that built it, its runs, and the model calls
+// of each query by query id.
+type Built = {
+  readonly buildMs: number;
+  readonly buildCalls: readonly ModelCall[];
+  readonly runs: readonly TimedRun[];
+  readonly calls: ReadonlyMap<string, readonly ModelCall[]>;
+};
+
+// A model call as @zukhruf/evals' ModelCall keeps it. JSON drops a key whose
+// value is undefined, so a missing responseModel, usage or cost reads back as
+// undefined: an unknown response model, usage or price.
+const modelCallFields = {
+  requestModel: z.string(),
+  responseModel: z.string().optional(),
+  usage: z
+    .strictObject({
+      input: z.number(),
+      output: z.number(),
+      cachedInput: z.number(),
+      cost: z.number().optional(),
+    })
+    .optional(),
+};
+const modelCall = z
+  .discriminatedUnion('replayed', [
+    z.strictObject({
+      replayed: z.literal(false),
+      latencyMs: z.number(),
+      ...modelCallFields,
+    }),
+    z.strictObject({ replayed: z.literal(true), ...modelCallFields }),
+  ])
+  .transform(({ responseModel, usage, ...call }): ModelCall => ({
+    ...call,
+    responseModel,
+    usage: usage === undefined ? undefined : { ...usage, cost: usage.cost },
+  }));
+
+// The speed record of a run (ADR 0003): its build with the model calls of its
+// factory, the concurrency of its queries, their wall time, each query's time
+// of retrieve by query id, all in ms as @zukhruf/evals' Call keeps them, and
+// the model calls of each query's retrieve by query id. Nothing derived is
+// stored: report derives the percentiles, the queries per second, the tokens
+// and the cost.
+//
+// A record written before #8119 holds no calls. A past operand reads its
+// record from a git blob at its revision, which no rerun rewrites, so such a
+// record reads as one of no call: each record committed then is of a system
+// that called no model.
+const speedRecord = z
+  .strictObject({
+    build: z.discriminatedUnion('replayed', [
+      z.strictObject({
+        replayed: z.literal(false),
+        latencyMs: z.number(),
+        calls: z.array(modelCall).readonly().default([]),
+      }),
+      z.strictObject({ replayed: z.literal(true) }),
+    ]),
+    workers: z.int().positive(),
+    concurrency: z.int().positive(),
+    wallMs: z.number().positive(),
+    latencyMs: z.record(z.string(), z.number()),
+    calls: z.record(z.string(), z.array(modelCall).readonly()).optional(),
+  })
+  .transform(({ calls, ...record }) => ({
+    ...record,
+    calls:
+      calls ??
+      Object.fromEntries(
+        Object.keys(record.latencyMs).map(
+          (query): [string, readonly ModelCall[]] => [query, []],
+        ),
+      ),
+  }));
 type SpeedRecord = z.infer<typeof speedRecord>;
 
 export type JudgeStage = 'judge' | 'judge-check';
@@ -1434,7 +1527,16 @@ export async function report(
             throw new RangeError(
               `${file} holds no time of query ${sample.test}, which the scores of its run hold: the record is of another run`,
             );
-          return { ...sample, call: { replayed: false, latencyMs } as const };
+          const calls = record.calls[sample.test];
+          if (calls === undefined)
+            throw new RangeError(
+              `${file} holds no model calls of query ${sample.test}, which the scores of its run hold: the record is of another run`,
+            );
+          return {
+            ...sample,
+            call: { replayed: false, latencyMs } as const,
+            calls,
+          };
         }),
       );
     }),

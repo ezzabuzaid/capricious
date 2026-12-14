@@ -14,6 +14,7 @@ import { join, relative } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 
+import { ModelPrices } from '@zukhruf/batch';
 import { JsonQrelsLayout, TrecRes } from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
@@ -821,7 +822,7 @@ const wordsRun = [
   '',
 ].join('\n');
 
-void test('run writes the run file in the system order and beside it the speed record: the build, the workers, the concurrency, the wall time and one time of retrieve per query, in ms', async () => {
+void test('run writes the run file in the system order and beside it the speed record: the build, the workers, the concurrency, the wall time and one time of retrieve per query, in ms, and the model calls of the build and of each query, none for a system that records none', async () => {
   await using folder = await root();
 
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
@@ -840,19 +841,23 @@ void test('run writes the run file in the system order and beside it the speed r
       build: z.strictObject({
         replayed: z.literal(false),
         latencyMs: z.number(),
+        calls: z.array(z.unknown()),
       }),
       workers: z.number(),
       concurrency: z.number(),
       wallMs: z.number(),
       latencyMs: z.record(z.string(), z.number()),
+      calls: z.record(z.string(), z.array(z.unknown())),
     })
     .parse(JSON.parse(text));
   // The keys of the record in the order it writes them.
   assert.deepEqual(
     [...text.matchAll(/^ {2}"(\w+)":/gm)].map(([, key]) => key),
-    ['build', 'workers', 'concurrency', 'wallMs', 'latencyMs'],
+    ['build', 'workers', 'concurrency', 'wallMs', 'latencyMs', 'calls'],
   );
-  const { build, workers, concurrency, wallMs, latencyMs } = record;
+  const { build, workers, concurrency, wallMs, latencyMs, calls } = record;
+  assert.deepEqual(build.calls, []);
+  assert.deepEqual(calls, { q1: [], q2: [], q3: [] });
   assert.ok(build.latencyMs >= 0, `${build.latencyMs}`);
   assert.equal(workers, 1);
   assert.equal(concurrency, 1);
@@ -891,7 +896,7 @@ void test('a new speed record stales the report and not the scores', async () =>
   assert.ok(second.lines.includes('report:words-vs-head: done'), second.stdout);
 });
 
-void test('the report shows the build, the latency and the throughput of each run beside its verdicts', async () => {
+void test('the report shows the build, the latency, the cost and the throughput of each run beside its verdicts', async () => {
   await using folder = await root();
   await commitRun(folder.path);
   await declareComparison(
@@ -915,10 +920,11 @@ void test('the report shows the build, the latency and the throughput of each ru
   const sections = [...html.matchAll(/<section[^>]* id="([^"]+)"/g)].map(
     ([, id]) => id,
   );
-  assert.deepEqual(sections.slice(0, 4), [
+  assert.deepEqual(sections.slice(0, 5), [
     'verdicts',
     'build',
     'latency',
+    'cost',
     'throughput',
   ]);
   for (const header of ['latency p50', 'latency p95', 'latency p99'])
@@ -955,6 +961,249 @@ void test('a revision with the run file and no speed record blocks the report wi
       'capricious: The stage "report:words-vs-head" failed: the revision HEAD has no output/runs/tiny/words.json: report reads the speed record of each run, which capricious run tiny-eval writes beside its run file; a past revision needs it committed with its run file\n',
     ),
     result.stderr,
+  );
+});
+
+// words on the AI SDK's mock models, so no call leaves the process: its
+// factory embeds the corpus with text-embedding-3-small in one call, and each
+// query's
+// retrieve asks gpt-4o-mini, which genai-prices prices, and then embeds the
+// query with mock-<query>, which it does not. Apple waits longest, so the
+// queries' calls interleave.
+const aiWords = `import { setTimeout } from 'node:timers/promises';
+import { embed, embedMany, generateText } from 'ai';
+import { MockEmbeddingModelV4, MockLanguageModelV4 } from 'ai/test';
+
+const embedding = (provider, modelId, tokens) =>
+  new MockEmbeddingModelV4({
+    provider,
+    modelId,
+    maxEmbeddingsPerCall: 10,
+    doEmbed: async ({ values }) => ({
+      embeddings: values.map(() => [1, 0]),
+      usage: { tokens },
+      warnings: [],
+    }),
+  });
+
+const language = new MockLanguageModelV4({
+  provider: 'openai.responses',
+  modelId: 'gpt-4o-mini',
+  doGenerate: async () => ({
+    content: [{ type: 'text', text: 'apple' }],
+    finishReason: { unified: 'stop', raw: 'stop' },
+    usage: {
+      inputTokens: { total: 1000000, noCache: 1000000, cacheRead: undefined, cacheWrite: undefined },
+      outputTokens: { total: 100000, text: 100000, reasoning: undefined },
+    },
+    warnings: [],
+  }),
+});
+
+export default async function words(collection) {
+  await embedMany({
+    model: embedding('openai.embedding', 'text-embedding-3-small', 1000000),
+    values: [...collection.corpus.values()].map(({ text }) => text),
+  });
+  return {
+    retrieve: async (query) => {
+      await setTimeout(query === 'apple' ? 20 : 1);
+      await generateText({ model: language, prompt: query });
+      await embed({ model: embedding('mock', 'mock-' + query, 7), value: query });
+      return {
+        passages: [...collection.corpus]
+          .map(([id, doc]) => ({
+            passage: { id, source: id, content: doc.text },
+            score: doc.text.includes(query) ? 2 : 1,
+          }))
+          .toSorted((a, b) => b.score - a.score),
+        failures: new Map(),
+      };
+    },
+  };
+}
+`;
+
+const recordedCall = z.strictObject({
+  replayed: z.literal(false),
+  latencyMs: z.number().nonnegative(),
+  requestModel: z.string(),
+  usage: z.strictObject({
+    input: z.number(),
+    output: z.number(),
+    cachedInput: z.number(),
+    cost: z.number().optional(),
+  }),
+});
+
+const recordedCalls = z.looseObject({
+  build: z.looseObject({ calls: z.array(recordedCall) }),
+  calls: z.record(z.string(), z.array(recordedCall)),
+});
+
+void test.each<{ readonly workers: number; readonly concurrency: number }>(
+  [
+    { workers: 1, concurrency: 3 },
+    { workers: 2, concurrency: 2 },
+  ],
+  ({ workers, concurrency }) =>
+    test(`run on ${workers} workers of ${concurrency} queries at once writes each AI SDK model call of a retrieve under its query and of a factory under build, at the standard price, with no cost for a model of unknown price`, async () => {
+      await using folder = await root();
+      await writeFile(join(folder.path, 'src/systems/words.ts'), aiWords);
+      const prices = new ModelPrices({});
+      const answer = {
+        input: 1_000_000,
+        output: 100_000,
+        cachedInput: 0,
+        cost: prices.cost({
+          provider: 'openai.responses',
+          model: 'gpt-4o-mini',
+          usage: {
+            inputTokens: 1_000_000,
+            inputTokenDetails: {
+              noCacheTokens: 1_000_000,
+              cacheReadTokens: undefined,
+              cacheWriteTokens: undefined,
+            },
+            outputTokens: 100_000,
+            outputTokenDetails: {
+              textTokens: 100_000,
+              reasoningTokens: undefined,
+            },
+            totalTokens: 1_100_000,
+          },
+        }).total_price,
+      };
+
+      const result = await capricious(
+        'run',
+        'tiny-eval',
+        '--root',
+        folder.path,
+        '--workers',
+        String(workers),
+        '--concurrency',
+        String(concurrency),
+      );
+
+      assert.equal(result.code, 0, result.stderr);
+      const { build, calls } = recordedCalls.parse(
+        JSON.parse(
+          await readFile(
+            join(folder.path, 'output/runs/tiny/words.json'),
+            'utf8',
+          ),
+        ),
+      );
+      assert.deepEqual(
+        build.calls.map(({ requestModel, usage }) => ({ requestModel, usage })),
+        Array.from({ length: workers }, () => ({
+          requestModel: 'text-embedding-3-small',
+          usage: {
+            input: 1_000_000,
+            output: 0,
+            cachedInput: 0,
+            cost: prices.cost({
+              provider: 'openai.embedding',
+              model: 'text-embedding-3-small',
+              usage: { tokens: 1_000_000 },
+            }).total_price,
+          },
+        })),
+      );
+      assert.deepEqual(
+        Object.fromEntries(
+          Object.entries(calls).map(([query, each]) => [
+            query,
+            each.map(({ requestModel, usage }) => ({ requestModel, usage })),
+          ]),
+        ),
+        Object.fromEntries(
+          [
+            ['q1', 'apple'],
+            ['q2', 'banana'],
+            ['q3', 'cherry'],
+          ].map(([query, text]) => [
+            query,
+            [
+              { requestModel: 'gpt-4o-mini', usage: answer },
+              {
+                requestModel: `mock-${text}`,
+                usage: { input: 7, output: 0, cachedInput: 0 },
+              },
+            ],
+          ]),
+        ),
+      );
+    }),
+);
+
+void test("the report's cost shows the model calls of each run's queries and the price of those whose model has one", async () => {
+  await using folder = await root();
+  await writeFile(join(folder.path, 'src/systems/words.ts'), aiWords);
+  await commitRun(folder.path);
+  await declareComparison(
+    folder.path,
+    'words-vs-head',
+    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+  );
+
+  const result = await capricious(
+    'report',
+    'words-vs-head',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  const html = await readFile(
+    join(folder.path, 'output/reports/words-vs-head.html'),
+    'utf8',
+  );
+  const cost = /<section[^>]* id="cost"[^>]*>([\s\S]*?)<\/section>/.exec(html);
+  assert.ok(cost?.[1], html);
+  for (const cell of ['model calls', 'input tokens', '(3 of 6 calls)'])
+    assert.ok(cost[1].includes(cell), `${cell} in ${cost[1]}`);
+});
+
+void test('a past speed record of the format before it held model calls reads as a run of no model call', async () => {
+  await using folder = await root();
+  const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.equal(ran.code, 0, ran.stderr);
+  const path = join(folder.path, 'output/runs/tiny/words.json');
+  const { build, calls, ...older } = z
+    .looseObject({
+      build: z.looseObject({ calls: z.array(z.unknown()) }),
+      calls: z.unknown(),
+    })
+    .parse(JSON.parse(await readFile(path, 'utf8')));
+  const { calls: buildCalls, ...olderBuild } = build;
+  assert.deepEqual(buildCalls, []);
+  assert.ok(calls);
+  await writeFile(path, JSON.stringify({ ...older, build: olderBuild }));
+  await git(folder.path, 'add', 'output/runs');
+  await git(folder.path, 'commit', '--quiet', '--message', 'older record');
+  await declareComparison(
+    folder.path,
+    'words-vs-head',
+    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+  );
+
+  const result = await capricious(
+    'report',
+    'words-vs-head',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(
+    (
+      await readFile(
+        join(folder.path, 'output/reports/words-vs-head.html'),
+        'utf8',
+      )
+    ).includes('made no model call'),
   );
 });
 

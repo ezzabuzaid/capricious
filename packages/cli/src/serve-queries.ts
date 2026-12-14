@@ -8,8 +8,10 @@ import type { MessagePort } from 'node:worker_threads';
 
 import { Runner } from '@capricious/run';
 
+import { collectCalls } from './call-scope.ts';
 import type { Evaluation, System } from './declarations.ts';
 import { loadEachCollectionOnce, systemTopics } from './load-collection.ts';
+import { recordModelCalls } from './model-calls.ts';
 import type { FromWorker, ToWorker } from './run-workers.ts';
 
 // The values of the declarations that a worker serves: the system that its
@@ -54,23 +56,31 @@ export async function serveQueries(
 
   const scope = new AsyncDisposableStack();
   try {
+    recordModelCalls();
     const { system, collection: declared, depth } = await find();
     const { topics, snapshot } = await systemTopics(
       declared,
       loadEachCollectionOnce(),
     );
     const started = performance.now();
-    const retriever = await system(topics, scope, snapshot);
+    const { value: retriever, calls: buildCalls } = await collectCalls(() =>
+      system(topics, scope, snapshot),
+    );
     const buildMs = performance.now() - started;
     const runner = new Runner({ depth, concurrency: 1 });
     answering.answer = (query) => {
-      const task = runner
-        .answer(topics, retriever, query, { signal: controller.signal })
-        .then((outcome) => send({ kind: 'outcome', outcome }), fail)
+      const task = collectCalls(() =>
+        runner.answer(topics, retriever, query, { signal: controller.signal }),
+      )
+        .then(
+          ({ value: outcome, calls }) =>
+            send({ kind: 'outcome', outcome, calls }),
+          fail,
+        )
         .finally(() => tasks.delete(task));
       tasks.add(task);
     };
-    send({ kind: 'ready', buildMs });
+    send({ kind: 'ready', buildMs, buildCalls });
     await ended.promise;
   } catch (error) {
     try {

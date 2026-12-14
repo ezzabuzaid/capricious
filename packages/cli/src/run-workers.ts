@@ -2,6 +2,7 @@ import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 
+import type { ModelCall } from '@zukhruf/evals';
 import type { Topics } from '@zukhruf/evals/ranking';
 
 import type { Outcome } from '@capricious/run';
@@ -20,8 +21,16 @@ export type ToWorker =
   | { readonly kind: 'abort' };
 
 export type FromWorker =
-  | { readonly kind: 'ready'; readonly buildMs: number }
-  | { readonly kind: 'outcome'; readonly outcome: Outcome }
+  | {
+      readonly kind: 'ready';
+      readonly buildMs: number;
+      readonly buildCalls: readonly ModelCall[];
+    }
+  | {
+      readonly kind: 'outcome';
+      readonly outcome: Outcome;
+      readonly calls: readonly ModelCall[];
+    }
   | { readonly kind: 'failed'; readonly error: unknown };
 
 // The modules beside this one: .ts from the sources, .js from dist.
@@ -44,7 +53,9 @@ export const servingModule = new URL(
 // system built from the declarations, and up to concurrency queries in flight
 // on each (ADR 0004). The outcomes come back in the topics' order of
 // queries, so the run is the run of one thread. buildMs is the slowest
-// worker's factory; wallMs runs from every worker ready to the last outcome.
+// worker's factory, and buildCalls the model calls of every worker's factory,
+// as each builds its own system; wallMs runs from every worker ready to the
+// last outcome, and calls holds the model calls of each query by query id.
 // An abort, a worker's error or a worker's exit stops every worker, and the
 // promise rejects once all have exited.
 export async function answerOnWorkers(
@@ -66,8 +77,10 @@ export async function answerOnWorkers(
   },
 ): Promise<{
   readonly buildMs: number;
+  readonly buildCalls: readonly ModelCall[];
   readonly wallMs: number;
   readonly outcomes: readonly Outcome[];
+  readonly calls: ReadonlyMap<string, readonly ModelCall[]>;
 }> {
   signal.throwIfAborted();
   const queries = [...topics.queries];
@@ -93,7 +106,9 @@ export async function answerOnWorkers(
   signal.addEventListener('abort', onAbort, { once: true });
 
   const builds: number[] = [];
+  const buildCalls: ModelCall[] = [];
   const outcomes = new Map<string, Outcome>();
+  const calls = new Map<string, readonly ModelCall[]>();
   const inFlight = new Map(threads.map((thread) => [thread, 0]));
   let next = 0;
   let started = 0;
@@ -123,6 +138,7 @@ export async function answerOnWorkers(
       switch (message.kind) {
         case 'ready':
           builds.push(message.buildMs);
+          buildCalls.push(...message.buildCalls);
           if (builds.length < workers) return;
           built(Math.max(...builds));
           started = performance.now();
@@ -131,6 +147,7 @@ export async function answerOnWorkers(
           return;
         case 'outcome':
           outcomes.set(message.outcome.query, message.outcome);
+          calls.set(message.outcome.query, message.calls);
           inFlight.set(thread, (inFlight.get(thread) ?? 1) - 1);
           if (outcomes.size === queries.length) return finish();
           return dispatch(thread);
@@ -160,6 +177,7 @@ export async function answerOnWorkers(
   await Promise.all(exits);
   return {
     buildMs: Math.max(...builds),
+    buildCalls,
     wallMs,
     outcomes: queries.map(([query]) => {
       const outcome = outcomes.get(query);
@@ -167,5 +185,6 @@ export async function answerOnWorkers(
         throw new Error(`no worker answered query ${query}`);
       return outcome;
     }),
+    calls,
   };
 }

@@ -1,5 +1,5 @@
 import { RunPair, Table } from '@zukhruf/evals';
-import type { Call, RunLog, Section, Weighted } from '@zukhruf/evals';
+import type { Call, Calls, RunLog, Section, Weighted } from '@zukhruf/evals';
 import type {
   AllPairsResult,
   ComparisonResult,
@@ -9,6 +9,7 @@ import type {
 import {
   AllPairs,
   Build,
+  Cost,
   Influence,
   Latency,
   Page,
@@ -21,12 +22,13 @@ import {
 
 type Measures = Readonly<Record<string, { readonly higherIsBetter: boolean }>>;
 
-// A run's log with its speed (@zukhruf/evals ADRs 0016, 0017): the time of
-// each query's retrieve, its build and its wall time at its concurrency.
+// A run's log with its speed and cost (@zukhruf/evals ADRs 0016, 0017,
+// 0018): the time of each query's retrieve with the model calls it made, its
+// build and its wall time at its concurrency.
 export type TimedLog<Answer, C extends Weighted> = RunLog<
   Answer,
   C,
-  { readonly call: Call },
+  Calls<Call>,
   {
     readonly build: Call;
     readonly wall: { readonly ms: number; readonly concurrency: number };
@@ -113,13 +115,20 @@ function allPairs<Answer, C extends Weighted>(
   );
 }
 
-// The speed of the runs beside their verdicts, one row per run in the order
-// of the page, as VectorDBBench and ann-benchmarks put the build time, the
-// latency percentiles and the queries per second beside recall and nDCG.
+// The speed and the cost of the runs beside their verdicts, one row per run
+// in the order of the page, as VectorDBBench and ann-benchmarks put the build
+// time, the latency percentiles and the queries per second beside recall and
+// nDCG, and LangSmith and Braintrust the tokens and cost of a run beside its
+// latency.
 function speed<Answer, C extends Weighted>(
   runs: readonly [TimedLog<Answer, C>, ...TimedLog<Answer, C>[]],
 ): Section[] {
-  return [new Build(runs), new Latency(runs), new Throughput(runs)];
+  return [
+    new Build(runs),
+    new Latency(runs),
+    new Cost(runs),
+    new Throughput(runs),
+  ];
 }
 
 // A verdict section with each of its runs' unjudged@k in a table under its
