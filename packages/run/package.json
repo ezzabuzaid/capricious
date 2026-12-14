@@ -28,9 +28,9 @@
     "access": "public"
   },
   "dependencies": {
-    "@zukhruf/async": "^0.8.516",
-    "@zukhruf/evals": "^0.8.516",
-    "@zukhruf/retrieval": "^0.8.516"
+    "@zukhruf/async": "^0.8.517",
+    "@zukhruf/evals": "^0.8.517",
+    "@zukhruf/retrieval": "^0.8.517"
   },
   "devDependencies": {
     "@types/node": "26.6.11"
