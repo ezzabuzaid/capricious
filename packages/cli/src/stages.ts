@@ -23,7 +23,6 @@ import {
   type Ranking,
   RelevanceEvaluator,
   Run,
-  RunComparison,
   RunScorecards,
   type RunScores,
   TestCollection,
@@ -31,12 +30,12 @@ import {
   TrecRes,
   TrecRun,
   Unjudged,
+  compareRuns,
 } from '@zukhruf/evals/ranking';
 import { HtmlRenderer } from '@zukhruf/evals/report';
 import { atomicWrite } from '@zukhruf/fs';
 import type { Input, JsonValue, Stage } from '@zukhruf/incremental';
 import { Command, type Completed, ExitError } from '@zukhruf/process';
-import { defaultRng } from '@zukhruf/random';
 import { APICallError, LoadAPIKeyError } from 'ai';
 import { z } from 'zod';
 
@@ -1375,16 +1374,7 @@ export async function compare(
       ),
     ),
   };
-  const generator = defaultRng(comparison.test.seed);
-  const result = new RunComparison({
-    resamples: comparison.test.resamples,
-    randomIndex: (n) => {
-      const [index] = generator.integers(0, n, 1);
-      if (index === undefined)
-        throw new RangeError(`The generator gave no integer below ${n}`);
-      return index;
-    },
-  }).compare(
+  const result = compareRuns(
     {
       comparison: name,
       evaluation: evaluation.name,
