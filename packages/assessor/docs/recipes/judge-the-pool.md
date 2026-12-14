@@ -166,7 +166,9 @@ Anthropic returns no price. A full raw Messages API response (2026-12-09, `claud
 ## The judgments file
 
 ```ts
-type Judgments = {
+// G is the grades of the judge that gave them; a file names no grades, so
+// JudgmentsFile.read gives Judgments<number>.
+type Judgments<G extends number> = {
   readonly id: string; // names the judging
   readonly snapshot: string; // where the grades were made; it gates nothing
   readonly judge: {
@@ -176,7 +178,7 @@ type Judgments = {
   };
   // query → document → { grade, request }, request the SHA-256 of the
   // model, the settings and the prompt sent, 'sha256:<hex>'
-  readonly qrels: ReadonlyMap<string, ReadonlyMap<string, Graded>>;
+  readonly qrels: ReadonlyMap<string, ReadonlyMap<string, Graded<G>>>;
   readonly failed: readonly {
     readonly query: string;
     readonly document: string;
