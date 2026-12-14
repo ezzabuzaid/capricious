@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile, readdir, symlink } from 'node:fs/promises';
+import { readFile, readdir, stat, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
@@ -316,3 +316,133 @@ ${system('words', '2 : 1')}`,
       assert.equal(result.code, 0, result.stderr);
     }),
 );
+
+// The lines of the engine's events, without the lines that a stage prints.
+function eventsOf(stdout: string): string[] {
+  return stdout
+    .split('\n')
+    .filter((line) => /^[a-z-]+:\S+: (running|done|up to date)/.test(line));
+}
+
+async function lockedStages(folder: string): Promise<string[]> {
+  const { stages } = lock.parse(
+    JSON.parse(await readFile(join(folder, 'capricious.lock.json'), 'utf8')),
+  );
+  return Object.keys(stages);
+}
+
+void test('repro of one run stage runs only that system and locks only that stage', async () => {
+  await using folder = await root(declarations('src'));
+
+  const result = await capricious(
+    'repro',
+    'run:tiny/words',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(eventsOf(result.stdout), [
+    'run:tiny/words: running',
+    'run:tiny/words: done',
+  ]);
+  assert.deepEqual(await lockedStages(folder.path), ['run:tiny/words']);
+  await readFile(join(folder.path, 'output/runs/tiny/words.txt'), 'utf8');
+  await assert.rejects(
+    stat(join(folder.path, 'output/runs/tiny/reverse.txt')),
+    { code: 'ENOENT' },
+  );
+});
+
+void test('repro of a score stage whose runs are stale runs the runs first, then the score', async () => {
+  await using folder = await root(declarations('src'));
+
+  const result = await capricious(
+    'repro',
+    'score:tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(eventsOf(result.stdout), [
+    'run:tiny/words: running',
+    'run:tiny/words: done',
+    'run:tiny/reverse: running',
+    'run:tiny/reverse: done',
+    'score:tiny-eval: running',
+    'score:tiny-eval: done',
+  ]);
+  assert.deepEqual((await lockedStages(folder.path)).toSorted(), [
+    'run:tiny/reverse',
+    'run:tiny/words',
+    'score:tiny-eval',
+  ]);
+});
+
+void test('repro of a score stage whose inputs did not change does not run it, and says so', async () => {
+  await using folder = await root(declarations('src'));
+  const first = await capricious(
+    'repro',
+    'score:tiny-eval',
+    '--root',
+    folder.path,
+  );
+  assert.equal(first.code, 0, first.stderr);
+  const scores = join(folder.path, 'output/scores/tiny-eval/words.txt');
+  const before = await stat(scores);
+
+  const second = await capricious(
+    'repro',
+    'score:tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(second.code, 0, second.stderr);
+  assert.equal(
+    eventsOf(second.stdout).at(-1),
+    'score:tiny-eval: up to date, its inputs did not change',
+  );
+  assert.equal((await stat(scores)).mtimeMs, before.mtimeMs);
+});
+
+void test.each<{ readonly stage: string; readonly command: string }>(
+  [
+    { stage: 'judge:tiny/judge', command: 'judge' },
+    { stage: 'judge-check:tiny/judge', command: 'judge-check' },
+  ],
+  ({ stage, command }) =>
+    test(`repro of ${stage} is refused with the command that sends its paid batch, and runs nothing`, async () => {
+      await using folder = await root(declarations('src'));
+
+      const result = await capricious('repro', stage, '--root', folder.path);
+
+      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.stdout, '');
+      assert.equal(
+        result.stderr,
+        `capricious: ${stage} sends a paid batch, which repro never does; run capricious ${command} tiny-eval\n`,
+      );
+      await assert.rejects(stat(join(folder.path, 'capricious.lock.json')), {
+        code: 'ENOENT',
+      });
+    }),
+);
+
+void test('repro of a name that no stage has is refused, with the command that prints every stage', async () => {
+  await using folder = await root(declarations('src'));
+
+  const result = await capricious(
+    'repro',
+    'run:tiny/word',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    'capricious: no stage is named "run:tiny/word"; capricious plan prints every stage\n',
+  );
+});

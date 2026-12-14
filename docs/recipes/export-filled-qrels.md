@@ -6,7 +6,7 @@
 
 ## The program
 
-`qrels` of `packages/cli/src/commands.ts:234`:
+`qrels` of `packages/cli/src/commands.ts:237`:
 
 ```ts
 // Not a stage: it prints the qrels that score computes, and writes nothing.
@@ -65,7 +65,7 @@ Both views come from the judgments files in `apps/scifact/output/judgments/scifa
 - A judged pair whose query or document is not in the collection is left out. The command then prints one line on stderr for each judgments file that holds such pairs (`stages.ts:1517-1524`). stdout stays valid JSON.
 - A grade fills its hole only while the collection and the evaluation's judge send its pair as the request that the grade keeps, the SHA-256 of the judge's model, its settings and the prompt that the judge sent. A pair whose query text, passage text, or judge model, settings or prompt changed since it was graded, or whose grade the judge cannot give now, is a hole again, and the command prints one stderr line for each judgments file that holds such pairs (`stages.ts:1525-1530`). `capricious judge <evaluation>` grades only those pairs again.
 - A judgments file of the earlier format, whose grades keep no request, stops the command with exit 1 and one line, a `JudgmentsFileError` of `@capricious/assessor` that names the file and its first bare grade.
-- Its options are `--root <folder>` (default `.`) and `-h`, `--help` (`packages/cli/src/cli.ts:143`).
+- Its options are `--root <folder>` (default `.`) and `-h`, `--help` (`packages/cli/src/cli.ts:149`).
 
 ## The TREC text
 

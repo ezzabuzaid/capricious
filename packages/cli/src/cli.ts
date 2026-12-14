@@ -15,16 +15,18 @@ import { ExitError } from '@zukhruf/process';
 import { JudgmentsFileError } from '@capricious/assessor';
 import { RunError } from '@capricious/run';
 
-import { dag, list, plan, qrels, run } from './commands.ts';
+import { dag, list, plan, qrels, repro, run } from './commands.ts';
 import {
   DeclarationError,
   MissingSpeedRecordError,
   OverBudgetError,
+  PaidStageError,
   RunFileError,
   TestCollectionError,
   UnknownComparisonError,
   UnknownEvaluationError,
   UnknownNameError,
+  UnknownStageError,
   UnresolvedOperandError,
 } from './errors.ts';
 
@@ -49,6 +51,9 @@ Commands:
   score <evaluation>   score the runs
   compare <comparison> compare the scores as the comparison's design says
   report <comparison>  render the comparison's report page
+  repro <stage>        bring one stage that plan names up to date: its
+                       stale upstream stages, then it; never a judge or
+                       judge-check stage, which sends a paid batch
   qrels <evaluation>   print the filled qrels that score uses, as ranx's
                        qrels JSON
 
@@ -56,13 +61,14 @@ Options:
   --root <folder>      the folder of capricious.config.ts and the lock;
                        srcDir and outDir are relative to it (default: .)
   --concurrency <n>    retrievals of one system at once on each worker:
-                       run, judge, judge-check, score, compare, report
-                       (default: 1)
+                       run, judge, judge-check, score, compare, report,
+                       repro (default: 1)
   --workers <n>        worker threads that answer one system's queries,
                        each building its own system: run, judge,
-                       judge-check, score, compare, report (default: 1)
+                       judge-check, score, compare, report, repro
+                       (default: 1)
   --env-file <file>    load the provider's key from a file: plan, run,
-                       judge, judge-check, score, compare, report
+                       judge, judge-check, score, compare, report, repro
   --json               print JSON: list, plan
   -h, --help           print this help`;
 
@@ -240,6 +246,33 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
         }),
       );
     }
+    case 'repro': {
+      const { values, positionals } = parseArgs({
+        args,
+        options: {
+          root,
+          concurrency,
+          workers,
+          'env-file': { type: 'string' },
+          help,
+        },
+        strict: true,
+        allowPositionals: true,
+      });
+      if (values.help) return console.log(usage);
+      const stage = oneName(command, positionals, 'stage');
+      if (values['env-file'] !== undefined)
+        process.loadEnvFile(values['env-file']);
+      return interruptible((signal) =>
+        repro({
+          stage,
+          root: resolve(values.root),
+          concurrency: count('--concurrency', values.concurrency),
+          workers: count('--workers', values.workers),
+          signal,
+        }),
+      );
+    }
     case '-h':
     case '--help':
       return console.log(usage);
@@ -253,7 +286,7 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
 function oneName(
   command: string,
   positionals: readonly string[],
-  noun: 'evaluation' | 'comparison',
+  noun: 'evaluation' | 'comparison' | 'stage',
 ): string {
   const [name, ...extra] = positionals;
   if (name === undefined || extra.length > 0)
@@ -352,6 +385,8 @@ function lineOf(error: Error): string | undefined {
     error instanceof UnknownEvaluationError ||
     error instanceof UnknownComparisonError ||
     error instanceof UnknownNameError ||
+    error instanceof UnknownStageError ||
+    error instanceof PaidStageError ||
     error instanceof UnknownPriceError ||
     error instanceof OverBudgetError ||
     error instanceof UnresolvedOperandError ||

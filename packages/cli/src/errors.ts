@@ -167,3 +167,37 @@ export class OverBudgetError extends Error {
     this.budget = budget;
   }
 }
+
+// A name that `repro` gets and that no stage of the root has.
+export class UnknownStageError extends Error {
+  readonly stage: string;
+
+  constructor(stage: string) {
+    super(`no stage is named "${stage}"; capricious plan prints every stage`);
+    this.name = 'UnknownStageError';
+    this.stage = stage;
+  }
+}
+
+// A judge or judge-check stage that `repro` gets: it sends a paid batch, so
+// only its own command runs it.
+export class PaidStageError extends Error {
+  readonly stage: string;
+
+  constructor(
+    stage: string,
+    {
+      command,
+      evaluation,
+    }: {
+      readonly command: string;
+      readonly evaluation: string;
+    },
+  ) {
+    super(
+      `${stage} sends a paid batch, which repro never does; run capricious ${command} ${evaluation}`,
+    );
+    this.name = 'PaidStageError';
+    this.stage = stage;
+  }
+}

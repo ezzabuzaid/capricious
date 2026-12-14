@@ -7,6 +7,7 @@ import {
   Plan,
   type PlanStep,
   type RunEvent,
+  UnknownTargetError,
 } from '@zukhruf/incremental';
 
 import {
@@ -16,9 +17,11 @@ import {
 import { type ResolvedConfig, loadConfig } from './config.ts';
 import {
   DeclarationError,
+  PaidStageError,
   UnknownComparisonError,
   UnknownEvaluationError,
   UnknownNameError,
+  UnknownStageError,
 } from './errors.ts';
 import {
   EvaluationLoader,
@@ -489,4 +492,60 @@ async function loadEach<Loaded>(loader: {
       failed.push(error);
     }
   return { names: names.length, loaded, failed };
+}
+
+// One stage by the name that plan prints, as `dvc repro <stage>` does: its
+// stale upstream stages, then it, and nothing else. The engine holds a manual
+// stage that is not the target, so a judge upstream reads as it is.
+export async function repro({
+  root,
+  stage,
+  concurrency,
+  workers,
+  signal,
+}: {
+  readonly root: string;
+  readonly stage: string;
+  readonly concurrency: number;
+  readonly workers: number;
+  readonly signal: AbortSignal;
+}): Promise<void> {
+  const config = await loadConfig(root);
+  const declared = await loadEvery(config);
+  const paid = paidStagesOf(declared).get(stage);
+  if (paid !== undefined) throw new PaidStageError(stage, paid);
+  const { pipeline } = await pipelineOf(config, declared, {
+    concurrency,
+    workers,
+    loadCollection: loadEachCollectionOnce(),
+  });
+  try {
+    for await (const event of pipeline.run({ targets: [stage], signal }))
+      console.log(lineOf(event));
+  } catch (error) {
+    if (error instanceof UnknownTargetError) throw new UnknownStageError(stage);
+    throw error;
+  }
+}
+
+// Each judge and judge-check stage, with the command that runs it: any
+// evaluation of its collection and judge names it.
+function paidStagesOf({
+  evaluations,
+}: Declared): Map<
+  string,
+  { readonly command: JudgeStage; readonly evaluation: string }
+> {
+  return new Map(
+    collectionJudgesOf(evaluations).flatMap(
+      ({ collection, judge, evaluations: [first] }) =>
+        (['judge', 'judge-check'] as const satisfies readonly JudgeStage[]).map(
+          (command) =>
+            [
+              stageNames[command](collection.name, judge.name),
+              { command, evaluation: first.name },
+            ] as const,
+        ),
+    ),
+  );
 }

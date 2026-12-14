@@ -11,7 +11,7 @@ npm install @capricious/cli
 npx capricious list --root <root>
 ```
 
-`list` loads every evaluation and comparison of the root, and runs no stage. `plan [<name>]` shows which stages will run and why, `score <evaluation>` runs the stale runs and the score, and `report <comparison>` runs the stale stages up to the report page. `judge <evaluation>` and `judge-check <evaluation>` send a paid batch, and no other command runs them. `capricious --help` prints every command and option. The recipe [Run a declared evaluation](../../docs/recipes/run-a-declared-evaluation.md) gives the commands, their output and their exit codes.
+`list` loads every evaluation and comparison of the root, and runs no stage. `plan [<name>]` shows which stages will run and why, `score <evaluation>` runs the stale runs and the score, and `report <comparison>` runs the stale stages up to the report page. `repro <stage>` brings one stage that `plan` names up to date, with its stale stages upstream and nothing else. `judge <evaluation>` and `judge-check <evaluation>` send a paid batch, and no other command runs them. `capricious --help` prints every command and option. The recipe [Run a declared evaluation](../../docs/recipes/run-a-declared-evaluation.md) gives the commands, their output and their exit codes.
 
 ## Declare a collection
 

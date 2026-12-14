@@ -236,7 +236,7 @@ sqlite-bm25-vs-head  evaluation scifact-bm25  many-to-one  systems sqlite-bm25@H
 
 - One line for each evaluation: its name, its collection, its judge and its systems. The name of an evaluation is the name of its file in `evaluations/`. The name of the collection is the name of its file in `collections/`, and the name of the judge is the name of its file in `judges/`.
 - One line for each comparison: its name, its evaluation, its design and its systems by label. A past version shows as `sqlite-bm25@HEAD`.
-- `list` loads and checks each file, and runs no stage (`packages/cli/src/commands.ts:48-93`). When a file does not load, `list` prints the files that load, then fails with each problem. `--json` prints the same rows as JSON.
+- `list` loads and checks each file, and runs no stage (`packages/cli/src/commands.ts:51-96`). When a file does not load, `list` prints the files that load, then fails with each problem. `--json` prints the same rows as JSON.
 
 ## What the loaders refuse
 
