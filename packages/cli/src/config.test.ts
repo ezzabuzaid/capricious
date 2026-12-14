@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile, readdir, stat, symlink } from 'node:fs/promises';
+import { appendFile, readFile, readdir, stat, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
@@ -400,9 +400,10 @@ void test('repro of a score stage whose inputs did not change does not run it, a
   );
 
   assert.equal(second.code, 0, second.stderr);
-  assert.equal(
-    eventsOf(second.stdout).at(-1),
-    'score:tiny-eval: up to date, its inputs did not change',
+  assert.equal(eventsOf(second.stdout).at(-1), 'score:tiny-eval: up to date');
+  assert.deepEqual(
+    eventsOf(second.stdout).filter((event) => event.endsWith(': running')),
+    [],
   );
   assert.equal((await stat(scores)).mtimeMs, before.mtimeMs);
 });
@@ -445,4 +446,52 @@ void test('repro of a name that no stage has is refused, with the command that p
     result.stderr,
     'capricious: no stage is named "run:tiny/word"; capricious plan prints every stage\n',
   );
+});
+
+// The lines of plan for the run stages.
+function runStepsOf(stdout: string): string[] {
+  return stdout.split('\n').filter((line) => line.startsWith('run:'));
+}
+
+void test('plan after a complete run shows every run stage up to date', async () => {
+  await using folder = await root(declarations('src'));
+  const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.equal(ran.code, 0, ran.stderr);
+
+  const result = await capricious('plan', '--root', folder.path);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(runStepsOf(result.stdout), [
+    'run:tiny/words: skip (automatic): up to date',
+    'run:tiny/reverse: skip (automatic): up to date',
+  ]);
+});
+
+void test('a second run of an evaluation runs none of its systems', async () => {
+  await using folder = await root(declarations('src'));
+  const first = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.equal(first.code, 0, first.stderr);
+
+  const second = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  assert.equal(second.code, 0, second.stderr);
+  assert.deepEqual(eventsOf(second.stdout), [
+    'run:tiny/words: up to date',
+    'run:tiny/reverse: up to date',
+  ]);
+});
+
+void test("an edit of one system's file after a run makes only that system's run stage stale", async () => {
+  await using folder = await root(declarations('src'));
+  const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.equal(ran.code, 0, ran.stderr);
+  await appendFile(join(folder.path, 'src/systems/words.ts'), '// edited\n');
+
+  const result = await capricious('plan', '--root', folder.path);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(runStepsOf(result.stdout), [
+    'run:tiny/words: run (automatic): module "src/systems/words.ts" modified',
+    'run:tiny/reverse: skip (automatic): up to date',
+  ]);
 });

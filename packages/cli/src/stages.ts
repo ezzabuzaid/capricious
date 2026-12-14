@@ -76,7 +76,7 @@ import {
 import {
   type WorkerJob,
   answerOnWorkers,
-  workerModule,
+  servingModule,
 } from './run-workers.ts';
 import { labelOf } from './system-ref.ts';
 
@@ -295,7 +295,7 @@ export async function stagesOf(
         definition: { depth: evaluation.depth, collection: collectionKey },
         code: [
           stagesModule,
-          workerModule,
+          servingModule,
           url(loaded.systemFiles[system] ?? loaded.file),
           url(collection.file),
         ],

@@ -190,7 +190,7 @@ The options:
 Each path is under the outDir ([Where the outputs go](./declare-an-evaluation-in-folders.md#where-the-outputs-go)).
 
 - **A stage is stale when what it used changed** since its last run: its definition, an input file, an output file, its code, or a package that its code reaches. Node's version, the platform and the architecture are not part of it, so a lock committed on one machine stays valid on another (`@zukhruf/incremental` 0.8.478, zukhruf #8008). A stage upstream that will run makes it stale too. The engine reports every reason, as `plan` prints them ([`@zukhruf/incremental`'s README](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/incremental/README.md), "Know why a stage is stale").
-- **The code of a stage is its modules.** A run stage's code is `stages.ts`, the worker module `run-worker.ts`, the system's file and the collection's file, so an edit of `run-worker.ts` makes every run stage stale. So an edit of one system makes only its run stage and the score stage stale. The score stage's code is `stages.ts` and the evaluation's file, which imports every system (`stages.ts:296-301`, `stages.ts:352-353`). A judge stage's code is `stages.ts`, the judge's file and the collection's file (`stages.ts:536-540`).
+- **The code of a stage is its modules.** A run stage's code is `stages.ts`, `serve-queries.ts` (what each worker runs), the system's file and the collection's file, so an edit of `serve-queries.ts` makes every run stage stale. The worker's entry `run-worker.ts` and the loaders that find the declared files are no stage's code: their `import()` of a declared file is code that `@zukhruf/incremental` cannot follow, which would make the stage stale at every call (#8241). So an edit of one system makes only its run stage and the score stage stale. The score stage's code is `stages.ts` and the evaluation's file, which imports every system (`stages.ts:296-301`, `stages.ts:352-353`). A judge stage's code is `stages.ts`, the judge's file and the collection's file (`stages.ts:536-540`).
 - **The definition holds the collection's key**: `{ snapshot, layout }`, the snapshot of its file system and its layout's `toJSON()`. A stage loads the collection through its declaration, not as a file. So a new snapshot, or another layout of the same bytes such as another split, makes the stages stale, though no file of the root changed (`stages.ts:239-244`).
 - **The key parses nothing.** `CollectionLoader.snapshot()` asks the file system for its snapshot and parses no file (`packages/cli/src/collection-loader.ts:46-50`): the commit of a Hub repo, the hash of a folder's bytes. So `dag` parses no collection, and `plan` parses one only for a judge estimate.
 - **A command parses each collection at most once.** Its stages share one `loadEachCollectionOnce()` (`stages.ts:207-218`, `commands.ts:115`, `commands.ts:232-279`): a run of both SciFact systems, then their score, parses the corpus once, where it parsed it four times before (once for the key, once per run, once for the score), and `plan` parses it once for both judge estimates. The next command parses again.
@@ -271,16 +271,12 @@ npx capricious repro score:tiny-eval
 npx capricious repro score:tiny-eval
 ```
 
-The first runs both run stages, then the score. In the second, the run stages run and write the same run files, so the score does not run:
+The first runs both run stages, then the score. In the second, nothing changed, so no stage runs:
 
 ```text
-run:tiny/words: running
-…
-run:tiny/words: done
-run:tiny/reverse: running
-…
-run:tiny/reverse: done
-score:tiny-eval: up to date, its inputs did not change
+run:tiny/words: up to date
+run:tiny/reverse: up to date
+score:tiny-eval: up to date
 ```
 
 - **A stage that is up to date runs nothing**, and `repro` prints `<stage>: up to date` for it ([What the commands print](#what-the-commands-print)).

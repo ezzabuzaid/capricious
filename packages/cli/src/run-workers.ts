@@ -24,10 +24,19 @@ export type FromWorker =
   | { readonly kind: 'outcome'; readonly outcome: Outcome }
   | { readonly kind: 'failed'; readonly error: unknown };
 
-// The worker's module beside this one: run-worker.ts from the sources,
-// run-worker.js from dist. The lock fingerprints it with the run stage.
+// The modules beside this one: .ts from the sources, .js from dist.
+const extension = extname(fileURLToPath(import.meta.url));
+
+// The entry of each worker thread, which finds the declarations.
 export const workerModule = new URL(
-  `./run-worker${extname(fileURLToPath(import.meta.url))}`,
+  `./run-worker${extension}`,
+  import.meta.url,
+);
+
+// What each worker runs on the declarations it found: the run stage's code,
+// beside the system's file and the collection's file.
+export const servingModule = new URL(
+  `./serve-queries${extension}`,
   import.meta.url,
 );
 
