@@ -29,18 +29,11 @@ void test.each(
         'the grade of "d1" for query "q1" is 0 or 1 in a binary collection, not 2',
     },
     {
-      name: 'a human 4 in a graded collection',
-      scale: { relevance: 'graded' },
-      grade: 4,
-      problem:
-        'the grade of "d1" for query "q1" is from 0 to 3 in a graded collection, not 4',
-    },
-    {
       name: 'a human -1 in a graded collection',
       scale: { relevance: 'graded' },
       grade: -1,
       problem:
-        'the grade of "d1" for query "q1" is from 0 to 3 in a graded collection, not -1',
+        'the grade of "d1" for query "q1" is 0 or more in a graded collection, not -1',
     },
   ] satisfies readonly {
     name: string;
@@ -80,9 +73,9 @@ void test.each(
       grades: { d1: 1, d2: 0 },
     },
     {
-      name: 'a graded collection of 0 and 3',
+      name: 'a graded collection of 0 and 4, which names no judge',
       scale: { relevance: 'graded' },
-      grades: { d1: 3, d2: 0 },
+      grades: { d1: 4, d2: 0 },
     },
   ] satisfies readonly {
     name: string;

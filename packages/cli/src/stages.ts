@@ -1004,7 +1004,7 @@ async function grade(
     console.log(estimateLine(estimated(estimate, budget.usd)));
   }
   const results = batch.send(options);
-  const graded = await declared.prompt.grades(prompts, results);
+  const graded = await declared.prompt.read(prompts, results);
 
   // The batch's reference is gone once its results are read: nothing that
   // can fail comes between the grades and their file.
@@ -1022,21 +1022,21 @@ async function grade(
   const givenGrades = [...judgments.qrels.values()].flatMap((documents) =>
     [...documents.values()].map(({ grade }) => grade),
   );
-  const countPerGrade = [0, 1, 2, 3].map(
-    (grade) => givenGrades.filter((given) => given === grade).length,
-  );
-  const total =
-    countPerGrade.reduce((sum, count) => sum + count, 0) +
-    judgments.failed.length;
-  const shareFrom = (grade: number) =>
-    `${countPerGrade.slice(grade).reduce((sum, count) => sum + count, 0)}/${total}`;
+  // The judge's grades, least first.
+  const [, ...above] = declared.prompt.grades;
+  const total = givenGrades.length + judgments.failed.length;
   console.log(shown(path));
   console.log(`judging: ${judgments.id}`);
   console.log(
-    `grades: 0 ${countPerGrade[0]}, 1 ${countPerGrade[1]}, 2 ${countPerGrade[2]}, 3 ${countPerGrade[3]}, failed ${judgments.failed.length}`,
+    `grades: ${declared.prompt.grades.map((grade) => `${grade} ${givenGrades.filter((given) => given === grade).length}`).join(', ')}, failed ${judgments.failed.length}`,
   );
   console.log(
-    `graded 1 or more: ${shareFrom(1)}; graded 2 or more: ${shareFrom(2)}`,
+    above
+      .map(
+        (grade) =>
+          `graded ${grade} or more: ${givenGrades.filter((given) => given >= grade).length}/${total}`,
+      )
+      .join('; '),
   );
   console.log(
     `${judgments.usage.calls} calls: ${judgments.usage.inputTokens} input tokens, ${judgments.usage.outputTokens} output tokens, $${judgments.usage.cost}`,
@@ -1523,7 +1523,7 @@ export async function filledCollection(
     const [firstHole] = holes;
     if (firstHole !== undefined)
       console.warn(
-        `${file}: ${holes.length} judged pairs are holes again, as their query, their passage, or the judge's model, settings or prompt changed since they were graded, the first query ${firstHole.query} and document ${firstHole.document}; capricious judge ${name} grades them`,
+        `${file}: ${holes.length} judged pairs are holes again, as their query, their passage, or the judge's model, settings, prompt or grades changed since they were graded, the first query ${firstHole.query} and document ${firstHole.document}; capricious judge ${name} grades them`,
       );
   }
   const { collection } = loaded;

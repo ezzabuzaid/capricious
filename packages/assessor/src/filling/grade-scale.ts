@@ -1,25 +1,28 @@
 import type { Qrels } from '@zukhruf/evals/ranking';
 
-// A judge grades on UMBRELA's 0 to 3. A binary collection maps the judge's
-// grade onto its 0 and 1 at relevanceLevel; a graded one is on that 0 to 3
-// already, so the judge's grade stays as given.
+// What the grades of a collection's people mean beside the grades of the
+// evaluation's judge. A binary collection maps the judge's grade onto its 0
+// and 1 at relevanceLevel, a grade of the judge above its least; a graded one
+// is on the judge's grades already, so the judge's grade stays as given.
 export type GradeScale =
-  | { readonly relevance: 'binary'; readonly relevanceLevel: 1 | 2 | 3 }
+  | { readonly relevance: 'binary'; readonly relevanceLevel: number }
   | { readonly relevance: 'graded' };
 
 // One problem for each grade of the qrels that is not on the scale: 0 or 1 in
-// a binary collection, 0 to 3 in a graded one.
+// a binary collection, 0 or more in a graded one. The collection names no
+// judge: HoleFilling refuses a graded collection's grade that its judge
+// cannot give.
 export function gradesOffScale(qrels: Qrels, scale: GradeScale): string[] {
-  const [topGrade, scaleText] =
+  const [onScale, scaleText] =
     scale.relevance === 'binary'
-      ? [1, '0 or 1 in a binary collection']
-      : [3, 'from 0 to 3 in a graded collection'];
+      ? [(grade: number) => grade === 0 || grade === 1, '0 or 1 in a binary']
+      : [(grade: number) => grade >= 0, '0 or more in a graded'];
   const problems: string[] = [];
   for (const query of qrels.queries)
     for (const [document, grade] of qrels.case(query).expected)
-      if (grade < 0 || grade > topGrade)
+      if (!onScale(grade))
         problems.push(
-          `the grade of "${document}" for query "${query}" is ${scaleText}, not ${grade}`,
+          `the grade of "${document}" for query "${query}" is ${scaleText} collection, not ${grade}`,
         );
   return problems;
 }

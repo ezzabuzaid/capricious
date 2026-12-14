@@ -167,7 +167,7 @@ test('the message of the error names the folder and lists each problem', async (
   await using folder = await new TemporaryFiles().directory('collection-', {
     files: {
       ...valid,
-      'qrels.json': JSON.stringify({ q1: { d9: 1 }, q2: { d1: 4 } }),
+      'qrels.json': JSON.stringify({ q1: { d9: 1 }, q2: { d1: -1 } }),
     },
   });
 
@@ -182,7 +182,7 @@ test('the message of the error names the folder and lists each problem', async (
   // Assert
   await assert.rejects(opened, {
     name: 'TestCollectionError',
-    message: `The test collection in ${folder.path} has 2 problems:\n- The qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks\n- the grade of "d1" for query "q2" is from 0 to 3 in a graded collection, not 4`,
+    message: `The test collection in ${folder.path} has 2 problems:\n- The qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks\n- the grade of "d1" for query "q2" is 0 or more in a graded collection, not -1`,
   });
 });
 

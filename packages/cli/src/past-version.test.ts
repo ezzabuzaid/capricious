@@ -537,26 +537,32 @@ void test.each<Refusal>(
     }),
 );
 
-// tiny-eval's judge with Anthropic's batch API id and a fake batch API that
-// writes each batch it starts into provider.log at the root, sends nothing,
-// and grades every pair 2 for 10 input tokens and 1 output token.
+// tiny-eval's judge, its prompt the source given, with Anthropic's batch API
+// id and a fake batch API that writes each batch it starts into provider.log
+// at the root, sends nothing, and answers the request of id i with the score
+// scores[i % scores.length] for 10 input tokens and 1 output token.
 // @zukhruf/batch prices the results from genai-prices' bundled data, and the
 // file fails any fetch in the bin's process, so no test reaches the network.
-async function declareJudge(folder: string, model: string): Promise<string> {
+async function declareJudge(
+  folder: string,
+  model: string,
+  { prompt, scores }: { readonly prompt: string; readonly scores: number[] },
+): Promise<string> {
   const file = join(folder, 'src/judges/judge.ts');
   await writeFile(
     file,
     `import { appendFileSync } from 'node:fs';
-import { UmbrelaJudge } from '@capricious/assessor';
+import { RubricJudge, UmbrelaJudge } from '@capricious/assessor';
 
 globalThis.fetch = async (url) => {
   throw new TypeError(\`this test reaches no network: \${url}\`);
 };
 
 const started = [];
+const scores = ${JSON.stringify(scores)};
 
 export default {
-  prompt: new UmbrelaJudge(),
+  prompt: ${prompt},
   provider: {
     specificationVersion: 'v4',
     provider: 'anthropic.batch',
@@ -576,7 +582,7 @@ export default {
           id,
           status: 'succeeded',
           result: {
-            content: [{ type: 'text', text: '{"score":2}' }],
+            content: [{ type: 'text', text: JSON.stringify({ score: scores[Number(id) % scores.length] }) }],
             finishReason: { unified: 'stop', raw: 'stop' },
             usage: {
               inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
@@ -595,9 +601,12 @@ export default {
   return file;
 }
 
+// UMBRELA's judge, which the fake answers 2 for each pair.
+const umbrela = { prompt: 'new UmbrelaJudge()', scores: [2] };
+
 void test('judge refuses a model that genai-prices has no price for in one line that names the model and its provider, and asks the provider for no batch', async () => {
   await using folder = await root();
-  await declareJudge(folder.path, 'fake-judge');
+  await declareJudge(folder.path, 'fake-judge', umbrela);
 
   const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
 
@@ -613,7 +622,7 @@ void test('judge refuses a model that genai-prices has no price for in one line 
 
 void test('judge with a priced model asks the provider for its batch', async () => {
   await using folder = await root();
-  await declareJudge(folder.path, 'claude-haiku-5-5');
+  await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
 
   await capricious('judge', 'tiny-eval', '--root', folder.path);
 
@@ -626,7 +635,7 @@ void test('judge with a priced model asks the provider for its batch', async () 
 void test('judge after one passage of the collection changed grades only the pairs of that passage, and keeps every other grade', async () => {
   // Arrange
   await using folder = await root();
-  await declareJudge(folder.path, 'claude-haiku-5-5');
+  await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
   const first = await capricious('judge', 'tiny-eval', '--root', folder.path);
   assert.equal(first.code, 0, first.stderr);
   const corpus = join(folder.path, 'data/corpus.jsonl');
@@ -647,7 +656,7 @@ void test('judge after one passage of the collection changed grades only the pai
   );
   assert.match(
     second.stderr,
-    /: 2 judged pairs are holes again, as their query, their passage, or the judge's model, settings or prompt changed since they were graded, the first query q1 and document d3; capricious judge tiny-eval grades them\n/,
+    /: 2 judged pairs are holes again, as their query, their passage, or the judge's model, settings, prompt or grades changed since they were graded, the first query q1 and document d3; capricious judge tiny-eval grades them\n/,
   );
   const filled = await capricious('qrels', 'tiny-eval', '--root', folder.path);
   assert.equal(filled.code, 0, filled.stderr);
@@ -661,10 +670,10 @@ void test('judge after one passage of the collection changed grades only the pai
 void test('judge after the model of the judge changed grades every judged pair again', async () => {
   // Arrange
   await using folder = await root();
-  await declareJudge(folder.path, 'claude-haiku-5-5');
+  await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
   const first = await capricious('judge', 'tiny-eval', '--root', folder.path);
   assert.equal(first.code, 0, first.stderr);
-  await declareJudge(folder.path, 'claude-sonnet-5');
+  await declareJudge(folder.path, 'claude-sonnet-5', umbrela);
 
   // Act
   const second = await capricious('judge', 'tiny-eval', '--root', folder.path);
@@ -678,7 +687,84 @@ void test('judge after the model of the judge changed grades every judged pair a
   );
   assert.match(
     second.stderr,
-    /: 6 judged pairs are holes again, as their query, their passage, or the judge's model, settings or prompt changed since they were graded, the first query q1 and document d\d; capricious judge tiny-eval grades them\n/,
+    /: 6 judged pairs are holes again, as their query, their passage, or the judge's model, settings, prompt or grades changed since they were graded, the first query q1 and document d\d; capricious judge tiny-eval grades them\n/,
+  );
+});
+
+// A host's own rubric on 0 to 2.
+const rubric = {
+  prompt:
+    "new RubricJudge({ template: 'Query: {query} Passage: {passage} Answer 0, 1 or 2.', grades: [0, 1, 2] })",
+  scores: [0, 1, 2, 3],
+};
+
+void test("judge with a RubricJudge on 0 to 2 counts each of its grades, fails a reply of 3, and its judgments fill the graded collection's holes as given", async () => {
+  // Arrange
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5', rubric);
+
+  // Act
+  const judged = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(judged.code, 0, judged.stderr);
+  // People graded one document of each query: six holes, answered 0, 1, 2,
+  // 3, 0 and 1 in the order of their requests.
+  assert.ok(
+    judged.lines.includes('grades: 0 2, 1 2, 2 1, failed 1'),
+    judged.stdout,
+  );
+  assert.ok(
+    judged.lines.includes('graded 1 or more: 3/6; graded 2 or more: 1/6'),
+    judged.stdout,
+  );
+  const [path] = await Array.fromAsync(
+    glob(join(folder.path, 'output/judgments/tiny/judge/*.json')),
+  );
+  const judgments = await new JudgmentsFile(path!).read();
+  assert.deepEqual(
+    [...judgments.qrels.values()]
+      .flatMap((documents) => [...documents.values()])
+      .map(({ grade }) => grade)
+      .toSorted(),
+    [0, 0, 1, 1, 2],
+  );
+  assert.equal(judgments.failed.length, 1);
+  const filled = await capricious('qrels', 'tiny-eval', '--root', folder.path);
+  assert.equal(filled.code, 0, filled.stderr);
+  // The three grades of people, and the five of the judge: the failed pair
+  // stays a hole.
+  const qrels = z
+    .record(z.string(), z.record(z.string(), z.int()))
+    .parse(JSON.parse(filled.stdout));
+  assert.deepEqual(
+    Object.values(qrels)
+      .flatMap((documents) => Object.values(documents))
+      .toSorted(),
+    [0, 0, 1, 1, 1, 2, 2, 2],
+  );
+});
+
+void test("an evaluation whose binary collection's relevance level is a grade its judge cannot give is refused in one line that names the level and the judge's grades", async () => {
+  // Arrange
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5', rubric);
+  await writeFile(
+    join(folder.path, 'src/collections/tiny.ts'),
+    files['src/collections/tiny.ts']!.replace(
+      "{ relevance: 'graded' }",
+      "{ relevance: 'binary', relevanceLevel: 3 }",
+    ),
+  );
+
+  // Act
+  const result = await capricious('qrels', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.match(
+    result.stderr,
+    /\n- collection\.scale\.relevanceLevel: is 3, not a grade of the judge above its least: 1, 2\n/,
   );
 });
 

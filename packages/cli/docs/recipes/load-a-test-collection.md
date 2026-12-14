@@ -17,10 +17,10 @@
    Each way the collection keeps only the queries that its qrels judge, in the order of the qrels, as BEIR does.
 
 3. Declare the **scale** of the qrels' grades, a `GradeScale` of `@capricious/assessor`, so that a judge's grades enter the qrels on it (`HoleFilling` of `@capricious/assessor`):
-   - `{ relevance: 'binary', relevanceLevel }`: 1 is relevant, as in BEIR's SciFact. A judge's 0 to 3 grade becomes 1 at `relevanceLevel` or more, else 0; SciFact's level is 2, TREC DL's.
-   - `{ relevance: 'graded' }`: 0 to 3, as in TREC DL, the judge's own scale. A judge's grade enters as given, and each binary measure of the evaluation takes its `relevanceLevel` (`@zukhruf/evals/ranking`).
+   - `{ relevance: 'binary', relevanceLevel }`: 1 is relevant, as in BEIR's SciFact. A judge's grade becomes 1 at `relevanceLevel` or more, else 0; the level is a grade of the evaluation's judge above its least, which the evaluation's loader checks. SciFact's level is 2 of UMBRELA's 0 to 3, TREC DL's.
+   - `{ relevance: 'graded' }`: the people grade on the judge's grades, such as UMBRELA's 0 to 3, TREC DL's. A judge's grade enters as given, and each binary measure of the evaluation takes its `relevanceLevel` (`@zukhruf/evals/ranking`).
 
-   The loader refuses a human grade outside the scale (`gradesOffScale` of `@capricious/assessor`).
+   The loader refuses a human grade outside the scale (`gradesOffScale` of `@capricious/assessor`): 0 or 1 in a binary collection, 0 or more in a graded one. The collection names no judge, so `HoleFilling.fill` refuses a graded collection's human grade that the evaluation's judge cannot give.
 
 4. Declare whether the queries are documents of the corpus under the same ids (a duplicate-question collection), `{ ignoreIdenticalIds }` as the fourth argument, as MTEB declares `ignore_identical_ids` for such a task. It is required: `true` for such a collection, `false` for any other. With `true`, `RelevanceEvaluator` of `@zukhruf/evals/ranking` drops the query's own document from each ranked list before it scores, as BEIR's `EvaluateRetrieval.evaluate(ignore_identical_ids=True)` does, and `DepthPool` of `@zukhruf/evals/ranking` drops it before it pools, so the judge never grades a query against itself.
 5. Give them to a `CollectionLoader`. `load()` reads the parts with `layout.read(fileSystem)`, builds a `TestCollection` of `@zukhruf/evals/ranking` from them and `ignoreIdenticalIds` ([ranking ADR 0014](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0014-a-test-collection-holds-ignore-identical-ids-and-refuses-a-judged-document-its-corpus-lacks-and-a-layout-reads-its-parts.md)), which refuses a judged document that its corpus lacks, checks each grade against the scale, and gives a `LoadedCollection`:
@@ -118,13 +118,13 @@ const read = new JsonQrels().parse(await readFile(path, 'utf8'));
 
 `load()` throws one `TestCollectionError` of `@capricious/cli/collection`, whose message names the root of the file system. A file of the layout that the file system lacks is a problem: the layout stops at the first one, a `FileNotFoundError` of `@zukhruf/fs`, which is the error's `cause`. A text that the layout refuses is one problem, its first, with the `RangeError`, `TypeError` or `SyntaxError` of `@zukhruf/evals` as the error's `cause`: an id twice in one file, a row without a field of BEIR's shape, a line that is not JSON, a grade that is not a whole number. Each names its file, such as `Line 2 of corpus.jsonl`. Then `TestCollection` refuses parts that disagree, at its first disagreement, with a `RangeError` that is the error's `cause`: a judged document that the corpus lacks, a query of the qrels that the queries lack. `problems` lists that refusal and every grade off the scale, so one round of fixes finds each grade.
 
-A folder whose qrels judge `d9` and `d8`, which its corpus lacks, and give the grades 4 and -1 on a graded scale has these `problems` (a run of `load()` on it in the retrieval-eval repo, 2026-12-13):
+A folder whose qrels judge `d9` and `d8`, which its corpus lacks, and give the grades -2 and -1 on a graded scale has these `problems` (a run of `load()` on it, 2026-12-14):
 
 ```text
 [
   'The qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks',
-  'the grade of "d1" for query "q1" is from 0 to 3 in a graded collection, not 4',
-  'the grade of "d2" for query "q2" is from 0 to 3 in a graded collection, not -1'
+  'the grade of "d1" for query "q1" is 0 or more in a graded collection, not -2',
+  'the grade of "d2" for query "q2" is 0 or more in a graded collection, not -1'
 ]
 ```
 

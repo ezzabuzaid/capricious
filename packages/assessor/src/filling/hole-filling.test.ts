@@ -7,7 +7,6 @@ import { JsonQrels, TestCollection } from '@zukhruf/evals/ranking';
 import { TemporaryFiles } from '@zukhruf/fs';
 
 import {
-  type Grade,
   type GradeScale,
   HoleFilling,
   type JudgeModel,
@@ -46,7 +45,7 @@ function collectionOf(
 function judgmentsOf(
   { collection }: Loaded,
   model: JudgeModel,
-  grades: Readonly<Record<string, Grade>>,
+  grades: Readonly<Record<string, number>>,
 ): Judgments {
   const prompts = new UmbrelaJudge().prompts(
     collection,

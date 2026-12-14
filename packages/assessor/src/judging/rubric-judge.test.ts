@@ -1,0 +1,244 @@
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+import { JsonQrels, TestCollection } from '@zukhruf/evals/ranking';
+import { TemporaryFiles } from '@zukhruf/fs';
+
+import {
+  HoleFilling,
+  type JudgeGrades,
+  type JudgeModel,
+  type Judgments,
+  JudgmentsFile,
+  RubricJudge,
+  UmbrelaJudge,
+} from '../index.ts';
+
+const template =
+  'Is the passage directly useful to a prescribing decision?\nQuery: {query}\nPassage: {passage}\nAnswer 0, 1 or 2.';
+
+const judgeModel: JudgeModel = { model: 'a-model', settings: {} };
+
+function collectionOf(
+  qrels: Readonly<Record<string, Readonly<Record<string, number>>>>,
+): TestCollection {
+  return new TestCollection({
+    ignoreIdenticalIds: false,
+    corpus: new Map([
+      ['d1', { title: 'Aspirin', text: 'lowers fever' }],
+      ['d2', { title: '', text: 'two' }],
+      ['d3', { title: '', text: 'three' }],
+    ]),
+    queries: new Map([['q1', 'what lowers fever']]),
+    qrels: new JsonQrels().parse(JSON.stringify(qrels)),
+  });
+}
+
+// The grades of q1's documents, each with the request that judge sends the
+// model for its pair from the collection.
+function judgmentsOf(
+  judge: RubricJudge,
+  collection: TestCollection,
+  grades: Readonly<Record<string, number>>,
+): Judgments {
+  const prompts = judge.prompts(
+    collection,
+    Object.keys(grades).map((document) => ({ query: 'q1', document })),
+    judgeModel,
+  );
+  return {
+    id: 'judgments-1',
+    snapshot: 'memory',
+    judge: { ...judgeModel, prompt: judge.prompt },
+    qrels: new Map([
+      [
+        'q1',
+        new Map(
+          prompts.map(({ document, request }) => [
+            document,
+            { grade: grades[document]!, request },
+          ]),
+        ),
+      ],
+    ]),
+    failed: [],
+    usage: { calls: 1, inputTokens: 1, outputTokens: 1, cost: 0 },
+  };
+}
+
+test('a RubricJudge renders its template with the query and the passage of each pair', () => {
+  // Arrange
+  const judge = new RubricJudge({ template, grades: [0, 1, 2] });
+
+  // Act
+  const [prompt] = judge.prompts(
+    collectionOf({ q1: { d2: 1 } }),
+    [{ query: 'q1', document: 'd1' }],
+    judgeModel,
+  );
+
+  // Assert
+  assert.equal(
+    prompt?.prompt,
+    'Is the passage directly useful to a prescribing decision?\nQuery: what lowers fever\nPassage: Aspirin lowers fever\nAnswer 0, 1 or 2.',
+  );
+});
+
+test("an UmbrelaJudge is a RubricJudge of UMBRELA's zero-shot Bing template and its 0 to 3", () => {
+  // Act
+  const judge = new UmbrelaJudge();
+
+  // Assert
+  assert.ok(judge instanceof RubricJudge);
+  assert.deepEqual(judge.grades, [0, 1, 2, 3]);
+  assert.equal(
+    judge.prompt,
+    'sha256:b79b0657c2ef2633857f835c6a9371092b73662afcd2c344aa828e5c4a44a6ea',
+  );
+});
+
+test('a RubricJudge whose template lacks {query} or {passage} is refused when it is built, and the refusal names the placeholder', () => {
+  // Act
+  const noQuery = () =>
+    new RubricJudge({ template: 'Passage: {passage}', grades: [0, 1] });
+  const noPassage = () =>
+    new RubricJudge({ template: 'Query: {query}', grades: [0, 1] });
+
+  // Assert
+  assert.throws(noQuery, {
+    name: 'RangeError',
+    message: 'A RubricJudge is refused: its template has no {query}',
+  });
+  assert.throws(noPassage, {
+    name: 'RangeError',
+    message: 'A RubricJudge is refused: its template has no {passage}',
+  });
+});
+
+test('a RubricJudge whose grades are repeated, negative, not whole or not least first is refused when it is built, and the refusal names the grade', () => {
+  // Act
+  const built = (grades: JudgeGrades) => () =>
+    new RubricJudge({ template, grades });
+
+  // Assert
+  assert.throws(built([0, 1, 1]), {
+    message: 'A RubricJudge is refused: its grade 1 is repeated',
+  });
+  assert.throws(built([-1, 0, 1]), {
+    message:
+      'A RubricJudge is refused: its grade -1 is not a whole number of 0 or more',
+  });
+  assert.throws(built([0, 0.5, 1]), {
+    message:
+      'A RubricJudge is refused: its grade 0.5 is not a whole number of 0 or more',
+  });
+  assert.throws(built([0, 2, 1]), {
+    message:
+      'A RubricJudge is refused: its grade 1 comes after 2: give the grades least first',
+  });
+});
+
+test('a RubricJudge with no grades is refused when it is built, as an untyped declaration gives them', () => {
+  // Act
+  const built = () => {
+    Reflect.construct(RubricJudge, [{ template, grades: [] }]);
+  };
+
+  // Assert
+  assert.throws(built, {
+    name: 'RangeError',
+    message: 'A RubricJudge is refused: it has no grades',
+  });
+});
+
+test('a judgments file of a RubricJudge on 0 to 2 keeps its grades, and a graded collection takes them as given', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('rubric-judge-');
+  const judge = new RubricJudge({ template, grades: [0, 1, 2] });
+  const collection = collectionOf({ q1: { d1: 2 } });
+  const file = new JudgmentsFile(join(folder.path, 'judgments.json'));
+  await file.write(judgmentsOf(judge, collection, { d2: 0, d3: 2 }));
+
+  // Act
+  const read = await file.read();
+  const filled = new HoleFilling(judge, judgeModel).fill(
+    { collection, scale: { relevance: 'graded' } },
+    [read],
+  );
+
+  // Assert
+  assert.deepEqual(
+    [...read.qrels.get('q1')!].map(([document, { grade }]) => [
+      document,
+      grade,
+    ]),
+    [
+      ['d2', 0],
+      ['d3', 2],
+    ],
+  );
+  assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
+    q1: { d1: 2, d2: 0, d3: 2 },
+  });
+});
+
+test('a grade that the judge cannot give now is a hole again, though its request is the same', () => {
+  // Arrange
+  const collection = collectionOf({ q1: { d1: 2 } });
+  const judgments = judgmentsOf(
+    new RubricJudge({ template, grades: [0, 1, 2, 3] }),
+    collection,
+    { d2: 3, d3: 1 },
+  );
+
+  // Act
+  const filled = new HoleFilling(
+    new RubricJudge({ template, grades: [0, 1, 2] }),
+    judgeModel,
+  ).fill({ collection, scale: { relevance: 'graded' } }, [judgments]);
+
+  // Assert
+  assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
+    q1: { d1: 2, d3: 1 },
+  });
+  assert.deepEqual(filled.changed, [
+    { judgments: 'judgments-1', query: 'q1', document: 'd2' },
+  ]);
+});
+
+test("a graded collection whose people gave a grade that its judge cannot give is refused, and the refusal names the pair and the judge's grades", () => {
+  // Arrange
+  const collection = collectionOf({ q1: { d1: 3, d2: 1 } });
+
+  // Act
+  const fill = () =>
+    new HoleFilling(
+      new RubricJudge({ template, grades: [0, 1, 2] }),
+      judgeModel,
+    ).fill({ collection, scale: { relevance: 'graded' } }, []);
+
+  // Assert
+  assert.throws(fill, {
+    name: 'RangeError',
+    message:
+      'A graded collection\'s people grade on its judge\'s grades, 0, 1, 2: the grade of "d1" for query "q1" is 3',
+  });
+});
+
+test("a binary collection's people grade 0 or 1 whatever the judge's grades", () => {
+  // Arrange
+  const collection = collectionOf({ q1: { d1: 1, d2: 0 } });
+  const judge = new RubricJudge({ template, grades: [2, 4, 6] });
+
+  // Act
+  const filled = new HoleFilling(judge, judgeModel).fill(
+    { collection, scale: { relevance: 'binary', relevanceLevel: 4 } },
+    [judgmentsOf(judge, collection, { d3: 4 })],
+  );
+
+  // Assert
+  assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
+    q1: { d1: 1, d2: 0, d3: 1 },
+  });
+});

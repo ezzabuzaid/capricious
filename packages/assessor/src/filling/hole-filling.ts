@@ -2,11 +2,10 @@ import { type Pair, Qrels, type TestCollection } from '@zukhruf/evals/ranking';
 
 import type { Judgments } from '../judging/judgments.ts';
 import type {
-  Grade,
   Graded,
   JudgeModel,
-  UmbrelaJudge,
-} from '../umbrela/umbrela-judge.ts';
+  RubricJudge,
+} from '../judging/rubric-judge.ts';
 import type { GradeScale } from './grade-scale.ts';
 
 // A judged pair whose query is not one of the collection's queries, or whose
@@ -21,8 +20,9 @@ export type OutsidePair = {
 };
 
 // A judged pair that the collection and the judge send now as another
-// request than the one its grade answers: the query's text, the passage's
-// text, or the judge's model, settings or prompt changed. It is a hole again.
+// request than the one its grade answers, or whose grade the judge cannot
+// give now: the query's text, the passage's text, or the judge's model,
+// settings, prompt or grades changed. It is a hole again.
 export type ChangedPair = {
   readonly judgments: string;
   readonly query: string;
@@ -39,17 +39,21 @@ export type Filled = {
 // A grade holds for the pair it answers, not for a version of the
 // collection: it fills a hole while the collection and the judge send the
 // pair as the request the grade keeps, as UMBRELA caches a grade by its pair.
+// The request holds the rendered prompt and not the grades, so a grade that
+// the judge cannot give now is a hole again too.
 export class HoleFilling {
-  readonly #judge: UmbrelaJudge;
+  readonly #judge: RubricJudge;
   readonly #model: JudgeModel;
 
   // The judge that grades the collection's holes now, and its model.
-  constructor(judge: UmbrelaJudge, model: JudgeModel) {
+  constructor(judge: RubricJudge, model: JudgeModel) {
     this.#judge = judge;
     this.#model = model;
   }
 
-  // Each judge's grade is put on the scale of the collection's grades.
+  // Each judge's grade is put on the scale of the collection's grades. One
+  // qrels holds one scale, so a graded collection whose people gave a grade
+  // that the judge cannot give is refused, with a RangeError that names each.
   fill(
     {
       collection,
@@ -66,6 +70,7 @@ export class HoleFilling {
         collection.qrels.case(query).expected,
       ]),
     );
+    if (scale.relevance === 'graded') this.#refuseOffJudge(human);
     const qrels = new Map(
       human.entries().map(([query, grades]) => [query, new Map(grades)]),
     );
@@ -89,7 +94,10 @@ export class HoleFilling {
       }
       const prompts = this.#judge.prompts(collection, holes, this.#model);
       for (const [at, { query, document, graded }] of holes.entries()) {
-        if (prompts[at]?.request !== graded.request) {
+        if (
+          prompts[at]?.request !== graded.request ||
+          !this.#judge.grades.includes(graded.grade)
+        ) {
           changed.push({ judgments: judged.id, query, document });
           continue;
         }
@@ -108,9 +116,31 @@ export class HoleFilling {
     }
     return { qrels: new Qrels(qrels), outside, changed };
   }
+
+  #refuseOffJudge(
+    human: ReadonlyMap<string, ReadonlyMap<string, number>>,
+  ): void {
+    const { grades } = this.#judge;
+    const problems = human
+      .entries()
+      .flatMap(([query, documents]) =>
+        documents
+          .entries()
+          .filter(([, grade]) => !grades.includes(grade))
+          .map(
+            ([document, grade]) =>
+              `the grade of "${document}" for query "${query}" is ${grade}`,
+          ),
+      )
+      .toArray();
+    if (problems.length > 0)
+      throw new RangeError(
+        `A graded collection's people grade on its judge's grades, ${grades.join(', ')}: ${problems.join('; ')}`,
+      );
+  }
 }
 
-function onScale(grade: Grade, scale: GradeScale): number {
+function onScale(grade: number, scale: GradeScale): number {
   if (scale.relevance === 'graded') return grade;
   return grade >= scale.relevanceLevel ? 1 : 0;
 }

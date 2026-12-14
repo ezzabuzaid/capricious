@@ -5,7 +5,7 @@ import type { Scorer } from '@zukhruf/evals';
 import type { Ranking } from '@zukhruf/evals/ranking';
 import { z } from 'zod';
 
-import type { UmbrelaJudge } from '@capricious/assessor';
+import type { RubricJudge } from '@capricious/assessor';
 
 import type { CollectionLoader } from './collection-loader.ts';
 import type { Evaluation, Judge, System } from './declarations.ts';
@@ -149,7 +149,8 @@ function record<T>(
 const scale = z.discriminatedUnion('relevance', [
   z.strictObject({
     relevance: z.literal('binary'),
-    relevanceLevel: z.literal([1, 2, 3]),
+    // A grade of the evaluation's judge: the evaluation checks which.
+    relevanceLevel: z.int(),
   }),
   z.strictObject({ relevance: z.literal('graded') }),
 ]);
@@ -170,11 +171,12 @@ const collection = members<CollectionLoader>('a CollectionLoader', {
 });
 
 const judge = z.strictObject({
-  prompt: members<UmbrelaJudge>('an UmbrelaJudge', {
+  prompt: members<RubricJudge>('a RubricJudge', {
     prompt: 'string',
+    grades: 'object',
     output: 'object',
     prompts: 'function',
-    grades: 'function',
+    read: 'function',
   }),
   // @zukhruf/batch prices by the provider string; the AI SDK checks the rest
   // when the judge sends its batch.
@@ -276,6 +278,28 @@ const evaluation: z.ZodType<Evaluation> = z
     when: ({ issues }) =>
       issues.every(({ path }) => path?.[0] !== 'depth' && path?.[0] !== 'pool'),
   })
+  // A binary collection's level is a grade of its judge above the least, so
+  // a judge grade can fall on each side of it. The collection and the judge
+  // are declared apart, so only their evaluation can check it.
+  .superRefine(
+    ({ collection: { scale }, judge: { prompt } }, context) => {
+      if (scale.relevance !== 'binary') return;
+      const [, ...levels] = prompt.grades;
+      if (!levels.includes(scale.relevanceLevel))
+        context.addIssue({
+          code: 'custom',
+          path: ['collection', 'scale', 'relevanceLevel'],
+          message: `is ${scale.relevanceLevel}, not a grade of the judge above its least: ${levels.join(', ')}`,
+        });
+    },
+    {
+      // Check the two only when both parse.
+      when: ({ issues }) =>
+        issues.every(
+          ({ path }) => path?.[0] !== 'collection' && path?.[0] !== 'judge',
+        ),
+    },
+  )
   // Evaluation's union, built: a budget only beside a judge that counts.
   .transform(({ judge, budget, ...rest }, context): Evaluation => {
     if (budget === undefined) return { ...rest, judge };

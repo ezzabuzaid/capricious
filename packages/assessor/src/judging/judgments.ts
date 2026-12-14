@@ -1,4 +1,4 @@
-import type { Grades, JudgeModel } from '../umbrela/umbrela-judge.ts';
+import type { Grades, JudgeModel } from './rubric-judge.ts';
 
 // The snapshot names the collection that the judge was sent, as provenance:
 // a grade holds for a collection by the request it keeps (Prompt).

@@ -1,0 +1,215 @@
+import { hash } from 'node:crypto';
+
+import type { BatchResult } from '@zukhruf/batch';
+import type { Pair, TestCollection } from '@zukhruf/evals/ranking';
+import { Output, tokenUsage } from 'ai';
+import { z } from 'zod';
+
+// The grades that a judge may give, least first: whole numbers of 0 or more,
+// as a qrels holds them, since a pool marks a hole with -1.
+export type JudgeGrades = readonly [number, ...number[]];
+
+// The model that a judge's prompts are sent to, and the settings it is sent
+// them with, as a judgments file records them.
+export type JudgeModel = {
+  readonly model: string;
+  readonly settings: Readonly<Record<string, unknown>>;
+};
+
+// The prompt of one pair as the judge sends it. request is the SHA-256 of the
+// whole batch request, "sha256:<hex>": the model, its settings and the prompt,
+// the judge's template, which its prompt id names, with the query's text and
+// the passage's text in it. A grade keeps it, so it holds for a collection
+// only while the collection and the judge send the same request for its pair.
+export type Prompt = {
+  readonly id: string;
+  readonly query: string;
+  readonly document: string;
+  readonly prompt: string;
+  readonly request: string;
+};
+
+// A grade and the request of the prompt it answers.
+export type Graded = { readonly grade: number; readonly request: string };
+
+export type Grades = {
+  // query → document → graded
+  readonly qrels: ReadonlyMap<string, ReadonlyMap<string, Graded>>;
+  readonly failed: readonly {
+    readonly query: string;
+    readonly document: string;
+    readonly request: string;
+    readonly reason: string;
+  }[];
+  // The calls that answered; cost in US dollars, the sum of the cost that
+  // @zukhruf/batch gives each answered result.
+  readonly usage: {
+    readonly calls: number;
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+    readonly cost: number;
+  };
+};
+
+// A judge's rubric, as UMBRELA's prompt_file, promptfoo's rubricPrompt and
+// DeepEval's G-Eval rubric take one: a template that holds {query} and
+// {passage}, and the grades that it asks the model to answer with, as a
+// structured { score } output whose score is one of them.
+export class RubricJudge {
+  // "sha256:<hex>" of the template: names the prompt's text.
+  readonly prompt: string;
+  readonly grades: JudgeGrades;
+  readonly output: Output.Output<{ score: number }>;
+  readonly #template: string;
+  readonly #answer: z.ZodObject<{ score: z.ZodLiteral<number> }>;
+
+  constructor({
+    template,
+    grades,
+  }: {
+    readonly template: string;
+    readonly grades: JudgeGrades;
+  }) {
+    const problems = [
+      ...['{query}', '{passage}']
+        .filter((slot) => !template.includes(slot))
+        .map((slot) => `its template has no ${slot}`),
+      ...gradeProblems(grades),
+    ];
+    if (problems.length > 0)
+      throw new RangeError(`A RubricJudge is refused: ${problems.join('; ')}`);
+    this.prompt = `sha256:${hash('sha256', template, 'hex')}`;
+    this.grades = grades;
+    this.#template = template;
+    this.#answer = z.object({ score: z.literal(grades) });
+    this.output = Output.object({ schema: this.#answer });
+  }
+
+  // Title and text join with a space, as the indexer joins them. The id is
+  // the pair's index: Anthropic request ids take only letters, digits, "_"
+  // and "-".
+  prompts(
+    collection: TestCollection,
+    pairs: readonly Pair[],
+    { model, settings }: JudgeModel,
+  ): Prompt[] {
+    return pairs.map(({ query, document }, index) => {
+      const queryText = collection.queries.get(query);
+      const found = collection.corpus.get(document);
+      if (queryText === undefined || found === undefined)
+        throw new TypeError(
+          `The pair of query ${query} and document ${document} is not in the collection's queries and corpus`,
+        );
+      const passage = [found.title, found.text].filter(Boolean).join(' ');
+      const prompt = this.#render(queryText, passage);
+      return {
+        id: String(index),
+        query,
+        document,
+        prompt,
+        request: `sha256:${hash('sha256', canonical({ model, settings, prompt }), 'hex')}`,
+      };
+    });
+  }
+
+  // The prompts that the batch was sent, so each grade keeps the request of
+  // the prompt that was paid for. A reply whose score is not one of the
+  // grades fails the output, so its pair is failed.
+  async read(
+    prompts: readonly Prompt[],
+    results: AsyncIterable<BatchResult>,
+  ): Promise<Grades> {
+    const sent = new Map(prompts.map((prompt) => [prompt.id, prompt]));
+    const qrels = new Map<string, Map<string, Graded>>();
+    const failed: Grades['failed'][number][] = [];
+    const tokens = tokenUsage();
+    let cost = 0;
+    for await (const result of results) {
+      const prompt = sent.get(result.id);
+      if (prompt === undefined)
+        throw new TypeError(`No pair has the request id ${result.id}`);
+      const { query, document, request } = prompt;
+      if (result.status !== 'succeeded') {
+        failed.push({
+          query,
+          document,
+          request,
+          reason:
+            result.status === 'failed' ? result.error.message : result.status,
+        });
+        continue;
+      }
+      tokens.record(result.usage);
+      cost += result.cost.total_price;
+      if (result.outputError !== undefined) {
+        failed.push({
+          query,
+          document,
+          request,
+          reason: result.outputError.message,
+        });
+        continue;
+      }
+      const { score } = this.#answer.parse(result.output);
+      qrels
+        .getOrInsertComputed(query, () => new Map())
+        .set(document, { grade: score, request });
+    }
+    const { inputTokens, outputTokens } = tokens.totals;
+    return {
+      qrels,
+      failed,
+      usage: { calls: tokens.records.length, inputTokens, outputTokens, cost },
+    };
+  }
+
+  // One pass, so a placeholder inside an inserted text stays as it is; a
+  // function replacement, so a "$" in the text is not a replacement pattern.
+  #render(query: string, passage: string): string {
+    const slots = { query, passage };
+    return this.#template.replace(
+      /\{(query|passage)\}/g,
+      (_, slot: keyof typeof slots) => slots[slot],
+    );
+  }
+}
+
+// Each grade a whole number of 0 or more, given once, in ascending order, so
+// the least grade is the first.
+function gradeProblems(grades: readonly number[]): string[] {
+  if (grades.length === 0) return ['it has no grades'];
+  return grades.flatMap((grade, at) => {
+    if (!Number.isInteger(grade) || grade < 0)
+      return [`its grade ${grade} is not a whole number of 0 or more`];
+    if (grades.indexOf(grade) !== at) return [`its grade ${grade} is repeated`];
+    const before = grades[at - 1];
+    if (before !== undefined && before > grade)
+      return [
+        `its grade ${grade} comes after ${before}: give the grades least first`,
+      ];
+    return [];
+  });
+}
+
+// JSON as a judgments file writes it, with the keys of each object sorted, so
+// a request hashes the same whatever order a declaration or a file gives the
+// settings in.
+function canonical(request: {
+  readonly model: string;
+  readonly settings: JudgeModel['settings'];
+  readonly prompt: string;
+}): string {
+  return JSON.stringify(request, (_, value: unknown) =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value).toSorted(([a], [b]) => compareKeys(a, b)),
+        )
+      : value,
+  );
+}
+
+function compareKeys(a: string, b: string): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}

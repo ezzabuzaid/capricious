@@ -88,9 +88,11 @@ const request = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 
 const pair = { query: z.string(), document: z.string(), request };
 
-// A file of the format before each grade kept its request holds a bare grade.
+// Any judge's grade: the file does not name its judge's grades, and a grade
+// that the evaluation's judge cannot give is a hole again (HoleFilling). A
+// file of the format before each grade kept its request holds a bare grade.
 const graded = z.object(
-  { grade: z.literal([0, 1, 2, 3]), request },
+  { grade: z.int().min(0), request },
   {
     error: ({ code, input }) =>
       code === 'invalid_type' && typeof input === 'number'

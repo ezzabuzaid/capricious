@@ -12,7 +12,7 @@ import type {
 } from '@zukhruf/evals/ranking';
 import type { Passage, RankedPassage, Retriever } from '@zukhruf/retrieval';
 
-import type { UmbrelaJudge } from '@capricious/assessor';
+import type { RubricJudge } from '@capricious/assessor';
 
 import type { CollectionLoader } from './collection-loader.ts';
 
@@ -28,7 +28,7 @@ export type System = (
 ) => Promise<Retriever<string, Passage, RankedPassage<Passage>>>;
 
 export type Judge = {
-  readonly prompt: UmbrelaJudge;
+  readonly prompt: RubricJudge;
   // The batch API, such as anthropic.experimental_batch(): @zukhruf/batch
   // prices each result for its provider and model.
   readonly provider: ConstructorParameters<typeof ProviderBatch>[0]['provider'];

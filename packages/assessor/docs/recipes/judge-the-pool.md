@@ -2,15 +2,15 @@
 
 **Use case.** The pool of SciFact's two runs holds 3,941 pairs, and 3,664 of them have no human grade. An LLM judge grades them, so that a document no one judged no longer counts as not relevant by default. Before the judge grades those pairs, it grades the 277 pairs that people already graded, and the check compares its grades with theirs. One judge: DeepSeek V4.1 Flash, in one OpenRouter batch that Morph runs, at the batch price. Until 2026-12-12 it was Claude Haiku 5.5 with low effort, in one Anthropic Message Batch.
 
-**What you need.** A loaded collection from stage 1 (`{ snapshot, scale, collection }` of `CollectionLoader.load()`), the `Pool` of stage 3a (`Pool` of `@zukhruf/evals/ranking`); `UmbrelaJudge` and `JudgmentsFile` of `@capricious/assessor`; `ProviderBatch` of `@zukhruf/batch`; `OpenRouterBatch` of `@zukhruf/batch/openrouter`, with `@openrouter/ai-sdk-provider` installed; and an OpenRouter API key in `OPENROUTER_API_KEY`. The example is SciFact, this repo's example root (`apps/scifact`); its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
+**What you need.** A loaded collection from stage 1 (`{ snapshot, scale, collection }` of `CollectionLoader.load()`), the `Pool` of stage 3a (`Pool` of `@zukhruf/evals/ranking`); `UmbrelaJudge` (or a `RubricJudge` of your own, [Judge with your own rubric](#judge-with-your-own-rubric)) and `JudgmentsFile` of `@capricious/assessor`; `ProviderBatch` of `@zukhruf/batch`; `OpenRouterBatch` of `@zukhruf/batch/openrouter`, with `@openrouter/ai-sdk-provider` installed; and an OpenRouter API key in `OPENROUTER_API_KEY`. The example is SciFact, this repo's example root (`apps/scifact`); its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
 
 ## The steps
 
 1. **`new Pool(qrels).select(which)`** gives the pairs to ask about: `'to-grade'` the pairs with a grade below 0 (`-1` in a pool that `DepthPool` makes), `'graded'` the pairs that have a grade (0 or more), or a list of `{ query, document }`. A listed pair that is not in the pool is refused with a `TypeError` that names it. With no pair, the program prints `0 pairs to grade` and ends: no batch, no request and no file.
-2. **`new UmbrelaJudge()`** holds UMBRELA's zero-shot Bing prompt (the `prefix_user` of castorini/umbrela's `qrel_zeroshot_bing.yaml`, less its last line, SHA-256 `b79b0657…a6ea`) and the answer shape `output`, the AI SDK structured output `{ score: 0 | 1 | 2 | 3 }`. It holds no model: the host chooses who answers. `umbrela.prompts(collection, pairs, model)` fills the prompt with each pair's query text and passage (the document's title and text joined by a space, as the indexer joins them), with the pair's index as its id, and gives each prompt's `request`: the SHA-256 of the whole batch request, `sha256:<hex>`, the JSON of `{ model, prompt, settings }` with the keys of each object sorted. `model` is a `JudgeModel`, the judge's model and its settings as the judgments file records them (`judgeModelOf` of `packages/cli/src/stages.ts`), so a change of either makes every grade's pair a hole again. The judge stage renders the prompts once, sends them, and gives the same prompts to `grades`, so each grade keeps the request of the prompt that was paid for.
+2. **`new UmbrelaJudge()`** is the `RubricJudge` of UMBRELA's zero-shot Bing prompt (the `prefix_user` of castorini/umbrela's `qrel_zeroshot_bing.yaml`, less its last line, SHA-256 `b79b0657…a6ea`) and its grades, `[0, 1, 2, 3]`; the answer shape `output` is the AI SDK structured output `{ score }`, whose score is one of the grades. It holds no model: the host chooses who answers. `umbrela.prompts(collection, pairs, model)` fills the prompt with each pair's query text and passage (the document's title and text joined by a space, as the indexer joins them), with the pair's index as its id, and gives each prompt's `request`: the SHA-256 of the whole batch request, `sha256:<hex>`, the JSON of `{ model, prompt, settings }` with the keys of each object sorted. `model` is a `JudgeModel`, the judge's model and its settings as the judgments file records them (`judgeModelOf` of `packages/cli/src/stages.ts`), so a change of either makes every grade's pair a hole again. The judge stage renders the prompts once, sends them, and gives the same prompts to `read`, so each grade keeps the request of the prompt that was paid for.
 3. **`new ProviderBatch({ provider, counter, model, providerOptions, reference, interval, clock })`** of `@zukhruf/batch` takes the judge's batch API, SciFact's `new OpenRouterBatch({ provider: { only: ['morph'] } })`, and the judge's token counter, when it declares one; SciFact's declares none. Each request carries the judge's `maxOutputTokens`. Before it starts, it looks up the batch price of the model with genai-prices and refuses a model that has none with its `UnknownPriceError`, so nothing is paid for a result it cannot price. It then sends every request in one batch to `deepseek/deepseek-v4.1-flash-1017:batch`, waits until the batch ends, and gives one result for each request; an answered result carries its `cost` in US dollars. The running batch is saved at `pending.batch.json` in the judgments folder, so a rerun after a crash attaches to it and pays nothing twice.
-4. **`umbrela.grades(prompts, results)`** reads each result by its id among the prompts sent: a reply in the structured output is a grade, kept as `{ grade, request }`; a refused, cut or expired request, or a reply that does not fit the output, is a failed pair with its request and its reason. It counts the calls that answered and their tokens with `tokenUsage()` of `ai`, and adds up their `cost`. `pending.batch.json` is deleted once the last result is read.
-5. **`new JudgmentsFile(path).write(judgments)`** writes the grades into `<judgments folder>/<judging id>.json`, with `judge`: the model, its settings and the prompt, and the usage that `grades` counted. Nothing that can fail runs between the grades and this write, and the write is `atomicWrite` of `@zukhruf/fs`: a crash during it leaves no file or the whole file, never a truncated one, though `pending.batch.json` is already gone.
+4. **`umbrela.read(prompts, results)`** reads each result by its id among the prompts sent: a reply in the structured output is a grade, kept as `{ grade, request }`; a refused, cut or expired request, or a reply that does not fit the output, is a failed pair with its request and its reason. It counts the calls that answered and their tokens with `tokenUsage()` of `ai`, and adds up their `cost`. `pending.batch.json` is deleted once the last result is read.
+5. **`new JudgmentsFile(path).write(judgments)`** writes the grades into `<judgments folder>/<judging id>.json`, with `judge`: the model, its settings and the prompt, and the usage that `read` counted. Nothing that can fail runs between the grades and this write, and the write is `atomicWrite` of `@zukhruf/fs`: a crash during it leaves no file or the whole file, never a truncated one, though `pending.batch.json` is already gone.
 
 ## The program
 
@@ -61,7 +61,7 @@ async function grade(
     console.log(estimateLine(estimated(estimate, budget.usd)));
   }
   const results = batch.send(options);
-  const graded = await declared.prompt.grades(prompts, results);
+  const graded = await declared.prompt.read(prompts, results);
 
   // The batch's reference is gone once its results are read: nothing that
   // can fail comes between the grades and their file.
@@ -97,11 +97,46 @@ capricious: The stage "judge:<collection>/<judge>" failed: <pairs> pairs of <inp
 
 A budget beside a judge with no counter never reaches `grade`: the loader refuses it, because the cost of an uncounted batch is not known before it is paid.
 
-The judge is declared in `apps/scifact/src/judges/umbrela-deepseek.ts`: `new OpenRouterBatch({ provider: { only: ['morph'] } })` of `@zukhruf/batch/openrouter` (it reads `OPENROUTER_API_KEY` itself), `deepseek/deepseek-v4.1-flash-1017:batch`, at most 4,096 output tokens a reply, no counter, since OpenRouter has no count endpoint, and `UmbrelaJudge` as its prompt. Its evaluation declares no budget, which needs a counter. `grade` then prints the path of the judgments file, the id, the count of each grade and of the failed pairs, the share graded 1 or more and 2 or more, the calls, their tokens and their cost.
+The judge is declared in `apps/scifact/src/judges/umbrela-deepseek.ts`: `new OpenRouterBatch({ provider: { only: ['morph'] } })` of `@zukhruf/batch/openrouter` (it reads `OPENROUTER_API_KEY` itself), `deepseek/deepseek-v4.1-flash-1017:batch`, at most 4,096 output tokens a reply, no counter, since OpenRouter has no count endpoint, and `UmbrelaJudge` as its prompt. Its evaluation declares no budget, which needs a counter. `grade` then prints the path of the judgments file, the id, the count of each of the judge's grades and of the failed pairs, the share graded at each grade above the least or more (for UMBRELA's 0 to 3: 1, 2 and 3), the calls, their tokens and their cost.
 
 **Output.** Run once since the judge moved off promptfoo (2026-12-09), on 2026-12-11, for the 40 holes at the end of this paragraph; this recipe does not show its printed lines. At the batch price, the tokens of the last full run (3,624,462 in, 803,650 out) cost $0.382, half of the $0.764 that promptfoo recorded at the normal price. Two older files in `apps/scifact/output/judgments/scifact/umbrela-haiku/` and `apps/scifact/output/judge-checks/scifact/umbrela-haiku/` were graded by the judge before this one (promptfoo, the full prompt and the reply parser); they were deleted on 2026-12-14 (fa4ace5, #8161), since their prompt can never match the current judge. They had moved from the repository's `judgments/scifact/` and `judgments/scifact/check/` on 2026-12-10 (#7756 B4), byte for byte, and into `apps/scifact/output/` the same day (47f513a), and into the folder of their collection and judge, `scifact/umbrela-haiku/`, on 2026-12-11 (#7862), byte for byte each time. DeepSeek V4.1 Flash's grades of the 40 pairs Haiku refused were removed on 2026-12-11 (Ezz), so those pairs were holes again (plan: 40 pairs, $0.0023 to $0.0432). On 2026-12-11 (Ezz's go) `judge` graded them: judging `8ba84b30-01a0-4d74-b268-5702a9148992` in `apps/scifact/output/judgments/scifact/umbrela-haiku/` (`4bb0218`), 18 pairs graded 0 and 4 graded 1, and 18 failed (`No output generated`: Haiku refused them again), so those 18 stay holes; 40 calls, 45,265 input and 198 output tokens, $0.00231275. The judge stage was then up to date, so `plan` estimated only `judge-check`.
 
 On 2026-12-12 (`d31b9ca`) DeepSeek V4.1 Flash replaced Haiku as SciFact's judge, with its own folders, `scifact/umbrela-deepseek/`; Haiku's one remaining judgments file, `8ba84b30-01a0-4d74-b268-5702a9148992`, stays in `judgments/scifact/umbrela-haiku/`, and SciFact no longer reads it. Its judge check `e5708928-1ec5-42ff-84e2-d9296e791b5f` graded the 277 pairs that people graded: 3 graded 0, 90 graded 1, 50 graded 2 and 134 graded 3, none failed; 277 calls, 204,088 input and 82,346 output tokens, $0.0186. A first check at `maxOutputTokens: 1024`, `80900abe-a6ae-4f4f-bd71-daab4f11b34b`, lost 6 pairs whose reasoning filled the limit, so the judge runs at 4,096; that file stays as history. Its judging `13d98323-63eb-4b5c-9a70-253a40d1808c` graded all 3,664 holes: 1,927 graded 0, 1,611 graded 1, 97 graded 2 and 29 graded 3, none failed; 3,664 calls, 2,628,304 input and 683,139 output tokens, $0.1623. Both stages are now up to date.
+
+## Judge with your own rubric
+
+A collection whose relevance UMBRELA's 0 to 3 does not say, such as a clinical one where a passage counts when it is "directly useful to a prescribing decision", declares a `RubricJudge` of its own in place of `UmbrelaJudge`, in its file of `judges/`:
+
+```ts
+import { anthropic } from '@ai-sdk/anthropic';
+
+import { RubricJudge } from '@capricious/assessor';
+import type { Judge } from '@capricious/cli';
+
+export default {
+  prompt: new RubricJudge({
+    template: [
+      'Given a query and a passage, grade on 0 to 2 how useful the passage is to a prescribing decision:',
+      '0 = the passage does not help the decision,',
+      '1 = the passage is related but does not settle the decision,',
+      '2 = the passage is directly useful to the decision.',
+      '',
+      'Query: {query}',
+      'Passage: {passage}',
+    ].join('\n'),
+    grades: [0, 1, 2],
+  }),
+  provider: anthropic.experimental_batch(),
+  model: 'claude-haiku-5-5',
+} satisfies Judge;
+```
+
+- **The template** holds `{query}` and `{passage}`, which each pair's query text and passage fill in one pass, as UMBRELA's own `prompt_file` must hold them (castorini/umbrela `template_loader.py`, `REQUIRED_CUSTOM_PLACEHOLDERS`; UMBRELA also requires `{examples}`, which a `RubricJudge` has no slot for: write any examples into the template). The prompt says what each grade means, as promptfoo's `llm-rubric` takes a `rubricPrompt` and DeepEval's G-Eval takes a `Rubric` of a `score_range` and its `expected_outcome`.
+- **The grades** are the scores the model may answer with, least first: whole numbers of 0 or more, each once, since a pool marks a hole with -1. The answer is `{ score }`, its score a literal union of the grades, so a reply of 3 to a judge on 0 to 2 does not fit the output and is a failed pair.
+- **A refusal when it is built.** A template without `{query}` or `{passage}`, or grades that are empty, repeated, negative, not whole numbers or not least first, throw a `RangeError` from the constructor, all problems in one line. The evaluation that imports the judge does not load, and the bin names its file: `capricious: <root>/src/evaluations/<evaluation>.ts has 1 problem:` and `- does not load: RangeError: A RubricJudge is refused: its template has no {passage}`.
+- **Its prompt id** is `sha256:<hex>` of the template, and each grade keeps its request, `{ model, prompt, settings }` with the rendered prompt. A grade fills its hole while the judge sends the same request and can give that grade, so an edit of the template, or a grade the judge's grades no longer hold, makes the pair a hole again.
+- **The collection's scale reads the judge's grades.** A binary collection's `relevanceLevel` is a grade of the judge above its least; the loader refuses another in the evaluation's file, `collection.scale.relevanceLevel: is 3, not a grade of the judge above its least: 1, 2`. A graded collection's people grade on the judge's grades; `HoleFilling.fill` refuses a human grade the judge cannot give with a `RangeError` that names each pair.
+- **The judge stage prints the judge's grades:** `grades: 0 <n>, 1 <n>, 2 <n>, failed <n>`, then `graded 1 or more: <n>/<all>; graded 2 or more: <n>/<all>`.
 
 ## Who answers lives on the batch
 
@@ -122,7 +157,7 @@ Anthropic returns no price. A full raw Messages API response (2026-12-09, `claud
 | the request id                        | the pair's index in `pairs`: Anthropic takes only letters, digits, `_` and `-` in a request id, and a SciFact document id would pass, but another collection's might not                                                                                    |
 | the answer                            | AI SDK structured output: Anthropic's native output format forces the reply into `{ score }`, so no reply parser runs; Morph, SciFact's provider on OpenRouter, enforces the schema with a system prompt it adds, not by constrained decoding (#7991 probe) |
 | a refusal                             | a `failed` result with its reason, as a failed pair; the other requests go on                                                                                                                                                                               |
-| a reply that does not fit `{ score }` | a succeeded result with an `outputError`, which `grades()` records as a failed pair with that reason; its tokens still count                                                                                                                                |
+| a reply that does not fit `{ score }` | a succeeded result with an `outputError`, which `read()` records as a failed pair with that reason; its tokens still count                                                                                                                                  |
 | the wait                              | `@zukhruf/batch` polls the batch every 30 seconds; Anthropic ends every batch within 24 hours, most within an hour                                                                                                                                          |
 | a crash during the wait               | the next run finds `<judgments folder>/pending.batch.json`, attaches to the same batch and pays nothing twice; the file is deleted after the last result                                                                                                    |
 | the cost                              | the sum of each answered result's `cost.total_price`, which `@zukhruf/batch` gives from genai-prices at the batch price                                                                                                                                     |
@@ -137,7 +172,7 @@ type Judgments = {
   readonly judge: {
     readonly model: string; // 'deepseek/deepseek-v4.1-flash-1017:batch'
     readonly settings: Readonly<Record<string, unknown>>; // { maxOutputTokens: 4096 }
-    readonly prompt: string; // 'umbrela qrel_zeroshot_bing sha256:<hex>'
+    readonly prompt: string; // 'sha256:<hex>' of the judge's template; a file written before 2026-12-14 names UMBRELA's 'umbrela qrel_zeroshot_bing sha256:<hex>'
   };
   // query → document → { grade, request }, request the SHA-256 of the
   // model, the settings and the prompt sent, 'sha256:<hex>'
