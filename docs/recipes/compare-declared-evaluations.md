@@ -199,7 +199,7 @@ A system in a design is its name, or `{ system, at }`: its run file as the root'
 
 ## The report page
 
-`report` writes one HTML page for each comparison, `<outDir>/reports/<comparison>.html` (`paths.ts:101`). It reads the verdicts file, including each run's coverage, and each system's scores file, run file and speed record, `runs/<collection>/<system>.json`, whose times give the page its `Build`, `Latency` and `Throughput` sections beside the verdicts. A past version's run and speed record are read from their git blobs (`stages.ts:1303-1355`). SciFact's page is `sqlite-bm25-unicode61 against sqlite-bm25`.
+`report` writes one HTML page for each comparison, `<outDir>/reports/<comparison>.html` (`paths.ts:101`). It reads the verdicts file, including each run's coverage, and each system's scores file, run file and speed record, `runs/<collection>/<system>.json`, whose times give the page its `Build`, `Latency` and `Throughput` sections and whose model calls (`calls`) its `Cost` section, after `Latency`, beside the verdicts. A past version's run and speed record are read from their git blobs (`stages.ts:1303-1355`). SciFact's page is `sqlite-bm25-unicode61 against sqlite-bm25`.
 
 - **Each verdict section has a table of its runs' coverage** under the table of its verdicts: `run` and `unjudged@10`, to 3 decimals as the page's other numbers (`covered`, `report-page.ts:121-151`).
 - **Many-to-one:** the verdicts of each change first, then for each change the query scores and the queries that moved most on the primary measure, and the query whose removal moves each measure most (`packages/report/src/report-page.ts:56-92`).

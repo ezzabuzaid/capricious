@@ -78,6 +78,9 @@ export async function runSystem(
     console.log(`${shown(path)}: ${run.queries.size} queries`);
     // Every run calls the factory, so its build is new: no factory says that
     // it reused an index.
+    // The bin's record also holds `workers`, `build.calls` and `calls` (each
+    // query's model calls), which the cli collects through its own internal
+    // call scope; this program records time only.
     const speed: SpeedRecord = {
       build: { replayed: false, latencyMs: buildMs },
       concurrency,
