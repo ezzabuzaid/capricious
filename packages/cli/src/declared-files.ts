@@ -39,7 +39,7 @@ export async function defaultExport(file: string): Promise<unknown> {
 }
 
 // The problems of a DeclarationError, one per issue of the file's schema.
-export function problemsOf(issues: readonly z.core.$ZodIssue[]): string[] {
+export function schemaProblems(issues: readonly z.core.$ZodIssue[]): string[] {
   return issues.map(
     ({ path, message }) =>
       `${path.length === 0 ? 'the default export' : path.join('.')}: ${message}`,
@@ -49,7 +49,7 @@ export function problemsOf(issues: readonly z.core.$ZodIssue[]): string[] {
 // An ES module is evaluated once, so identity finds the file that declares
 // value. A file that does not load exports nothing, so it owns no value; its
 // own load names its problem.
-export async function ownersOf(
+export async function findOwners(
   srcDir: string,
   folder: string,
   value: unknown,

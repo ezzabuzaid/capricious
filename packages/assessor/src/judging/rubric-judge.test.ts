@@ -21,7 +21,7 @@ const template =
 
 const judgeModel: JudgeModel = { model: 'a-model', settings: {} };
 
-function collectionOf(
+function qrelsCollection(
   qrels: Readonly<Record<string, Readonly<Record<string, number>>>>,
 ): TestCollection {
   return new TestCollection({
@@ -38,7 +38,7 @@ function collectionOf(
 
 // The grades of q1's documents, each with the request that judge sends the
 // model for its pair from the collection.
-function judgmentsOf<G extends number>(
+function q1Judgments<G extends number>(
   judge: RubricJudge<G>,
   collection: TestCollection,
   grades: Readonly<Record<string, G>>,
@@ -74,7 +74,7 @@ test('a RubricJudge renders its template with the query and the passage of each 
 
   // Act
   const [prompt] = judge.prompts(
-    collectionOf({ q1: { d2: 1 } }),
+    qrelsCollection({ q1: { d2: 1 } }),
     [{ query: 'q1', document: 'd1' }],
     judgeModel,
   );
@@ -182,9 +182,9 @@ test('a judgments file of a RubricJudge on 0 to 2 keeps its grades, and a graded
   // Arrange
   await using folder = await new TemporaryFiles().directory('rubric-judge-');
   const judge = new RubricJudge({ template, grades: [0, 1, 2] });
-  const collection = collectionOf({ q1: { d1: 2 } });
+  const collection = qrelsCollection({ q1: { d1: 2 } });
   const file = new JudgmentsFile(join(folder.path, 'judgments.json'));
-  await file.write(judgmentsOf(judge, collection, { d2: 0, d3: 2 }));
+  await file.write(q1Judgments(judge, collection, { d2: 0, d3: 2 }));
 
   // Act
   const read = await file.read();
@@ -211,8 +211,8 @@ test('a judgments file of a RubricJudge on 0 to 2 keeps its grades, and a graded
 
 test('a grade that the judge cannot give now is a hole again, though its request is the same', () => {
   // Arrange
-  const collection = collectionOf({ q1: { d1: 2 } });
-  const judgments = judgmentsOf(
+  const collection = qrelsCollection({ q1: { d1: 2 } });
+  const judgments = q1Judgments(
     new RubricJudge({ template, grades: [0, 1, 2, 3] }),
     collection,
     { d2: 3, d3: 1 },
@@ -235,7 +235,7 @@ test('a grade that the judge cannot give now is a hole again, though its request
 
 test("a graded collection whose people gave a grade that its judge cannot give is refused, and the refusal names the pair and the judge's grades", () => {
   // Arrange
-  const collection = collectionOf({ q1: { d1: 3, d2: 1 } });
+  const collection = qrelsCollection({ q1: { d1: 3, d2: 1 } });
 
   // Act
   const fill = () =>
@@ -254,13 +254,13 @@ test("a graded collection whose people gave a grade that its judge cannot give i
 
 test("a binary collection's people grade 0 or 1 whatever the judge's grades", () => {
   // Arrange
-  const collection = collectionOf({ q1: { d1: 1, d2: 0 } });
+  const collection = qrelsCollection({ q1: { d1: 1, d2: 0 } });
   const judge = new RubricJudge({ template, grades: [2, 4, 6] });
 
   // Act
   const filled = new HoleFilling(judge, judgeModel).fill(
     { collection, scale: { relevance: 'binary', relevanceLevel: 4 } },
-    [judgmentsOf(judge, collection, { d3: 4 })],
+    [q1Judgments(judge, collection, { d3: 4 })],
   );
 
   // Assert

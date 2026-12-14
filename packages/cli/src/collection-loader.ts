@@ -61,7 +61,7 @@ export class CollectionLoader {
     return {
       snapshot,
       scale: this.scale,
-      collection: this.#collectionOf(split),
+      collection: this.#testCollection(split),
     };
   }
 
@@ -91,7 +91,7 @@ export class CollectionLoader {
 
   // TestCollection stops at its first problem with a RangeError; each grade
   // off the scale is a problem of the same error.
-  #collectionOf(split: SplitData): TestCollection {
+  #testCollection(split: SplitData): TestCollection {
     const offScale = gradesOffScale(split.qrels, this.scale);
     let collection: TestCollection;
     try {

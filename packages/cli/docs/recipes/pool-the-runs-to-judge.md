@@ -19,11 +19,8 @@ async function poolRuns(
   paths: CollectionJudgePaths,
   topics: Topics,
 ): Promise<Pool> {
-  const runs = await readRuns(pooledSystems(collectionJudge), paths);
-  return new DepthPool({ depth: poolDepth(collectionJudge) }).pool(
-    topics,
-    runs,
-  );
+  const runs = await readRuns(collectionJudge.pooledSystems, paths);
+  return new DepthPool({ depth: collectionJudge.poolDepth }).pool(topics, runs);
 }
 ```
 

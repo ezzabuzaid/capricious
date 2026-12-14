@@ -39,7 +39,7 @@ export class ReportPage {
     result: ComparisonResult,
     measures: Measures,
   ): Page {
-    const logOf = (system: string): TimedLog<Answer, C> => {
+    const systemLog = (system: string): TimedLog<Answer, C> => {
       const found = logs.find(({ info }) => info.id === system);
       if (found === undefined)
         throw new TypeError(
@@ -48,14 +48,14 @@ export class ReportPage {
       return found;
     };
     return 'verdicts' in result
-      ? manyToOne(result, logOf, measures)
-      : allPairs(result, logOf);
+      ? manyToOne(result, systemLog, measures)
+      : allPairs(result, systemLog);
   }
 }
 
 function manyToOne<Answer, C extends Weighted>(
   result: ManyToOneResult,
-  logOf: (system: string) => TimedLog<Answer, C>,
+  systemLog: (system: string) => TimedLog<Answer, C>,
   measures: Measures,
 ): Page {
   const { design } = result;
@@ -69,10 +69,10 @@ function manyToOne<Answer, C extends Weighted>(
   };
   const primary = score(design.primary);
   const scores = [primary, ...design.secondaries.map(score)];
-  const baseline = logOf(design.baseline);
+  const baseline = systemLog(design.baseline);
   const pairs = result.verdicts.map((verdicts) => ({
     verdicts,
-    pair: new RunPair(baseline, logOf(verdicts.change)),
+    pair: new RunPair(baseline, systemLog(verdicts.change)),
   }));
   const changes = pairs.map(({ pair }) => pair.change.info.label);
   return new Page(`${changes.join(', ')} against ${baseline.info.label}`, [
@@ -94,10 +94,14 @@ function manyToOne<Answer, C extends Weighted>(
 // AllPairs needs the runs in the order AllPairsVerdicts compared them.
 function allPairs<Answer, C extends Weighted>(
   result: AllPairsResult,
-  logOf: (system: string) => TimedLog<Answer, C>,
+  systemLog: (system: string) => TimedLog<Answer, C>,
 ): Page {
   const [first, second, ...rest] = result.design.systems;
-  const runs = [logOf(first), logOf(second), ...rest.map(logOf)] as const;
+  const runs = [
+    systemLog(first),
+    systemLog(second),
+    ...rest.map(systemLog),
+  ] as const;
   return new Page(
     `Every pair of ${runs.map(({ info }) => info.label).join(', ')}`,
     [

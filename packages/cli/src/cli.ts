@@ -361,7 +361,7 @@ function exitCode(error: unknown): 1 | 2 | 130 {
   const failed = error instanceof StageFailedError ? `${error.message}: ` : '';
   // Along the cause chain: StageFailedError wraps the stage's own error.
   for (let link = error; link instanceof Error; link = link.cause) {
-    const line = lineOf(link);
+    const line = userErrorLine(link);
     if (line !== undefined) {
       console.error(`capricious: ${failed}${line}`);
       return 1;
@@ -372,7 +372,7 @@ function exitCode(error: unknown): 1 | 2 | 130 {
 
 // The one line of an error that a user causes, or undefined for an unknown
 // cause: a bug, which keeps its stack.
-function lineOf(error: Error): string | undefined {
+function userErrorLine(error: Error): string | undefined {
   if (error instanceof InvalidPipelineError)
     return `the stages cannot form a pipeline: ${error.problems.join('; ')}`;
   // A process that failed, such as git outside a repository: the first line

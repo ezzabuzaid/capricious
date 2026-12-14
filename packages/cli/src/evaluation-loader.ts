@@ -12,9 +12,9 @@ import {
   type DeclaredFile,
   declaredFiles,
   defaultExport,
+  findOwners,
   isNotFound,
-  ownersOf,
-  problemsOf,
+  schemaProblems,
 } from './declared-files.ts';
 import { DeclarationError, UnknownEvaluationError } from './errors.ts';
 
@@ -56,10 +56,10 @@ export class EvaluationLoader {
       throw error;
     }
     const parsed = evaluation.safeParse(declared);
-    const problems = problemsOf(parsed.error?.issues ?? []);
+    const problems = schemaProblems(parsed.error?.issues ?? []);
     const owners = {
-      collection: await ownerOf(this.#srcDir, declared, 'collection'),
-      judge: await ownerOf(this.#srcDir, declared, 'judge'),
+      collection: await findOwner(this.#srcDir, declared, 'collection'),
+      judge: await findOwner(this.#srcDir, declared, 'judge'),
     };
     for (const owner of Object.values(owners))
       if (owner.kind === 'not-owned') problems.push(owner.problem);
@@ -72,7 +72,7 @@ export class EvaluationLoader {
       throw new DeclarationError(file, problems);
     const systemFiles: Record<string, string> = {};
     for (const [system, declared] of Object.entries(parsed.data.systems)) {
-      const [first] = await ownersOf(this.#srcDir, 'systems', declared);
+      const [first] = await findOwners(this.#srcDir, 'systems', declared);
       systemFiles[system] = first?.file ?? file;
     }
     return {
@@ -227,7 +227,7 @@ const ownedPieces = {
   judge: { folder: 'judges', schema: judge },
 } as const;
 
-async function ownerOf(
+async function findOwner(
   srcDir: string,
   declared: unknown,
   field: keyof typeof ownedPieces,
@@ -235,7 +235,7 @@ async function ownerOf(
   const { folder, schema } = ownedPieces[field];
   const value: unknown = Reflect.get(Object(declared), field);
   if (!schema.safeParse(value).success) return { kind: 'invalid' };
-  const owners = await ownersOf(srcDir, folder, value);
+  const owners = await findOwners(srcDir, folder, value);
   const [owner, ...others] = owners;
   if (owner === undefined)
     return {

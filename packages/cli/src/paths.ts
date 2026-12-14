@@ -20,27 +20,35 @@ export type CollectionJudgePaths = {
   readonly pendingCheckBatch: string;
 };
 
-export function collectionJudgePathsOf(
-  outDir: string,
-  {
-    collection,
-    judge,
-  }: {
-    readonly collection: { readonly name: string };
-    readonly judge: { readonly name: string };
+export const CollectionJudgePaths = {
+  from(
+    outDir: string,
+    {
+      collection,
+      judge,
+    }: {
+      readonly collection: { readonly name: string };
+      readonly judge: { readonly name: string };
+    },
+  ): CollectionJudgePaths {
+    const judgments = join(outDir, 'judgments', collection.name, judge.name);
+    const judgeChecks = join(
+      outDir,
+      'judge-checks',
+      collection.name,
+      judge.name,
+    );
+    return {
+      run: (system) => join(outDir, 'runs', collection.name, `${system}.txt`),
+      speed: (system) =>
+        join(outDir, 'runs', collection.name, `${system}.json`),
+      judgments,
+      pendingBatch: join(judgments, 'pending.batch.json'),
+      judgeChecks,
+      pendingCheckBatch: join(judgeChecks, 'pending.batch.json'),
+    };
   },
-): CollectionJudgePaths {
-  const judgments = join(outDir, 'judgments', collection.name, judge.name);
-  const judgeChecks = join(outDir, 'judge-checks', collection.name, judge.name);
-  return {
-    run: (system) => join(outDir, 'runs', collection.name, `${system}.txt`),
-    speed: (system) => join(outDir, 'runs', collection.name, `${system}.json`),
-    judgments,
-    pendingBatch: join(judgments, 'pending.batch.json'),
-    judgeChecks,
-    pendingCheckBatch: join(judgeChecks, 'pending.batch.json'),
-  };
-}
+};
 
 export type Paths = {
   run(system: string): string;
@@ -58,46 +66,47 @@ export type Paths = {
   pastCoverage(system: string, blob: string): string;
 };
 
-export function pathsOf(
-  outDir: string,
-  { name, collection, judge }: LoadedEvaluation,
-): Paths {
-  const { run, speed, judgments } = collectionJudgePathsOf(outDir, {
-    collection,
-    judge,
-  });
-  return {
-    run,
-    speed,
-    judgments,
-    scores: (system) => join(outDir, 'scores', name, `${system}.txt`),
-    pastScores: (system, blob) =>
-      join(outDir, 'scores', name, `${system}@${blob.slice(0, 12)}.txt`),
-    coverage: (system) =>
-      join(outDir, 'scores', name, 'unjudged', `${system}.txt`),
-    pastCoverage: (system, blob) =>
-      join(
-        outDir,
-        'scores',
-        name,
-        'unjudged',
-        `${system}@${blob.slice(0, 12)}.txt`,
-      ),
-  };
-}
+export const Paths = {
+  from(outDir: string, { name, collection, judge }: LoadedEvaluation): Paths {
+    const { run, speed, judgments } = CollectionJudgePaths.from(outDir, {
+      collection,
+      judge,
+    });
+    return {
+      run,
+      speed,
+      judgments,
+      scores: (system) => join(outDir, 'scores', name, `${system}.txt`),
+      pastScores: (system, blob) =>
+        join(outDir, 'scores', name, `${system}@${blob.slice(0, 12)}.txt`),
+      coverage: (system) =>
+        join(outDir, 'scores', name, 'unjudged', `${system}.txt`),
+      pastCoverage: (system, blob) =>
+        join(
+          outDir,
+          'scores',
+          name,
+          'unjudged',
+          `${system}@${blob.slice(0, 12)}.txt`,
+        ),
+    };
+  },
+};
 
 export type ComparisonPaths = Paths & {
   readonly verdicts: string;
   readonly report: string;
 };
 
-export function comparisonPathsOf(
-  outDir: string,
-  { name, evaluation }: LoadedComparison,
-): ComparisonPaths {
-  return {
-    ...pathsOf(outDir, evaluation),
-    verdicts: join(outDir, 'verdicts', `${name}.json`),
-    report: join(outDir, 'reports', `${name}.html`),
-  };
-}
+export const ComparisonPaths = {
+  from(
+    outDir: string,
+    { name, evaluation }: LoadedComparison,
+  ): ComparisonPaths {
+    return {
+      ...Paths.from(outDir, evaluation),
+      verdicts: join(outDir, 'verdicts', `${name}.json`),
+      report: join(outDir, 'reports', `${name}.html`),
+    };
+  },
+};

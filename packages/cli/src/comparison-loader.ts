@@ -6,16 +6,16 @@ import type { Comparison, Evaluation } from './declarations.ts';
 import {
   declaredFiles,
   defaultExport,
+  findOwners,
   isNotFound,
-  ownersOf,
-  problemsOf,
+  schemaProblems,
 } from './declared-files.ts';
 import { DeclarationError, UnknownComparisonError } from './errors.ts';
 import {
   EvaluationLoader,
   type LoadedEvaluation,
 } from './evaluation-loader.ts';
-import { labelOf, systemOf } from './system-ref.ts';
+import { operandLabel, systemName } from './system-ref.ts';
 
 export type LoadedComparison = {
   readonly name: string;
@@ -53,7 +53,7 @@ export class ComparisonLoader {
       throw error;
     }
     const parsed = comparison.safeParse(declared);
-    const problems = problemsOf(parsed.error?.issues ?? []);
+    const problems = schemaProblems(parsed.error?.issues ?? []);
     // plan and dag look a name up in both folders.
     const evaluations = await this.#evaluations.list();
     if (evaluations.includes(name))
@@ -63,7 +63,7 @@ export class ComparisonLoader {
     if (!parsed.success) throw new DeclarationError(file, problems);
 
     const [owner] = (
-      await ownersOf(this.#srcDir, 'evaluations', parsed.data.evaluation)
+      await findOwners(this.#srcDir, 'evaluations', parsed.data.evaluation)
     ).map(({ name }) => name);
     if (owner === undefined) {
       problems.push(
@@ -111,10 +111,10 @@ function fitProblems(
       problems.push(`${path}: names ${name} twice`);
   };
   if (design.kind === 'many-to-one') {
-    const baseline = labelOf(design.baseline);
-    const changes = design.changes.map(labelOf);
-    check('design.baseline', [systemOf(design.baseline)], systems, 'system');
-    check('design.changes', design.changes.map(systemOf), systems, 'system');
+    const baseline = operandLabel(design.baseline);
+    const changes = design.changes.map(operandLabel);
+    check('design.baseline', [systemName(design.baseline)], systems, 'system');
+    check('design.changes', design.changes.map(systemName), systems, 'system');
     check('design.primary', [design.primary], measures, 'measure');
     check('design.secondaries', design.secondaries, measures, 'measure');
     if (changes.includes(baseline))
@@ -128,9 +128,9 @@ function fitProblems(
       );
     twice('design.secondaries', design.secondaries);
   } else {
-    check('design.systems', design.systems.map(systemOf), systems, 'system');
+    check('design.systems', design.systems.map(systemName), systems, 'system');
     check('design.measures', design.measures, measures, 'measure');
-    twice('design.systems', design.systems.map(labelOf));
+    twice('design.systems', design.systems.map(operandLabel));
     twice('design.measures', design.measures);
   }
   return problems;

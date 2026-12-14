@@ -268,7 +268,7 @@ An evaluation (`evaluation-loader.ts`):
 | A pool depth more than the depth                                                                         | `pool.depth: is more than depth: a pool takes the top documents of runs that hold depth documents`                                                                                                                          | 271-278         |
 | A key that the type does not have                                                                        | `the default export: Unrecognized key: "<key>"` (zod's message)                                                                                                                                                             | 236-237         |
 
-A system does not have to be in `systems/`. The loader then records the evaluation's own file as its file (`evaluation-loader.ts:74-78`). A judge has to be in `judges/`, as a collection has to be in `collections/`: the name of its file names the folder of its grades, `judgments/<collection>/<judge>/` (`ownerOf`, `evaluation-loader.ts:198-236`, #7862).
+A system does not have to be in `systems/`. The loader then records the evaluation's own file as its file (`evaluation-loader.ts:74-78`). A judge has to be in `judges/`, as a collection has to be in `collections/`: the name of its file names the folder of its grades, `judgments/<collection>/<judge>/` (`findOwner`, `evaluation-loader.ts:198-236`, #7862).
 
 A comparison (`comparison-loader.ts`):
 
@@ -305,7 +305,7 @@ Each output is under the outDir, in a folder of the declarations that it depends
 | Verdicts                 | a comparison              | `verdicts/<comparison>.json`                                                             |
 | Report page              | a comparison              | `reports/<comparison>.html`                                                              |
 
-So two evaluations of one collection and one judge read one folder of judgments, and one judge stage grades the pool of both: a grade belongs to a (query, document) pair, not to an evaluation (`collectionJudgePathsOf`, `paths.ts:23-43`; [Run a declared evaluation](./run-a-declared-evaluation.md#the-stages-and-the-lock)). An evaluation with another judge of the same collection has its own folder. The filled qrels are no output: the judge and score stages compute them in memory ([Export an evaluation's filled qrels](./export-filled-qrels.md)).
+So two evaluations of one collection and one judge read one folder of judgments, and one judge stage grades the pool of both: a grade belongs to a (query, document) pair, not to an evaluation (`CollectionJudgePaths.from`, `paths.ts:23-51`; [Run a declared evaluation](./run-a-declared-evaluation.md#the-stages-and-the-lock)). An evaluation with another judge of the same collection has its own folder. The filled qrels are no output: the judge and score stages compute them in memory ([Export an evaluation's filled qrels](./export-filled-qrels.md)).
 
 ## Things to know
 

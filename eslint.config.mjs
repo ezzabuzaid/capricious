@@ -49,6 +49,9 @@ export default [
   ...zukhruf.configs['nx-project-json'],
   ...zukhruf.configs['github-actions'],
   ...manifest.configs.recommended,
+  {
+    rules: { 'zukhruf/no-of-suffix': 'error' },
+  },
   // The files that this config lints itself, and the config files of each
   // project: all of them run on Node.
   ...defineConfig({

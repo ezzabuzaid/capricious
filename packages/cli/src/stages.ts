@@ -13,6 +13,7 @@ import {
 import { RunLog, type Scorer, type TestedVerdict } from '@zukhruf/evals';
 import {
   type AllPairsDesign,
+  ComparisonDesign,
   type ComparisonResult,
   DepthPool,
   JsonVerdicts,
@@ -54,13 +55,7 @@ import { Runner, type TimedRun } from '@capricious/run';
 import type { LoadedCollection } from './collection-loader.ts';
 import type { LoadedComparison } from './comparison-loader.ts';
 import type { ResolvedConfig } from './config.ts';
-import type {
-  Comparison,
-  Evaluation,
-  Judge,
-  System,
-  SystemRef,
-} from './declarations.ts';
+import type { Comparison, Evaluation, Judge, System } from './declarations.ts';
 import type { DeclaredFile } from './declared-files.ts';
 import {
   DeclarationError,
@@ -74,20 +69,13 @@ import {
 } from './errors.ts';
 import type { LoadedEvaluation } from './evaluation-loader.ts';
 import { type LoadCollection, systemTopics } from './load-collection.ts';
-import {
-  type CollectionJudgePaths,
-  type ComparisonPaths,
-  type Paths,
-  collectionJudgePathsOf,
-  comparisonPathsOf,
-  pathsOf,
-} from './paths.ts';
+import { CollectionJudgePaths, ComparisonPaths, Paths } from './paths.ts';
 import {
   type WorkerJob,
   answerOnWorkers,
   servingModule,
 } from './run-workers.ts';
-import { labelOf } from './system-ref.ts';
+import { operandLabel } from './system-ref.ts';
 import type { LoadedTopics } from './topics-loader.ts';
 
 // A comparison's operand: a system as it runs now, or its run file at a git
@@ -142,13 +130,62 @@ export type Declared = {
 // pools: a grade belongs to a (query, document) pair, not to an evaluation,
 // and a pool of depth k keeps every measure at a cutoff of k or less exact
 // (TREC DL 2019). No pair is paid twice, and no evaluation holds a copy.
-export type CollectionJudge = {
+export class CollectionJudge {
   readonly collection: DeclaredFile;
   readonly judge: DeclaredFile;
   readonly evaluations: readonly [LoadedEvaluation, ...LoadedEvaluation[]];
-};
 
-export function collectionJudgesOf(
+  // groupCollectionJudges builds each, so its evaluations share a
+  // collection and a judge.
+  constructor(evaluations: readonly [LoadedEvaluation, ...LoadedEvaluation[]]) {
+    const [first] = evaluations;
+    this.collection = first.collection;
+    this.judge = first.judge;
+    this.evaluations = evaluations;
+  }
+
+  // Each system once: evaluations that declare one system of a collection
+  // share its run (Stages.from).
+  get pooledSystems(): string[] {
+    return [
+      ...new Set(
+        this.evaluations.flatMap(({ evaluation }) =>
+          Object.keys(evaluation.systems),
+        ),
+      ),
+    ];
+  }
+
+  get poolDepth(): number {
+    return Math.max(
+      ...this.evaluations.map(({ evaluation }) => evaluation.pool.depth),
+    );
+  }
+
+  // Its evaluations declare the judge of one file of judges/ and the
+  // collection of one file of collections/.
+  get declared(): {
+    readonly judge: Judge;
+    readonly collection: Evaluation['collection'];
+  } {
+    const [{ evaluation }] = this.evaluations;
+    return { judge: evaluation.judge, collection: evaluation.collection };
+  }
+
+  // The lowest budget that one of its evaluations declares, and its file: the
+  // batch grades the pairs of each evaluation, so it keeps the budget of each.
+  get budget(): { readonly usd: number; readonly file: string } | undefined {
+    return this.evaluations
+      .flatMap(({ file, evaluation }) =>
+        evaluation.budget === undefined
+          ? []
+          : [{ usd: evaluation.budget, file }],
+      )
+      .toSorted((one, other) => one.usd - other.usd)[0];
+  }
+}
+
+export function groupCollectionJudges(
   evaluations: readonly LoadedEvaluation[],
 ): CollectionJudge[] {
   return Map.groupBy(evaluations, ({ collection, judge }) =>
@@ -156,42 +193,9 @@ export function collectionJudgesOf(
   )
     .values()
     .flatMap(([first, ...rest]) =>
-      first === undefined
-        ? []
-        : [
-            {
-              collection: first.collection,
-              judge: first.judge,
-              evaluations: [first, ...rest] as const,
-            },
-          ],
+      first === undefined ? [] : [new CollectionJudge([first, ...rest])],
     )
     .toArray();
-}
-
-// Each system once: evaluations that declare one system of a collection
-// share its run (stagesOf).
-export function pooledSystems({ evaluations }: CollectionJudge): string[] {
-  return [
-    ...new Set(
-      evaluations.flatMap(({ evaluation }) => Object.keys(evaluation.systems)),
-    ),
-  ];
-}
-
-function poolDepth({ evaluations }: CollectionJudge): number {
-  return Math.max(
-    ...evaluations.map(({ evaluation }) => evaluation.pool.depth),
-  );
-}
-
-// Its evaluations declare the judge of one file of judges/ and the
-// collection of one file of collections/.
-function declaredOf({ evaluations: [{ evaluation }] }: CollectionJudge): {
-  readonly judge: Judge;
-  readonly collection: Evaluation['collection'];
-} {
-  return { judge: evaluation.judge, collection: evaluation.collection };
 }
 
 // A collection that no one graded has no scale: the judge's grades stay as
@@ -207,19 +211,6 @@ function scaleEntry(collection: Evaluation['collection']): {
   }
 }
 
-// The lowest budget that one of its evaluations declares, and its file: the
-// batch grades the pairs of each evaluation, so it keeps the budget of each.
-function budgetOf({
-  evaluations,
-}: CollectionJudge):
-  { readonly usd: number; readonly file: string } | undefined {
-  return evaluations
-    .flatMap(({ file, evaluation }) =>
-      evaluation.budget === undefined ? [] : [{ usd: evaluation.budget, file }],
-    )
-    .toSorted((one, other) => one.usd - other.usd)[0];
-}
-
 // Every stage of a root, and the error of each stage that fails when it
 // runs, which the engine plans as stale.
 export type Stages = {
@@ -231,288 +222,293 @@ export type Stages = {
 // as Bazel and Nx key by declared inputs: the key parses no file of the
 // collection, so declaring the stages parses none. concurrency and workers
 // change no output, so no definition holds them.
-export async function stagesOf(
-  { root, srcDir, outDir }: ResolvedConfig,
-  { evaluations, comparisons }: Declared,
-  {
-    concurrency,
-    workers,
-    loadCollection,
-  }: {
-    readonly concurrency: number;
-    readonly workers: number;
-    readonly loadCollection: LoadCollection;
-  },
-): Promise<Stages> {
-  const under = (path: string) => relative(root, path).split(sep).join('/');
-  const url = (file: string) => pathToFileURL(file);
-  const keys = new Map<Evaluation['collection'], Promise<JsonValue>>();
-  const keyOf = (collection: Evaluation['collection']) =>
-    keys.getOrInsertComputed(collection, async () => ({
-      snapshot: await collection.snapshot(),
-      layout: collection.layout.toJSON(),
-    }));
-  // Two evaluations share a run only with the same collection, system and
-  // depth: both would write its one file, so any other pair is refused.
-  const runs = new Map<
-    string,
+export const Stages = {
+  async from(
+    { root, srcDir, outDir }: ResolvedConfig,
+    { evaluations, comparisons }: Declared,
     {
-      readonly made: readonly [Evaluation['collection'], System, number];
-      readonly evaluation: string;
-    }
-  >();
-  // What a past run's score stage shares with its evaluation's score stage.
-  const scorings = new Map<
-    string,
-    {
-      readonly judgments: Input;
-      readonly definition: { readonly [key: string]: JsonValue };
-    }
-  >();
-  const stages: Stage[] = [];
-  const collectionJudges = collectionJudgesOf(evaluations);
-  for (const loaded of evaluations) {
-    const { name, evaluation, collection } = loaded;
-    const paths = pathsOf(outDir, loaded);
-    const collectionKey = await keyOf(evaluation.collection);
-    const systems = Object.keys(evaluation.systems);
-    const runFiles = systems.map((system) => under(paths.run(system)));
-    const judgments = under(paths.judgments);
-
-    for (const [system, build] of Object.entries(evaluation.systems)) {
-      const made = [evaluation.collection, build, evaluation.depth] as const;
-      const stage = stageNames.run(collection.name, system);
-      const shared = runs.get(stage);
-      if (shared !== undefined) {
-        if (shared.made.every((part, at) => part === made[at])) continue;
-        const [, , sharedDepth] = shared.made;
-        const differs =
-          sharedDepth === evaluation.depth
-            ? 'another system'
-            : `depth ${sharedDepth} and ${evaluation.depth}`;
-        throw new DeclarationError(loaded.file, [
-          `evaluations ${shared.evaluation} and ${name} declare system "${system}" of collection ${collection.name} with ${differs}, and both would write ${paths.run(system)}: give one of them another system key`,
-        ]);
+      concurrency,
+      workers,
+      loadCollection,
+    }: {
+      readonly concurrency: number;
+      readonly workers: number;
+      readonly loadCollection: LoadCollection;
+    },
+  ): Promise<Stages> {
+    const under = (path: string) => relative(root, path).split(sep).join('/');
+    const url = (file: string) => pathToFileURL(file);
+    const keys = new Map<Evaluation['collection'], Promise<JsonValue>>();
+    const snapshotKey = (collection: Evaluation['collection']) =>
+      keys.getOrInsertComputed(collection, async () => ({
+        snapshot: await collection.snapshot(),
+        layout: collection.layout.toJSON(),
+      }));
+    // Two evaluations share a run only with the same collection, system and
+    // depth: both would write its one file, so any other pair is refused.
+    const runs = new Map<
+      string,
+      {
+        readonly made: readonly [Evaluation['collection'], System, number];
+        readonly evaluation: string;
       }
-      runs.set(stage, { made, evaluation: name });
-      stages.push({
-        name: stage,
-        trigger: 'automatic',
-        inputs: [],
-        // The speed record changes with each run, and no stage but report
-        // reads it, so a new time stales no score (ADR 0003).
-        outputs: [under(paths.run(system)), under(paths.speed(system))],
-        definition: { depth: evaluation.depth, collection: collectionKey },
-        code: [
-          stagesModule,
-          servingModule,
-          url(loaded.systemFiles[system] ?? loaded.file),
-          url(collection.file),
-        ],
-        run: ({ signal }) =>
-          runSystem(loaded, paths, [system, build], {
-            srcDir,
-            concurrency,
-            workers,
+    >();
+    // What a past run's score stage shares with its evaluation's score stage.
+    const scorings = new Map<
+      string,
+      {
+        readonly judgments: Input;
+        readonly definition: { readonly [key: string]: JsonValue };
+      }
+    >();
+    const stages: Stage[] = [];
+    const collectionJudges = groupCollectionJudges(evaluations);
+    for (const loaded of evaluations) {
+      const { name, evaluation, collection } = loaded;
+      const paths = Paths.from(outDir, loaded);
+      const collectionKey = await snapshotKey(evaluation.collection);
+      const systems = Object.keys(evaluation.systems);
+      const runFiles = systems.map((system) => under(paths.run(system)));
+      const judgments = under(paths.judgments);
+
+      for (const [system, build] of Object.entries(evaluation.systems)) {
+        const made = [evaluation.collection, build, evaluation.depth] as const;
+        const stage = stageNames.run(collection.name, system);
+        const shared = runs.get(stage);
+        if (shared !== undefined) {
+          if (shared.made.every((part, at) => part === made[at])) continue;
+          const [, , sharedDepth] = shared.made;
+          const differs =
+            sharedDepth === evaluation.depth
+              ? 'another system'
+              : `depth ${sharedDepth} and ${evaluation.depth}`;
+          throw new DeclarationError(loaded.file, [
+            `evaluations ${shared.evaluation} and ${name} declare system "${system}" of collection ${collection.name} with ${differs}, and both would write ${paths.run(system)}: give one of them another system key`,
+          ]);
+        }
+        runs.set(stage, { made, evaluation: name });
+        stages.push({
+          name: stage,
+          trigger: 'automatic',
+          inputs: [],
+          // The speed record changes with each run, and no stage but report
+          // reads it, so a new time stales no score (ADR 0003).
+          outputs: [under(paths.run(system)), under(paths.speed(system))],
+          definition: { depth: evaluation.depth, collection: collectionKey },
+          code: [
+            stagesModule,
+            servingModule,
+            url(loaded.systemFiles[system] ?? loaded.file),
+            url(collection.file),
+          ],
+          run: ({ signal }) =>
+            runSystem(loaded, paths, [system, build], {
+              srcDir,
+              concurrency,
+              workers,
+              loadCollection,
+              signal,
+            }),
+        });
+      }
+
+      // The judge stages of a collection and a judge follow the runs of their
+      // first evaluation.
+      const [collectionJudge] = collectionJudges.filter(
+        ({ evaluations: [first] }) => first === loaded,
+      );
+      if (collectionJudge !== undefined)
+        stages.push(
+          ...judgeStages(collectionJudge, {
+            paths: CollectionJudgePaths.from(outDir, collectionJudge),
+            collectionKey,
+            under,
             loadCollection,
-            signal,
           }),
-      });
-    }
+        );
 
-    // The judge stages of a collection and a judge follow the runs of their
-    // first evaluation.
-    const [collectionJudge] = collectionJudges.filter(
-      ({ evaluations: [first] }) => first === loaded,
-    );
-    if (collectionJudge !== undefined)
-      stages.push(
-        ...judgeStagesOf(collectionJudge, {
-          paths: collectionJudgePathsOf(outDir, collectionJudge),
-          collectionKey,
-          under,
-          loadCollection,
-        }),
-      );
-
-    const scoring = {
-      judgments: {
-        glob: `${judgments}/*.json`,
-        exclude: [`${judgments}/*.batch.json`],
-      },
-      definition: {
-        measures: Object.keys(evaluation.measures),
-        // The depth of each run's coverage, unjudged@<pool depth>.
-        pool: evaluation.pool.depth,
-        ...scaleEntry(evaluation.collection),
-        ignoreIdenticalIds: evaluation.collection.ignoreIdenticalIds,
-        collection: collectionKey,
-      },
-    };
-    scorings.set(name, scoring);
-    stages.push({
-      name: stageNames.score(name),
-      trigger: 'automatic',
-      inputs: [...runFiles, scoring.judgments],
-      outputs: systems.flatMap((system) => [
-        under(paths.scores(system)),
-        under(paths.coverage(system)),
-      ]),
-      definition: scoring.definition,
-      // The evaluation's file declares the measures, and imports the rest.
-      code: [stagesModule, url(loaded.file)],
-      run: () => score(loaded, paths, loadCollection),
-    });
-  }
-
-  const pastScores = new Set<string>();
-  const blocked = new Map<string, Error>();
-  for (const loaded of comparisons) {
-    const { name, comparison, evaluation } = loaded;
-    const paths = comparisonPathsOf(outDir, loaded);
-    const scoring = scorings.get(evaluation.name);
-    if (scoring === undefined)
-      throw new TypeError(
-        `The comparison ${name} is declared without its evaluation ${evaluation.name}`,
-      );
-    const resolution = await operandsOf(root, loaded, (system) =>
-      under(paths.run(system)),
-    );
-    const { operands } = resolution;
-    // Two comparisons that name one past run share its stage, as two
-    // evaluations share a run.
-    for (const operand of operands) {
-      if (operand.kind === 'now') continue;
-      const stage = `${stageNames.score(evaluation.name)}:${operand.system}@${operand.blob.slice(0, 12)}`;
-      if (pastScores.has(stage)) continue;
-      pastScores.add(stage);
-      stages.push({
-        name: stage,
-        trigger: 'automatic',
-        inputs: [scoring.judgments],
-        outputs: [
-          under(paths.pastScores(operand.system, operand.blob)),
-          under(paths.pastCoverage(operand.system, operand.blob)),
-        ],
-        definition: { blob: operand.blob, ...scoring.definition },
-        code: [stagesModule, url(evaluation.file)],
-        run: () => scorePast(root, evaluation, paths, operand, loadCollection),
-      });
-    }
-    const scoresFiles = operands.map((operand) =>
-      under(scoresPathOf(paths, operand)),
-    );
-    const coverageFiles = operands.map((operand) =>
-      under(coveragePathOf(paths, operand)),
-    );
-    // The label of each past operand with its blob, or with the revision and
-    // the path that did not resolve: a revision that moves with no change of
-    // the run file changes nothing, and one that gains the file makes the
-    // stages stale.
-    const past: { readonly [label: string]: JsonValue } = Object.fromEntries([
-      ...operands.flatMap((operand) =>
-        operand.kind === 'past' ? [[operand.label, operand.blob] as const] : [],
-      ),
-      ...(resolution.kind === 'unresolved'
-        ? resolution.error.operands.map(
-            ({ label, at, path }) =>
-              [label, { unresolved: `${at}:${path}` }] as const,
-          )
-        : []),
-    ]);
-    // A stage of an unresolved comparison fails with its error when it runs.
-    if (resolution.kind === 'unresolved')
-      for (const stage of [stageNames.compare(name), stageNames.report(name)])
-        blocked.set(stage, resolution.error);
-    const speeds = await pastSpeedsOf(root, operands, (system) =>
-      under(paths.speed(system)),
-    );
-    const [missingSpeed, ...moreMissingSpeeds] = speeds.missing;
-    const speedError =
-      missingSpeed === undefined
-        ? undefined
-        : new MissingSpeedRecordError(
-            [unrecorded(missingSpeed), ...moreMissingSpeeds.map(unrecorded)],
-            evaluation.name,
-          );
-    if (resolution.kind === 'resolved' && speedError !== undefined)
-      blocked.set(stageNames.report(name), speedError);
-    const failsIfUnresolved =
-      (work: (operands: readonly Operand[]) => Promise<void>) => async () => {
-        if (resolution.kind === 'unresolved') throw resolution.error;
-        await work(operands);
+      const scoring = {
+        judgments: {
+          glob: `${judgments}/*.json`,
+          exclude: [`${judgments}/*.batch.json`],
+        },
+        definition: {
+          measures: Object.keys(evaluation.measures),
+          // The depth of each run's coverage, unjudged@<pool depth>.
+          pool: evaluation.pool.depth,
+          ...scaleEntry(evaluation.collection),
+          ignoreIdenticalIds: evaluation.collection.ignoreIdenticalIds,
+          collection: collectionKey,
+        },
       };
-    const verdicts = under(paths.verdicts);
-    // Both stages compare each measure in its Scorer's direction, which the
-    // evaluation's file declares and neither stage's code holds.
-    const higherIsBetter = Object.fromEntries(
-      Object.entries(evaluation.evaluation.measures).map(
-        ([measure, scorer]) => [measure, scorer.higherIsBetter],
-      ),
-    );
-    // The comparison's file is data, all of it in the definition: its code
-    // would make the verdicts stale with each edit of a system.
-    stages.push(
-      {
-        name: stageNames.compare(name),
+      scorings.set(name, scoring);
+      stages.push({
+        name: stageNames.score(name),
         trigger: 'automatic',
-        inputs: [...scoresFiles, ...coverageFiles],
-        outputs: [verdicts],
-        definition: {
-          design: comparison.design,
-          test: comparison.test,
-          past,
-          higherIsBetter,
-          pool: evaluation.evaluation.pool.depth,
-        },
-        code: [stagesModule],
-        run: failsIfUnresolved((each) => compare(loaded, paths, each)),
-      },
-      {
-        name: stageNames.report(name),
-        trigger: 'automatic',
-        inputs: [
-          ...scoresFiles,
-          ...operands.flatMap((operand) =>
-            operand.kind === 'now'
-              ? [
-                  under(paths.run(operand.system)),
-                  under(paths.speed(operand.system)),
-                ]
-              : [],
-          ),
-          verdicts,
-        ],
-        outputs: [under(paths.report)],
-        // The verdicts file holds the design and the coverage that the page
-        // renders; a past run and its speed record are read from their blobs.
-        definition: {
-          past,
-          speeds: Object.fromEntries([
-            ...speeds.blobs
-              .entries()
-              .map(([label, { blob }]) => [label, blob] as const),
-            ...speeds.missing.map(
+        inputs: [...runFiles, scoring.judgments],
+        outputs: systems.flatMap((system) => [
+          under(paths.scores(system)),
+          under(paths.coverage(system)),
+        ]),
+        definition: scoring.definition,
+        // The evaluation's file declares the measures, and imports the rest.
+        code: [stagesModule, url(loaded.file)],
+        run: () => score(loaded, paths, loadCollection),
+      });
+    }
+
+    const pastScores = new Set<string>();
+    const blocked = new Map<string, Error>();
+    for (const loaded of comparisons) {
+      const { name, comparison, evaluation } = loaded;
+      const paths = ComparisonPaths.from(outDir, loaded);
+      const scoring = scorings.get(evaluation.name);
+      if (scoring === undefined)
+        throw new TypeError(
+          `The comparison ${name} is declared without its evaluation ${evaluation.name}`,
+        );
+      const resolution = await resolveOperands(root, loaded, (system) =>
+        under(paths.run(system)),
+      );
+      const { operands } = resolution;
+      // Two comparisons that name one past run share its stage, as two
+      // evaluations share a run.
+      for (const operand of operands) {
+        if (operand.kind === 'now') continue;
+        const stage = `${stageNames.score(evaluation.name)}:${operand.system}@${operand.blob.slice(0, 12)}`;
+        if (pastScores.has(stage)) continue;
+        pastScores.add(stage);
+        stages.push({
+          name: stage,
+          trigger: 'automatic',
+          inputs: [scoring.judgments],
+          outputs: [
+            under(paths.pastScores(operand.system, operand.blob)),
+            under(paths.pastCoverage(operand.system, operand.blob)),
+          ],
+          definition: { blob: operand.blob, ...scoring.definition },
+          code: [stagesModule, url(evaluation.file)],
+          run: () =>
+            scorePast(root, evaluation, paths, operand, loadCollection),
+        });
+      }
+      const scoresFiles = operands.map((operand) =>
+        under(operandScoresPath(paths, operand)),
+      );
+      const coverageFiles = operands.map((operand) =>
+        under(operandCoveragePath(paths, operand)),
+      );
+      // The label of each past operand with its blob, or with the revision and
+      // the path that did not resolve: a revision that moves with no change of
+      // the run file changes nothing, and one that gains the file makes the
+      // stages stale.
+      const past: { readonly [label: string]: JsonValue } = Object.fromEntries([
+        ...operands.flatMap((operand) =>
+          operand.kind === 'past'
+            ? [[operand.label, operand.blob] as const]
+            : [],
+        ),
+        ...(resolution.kind === 'unresolved'
+          ? resolution.error.operands.map(
               ({ label, at, path }) =>
-                [label, { unrecorded: `${at}:${path}` }] as const,
-            ),
-          ]),
-          higherIsBetter,
+                [label, { unresolved: `${at}:${path}` }] as const,
+            )
+          : []),
+      ]);
+      // A stage of an unresolved comparison fails with its error when it runs.
+      if (resolution.kind === 'unresolved')
+        for (const stage of [stageNames.compare(name), stageNames.report(name)])
+          blocked.set(stage, resolution.error);
+      const speeds = await resolvePastSpeeds(root, operands, (system) =>
+        under(paths.speed(system)),
+      );
+      const [missingSpeed, ...moreMissingSpeeds] = speeds.missing;
+      const speedError =
+        missingSpeed === undefined
+          ? undefined
+          : new MissingSpeedRecordError(
+              [unrecorded(missingSpeed), ...moreMissingSpeeds.map(unrecorded)],
+              evaluation.name,
+            );
+      if (resolution.kind === 'resolved' && speedError !== undefined)
+        blocked.set(stageNames.report(name), speedError);
+      const failsIfUnresolved =
+        (work: (operands: readonly Operand[]) => Promise<void>) => async () => {
+          if (resolution.kind === 'unresolved') throw resolution.error;
+          await work(operands);
+        };
+      const verdicts = under(paths.verdicts);
+      // Both stages compare each measure in its Scorer's direction, which the
+      // evaluation's file declares and neither stage's code holds.
+      const higherIsBetter = Object.fromEntries(
+        Object.entries(evaluation.evaluation.measures).map(
+          ([measure, scorer]) => [measure, scorer.higherIsBetter],
+        ),
+      );
+      // The comparison's file is data, all of it in the definition: its code
+      // would make the verdicts stale with each edit of a system.
+      stages.push(
+        {
+          name: stageNames.compare(name),
+          trigger: 'automatic',
+          inputs: [...scoresFiles, ...coverageFiles],
+          outputs: [verdicts],
+          definition: {
+            design: comparison.design,
+            test: comparison.test,
+            past,
+            higherIsBetter,
+            pool: evaluation.evaluation.pool.depth,
+          },
+          code: [stagesModule],
+          run: failsIfUnresolved((each) => compare(loaded, paths, each)),
         },
-        code: [stagesModule],
-        run: failsIfUnresolved(async (each) => {
-          if (speedError !== undefined) throw speedError;
-          await report(root, loaded, paths, each, speeds.blobs);
-        }),
-      },
-    );
-  }
-  return { stages, blocked };
-}
+        {
+          name: stageNames.report(name),
+          trigger: 'automatic',
+          inputs: [
+            ...scoresFiles,
+            ...operands.flatMap((operand) =>
+              operand.kind === 'now'
+                ? [
+                    under(paths.run(operand.system)),
+                    under(paths.speed(operand.system)),
+                  ]
+                : [],
+            ),
+            verdicts,
+          ],
+          outputs: [under(paths.report)],
+          // The verdicts file holds the design and the coverage that the page
+          // renders; a past run and its speed record are read from their blobs.
+          definition: {
+            past,
+            speeds: Object.fromEntries([
+              ...speeds.blobs
+                .entries()
+                .map(([label, { blob }]) => [label, blob] as const),
+              ...speeds.missing.map(
+                ({ label, at, path }) =>
+                  [label, { unrecorded: `${at}:${path}` }] as const,
+              ),
+            ]),
+            higherIsBetter,
+          },
+          code: [stagesModule],
+          run: failsIfUnresolved(async (each) => {
+            if (speedError !== undefined) throw speedError;
+            await report(root, loaded, paths, each, speeds.blobs);
+          }),
+        },
+      );
+    }
+    return { stages, blocked };
+  },
+};
 
 // One judge stage and one judge-check stage of a collection and a judge:
 // each pools the runs of every evaluation that declares both.
-function judgeStagesOf(
+function judgeStages(
   collectionJudge: CollectionJudge,
   {
     paths,
@@ -527,15 +523,15 @@ function judgeStagesOf(
   },
 ): Stage[] {
   const { collection, judge: judgeFile } = collectionJudge;
-  const declared = declaredOf(collectionJudge).judge;
-  const runFiles = pooledSystems(collectionJudge).map((system) =>
+  const declared = collectionJudge.declared.judge;
+  const runFiles = collectionJudge.pooledSystems.map((system) =>
     under(paths.run(system)),
   );
   // No scale: a hole is a pair with no grade, whatever a grade's value, so a
   // change of scale stales score, not the paid judge. No budget: it changes
   // no grade.
   const definition = {
-    pool: poolDepth(collectionJudge),
+    pool: collectionJudge.poolDepth,
     model: declared.model,
     // JSON already (the loader checks it); the parse gives it JSON's type.
     providerOptions: z.json().parse(declared.providerOptions ?? null),
@@ -580,14 +576,14 @@ function judgeStagesOf(
 // Each past operand resolves to the blob of its run file at its revision,
 // so a stage reads what its definition holds. A revision without the file
 // leaves the comparison unresolved, not the root: only its own stages fail.
-async function operandsOf(
+async function resolveOperands(
   root: string,
   { file, comparison }: LoadedComparison,
   runFile: (system: string) => string,
 ): Promise<Operands> {
   const unresolved: UnresolvedOperand[] = [];
   const operands: Operand[] = [];
-  for (const ref of systemsOf(comparison)) {
+  for (const ref of ComparisonDesign.from(comparison.design).systems) {
     if (typeof ref === 'string') {
       operands.push({ kind: 'now', label: ref, system: ref });
       continue;
@@ -601,13 +597,13 @@ async function operandsOf(
       `${ref.at}:./${path}`,
     ]);
     if (resolved.exitCode === 1) {
-      unresolved.push({ label: labelOf(ref), at: ref.at, path });
+      unresolved.push({ label: operandLabel(ref), at: ref.at, path });
       continue;
     }
     if (resolved.exitCode !== 0) throw new ExitError('git rev-parse', resolved);
     operands.push({
       kind: 'past',
-      label: labelOf(ref),
+      label: operandLabel(ref),
       system: ref.system,
       at: ref.at,
       path,
@@ -635,7 +631,7 @@ type PastSpeed = { readonly blob: string; readonly file: string };
 // The blob of each past operand's speed record at its revision, by label.
 // Only report reads it, so a revision that lacks it blocks the report and
 // not the comparison.
-async function pastSpeedsOf(
+async function resolvePastSpeeds(
   root: string,
   operands: readonly Operand[],
   speedFile: (system: string) => string,
@@ -682,16 +678,16 @@ async function pastRun(
 ): Promise<Run> {
   const read = await git(root, ['cat-file', 'blob', blob]);
   if (read.exitCode !== 0) throw new ExitError('git cat-file', read);
-  return runOf(`${at}:${path}`, read.stdout);
+  return parseRun(`${at}:${path}`, read.stdout);
 }
 
-function scoresPathOf(paths: Paths, operand: Operand): string {
+function operandScoresPath(paths: Paths, operand: Operand): string {
   return operand.kind === 'now'
     ? paths.scores(operand.system)
     : paths.pastScores(operand.system, operand.blob);
 }
 
-function coveragePathOf(paths: Paths, operand: Operand): string {
+function operandCoveragePath(paths: Paths, operand: Operand): string {
   return operand.kind === 'now'
     ? paths.coverage(operand.system)
     : paths.pastCoverage(operand.system, operand.blob);
@@ -700,7 +696,7 @@ function coveragePathOf(paths: Paths, operand: Operand): string {
 // The runner's own coverage of a run, unjudged@<pool depth> (trec_eval's
 // unj): the share of its top that no one graded. No evaluation declares it,
 // and it is written to no scores file: the declared measures are the user's.
-function coverageOf(depth: number): {
+function unjudgedCoverage(depth: number): {
   readonly measure: string;
   readonly measures: Readonly<Record<string, Scorer<Ranking>>>;
 } {
@@ -878,7 +874,7 @@ async function readSending(
     };
   }
   const { snapshot, topics } = await humanGraded(
-    declaredOf(collectionJudge).collection,
+    collectionJudge.declared.collection,
     loadCollection,
   );
   const pool = await poolRuns(collectionJudge, paths, topics);
@@ -995,11 +991,8 @@ async function poolRuns(
   paths: CollectionJudgePaths,
   topics: Topics,
 ): Promise<Pool> {
-  const runs = await readRuns(pooledSystems(collectionJudge), paths);
-  return new DepthPool({ depth: poolDepth(collectionJudge) }).pool(
-    topics,
-    runs,
-  );
+  const runs = await readRuns(collectionJudge.pooledSystems, paths);
+  return new DepthPool({ depth: collectionJudge.poolDepth }).pool(topics, runs);
 }
 
 export async function judge(
@@ -1045,7 +1038,7 @@ function newBatch(judge: Judge, pendingBatch: string): ProviderBatch {
 
 // The model and the settings that the batch is sent with, as each grade's
 // request and the judgments file hold them.
-function judgeModelOf(judge: Judge): JudgeModel {
+function judgeModel(judge: Judge): JudgeModel {
   return {
     model: judge.model,
     settings: {
@@ -1083,16 +1076,16 @@ async function grade(
     return;
   }
 
-  const declared = declaredOf(collectionJudge).judge;
+  const declared = collectionJudge.declared.judge;
   const batch = newBatch(declared, pendingBatch);
   // One rendering: the batch is sent these prompts, and each grade keeps the
   // request of its own.
-  const model = judgeModelOf(declared);
+  const model = judgeModel(declared);
   const prompts = declared.prompt.prompts(topics, pairs, model);
   const options = batchOptions(declared, prompts, signal);
   // The count is free and the batch is not: a budget is kept before the send.
   // A resumed batch is paid already.
-  const budget = budgetOf(collectionJudge);
+  const budget = collectionJudge.budget;
   if (budget !== undefined) {
     const estimate = await batch.estimate(options);
     if (
@@ -1181,17 +1174,17 @@ export async function estimateJudging(
     stage,
     loadCollection,
   );
-  const declared = declaredOf(collectionJudge).judge;
+  const declared = collectionJudge.declared.judge;
   try {
     const prompts = declared.prompt.prompts(
       sending.topics,
       sending.pairs,
-      judgeModelOf(declared),
+      judgeModel(declared),
     );
     const estimate = await newBatch(declared, sending.pendingBatch).estimate(
       batchOptions(declared, prompts, undefined),
     );
-    return estimated(estimate, budgetOf(collectionJudge)?.usd);
+    return estimated(estimate, collectionJudge.budget?.usd);
   } catch (error) {
     // What judge would refuse with, a count the provider refused, or no key
     // to count with (the counter reads ANTHROPIC_API_KEY itself and fails with
@@ -1293,7 +1286,7 @@ export async function score(
   // Each run's coverage over the pooled depth, in its own file, which compare
   // puts beside the verdicts. A warning, not a refusal: the judge can fail a
   // pair for good.
-  const coverage = coverageOf(evaluation.pool.depth);
+  const coverage = unjudgedCoverage(evaluation.pool.depth);
   const coverageEvaluator = new RelevanceEvaluator(
     collection,
     coverage.measures,
@@ -1330,7 +1323,7 @@ export async function scorePast(
   const path = paths.pastScores(operand.system, operand.blob);
   await writeScores(path, scores);
   console.log(`${shown(path)}: ${scores.scores.size} measures`);
-  const coverage = coverageOf(loaded.evaluation.pool.depth);
+  const coverage = unjudgedCoverage(loaded.evaluation.pool.depth);
   const unjudged = new RelevanceEvaluator(
     collection,
     coverage.measures,
@@ -1350,18 +1343,18 @@ export async function compare(
 ): Promise<void> {
   const scores = await Promise.all(
     operands.map(async (operand) => ({
-      ...(await readScores(scoresPathOf(paths, operand))),
+      ...(await readScores(operandScoresPath(paths, operand))),
       run: operand.label,
     })),
   );
   const k = evaluation.evaluation.pool.depth;
-  const { measure } = coverageOf(k);
+  const { measure } = unjudgedCoverage(k);
   const coverage = {
     k,
     unjudged: Object.fromEntries(
       await Promise.all(
         operands.map(async (operand) => {
-          const path = coveragePathOf(paths, operand);
+          const path = operandCoveragePath(paths, operand);
           const queries = (await readScores(path)).scores.get(measure);
           if (queries === undefined)
             throw new TypeError(`${shown(path)} holds no ${measure}`);
@@ -1403,7 +1396,7 @@ export async function report(
   const result = await readVerdicts(paths.verdicts);
   const logs = await Promise.all(
     operands.map(async (operand) => {
-      const scores = scoresPathOf(paths, operand);
+      const scores = operandScoresPath(paths, operand);
       const { file, record } =
         operand.kind === 'now'
           ? await readSpeed(paths.speed(operand.system), evaluation.name)
@@ -1460,7 +1453,7 @@ async function readSpeed(path: string, evaluation: string): Promise<ReadSpeed> {
       throw new MissingSpeedRecordError([`${file} does not exist`], evaluation);
     throw error;
   }
-  return { file, record: speedRecordOf(file, text) };
+  return { file, record: parseSpeedRecord(file, text) };
 }
 
 async function pastSpeed(
@@ -1473,11 +1466,14 @@ async function pastSpeed(
     throw new TypeError(`No speed record was resolved for ${label}`);
   const read = await git(root, ['cat-file', 'blob', speed.blob]);
   if (read.exitCode !== 0) throw new ExitError('git cat-file', read);
-  return { file: speed.file, record: speedRecordOf(speed.file, read.stdout) };
+  return {
+    file: speed.file,
+    record: parseSpeedRecord(speed.file, read.stdout),
+  };
 }
 
 // The schema refuses another shape with a ZodError; the error names the file.
-function speedRecordOf(file: string, text: string): SpeedRecord {
+function parseSpeedRecord(file: string, text: string): SpeedRecord {
   try {
     return speedRecord.parse(JSON.parse(text));
   } catch (error) {
@@ -1485,13 +1481,6 @@ function speedRecordOf(file: string, text: string): SpeedRecord {
       throw new SyntaxError(`${file}: ${error.message}`, { cause: error });
     throw error;
   }
-}
-
-// The baseline first.
-export function systemsOf({ design }: Comparison): SystemRef[] {
-  return design.kind === 'many-to-one'
-    ? [design.baseline, ...design.changes]
-    : [...design.systems];
 }
 
 // compare names each operand by its label.
@@ -1502,14 +1491,14 @@ function labelled(
     const [change, ...changes] = design.changes;
     return {
       ...design,
-      baseline: labelOf(design.baseline),
-      changes: [labelOf(change), ...changes.map(labelOf)],
+      baseline: operandLabel(design.baseline),
+      changes: [operandLabel(change), ...changes.map(operandLabel)],
     };
   }
   const [one, two, ...more] = design.systems;
   return {
     ...design,
-    systems: [labelOf(one), labelOf(two), ...more.map(labelOf)],
+    systems: [operandLabel(one), operandLabel(two), ...more.map(operandLabel)],
   };
 }
 
@@ -1637,7 +1626,7 @@ async function filling(
 
   const holeFilling = new HoleFilling(
     evaluation.judge.prompt,
-    judgeModelOf(evaluation.judge),
+    judgeModel(evaluation.judge),
   );
   const { filled, outside, changed } = await fillDeclared(
     holeFilling,
@@ -1731,12 +1720,12 @@ async function readRuns(
 }
 
 async function readRun(path: string): Promise<Run> {
-  return runOf(shown(path), await readFile(path, 'utf8'));
+  return parseRun(shown(path), await readFile(path, 'utf8'));
 }
 
 // TrecRun refuses a line with a RangeError or a SyntaxError that names the
 // line; the error names the file too.
-function runOf(file: string, trec: string): Run {
+function parseRun(file: string, trec: string): Run {
   try {
     return new TrecRun().parse(trec);
   } catch (error) {

@@ -47,7 +47,7 @@ async function filling(
 
   const holeFilling = new HoleFilling(
     evaluation.judge.prompt,
-    judgeModelOf(evaluation.judge),
+    judgeModel(evaluation.judge),
   );
   const declared = evaluation.collection;
   const { filled, outside, changed } =

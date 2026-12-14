@@ -25,7 +25,7 @@ export async function report(
   const result = await readVerdicts(paths.verdicts);
   const logs = await Promise.all(
     operands.map(async (operand) => {
-      const scores = scoresPathOf(paths, operand);
+      const scores = operandScoresPath(paths, operand);
       const { file, record } =
         operand.kind === 'now'
           ? await readSpeed(paths.speed(operand.system), evaluation.name)
@@ -70,12 +70,12 @@ export async function report(
 }
 
 async function readRun(path: string): Promise<Run> {
-  return runOf(shown(path), await readFile(path, 'utf8'));
+  return parseRun(shown(path), await readFile(path, 'utf8'));
 }
 
 // TrecRun refuses a line with a RangeError or a SyntaxError that names the
 // line; the error names the file too.
-function runOf(file: string, trec: string): Run {
+function parseRun(file: string, trec: string): Run {
   try {
     return new TrecRun().parse(trec);
   } catch (error) {

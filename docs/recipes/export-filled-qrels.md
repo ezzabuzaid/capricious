@@ -21,7 +21,7 @@ export async function qrels({
   const loaded = await new EvaluationLoader({ srcDir }).load(evaluation);
   const { qrels } = await filledCollection(
     loaded,
-    pathsOf(outDir, loaded),
+    Paths.from(outDir, loaded),
     loadEachCollectionOnce(),
   );
   process.stdout.write(new JsonQrels().stringify(qrels));

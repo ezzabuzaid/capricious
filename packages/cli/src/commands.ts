@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { JsonQrels } from '@zukhruf/evals/ranking';
+import { ComparisonDesign, JsonQrels } from '@zukhruf/evals/ranking';
 import {
   Pipeline,
   Plan,
@@ -31,22 +31,19 @@ import {
   type LoadCollection,
   loadEachCollectionOnce,
 } from './load-collection.ts';
-import { collectionJudgePathsOf, pathsOf } from './paths.ts';
+import { CollectionJudgePaths, Paths } from './paths.ts';
 import {
   type Declared,
   type JudgeEstimate,
   type JudgeStage,
-  type Stages,
-  collectionJudgesOf,
+  Stages,
   estimateJudging,
   estimateLine,
   filledCollection,
-  pooledSystems,
+  groupCollectionJudges,
   stageNames,
-  stagesOf,
-  systemsOf,
 } from './stages.ts';
-import { labelOf } from './system-ref.ts';
+import { operandLabel } from './system-ref.ts';
 
 const lock = 'capricious.lock.json';
 
@@ -73,7 +70,9 @@ export async function list({
       name,
       evaluation: evaluation.name,
       design: comparison.design.kind,
-      systems: systemsOf(comparison).map(labelOf),
+      systems: ComparisonDesign.from(comparison.design).systems.map(
+        operandLabel,
+      ),
     }),
   );
   if (json)
@@ -111,11 +110,11 @@ export async function plan({
   const selection =
     name === undefined
       ? {}
-      : { targets: [lastStageOf(named(config, declared, name))] as const };
+      : { targets: [lastStage(named(config, declared, name))] as const };
   // The stage keys parse no collection; the estimates of held judges parse
   // each of theirs once.
   const loadCollection = loadEachCollectionOnce();
-  const { pipeline, blocked } = await pipelineOf(config, declared, {
+  const { pipeline, blocked } = await buildPipeline(config, declared, {
     concurrency: 1,
     workers: 1,
     loadCollection,
@@ -172,7 +171,7 @@ async function estimateHeldJudges(
   },
 ): Promise<Map<string, JudgeEstimate>> {
   const estimates = new Map<string, JudgeEstimate>();
-  for (const collectionJudge of collectionJudgesOf(evaluations)) {
+  for (const collectionJudge of groupCollectionJudges(evaluations)) {
     const { collection, judge } = collectionJudge;
     const held = (
       ['judge', 'judge-check'] as const satisfies readonly JudgeStage[]
@@ -184,7 +183,7 @@ async function estimateHeldJudges(
     if (held.length === 0) continue;
     const runsUpToDate = await upToDate(
       pipeline,
-      pooledSystems(collectionJudge).map((system) =>
+      collectionJudge.pooledSystems.map((system) =>
         stageNames.run(collection.name, system),
       ),
     );
@@ -194,7 +193,7 @@ async function estimateHeldJudges(
         runsUpToDate
           ? await estimateJudging(
               collectionJudge,
-              collectionJudgePathsOf(outDir, collectionJudge),
+              CollectionJudgePaths.from(outDir, collectionJudge),
               stage,
               loadCollection,
             )
@@ -225,8 +224,8 @@ export async function dag({
   const config = await loadConfig(root);
   const declared = await loadEvery(config);
   // The graph needs no lock, so the name's stages alone draw it; a plan or a
-  // run needs every stage (pipelineOf).
-  const { pipeline } = await pipelineOf(
+  // run needs every stage (buildPipeline).
+  const { pipeline } = await buildPipeline(
     config,
     name === undefined
       ? declared
@@ -248,7 +247,7 @@ export async function qrels({
   const loaded = await new EvaluationLoader({ srcDir }).load(evaluation);
   const collection = await filledCollection(
     loaded,
-    pathsOf(outDir, loaded),
+    Paths.from(outDir, loaded),
     loadEachCollectionOnce(),
   );
   process.stdout.write(new JsonQrels().stringify(collection.qrels));
@@ -272,19 +271,19 @@ export async function run(
   const { root, concurrency, workers, signal } = given;
   const config = await loadConfig(root);
   const declared = await loadEvery(config);
-  const [first, ...rest] = targetsOf(config, declared, given);
+  const [first, ...rest] = commandTargets(config, declared, given);
   // An evaluation with no system has no run to target.
   if (first === undefined) return;
-  const { pipeline } = await pipelineOf(config, declared, {
+  const { pipeline } = await buildPipeline(config, declared, {
     concurrency,
     workers,
     loadCollection: loadEachCollectionOnce(),
   });
   for await (const event of pipeline.run({ targets: [first, ...rest], signal }))
-    console.log(lineOf(event));
+    console.log(eventLine(event));
 }
 
-function targetsOf(
+function commandTargets(
   config: ResolvedConfig,
   declared: Declared,
   given: Command,
@@ -364,7 +363,7 @@ function named(
   ]);
 }
 
-function lastStageOf({ kind, loaded }: Named): string {
+function lastStage({ kind, loaded }: Named): string {
   return kind === 'comparison'
     ? stageNames.report(loaded.name)
     : stageNames.score(loaded.name);
@@ -375,7 +374,7 @@ function lastStageOf({ kind, loaded }: Named): string {
 function declaredBy({ evaluations }: Declared, each: Named): Declared {
   const evaluation =
     each.kind === 'comparison' ? each.loaded.evaluation : each.loaded;
-  const [collectionJudge] = collectionJudgesOf(evaluations).filter(
+  const [collectionJudge] = groupCollectionJudges(evaluations).filter(
     (collectionJudge) =>
       collectionJudge.evaluations.some(({ name }) => name === evaluation.name),
   );
@@ -387,7 +386,7 @@ function declaredBy({ evaluations }: Declared, each: Named): Declared {
 
 // Every stage: the lock keeps an entry only for a declared stage, so fewer
 // stages would drop the others' entries at the first write.
-async function pipelineOf(
+async function buildPipeline(
   config: ResolvedConfig,
   declared: Declared,
   options: {
@@ -399,7 +398,7 @@ async function pipelineOf(
   readonly pipeline: Pipeline;
   readonly blocked: Stages['blocked'];
 }> {
-  const { stages, blocked } = await stagesOf(config, declared, options);
+  const { stages, blocked } = await Stages.from(config, declared, options);
   return {
     pipeline: new Pipeline({
       root: config.root,
@@ -428,7 +427,7 @@ function conditionsOfThisProcess(): string[] {
   );
 }
 
-function lineOf(event: RunEvent): string {
+function eventLine(event: RunEvent): string {
   switch (event.type) {
     case 'start':
       return `${event.stage}: running`;
@@ -514,16 +513,16 @@ export async function repro({
 }): Promise<void> {
   const config = await loadConfig(root);
   const declared = await loadEvery(config);
-  const paid = paidStagesOf(declared).get(stage);
+  const paid = paidStages(declared).get(stage);
   if (paid !== undefined) throw new PaidStageError(stage, paid);
-  const { pipeline } = await pipelineOf(config, declared, {
+  const { pipeline } = await buildPipeline(config, declared, {
     concurrency,
     workers,
     loadCollection: loadEachCollectionOnce(),
   });
   try {
     for await (const event of pipeline.run({ targets: [stage], signal }))
-      console.log(lineOf(event));
+      console.log(eventLine(event));
   } catch (error) {
     if (error instanceof UnknownTargetError) throw new UnknownStageError(stage);
     throw error;
@@ -532,14 +531,14 @@ export async function repro({
 
 // Each judge and judge-check stage, with the command that runs it: any
 // evaluation of its collection and judge names it.
-function paidStagesOf({
+function paidStages({
   evaluations,
 }: Declared): Map<
   string,
   { readonly command: JudgeStage; readonly evaluation: string }
 > {
   return new Map(
-    collectionJudgesOf(evaluations).flatMap(
+    groupCollectionJudges(evaluations).flatMap(
       ({ collection, judge, evaluations: [first] }) =>
         (['judge', 'judge-check'] as const satisfies readonly JudgeStage[]).map(
           (command) =>

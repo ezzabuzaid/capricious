@@ -23,18 +23,18 @@ export async function compare(
 ): Promise<void> {
   const scores = await Promise.all(
     operands.map(async (operand) => ({
-      ...(await readScores(scoresPathOf(paths, operand))),
+      ...(await readScores(operandScoresPath(paths, operand))),
       run: operand.label,
     })),
   );
   const k = evaluation.evaluation.pool.depth;
-  const { measure } = coverageOf(k);
+  const { measure } = unjudgedCoverage(k);
   const coverage = {
     k,
     unjudged: Object.fromEntries(
       await Promise.all(
         operands.map(async (operand) => {
-          const path = coveragePathOf(paths, operand);
+          const path = operandCoveragePath(paths, operand);
           const queries = (await readScores(path)).scores.get(measure);
           if (queries === undefined)
             throw new TypeError(`${shown(path)} holds no ${measure}`);

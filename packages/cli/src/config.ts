@@ -2,7 +2,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 
 import { z } from 'zod';
 
-import { defaultExport, isNotFound, problemsOf } from './declared-files.ts';
+import { defaultExport, isNotFound, schemaProblems } from './declared-files.ts';
 import { DeclarationError } from './errors.ts';
 
 // What capricious.config.ts at the root default-exports. Each folder is
@@ -41,7 +41,7 @@ export async function loadConfig(root: string): Promise<ResolvedConfig> {
   }
   const parsed = config.safeParse(declared);
   if (!parsed.success)
-    throw new DeclarationError(file, problemsOf(parsed.error.issues));
+    throw new DeclarationError(file, schemaProblems(parsed.error.issues));
   const resolved = {
     root,
     srcDir: resolve(root, parsed.data.srcDir ?? 'src'),

@@ -20,7 +20,7 @@ const judgeModel: JudgeModel = { model: 'a-model', settings: {} };
 
 type Loaded = Parameters<HoleFilling<number>['fill']>[0];
 
-function collectionOf(
+function loadedCollection(
   qrels: Readonly<Record<string, Readonly<Record<string, number>>>>,
   scale: GradeScale,
   texts: Readonly<Record<string, string>> = {},
@@ -43,7 +43,7 @@ function collectionOf(
 
 // The grades of q1's documents, each with the request that the judge sends
 // the model for its pair from the collection.
-function judgmentsOf(
+function q1Judgments(
   { collection }: Loaded,
   model: JudgeModel,
   grades: Readonly<Record<string, number>>,
@@ -75,11 +75,11 @@ function judgmentsOf(
 
 test('a graded collection keeps the 0 to 3 of the judge in each hole, beside the grades of people', () => {
   // Arrange
-  const collection = collectionOf(
+  const collection = loadedCollection(
     { q1: { d1: 3, d2: 1, d3: 0 } },
     { relevance: 'graded' },
   );
-  const judgments = judgmentsOf(collection, judgeModel, {
+  const judgments = q1Judgments(collection, judgeModel, {
     d2: 3,
     d4: 1,
     d5: 3,
@@ -101,11 +101,11 @@ test('a graded collection keeps the 0 to 3 of the judge in each hole, beside the
 
 test('a binary collection makes a judge grade of its relevance level or more 1 and a lower one 0', () => {
   // Arrange
-  const collection = collectionOf(
+  const collection = loadedCollection(
     { q1: { d1: 1 } },
     { relevance: 'binary', relevanceLevel: 2 },
   );
-  const judgments = judgmentsOf(collection, judgeModel, {
+  const judgments = q1Judgments(collection, judgeModel, {
     d1: 0,
     d2: 0,
     d3: 1,
@@ -127,9 +127,9 @@ test('a binary collection makes a judge grade of its relevance level or more 1 a
 
 test('a rebuilt collection with one changed passage makes only that pair a hole again, and the other pairs keep their grades', () => {
   // Arrange
-  const before = collectionOf({ q1: { d1: 3 } }, { relevance: 'graded' });
-  const judgments = judgmentsOf(before, judgeModel, { d2: 3, d3: 1, d4: 2 });
-  const rebuilt = collectionOf(
+  const before = loadedCollection({ q1: { d1: 3 } }, { relevance: 'graded' });
+  const judgments = q1Judgments(before, judgeModel, { d2: 3, d3: 1, d4: 2 });
+  const rebuilt = loadedCollection(
     { q1: { d1: 3 } },
     { relevance: 'graded' },
     { d3: 'd3, rewritten' },
@@ -151,8 +151,11 @@ test('a rebuilt collection with one changed passage makes only that pair a hole 
 
 test('grades that answer the prompt of another template are all holes again', () => {
   // Arrange
-  const collection = collectionOf({ q1: { d1: 3 } }, { relevance: 'graded' });
-  const current = judgmentsOf(collection, judgeModel, { d2: 3, d3: 1 });
+  const collection = loadedCollection(
+    { q1: { d1: 3 } },
+    { relevance: 'graded' },
+  );
+  const current = q1Judgments(collection, judgeModel, { d2: 3, d3: 1 });
   // UMBRELA's template as the judge sent it before its last line went: the
   // query and the passage are the same, the prompt is not.
   const earlier: Judgments<number> = {
@@ -205,8 +208,11 @@ test('grades that answer the prompt of another template are all holes again', ()
 
 test('a judge that sends its prompts to another model makes every graded pair a hole again', () => {
   // Arrange
-  const collection = collectionOf({ q1: { d1: 3 } }, { relevance: 'graded' });
-  const judgments = judgmentsOf(collection, judgeModel, { d2: 3, d3: 1 });
+  const collection = loadedCollection(
+    { q1: { d1: 3 } },
+    { relevance: 'graded' },
+  );
+  const judgments = q1Judgments(collection, judgeModel, { d2: 3, d3: 1 });
 
   // Act
   const filled = new HoleFilling(new UmbrelaJudge(), {
@@ -226,8 +232,11 @@ test('a judge that sends its prompts to another model makes every graded pair a 
 
 test('a judge that sends its prompts with other settings makes every graded pair a hole again', () => {
   // Arrange
-  const collection = collectionOf({ q1: { d1: 3 } }, { relevance: 'graded' });
-  const judgments = judgmentsOf(
+  const collection = loadedCollection(
+    { q1: { d1: 3 } },
+    { relevance: 'graded' },
+  );
+  const judgments = q1Judgments(
     collection,
     { model: 'a-model', settings: { maxOutputTokens: 4096 } },
     { d2: 3, d3: 1 },
@@ -252,10 +261,13 @@ test('a judge that sends its prompts with other settings makes every graded pair
 test('an unchanged judge keeps every grade of a judgments file it wrote, whatever order it gives its settings in', async () => {
   // Arrange
   await using folder = await new TemporaryFiles().directory('hole-filling-');
-  const collection = collectionOf({ q1: { d1: 3 } }, { relevance: 'graded' });
+  const collection = loadedCollection(
+    { q1: { d1: 3 } },
+    { relevance: 'graded' },
+  );
   const file = new JudgmentsFile(join(folder.path, 'judgments.json'));
   await file.write(
-    judgmentsOf(
+    q1Judgments(
       collection,
       {
         model: 'a-model',
@@ -361,7 +373,7 @@ test('topics that no one graded take each grade of the judge as given, and leave
 
 test('a TestCollection given as topics is refused in one line, so its human grades are never dropped', () => {
   // Arrange
-  const { collection } = collectionOf(
+  const { collection } = loadedCollection(
     { q1: { d1: 3 } },
     { relevance: 'graded' },
   );

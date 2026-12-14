@@ -8,7 +8,7 @@ import type { Evaluation } from './declarations.ts';
 import type { LoadedTopics, TopicsLoader } from './topics-loader.ts';
 
 // How one command loads a collection: each collection parses at most once,
-// however many of the command's stages read it, as keyOf keys it once. The
+// however many of the command's stages read it, as snapshotKey keys it once. The
 // next command parses again.
 export type LoadCollection = {
   (collection: TopicsLoader): Promise<LoadedTopics>;

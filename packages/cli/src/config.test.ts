@@ -318,7 +318,7 @@ ${system('words', '2 : 1')}`,
 );
 
 // The lines of the engine's events, without the lines that a stage prints.
-function eventsOf(stdout: string): string[] {
+function eventLines(stdout: string): string[] {
   return stdout
     .split('\n')
     .filter((line) => /^[a-z-]+:\S+: (running|done|up to date)/.test(line));
@@ -342,7 +342,7 @@ void test('repro of one run stage runs only that system and locks only that stag
   );
 
   assert.equal(result.code, 0, result.stderr);
-  assert.deepEqual(eventsOf(result.stdout), [
+  assert.deepEqual(eventLines(result.stdout), [
     'run:tiny/words: running',
     'run:tiny/words: done',
   ]);
@@ -365,7 +365,7 @@ void test('repro of a score stage whose runs are stale runs the runs first, then
   );
 
   assert.equal(result.code, 0, result.stderr);
-  assert.deepEqual(eventsOf(result.stdout), [
+  assert.deepEqual(eventLines(result.stdout), [
     'run:tiny/words: running',
     'run:tiny/words: done',
     'run:tiny/reverse: running',
@@ -400,9 +400,9 @@ void test('repro of a score stage whose inputs did not change does not run it, a
   );
 
   assert.equal(second.code, 0, second.stderr);
-  assert.equal(eventsOf(second.stdout).at(-1), 'score:tiny-eval: up to date');
+  assert.equal(eventLines(second.stdout).at(-1), 'score:tiny-eval: up to date');
   assert.deepEqual(
-    eventsOf(second.stdout).filter((event) => event.endsWith(': running')),
+    eventLines(second.stdout).filter((event) => event.endsWith(': running')),
     [],
   );
   assert.equal((await stat(scores)).mtimeMs, before.mtimeMs);
@@ -449,7 +449,7 @@ void test('repro of a name that no stage has is refused, with the command that p
 });
 
 // The lines of plan for the run stages.
-function runStepsOf(stdout: string): string[] {
+function runStepLines(stdout: string): string[] {
   return stdout.split('\n').filter((line) => line.startsWith('run:'));
 }
 
@@ -461,7 +461,7 @@ void test('plan after a complete run shows every run stage up to date', async ()
   const result = await capricious('plan', '--root', folder.path);
 
   assert.equal(result.code, 0, result.stderr);
-  assert.deepEqual(runStepsOf(result.stdout), [
+  assert.deepEqual(runStepLines(result.stdout), [
     'run:tiny/words: skip (automatic): up to date',
     'run:tiny/reverse: skip (automatic): up to date',
   ]);
@@ -475,7 +475,7 @@ void test('a second run of an evaluation runs none of its systems', async () => 
   const second = await capricious('run', 'tiny-eval', '--root', folder.path);
 
   assert.equal(second.code, 0, second.stderr);
-  assert.deepEqual(eventsOf(second.stdout), [
+  assert.deepEqual(eventLines(second.stdout), [
     'run:tiny/words: up to date',
     'run:tiny/reverse: up to date',
   ]);
@@ -490,7 +490,7 @@ void test("an edit of one system's file after a run makes only that system's run
   const result = await capricious('plan', '--root', folder.path);
 
   assert.equal(result.code, 0, result.stderr);
-  assert.deepEqual(runStepsOf(result.stdout), [
+  assert.deepEqual(runStepLines(result.stdout), [
     'run:tiny/words: run (automatic): module "src/systems/words.ts" modified',
     'run:tiny/reverse: skip (automatic): up to date',
   ]);
