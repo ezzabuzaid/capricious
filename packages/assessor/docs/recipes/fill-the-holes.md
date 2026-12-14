@@ -158,14 +158,14 @@ class HoleFilling<G extends number> {
   // The filled qrels on scale, and the judged pairs left out of them.
   fill(
     loaded: {
-      readonly collection: TestCollection; // of @zukhruf/evals/ranking
+      readonly collection: TestCollection<JudgedQuery>; // of @zukhruf/evals/ranking
       readonly scale: GradeScale;
     },
     judgments: readonly Judgments<number>[],
   ): Filled; // a hole graded twice: a TypeError
   // The judge's grades of topics that no one graded, as given.
   fill(
-    topics: { readonly topics: Topics }, // of @zukhruf/evals/ranking
+    topics: { readonly topics: Topics<JudgedQuery> }, // of @zukhruf/evals/ranking
     judgments: readonly Judgments<number>[],
   ): FilledTopics<G>; // { grades, outside, changed }
 }

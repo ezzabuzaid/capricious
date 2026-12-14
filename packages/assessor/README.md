@@ -46,7 +46,7 @@ export class RubricJudge<const G extends number> {
   readonly grades: JudgeGrades<G>;
   readonly output: Output.Output<{ score: G }>; // score: a literal union of the grades
   prompts(
-    topics: Topics, // a TestCollection is Topics with its qrels
+    topics: Topics<JudgedQuery>, // a TestCollection is Topics with its qrels
     pairs: readonly Pair[],
     model: JudgeModel, // the model the prompts are sent to, and its settings
   ): Prompt[];
@@ -98,13 +98,13 @@ export class HoleFilling<G extends number> {
   // A graded collection: its people's grades, and each judge's grade of a
   // hole on its scale.
   fill(
-    collection: JudgedCollection, // { collection: TestCollection, scale: GradeScale }
+    collection: JudgedCollection, // { collection: TestCollection<JudgedQuery>, scale: GradeScale }
     judgments: readonly Judgments<number>[],
   ): Filled; // { qrels, outside, changed }
   // Topics that no one graded: each judge's grade as given, none before the
   // first judging, which Qrels refuses, so a map.
   fill(
-    topics: UngradedTopics, // { topics: Topics }
+    topics: UngradedTopics, // { topics: Topics<JudgedQuery> }
     judgments: readonly Judgments<number>[],
   ): FilledTopics<G>; // { grades, outside, changed }; a TestCollection as topics: a TypeError
 }
@@ -114,6 +114,7 @@ export class JudgmentsFileError extends Error {
 }
 
 export type {
+  JudgedQuery,
   Grades,
   Judgments,
   JudgedCollection,

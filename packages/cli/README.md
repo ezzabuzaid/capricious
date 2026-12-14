@@ -67,27 +67,27 @@ export class UnknownEvaluationError extends Error {}
 export class UnknownComparisonError extends Error {}
 
 // @capricious/cli/collection
-export class CollectionLoader {
+export class CollectionLoader<Q = string> {
   readonly kind: 'judged';
   constructor(
     fileSystem: FileSystem & { readonly root: string },
-    layout: Layout,
+    layout: Layout<Q>,
     scale: GradeScale,
     options: { readonly ignoreIdenticalIds: boolean },
   );
   snapshot(): Promise<string>;
-  load(): Promise<LoadedCollection>; // { snapshot, scale, collection }
+  load(): Promise<LoadedCollection<Q>>; // { snapshot, scale, collection }
 }
 // A collection that no one graded yet: no qrels file, no scale.
-export class TopicsLoader {
+export class TopicsLoader<Q = string> {
   readonly kind: 'topics';
   constructor(
     fileSystem: FileSystem & { readonly root: string },
-    layout: Layout,
+    layout: Layout<Q>,
     options: { readonly ignoreIdenticalIds: boolean },
   );
   snapshot(): Promise<string>;
-  load(): Promise<LoadedTopics>; // { snapshot, topics }
+  load(): Promise<LoadedTopics<Q>>; // { snapshot, topics }
 }
 export class TestCollectionError extends Error {}
 ```
@@ -114,6 +114,9 @@ export class TestCollectionError extends Error {}
 
 - [ADR 0001](../../docs/adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md): the SciFact evaluation runs in six targets, and the judge runs by hand.
 - [ADR 0002](../../docs/adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md): a declared evaluation is evaluations and comparisons, run by a runner that only orders public pieces.
+- [ADR 0003](../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md): a run's speed is a JSON record beside its TREC run file.
+- [ADR 0004](../../docs/adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md): a run answers its queries on worker threads, each with its own system.
+- [ADR 0005](../../docs/adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md): a system gets each query of its collection as the layout read it.
 
 **Copied code**
 

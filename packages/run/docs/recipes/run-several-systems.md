@@ -37,19 +37,24 @@ export default async function sqliteBm25(
 
 ```ts
 export async function runSystem(
-  { evaluation }: LoadedEvaluation,
+  loaded: LoadedEvaluation,
   paths: Paths,
-  [name, system]: readonly [string, System],
+  [name, system]: readonly [string, System<QueryType>],
   {
+    srcDir,
     concurrency,
+    workers,
     loadCollection,
     signal,
   }: {
+    readonly srcDir: string;
     readonly concurrency: number;
+    readonly workers: number;
     readonly loadCollection: LoadCollection;
     readonly signal: AbortSignal;
   },
 ): Promise<void> {
+  const { evaluation } = loaded;
   const { topics, snapshot } = await systemTopics(
     evaluation.collection,
     loadCollection,
