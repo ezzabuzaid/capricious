@@ -712,22 +712,23 @@ void test('a judgments file of the format before each grade kept its request is 
   );
 });
 
-// The run file of words as @capricious/cli 0.1.2 wrote it, before runs kept
-// their speed (ADR 0003).
+// The run file of words: each query's documents in the order words returned
+// them, its tied documents too, each scored by its place from the last
+// (#8129).
 const wordsRun = [
-  'q1 Q0 d1 1 2 words',
-  'q1 Q0 d3 2 1 words',
-  'q1 Q0 d2 3 1 words',
-  'q2 Q0 d2 1 2 words',
-  'q2 Q0 d3 2 1 words',
-  'q2 Q0 d1 3 1 words',
-  'q3 Q0 d3 1 2 words',
-  'q3 Q0 d2 2 1 words',
-  'q3 Q0 d1 3 1 words',
+  'q1 Q0 d1 1 3 words',
+  'q1 Q0 d2 2 2 words',
+  'q1 Q0 d3 3 1 words',
+  'q2 Q0 d2 1 3 words',
+  'q2 Q0 d1 2 2 words',
+  'q2 Q0 d3 3 1 words',
+  'q3 Q0 d3 1 3 words',
+  'q3 Q0 d1 2 2 words',
+  'q3 Q0 d2 3 1 words',
   '',
 ].join('\n');
 
-void test('run writes the run file as before and beside it the speed record: the build, the workers, the concurrency, the wall time and one time of retrieve per query, in ms', async () => {
+void test('run writes the run file in the system order and beside it the speed record: the build, the workers, the concurrency, the wall time and one time of retrieve per query, in ms', async () => {
   await using folder = await root();
 
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);

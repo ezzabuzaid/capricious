@@ -7,12 +7,12 @@
 ## The steps
 
 1. Run `npx capricious score <evaluation> --root <root>`. It runs the stale run stages, then the score stage.
-2. Read each run's means in the `all` lines of `output/scores/<evaluation>/<system>.txt`, and its coverage in `output/scores/<evaluation>/coverage/<system>.txt`.
+2. Read each run's means in the `all` lines of `output/scores/<evaluation>/<system>.txt`, and its coverage in `output/scores/<evaluation>/unjudged/<system>.txt`.
 3. When the stage warns that a run's top holds pairs that no one graded, run the judge ([recipe: Judge the pool](../../../assessor/docs/recipes/judge-the-pool.md)), then `score` again.
 
 ## The program
 
-`score` of `packages/cli/src/stages.ts:1156-1211`, the work of the `score:<evaluation>` stage. It scores the run file of each system of the evaluation against the filled qrels and writes each run's per-query scores as `output/scores/<evaluation>/<system>.txt`, and each run's coverage as `output/scores/<evaluation>/coverage/<system>.txt`. The filled qrels are computed in memory, never written: the collection's qrels filled with every judgments file of `output/judgments/<collection>/<judge>/`, each judge grade put on the collection's grade scale (`HoleFilling` of `@capricious/assessor`, `filledCollection`). The human qrels are not scored: they leave about 91% of each run's top 10 ungraded (`docs/adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md`). The measures are the evaluation's, declared in `apps/scifact/src/evaluations/scifact-bm25.ts`:
+`score` of `packages/cli/src/stages.ts:1156-1211`, the work of the `score:<evaluation>` stage. It scores the run file of each system of the evaluation against the filled qrels and writes each run's per-query scores as `output/scores/<evaluation>/<system>.txt`, and each run's coverage as `output/scores/<evaluation>/unjudged/<system>.txt`. The filled qrels are computed in memory, never written: the collection's qrels filled with every judgments file of `output/judgments/<collection>/<judge>/`, each judge grade put on the collection's grade scale (`HoleFilling` of `@capricious/assessor`, `filledCollection`). The human qrels are not scored: they leave about 91% of each run's top 10 ungraded (`docs/adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md`). The measures are the evaluation's, declared in `apps/scifact/src/evaluations/scifact-bm25.ts`:
 
 ```ts
   measures: {
@@ -119,8 +119,8 @@ score:scifact-bm25: running
 └───────────────────────┴─────────┴────────┴────────┴─────────────┘
 output/scores/scifact-bm25/sqlite-bm25.txt: 4 measures
 output/scores/scifact-bm25/sqlite-bm25-unicode61.txt: 4 measures
-output/scores/scifact-bm25/coverage/sqlite-bm25.txt: unjudged@10
-output/scores/scifact-bm25/coverage/sqlite-bm25-unicode61.txt: unjudged@10
+output/scores/scifact-bm25/unjudged/sqlite-bm25.txt: unjudged@10
+output/scores/scifact-bm25/unjudged/sqlite-bm25-unicode61.txt: unjudged@10
 score:scifact-bm25: done
 ```
 
@@ -161,7 +161,7 @@ pytrec_eval 0.5.11 gives the same numbers for `sqlite-bm25` on the human qrels. 
 | the runs     | each system's run file, read with `new TrecRun().parse`; no system runs. Each run has its own name, which names its scores file, so the stage refuses runs that repeat a name before it scores any                                                                                                                                        |
 | the scoring  | `new RelevanceEvaluator(collection, measures).evaluate(run)` of `@zukhruf/evals/ranking` on the filled collection: each judged query in the order of the qrels, a query that a run lacks scores 0 (trec_eval's `-c`), and with `ignoreIdenticalIds` each query's own document leaves the run first, as BEIR's `ignore_identical_ids`      |
 | the files    | `new TrecRes().stringify(scores)`: `runid all <run>`, then each measure's `measure query value` lines and its `all` line, each value a full double where trec_eval prints 4 decimals                                                                                                                                                      |
-| the coverage | the stage's own `unjudged@<pool depth>` (`new Unjudged({ k: pool.depth })`, `coverageOf`), scored whether or not the evaluation declares it, into the coverage file; a past version's score stage writes `coverage/<system>@<blob>.txt`. `compare` shows it beside the verdicts ([compare recipe](./compare-the-runs-of-a-comparison.md)) |
+| the coverage | the stage's own `unjudged@<pool depth>` (`new Unjudged({ k: pool.depth })`, `coverageOf`), scored whether or not the evaluation declares it, into the coverage file; a past version's score stage writes `unjudged/<system>@<blob>.txt`. `compare` shows it beside the verdicts ([compare recipe](./compare-the-runs-of-a-comparison.md)) |
 | the warning  | one stderr line for each run whose coverage mean is above 0, `<system>: unjudged@<pool depth> <mean> > 0: the top holds pairs no one graded; run capricious judge <evaluation>`; the stage still writes the scores, since the judge can fail a pair for good                                                                              |
 | a bad file   | `compare` and `report` read a scores file with `new TrecRes().parse`; a line it refuses fails the command with a `SyntaxError` that names the file and the line                                                                                                                                                                           |
 

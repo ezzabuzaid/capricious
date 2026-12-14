@@ -1,6 +1,6 @@
 # @capricious/run
 
-This package runs the systems under test on every query of a test collection. `Runner` asks each system, a ready `Retriever` of `@zukhruf/retrieval`, for the passages of each query, and gives one `Run` of `@zukhruf/evals/ranking` for each system: the documents that its passages come from, each once, with the score of its best passage (MaxP). Beside each run it gives the ms of each query's retrieve and the wall ms of all of them.
+This package runs the systems under test on every query of a test collection. `Runner` asks each system, a ready `Retriever` of `@zukhruf/retrieval`, for the passages of each query, and gives one `Run` of `@zukhruf/evals/ranking` for each system: the documents that its passages come from, each once, in the order of their first passages (MaxP). The answer's order is the run's only truth, as `@zukhruf/retrieval` says a list is best first: the runner reads no passage score, so a system may return an order only (`RankedPassage`) and a scored answer fits too. trec_eval orders a run by score, ties by document id, so the runner scores the document in place `i` of `n` (from 0) `n - i`, and the run file keeps the system's order, its tied documents too. Beside each run it gives the ms of each query's retrieve and the wall ms of all of them.
 
 The words in these documents have one meaning each. See the glossary in [GLOSSARY.md](../../GLOSSARY.md).
 
@@ -36,13 +36,13 @@ export class Runner {
     collection: TestCollection,
     systems: ReadonlyMap<
       string,
-      Retriever<string, Passage, ScoredPassage<Passage>>
+      Retriever<string, Passage, RankedPassage<Passage>>
     >,
     options?: { readonly signal?: AbortSignal },
   ): Promise<TimedRun[]>;
   answer(
     collection: TestCollection,
-    retriever: Retriever<string, Passage, ScoredPassage<Passage>>,
+    retriever: Retriever<string, Passage, RankedPassage<Passage>>,
     query: readonly [string, string], // id, text
     options?: { readonly signal?: AbortSignal },
   ): Promise<Outcome>;

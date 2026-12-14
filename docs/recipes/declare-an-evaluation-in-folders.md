@@ -60,17 +60,17 @@ The file systems and the layouts are in [Load a test collection](../../packages/
 
 ### A system
 
-A system file default-exports a `System` (`packages/cli/src/declarations.ts:18-22`):
+A system file default-exports a `System` (`packages/cli/src/declarations.ts:24-28`):
 
 ```ts
 export type System = (
   collection: TestCollection,
   scope: AsyncDisposableStack,
   snapshot: string,
-) => Promise<Retriever<string, Passage, ScoredPassage<Passage>>>;
+) => Promise<Retriever<string, Passage, RankedPassage<Passage>>>;
 ```
 
-The function gets the loaded test collection, a `TestCollection` of `@zukhruf/evals/ranking`, and gives a ready `Retriever`. The snapshot names the collection's files, so a system that keeps its index between runs, as agent-backlog's systems do, keeps one for each snapshot; SciFact's systems leave it out. It indexes the corpus itself. It puts what it holds, such as an index, on `scope`. The run stage disposes the scope after the run (`packages/cli/src/stages.ts:784`); with `--workers` above 1, each worker builds the system on its own scope and disposes it before it exits (`packages/cli/src/run-worker.ts:41`, `run-worker.ts:75`). The evaluation never sees how a system indexes. A system over a search API or over an index that already exists does not read the corpus. It only gives a retriever.
+The function gets the loaded test collection, a `TestCollection` of `@zukhruf/evals/ranking`, and gives a ready `Retriever`. Its answer is a list of passages, best first; the run file keeps that order, tied documents too, and scores each document by its place, so a scored answer fits and its scores are not read. The snapshot names the collection's files, so a system that keeps its index between runs, as agent-backlog's systems do, keeps one for each snapshot; SciFact's systems leave it out. It indexes the corpus itself. It puts what it holds, such as an index, on `scope`. The run stage disposes the scope after the run (`packages/cli/src/stages.ts:784`); with `--workers` above 1, each worker builds the system on its own scope and disposes it before it exits (`packages/cli/src/run-worker.ts:41`, `run-worker.ts:75`). The evaluation never sees how a system indexes. A system over a search API or over an index that already exists does not read the corpus. It only gives a retriever.
 
 ```ts title="apps/scifact/src/systems/sqlite-bm25.ts"
 import type { TestCollection } from '@zukhruf/evals/ranking';
@@ -298,7 +298,7 @@ Each output is under the outDir, in a folder of the declarations that it depends
 | Judge check              | a collection and a judge  | `judge-checks/<collection>/<judge>/<id>.json`                                            |
 | Scores                   | an evaluation             | `scores/<evaluation>/<system>.txt`                                                       |
 | Scores of a past version | an evaluation             | `scores/<evaluation>/<system>@<first 12 characters of the git blob>.txt`                 |
-| Coverage                 | an evaluation             | `scores/<evaluation>/coverage/<system>.txt`, and `<system>@<blob>.txt` of a past version |
+| Coverage                 | an evaluation             | `scores/<evaluation>/unjudged/<system>.txt`, and `<system>@<blob>.txt` of a past version |
 | Verdicts                 | a comparison              | `verdicts/<comparison>.json`                                                             |
 | Report page              | a comparison              | `reports/<comparison>.html`                                                              |
 

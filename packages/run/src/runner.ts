@@ -4,7 +4,7 @@ import {
   type ScoredDocument,
   type TestCollection,
 } from '@zukhruf/evals/ranking';
-import type { Passage, Retriever, ScoredPassage } from '@zukhruf/retrieval';
+import type { Passage, RankedPassage, Retriever } from '@zukhruf/retrieval';
 
 import { RunError } from './run-error.ts';
 
@@ -56,7 +56,7 @@ export class Runner {
     collection: TestCollection,
     systems: ReadonlyMap<
       string,
-      Retriever<string, Passage, ScoredPassage<Passage>>
+      Retriever<string, Passage, RankedPassage<Passage>>
     >,
     { signal }: { readonly signal?: AbortSignal } = {},
   ): Promise<TimedRun[]> {
@@ -90,7 +90,7 @@ export class Runner {
   // follows is the runner's.
   async answer(
     collection: TestCollection,
-    retriever: Retriever<string, Passage, ScoredPassage<Passage>>,
+    retriever: Retriever<string, Passage, RankedPassage<Passage>>,
     [query, text]: readonly [string, string],
     { signal }: { readonly signal?: AbortSignal } = {},
   ): Promise<Outcome> {
@@ -122,19 +122,22 @@ export class Runner {
         failure: `${foreign.length} of ${answer.passages.length} passages come from documents the corpus does not hold, the first "${firstForeign}": a run ranks documents of the corpus, so give each passage the id of its document as its source`,
       };
     }
-    // Each document takes the rank and score of its best passage, the first
-    // of its source in the ranking (MaxP), the standard way to score passages
-    // against document qrels.
-    const documents = new Map<string, number>();
-    for (const { passage, score } of answer.passages) {
-      if (!documents.has(passage.source)) {
-        documents.set(passage.source, score);
-      }
-    }
+    // Each document takes the place of its best passage, the first of its
+    // source in the answer (MaxP), the standard way to rank passages against
+    // document qrels.
+    const sources = new Set(
+      answer.passages.map(({ passage }) => passage.source),
+    );
+    // The answer's order is the run's only truth (@zukhruf/retrieval: a list
+    // is best first). trec_eval orders by score, ties by docno, so the score
+    // of the document in place i of n is n - i, and no passage score is read.
     return {
       query,
       latencyMs,
-      documents: [...documents].map(([id, score]) => ({ id, score })),
+      documents: [...sources].map((id, place) => ({
+        id,
+        score: sources.size - place,
+      })),
     };
   }
 

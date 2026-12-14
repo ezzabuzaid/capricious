@@ -147,9 +147,9 @@ const outputs = [
   'runs/tiny/reverse.txt',
   'runs/tiny/words.json',
   'runs/tiny/words.txt',
-  'scores/tiny-eval/coverage/reverse.txt',
-  'scores/tiny-eval/coverage/words.txt',
   'scores/tiny-eval/reverse.txt',
+  'scores/tiny-eval/unjudged/reverse.txt',
+  'scores/tiny-eval/unjudged/words.txt',
   'scores/tiny-eval/words.txt',
   'verdicts/words-vs-reverse.json',
 ];

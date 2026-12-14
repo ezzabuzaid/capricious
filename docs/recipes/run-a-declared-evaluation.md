@@ -51,9 +51,9 @@ flowchart TD
   f9[/"output/judgments/scifact/umbrela-deepseek"/]
   f10[/"output/judge-checks/scifact/umbrela-deepseek"/]
   f11[/"output/scores/scifact-bm25/sqlite-bm25.txt"/]
-  f12[/"output/scores/scifact-bm25/coverage/sqlite-bm25.txt"/]
+  f12[/"output/scores/scifact-bm25/unjudged/sqlite-bm25.txt"/]
   f13[/"output/scores/scifact-bm25/sqlite-bm25-unicode61.txt"/]
-  f14[/"output/scores/scifact-bm25/coverage/sqlite-bm25-unicode61.txt"/]
+  f14[/"output/scores/scifact-bm25/unjudged/sqlite-bm25-unicode61.txt"/]
   s0 --> f5
   s0 --> f6
   s1 --> f7
@@ -184,7 +184,7 @@ The options:
 | `run:<collection>/<system>`        | automatic | nothing: the collection and the system are declarations                                     | `runs/<collection>/<system>.txt` and its speed record `runs/<collection>/<system>.json` | the depth and the collection's key: its snapshot and its layout                                             |
 | `judge:<collection>/<judge>`       | manual    | the run files of every evaluation of the collection and judge, each system once             | the folder `judgments/<collection>/<judge>`                                             | the deepest pool depth of those evaluations, the model, its options, `maxOutputTokens`, the prompt, the key |
 | `judge-check:<collection>/<judge>` | manual    | the same as `judge`                                                                         | the folder `judge-checks/<collection>/<judge>`                                          | the same as `judge`                                                                                         |
-| `score:<evaluation>`               | automatic | the evaluation's run files and `judgments/<collection>/<judge>/*.json`, less `*.batch.json` | `scores/<evaluation>/<system>.txt` and `scores/<evaluation>/coverage/<system>.txt`      | the measures, the pool depth, the grade scale, `ignoreIdenticalIds`, the key                                |
+| `score:<evaluation>`               | automatic | the evaluation's run files and `judgments/<collection>/<judge>/*.json`, less `*.batch.json` | `scores/<evaluation>/<system>.txt` and `scores/<evaluation>/unjudged/<system>.txt`      | the measures, the pool depth, the grade scale, `ignoreIdenticalIds`, the key                                |
 
 Each path is under the outDir ([Where the outputs go](./declare-an-evaluation-in-folders.md#where-the-outputs-go)).
 
@@ -217,7 +217,7 @@ A command that runs stages prints one line for each event of the engine, on stdo
 A stage prints its own lines between `running` and `done`:
 
 - **A run stage** prints `<system>: indexed in <n> ms`, the time its factory took, which is the system's index time (#7989) (with `--workers` above 1, `<system>: indexed in <n> ms, the slowest of <workers> workers`, once every worker is ready), then `<run file>: <n> queries` and `<speed record>: <n> query times`. The speed record is JSON beside the run file, all in ms ([ADR 0003](../adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md)): `build`, the factory's time as a `Call` of `@zukhruf/evals`; `workers`; `concurrency`; `wallMs`, all the queries; and `latencyMs`, the time of each query's retrieve by query id. The score stage never reads it; the report stage does. A record changes with every run, so a committed run stage is byte-identical in its run file only.
-- **The score stage** prints a table of each system's mean of each measure, to 4 decimals, then `<scores file>: <n> measures` for each system (`stages.ts:1170-1189`). Then it scores each run's coverage itself, `unjudged@<pool depth>`, writes it to the run's coverage file, `scores/<evaluation>/coverage/<system>.txt`, not to its scores file, prints `<coverage file>: unjudged@<pool depth>` for each system, and prints one line on stderr for each run above 0 (`stages.ts:1191-1210`, commits `a49acfe` and #7865). `compare` shows the coverage beside the verdicts ([Compare declared evaluations](./compare-declared-evaluations.md#what-the-output-shows)):
+- **The score stage** prints a table of each system's mean of each measure, to 4 decimals, then `<scores file>: <n> measures` for each system (`stages.ts:1170-1189`). Then it scores each run's coverage itself, `unjudged@<pool depth>`, writes it to the run's coverage file, `scores/<evaluation>/unjudged/<system>.txt`, not to its scores file, prints `<coverage file>: unjudged@<pool depth>` for each system, and prints one line on stderr for each run above 0 (`stages.ts:1191-1210`, commits `a49acfe` and #7865). `compare` shows the coverage beside the verdicts ([Compare declared evaluations](./compare-declared-evaluations.md#what-the-output-shows)):
 
   ```text
   <system>: unjudged@<pool depth> <mean> > 0: the top holds pairs no one graded; run capricious judge <evaluation>
@@ -307,6 +307,29 @@ capricious: The stage "judge:<collection>/<judge>" failed: <pairs> pairs of <inp
 - **A run stage stops at the next query, and writes no run file.** On one worker, the abort starts no further query, gives each retrieval in flight the abort, and rejects once they have settled (`packages/run/src/runner.ts:33-39`). With `--workers` above 1, the main thread posts the abort to each worker, which aborts its retrievals, disposes its scope and exits, and the run rejects once every worker has exited (`packages/cli/src/run-workers.ts:39-40`, ADR 0004). Either rejection comes before the stage writes its run file (`stages.ts:724-742`).
 - **A second Ctrl-C ends the process at once**, as Node does with no listener. A run file is written with `atomicWrite` of `@zukhruf/fs`, so the file is whole or absent, never cut (`stages.ts:745-749`, commit `caeabaf`).
 - **A judge stage stops waiting, and the batch goes on at the provider.** The next `judge` attaches to it and pays nothing new.
+
+## Files of a root
+
+A root holds its declared files and the bin's outputs, under the outDir (`./output` by default). Some outputs are data that no command can make again for free, and the rest are made again from them. This repo's `.gitignore` holds the lines for `apps/scifact`, under "Run files (runs/) are committed".
+
+| Files                                                                                                      | What they are                           | In git                                                                                                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capricious.config.ts`, the srcDir                                                                         | the config and the declarations         | commit                                                                                                                                                                                                           |
+| `capricious.lock.json`                                                                                     | the lock                                | commit. Its file lock, `capricious.lock.json.lock`, is a SQLite file held only while a run lasts: ignore it                                                                                                      |
+| `runs/<collection>/<system>.txt` and `<system>.json`                                                       | a run file and its speed record         | commit, both: a comparison with a past version reads them from git at that revision (#7762), and its report needs the record ([ADR 0003](../adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md)) |
+| `judgments/<collection>/<judge>/*.json`, `judge-checks/<collection>/<judge>/*.json`                        | the judge's grades and its checks       | commit: paid data. A running judge's `*.batch.json` stays out: `@zukhruf/batch` deletes it when the batch ends                                                                                                   |
+| `scores/<evaluation>/<system>.txt`, `scores/<evaluation>/unjudged/<system>.txt`, and their `@<blob>` files | the scores files and the coverage files | commit or ignore: `score` and `compare` make them again                                                                                                                                                          |
+| `verdicts/<comparison>.json`                                                                               | the verdicts file                       | commit or ignore: `compare` makes it again                                                                                                                                                                       |
+| `reports/<comparison>.html`                                                                                | the report page                         | commit or ignore: `report` makes it again                                                                                                                                                                        |
+
+The bin does not write every output in Prettier's style: with no ignore file, `npx prettier --check apps/scifact/output` fails on each of the three verdicts files and passes the run files, the speed records, the judgments and the judge checks (Prettier 3.10.1, 2026-12-14). A report page and a data folder of a collection's files (such as the README card of a Hugging Face dataset that `HfDatasetLayout` reads) are not in its style either (#8164). Prettier 3 skips what `.gitignore` ignores, so this repo's `.prettierignore` names none of SciFact's files. A host that commits the outputs it may ignore, or keeps a collection's files in its tree, adds its root's `data/` and `output/` folders to `.prettierignore`, as Meddit did:
+
+```text
+apps/backend/evals/*/data
+apps/backend/evals/*/output
+```
+
+The bin writes these files, and no one edits them by hand, so Prettier has nothing to check there.
 
 ## Things to know
 

@@ -10,7 +10,7 @@ import type {
   Ranking,
   TestCollection,
 } from '@zukhruf/evals/ranking';
-import type { Passage, Retriever, ScoredPassage } from '@zukhruf/retrieval';
+import type { Passage, RankedPassage, Retriever } from '@zukhruf/retrieval';
 
 import type { UmbrelaJudge } from '@capricious/assessor';
 
@@ -18,12 +18,14 @@ import type { CollectionLoader } from './collection-loader.ts';
 
 // What the retriever holds (an index) goes on scope, which the runner
 // disposes after the run. The snapshot names the collection's files, so a
-// system that keeps its index between runs keeps one for each snapshot.
+// system that keeps its index between runs keeps one for each snapshot. The
+// run reads only the order of its answer, best first, so a scored answer fits
+// and its scores are not read.
 export type System = (
   collection: TestCollection,
   scope: AsyncDisposableStack,
   snapshot: string,
-) => Promise<Retriever<string, Passage, ScoredPassage<Passage>>>;
+) => Promise<Retriever<string, Passage, RankedPassage<Passage>>>;
 
 export type Judge = {
   readonly prompt: UmbrelaJudge;

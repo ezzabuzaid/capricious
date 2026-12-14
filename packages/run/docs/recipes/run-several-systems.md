@@ -105,27 +105,35 @@ output/runs/scifact/sqlite-bm25-unicode61.json: 300 query times
 run:scifact/sqlite-bm25-unicode61: done
 ```
 
-Both run files are byte-identical to the ones `@capricious/cli` 0.1.2 wrote before the speed record and to `apps/scifact/output/runs/scifact/` of retrieval-eval (`cmp`, 2026-12-13).
-
-The first lines of `apps/scifact/output/runs/scifact/sqlite-bm25.txt` (300 queries, 100 documents each; 2026-12-07):
+The first lines of `output/runs/scifact/sqlite-bm25.txt` (300 queries, 100 documents each; 2026-12-14, #8129): each document's score is its place from the last, 100 for the first of 100.
 
 ```text
-1 Q0 18953920 1 9.373995542420545 sqlite-bm25
-1 Q0 21257564 2 9.26172930923875 sqlite-bm25
-1 Q0 7581911 3 7.754676058205744 sqlite-bm25
+1 Q0 18953920 1 100 sqlite-bm25
+1 Q0 21257564 2 99 sqlite-bm25
+1 Q0 7581911 3 98 sqlite-bm25
 ```
+
+Before #8129 the score column held BM25's scores, so trec_eval put tied documents in the order of their ids, the greater first, and not in the system's order. Against the run files of the runner before #8129, the same two systems on 2026-12-14 (`capricious score`, the same judgments):
+
+| System                  | Queries with tied scores in the top 100 | Tied in the top 10 | Untied queries whose documents or ranks changed | nDCG@10, MRR, R@100 before and after |
+| ----------------------- | --------------------------------------- | ------------------ | ----------------------------------------------- | ------------------------------------ |
+| `sqlite-bm25`           | 13 of 300                               | 0                  | 0                                               | 0.7383, 0.7342, 0.9337: equal        |
+| `sqlite-bm25-unicode61` | 25 of 300                               | 0                  | 0                                               | 0.7080, 0.7006, 0.8986: equal        |
+
+Each tied query keeps SQLite's order among its tied documents; query 128 of `sqlite-bm25` swaps two documents at ranks 73 and 74. No per-query value of a measure changed.
 
 ## The API
 
 ```ts
 // What you give: each system's ready retriever, by its name (the port of
-// @zukhruf/retrieval: a query text in, scored passages out). The host builds
-// each one over the frozen snapshot of stage 1, never a live store (Ezz,
-// 2026-12-08); plain passages are enough, since a run line is the passage's
-// source, which must be a document id of the corpus.
+// @zukhruf/retrieval: a query text in, passages out, best first). The host
+// builds each one over the frozen snapshot of stage 1, never a live store
+// (Ezz, 2026-12-08); plain passages are enough, since a run line is the
+// passage's source, which must be a document id of the corpus. The runner
+// reads the order only, so a scored answer fits and its scores are not read.
 type Systems = ReadonlyMap<
   string, // the run file's tag
-  Retriever<string, Passage, ScoredPassage<Passage>>
+  Retriever<string, Passage, RankedPassage<Passage>>
 >;
 
 // What the package gives.
@@ -141,7 +149,7 @@ class Runner {
   ): Promise<TimedRun[]>; // one for each system
   answer(
     collection: TestCollection,
-    retriever: Retriever<string, Passage, ScoredPassage<Passage>>,
+    retriever: Retriever<string, Passage, RankedPassage<Passage>>,
     query: readonly [string, string], // id, text
     options?: { readonly signal?: AbortSignal },
   ): Promise<Outcome>; // one query's outcome
@@ -167,16 +175,16 @@ class RunError extends Error {
 
 `Systems` is not exported: it stands here for the type of `run()`'s parameter.
 
-| Part                           | What happens underneath                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| the systems                    | one after the other, in the `Map`'s order; a `Map` has each name once. The runner indexes nothing and disposes nothing: the host owns what its retrievers hold                                                                                                                                                                                                                                                                         |
-| the queries                    | `ErrGroup.map` of `@zukhruf/async` calls `retriever.retrieve(text, { topK: depth, signal })` for each query, at most `concurrency` at once, reduces each answer to its outcome as its query ends (a failure, or its documents' ids and scores, so no passage is held until the system ends), and gives the outcomes in the collection's query order                                                                                    |
-| a result line                  | `{ id: passage.source, score }`: the document a passage comes from, and its score; the first passage of each source in the ranking gives its document the rank and score, and later passages of that source are dropped (MaxP); a query with no passage is not in the run, as a TREC run file cannot hold it, and a system with no passage for any query is the `RangeError` of `new Run`                                              |
-| the times                      | `performance.now()` before and after each `retriever.retrieve`, so a query's time is the system's alone and not the runner's reduction of its answer; every query of the collection has one, a query with no passage too. `wallMs` spans `ErrGroup.map` of the system: the queries per second are its queries over it, at its `concurrency`                                                                                            |
-| a failed query                 | a result with `failures` fails the query with each failure's name and message; the other queries still run, and `run()` throws one `RunError` that lists each system's failed queries. A passage whose source the corpus does not hold fails its query too: a system that indexes chunks gives each chunk the id of its document as its source. A retrieval that throws is a bug: it stops the run and aborts the retrievals in flight |
-| an abort                       | an abort of the `signal` starts no further query and gives each retrieval in flight the abort through its `signal`; `run()` rejects with the signal's reason once they have settled, and gives no run of any system                                                                                                                                                                                                                    |
-| `new TrecRun().stringify(run)` | `TrecRun` of `@zukhruf/evals/ranking`: each query's documents in trec_eval's order, the score from the highest, then the greater id; `rank` counts from 1; the real score, so ties order as trec_eval orders them                                                                                                                                                                                                                      |
-| `new TrecRun().parse(text)`    | splits each line on any white space, keeps the score, drops the rank, as trec_eval reads a run; a document listed twice for a query is a `RangeError`                                                                                                                                                                                                                                                                                  |
+| Part                           | What happens underneath                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the systems                    | one after the other, in the `Map`'s order; a `Map` has each name once. The runner indexes nothing and disposes nothing: the host owns what its retrievers hold                                                                                                                                                                                                                                                                                                                                                                                      |
+| the queries                    | `ErrGroup.map` of `@zukhruf/async` calls `retriever.retrieve(text, { topK: depth, signal })` for each query, at most `concurrency` at once, reduces each answer to its outcome as its query ends (a failure, or its documents' ids and scores, so no passage is held until the system ends), and gives the outcomes in the collection's query order                                                                                                                                                                                                 |
+| a result line                  | `{ id: passage.source, score }`: the document a passage comes from, and a score from its place; the first passage of each source in the answer gives its document its place, and later passages of that source are dropped (MaxP); the document in place `i` of the query's `n` documents (from 0) scores `n - i`, integers that fall from the first place, and no passage score is read; a query with no passage is not in the run, as a TREC run file cannot hold it, and a system with no passage for any query is the `RangeError` of `new Run` |
+| the times                      | `performance.now()` before and after each `retriever.retrieve`, so a query's time is the system's alone and not the runner's reduction of its answer; every query of the collection has one, a query with no passage too. `wallMs` spans `ErrGroup.map` of the system: the queries per second are its queries over it, at its `concurrency`                                                                                                                                                                                                         |
+| a failed query                 | a result with `failures` fails the query with each failure's name and message; the other queries still run, and `run()` throws one `RunError` that lists each system's failed queries. A passage whose source the corpus does not hold fails its query too: a system that indexes chunks gives each chunk the id of its document as its source. A retrieval that throws is a bug: it stops the run and aborts the retrievals in flight                                                                                                              |
+| an abort                       | an abort of the `signal` starts no further query and gives each retrieval in flight the abort through its `signal`; `run()` rejects with the signal's reason once they have settled, and gives no run of any system                                                                                                                                                                                                                                                                                                                                 |
+| `new TrecRun().stringify(run)` | `TrecRun` of `@zukhruf/evals/ranking`: each query's documents in trec_eval's order, the score from the highest, then the greater id; `rank` counts from 1; no two documents of a query share a score, so that order is the system's                                                                                                                                                                                                                                                                                                                 |
+| `new TrecRun().parse(text)`    | splits each line on any white space, keeps the score, drops the rank, as trec_eval reads a run; a document listed twice for a query is a `RangeError`                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ## The SciFact index
 
