@@ -28,6 +28,7 @@ import {
   type RunScores,
   TestCollection,
   Topics,
+  TopicsWithQrels,
   TrecRes,
   TrecRun,
   Unjudged,
@@ -929,47 +930,28 @@ async function poolFilled(
         pool: await poolRuns(collectionJudge, paths, collection),
       };
     }
-    case 'topics':
-      return poolGraded(collectionJudge, paths, filled);
+    case 'topics': {
+      // DepthPool keeps the grades of TopicsWithQrels and marks every other
+      // pooled pair a hole. Qrels hold one query or more, so before the first
+      // grade the topics pool alone.
+      const { snapshot, topics, grades } = filled;
+      const { corpus, queries, ignoreIdenticalIds } = topics;
+      const graded =
+        grades.size === 0
+          ? topics
+          : new TopicsWithQrels({
+              corpus,
+              queries,
+              qrels: new Qrels(grades),
+              ignoreIdenticalIds,
+            });
+      return {
+        snapshot,
+        topics,
+        pool: await poolRuns(collectionJudge, paths, graded),
+      };
+    }
   }
-}
-
-// DepthPool keeps each grade of a TestCollection, which judges each query it
-// holds: the queries that the judge graded pool as one, and the others as
-// Topics, each pooled pair of which is a hole. Qrels hold one query or more,
-// so before the first grade every query pools as Topics.
-async function poolGraded(
-  collectionJudge: CollectionJudge,
-  paths: CollectionJudgePaths,
-  { snapshot, topics, grades }: TopicsFilling,
-): Promise<Pooled> {
-  const { corpus, queries, ignoreIdenticalIds } = topics;
-  const ungraded = new Topics({
-    corpus,
-    queries: new Map(queries.entries().filter(([query]) => !grades.has(query))),
-    ignoreIdenticalIds,
-  });
-  const parts =
-    grades.size === 0
-      ? [ungraded]
-      : [ungraded, gradedCollection(topics, grades)];
-  const pooled = new Map(
-    (
-      await Promise.all(
-        parts.map((part) => poolRuns(collectionJudge, paths, part)),
-      )
-    ).flatMap((pool) => [...pool.qrels]),
-  );
-  // In the order of the topics' queries, as one pool of them would be.
-  const pool = new Pool(
-    new Map(
-      queries.keys().flatMap((query) => {
-        const documents = pooled.get(query);
-        return documents === undefined ? [] : [[query, documents] as const];
-      }),
-    ),
-  );
-  return { snapshot, topics, pool };
 }
 
 // The topics' queries that the grades judge, with the grades as their qrels:
