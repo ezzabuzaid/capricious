@@ -10,7 +10,7 @@ import { type GradeScale, gradesOffScale } from '@capricious/assessor';
 import { TestCollectionError } from './errors.ts';
 
 // DirFileSystem and HfFileSystem name their root, which an error names.
-type RootedFileSystem = FileSystem & { readonly root: string };
+export type RootedFileSystem = FileSystem & { readonly root: string };
 
 // A test collection as a stage reads it: evals' TestCollection, which holds
 // the parts and whether the queries are documents of the corpus; the snapshot
@@ -23,6 +23,10 @@ export type LoadedCollection = {
 };
 
 export class CollectionLoader {
+  // Each stage switches on it, apart from a TopicsLoader's 'topics': a tag,
+  // not a class, since a declared file can resolve another copy of this
+  // package.
+  readonly kind = 'judged';
   // A stage keys its result by the snapshot and this layout's toJSON().
   readonly layout: Layout;
   readonly scale: GradeScale;

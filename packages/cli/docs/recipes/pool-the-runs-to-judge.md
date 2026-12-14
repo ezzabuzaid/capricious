@@ -11,23 +11,23 @@
 
 ## The program
 
-`poolRuns` of `packages/cli/src/stages.ts:888-898`, the first step of the two manual stages of a collection and a judge. It pools the run file of each system of every evaluation that declares that collection and that judge, each system once, at the deepest pool depth among them (`pooledSystems` and `poolDepth`, `stages.ts:162-176`): a grade belongs to a (query, document) pair, and a pool of depth k keeps every measure at a cutoff of k or less exact (TREC DL 2019). SciFact has one such evaluation, so its pool is `pool: { depth: 10 }` of `apps/scifact/src/evaluations/scifact-bm25.ts` on its two systems. The function is private to its module, and it prints nothing:
+`poolRuns` of `packages/cli/src/stages.ts:993-1003`, the first step of the two manual stages of a collection and a judge. It pools the run file of each system of every evaluation that declares that collection and that judge, each system once, at the deepest pool depth among them (`pooledSystems` and `poolDepth`, `stages.ts:172-186`): a grade belongs to a (query, document) pair, and a pool of depth k keeps every measure at a cutoff of k or less exact (TREC DL 2019). SciFact has one such evaluation, so its pool is `pool: { depth: 10 }` of `apps/scifact/src/evaluations/scifact-bm25.ts` on its two systems. The function is private to its module, and it prints nothing:
 
 ```ts
 async function poolRuns(
   collectionJudge: CollectionJudge,
   paths: CollectionJudgePaths,
-  collection: TestCollection,
+  topics: Topics,
 ): Promise<Pool> {
   const runs = await readRuns(pooledSystems(collectionJudge), paths);
   return new DepthPool({ depth: poolDepth(collectionJudge) }).pool(
-    collection,
+    topics,
     runs,
   );
 }
 ```
 
-`capricious judge scifact-bm25` pools against the filled qrels and grades `pool.select('to-grade')`, so a pair that a judge already graded is not sent again; `capricious judge-check scifact-bm25` pools against the collection's own qrels, the human ones, and grades `pool.select('graded')` (`readSending`, `stages.ts:854-886`). The stage's `judge` function then prints the pool's line, `<pairs> pairs: <judged> judged, <to grade> to grade` (`stages.ts:900-924`). `capricious plan` pools in the same way to estimate a held judge stage, and prints no pool line (`estimateJudging`, `stages.ts:1067`).
+`DepthPool.pool` takes `Topics` and routes by type: a `TestCollection`, which is `Topics` with its qrels, keeps each grade of its qrels in the pool, and each pooled pair of plain `Topics` is a hole. `capricious judge scifact-bm25` pools against the filled qrels and grades `pool.select('to-grade')`, so a pair that a judge already graded is not sent again; `capricious judge-check scifact-bm25` pools against the collection's own qrels, the human ones, and grades `pool.select('graded')` (`readSending`, `poolFilled` and `poolGraded`, `stages.ts:865-977`). The stage's `judge` function then prints the pool's line, `<pairs> pairs: <judged> judged, <to grade> to grade` (`stages.ts:1005-1029`). `capricious plan` pools in the same way to estimate a held judge stage, and prints no pool line (`estimateJudging`, `stages.ts:1172`).
 
 The pool line against the human qrels (the judge check's pool, 2026-12-10):
 
@@ -52,13 +52,28 @@ judge:scifact/umbrela-deepseek … 0 pairs, 0 input tokens, $0.0000 to $0.0000
 judge-check:scifact/umbrela-deepseek … 277 pairs, cost unknown: the judge has no counter
 ```
 
+## Pool first, then judge
+
+A collection that no one graded yet, such as questions and passages a product has but no person has judged, is declared with `TopicsLoader` ([Load a test collection](./load-a-test-collection.md#a-collection-that-no-one-graded-yet)). It holds no qrels, so its pool holds every pooled pair as a hole, as trectools' `make_pool(runs)` pools from the runs alone before TREC's assessors judge. The judge grades them; its grades are the collection's only grades, as given, with no scale. After a judging, the queries that the judge graded pool as a `TestCollection` of its grades, so a graded pair is no hole again, and every other query pools as `Topics`; a pair the judge failed stays a hole and is sent again. The judge check has no pair: there is no human grade to check the judge against. The score stage scores only the queries that the judge graded, as trec_eval and BEIR score only the queries that the qrels judge; before the first judging it is refused in one line that names `capricious judge <evaluation>`.
+
+Meddit's evidence search (`apps/backend/evals/evidence-search` in the Meddit repo) is that case: its questions and passages had no human grade. Before #8128 a collection needed a qrels file, and the loader refused a grade below 0, so the host gave each query one stand-in document, `seed:no-passage`, graded 0: a row that no system returns, that no person graded, and that every query's qrels held. With `TopicsLoader` the host declares no qrels file and no stand-in (#8193).
+
+On a root of three queries and three documents, one system of depth 3, no qrels file and no judgments, `plan` after `run` pools the 9 pairs of the run as holes and the judge check none (2026-12-14, from the sources; the judge names a model that genai-prices has no price for, so nothing is counted):
+
+```text
+run:tiny/words: skip (automatic): up to date
+judge:tiny/judge: hold (manual): stale: never run; 9 pairs, not counted: genai-prices has no price for the model none of none
+judge-check:tiny/judge: hold (manual): stale: never run; 0 pairs, 0 input tokens, $0.0000 to $0.0000
+score:tiny-eval: run (automatic): never run
+```
+
 ## What happens underneath
 
-| Part      | What happens                                                                                                                                                                                                                                                                  |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| the runs  | the run file of each system of every evaluation of the collection and the judge, each system once, read with `new TrecRun().parse`                                                                                                                                            |
-| the depth | the deepest `pool.depth` of those evaluations                                                                                                                                                                                                                                 |
-| the qrels | the filled qrels for `judge` (the human qrels with every judgments file of the judge's folder, `filledCollection`), the human qrels for `judge-check`                                                                                                                         |
-| the pool  | `new DepthPool({ depth }).pool(collection, runs)` of `@zukhruf/evals/ranking`: each run's top `depth` documents for each query, without the query's own document when the collection sets `ignoreIdenticalIds`; a graded pair keeps its grade, a pair no one graded gets `-1` |
-| the pairs | `pool.select('to-grade')` for `judge`, each grade below 0; `pool.select('graded')` for `judge-check`, each grade of 0 or more                                                                                                                                                 |
-| the file  | none: the pool is a step of its judge stage, and capricious writes no pool file                                                                                                                                                                                               |
+| Part      | What happens                                                                                                                                                                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the runs  | the run file of each system of every evaluation of the collection and the judge, each system once, read with `new TrecRun().parse`                                                                                                                                        |
+| the depth | the deepest `pool.depth` of those evaluations                                                                                                                                                                                                                             |
+| the qrels | the filled qrels for `judge` (the human qrels with every judgments file of the judge's folder, `filling`; of topics, the judge's grades alone), the human qrels for `judge-check` (of topics, none)                                                                       |
+| the pool  | `new DepthPool({ depth }).pool(topics, runs)` of `@zukhruf/evals/ranking`: each run's top `depth` documents for each query, without the query's own document when the collection sets `ignoreIdenticalIds`; a graded pair keeps its grade, a pair no one graded gets `-1` |
+| the pairs | `pool.select('to-grade')` for `judge`, each grade below 0; `pool.select('graded')` for `judge-check`, each grade of 0 or more                                                                                                                                             |
+| the file  | none: the pool is a step of its judge stage, and capricious writes no pool file                                                                                                                                                                                           |

@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import type { TestCollection } from '@zukhruf/evals/ranking';
+import type { Topics } from '@zukhruf/evals/ranking';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
@@ -25,7 +25,7 @@ export class Fts5Indexer {
     );
   }
 
-  async index(collection: TestCollection): Promise<Fts5Index> {
+  async index(collection: Topics): Promise<Fts5Index> {
     const folder = await new TemporaryFiles().directory('fts5-index-');
     const database = open(join(folder.path, 'passages.sqlite'));
     this.#passages.apply(database, { rows: 'replace' });

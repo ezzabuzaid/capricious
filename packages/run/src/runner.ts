@@ -1,9 +1,5 @@
 import { ErrGroup } from '@zukhruf/async';
-import {
-  Run,
-  type ScoredDocument,
-  type TestCollection,
-} from '@zukhruf/evals/ranking';
+import { Run, type ScoredDocument, type Topics } from '@zukhruf/evals/ranking';
 import type { Passage, RankedPassage, Retriever } from '@zukhruf/retrieval';
 
 import { RunError } from './run-error.ts';
@@ -53,14 +49,14 @@ export class Runner {
   }
 
   async run(
-    collection: TestCollection,
+    topics: Topics,
     systems: ReadonlyMap<
       string,
       Retriever<string, Passage, RankedPassage<Passage>>
     >,
     { signal }: { readonly signal?: AbortSignal } = {},
   ): Promise<TimedRun[]> {
-    const queries = [...collection.queries];
+    const queries = [...topics.queries];
     const runs: TimedRun[] = [];
     const failures = new Map<string, ReadonlyMap<string, string>>();
     for (const [name, retriever] of systems) {
@@ -70,8 +66,7 @@ export class Runner {
       const outcomes = await ErrGroup.map(
         queries,
         { limit: this.#concurrency, signal },
-        (query, signal) =>
-          this.answer(collection, retriever, query, { signal }),
+        (query, signal) => this.answer(topics, retriever, query, { signal }),
       );
       const wallMs = performance.now() - started;
       try {
@@ -89,7 +84,7 @@ export class Runner {
   // One query's outcome. Only the retrieve is the system's query time; what
   // follows is the runner's.
   async answer(
-    collection: TestCollection,
+    topics: Topics,
     retriever: Retriever<string, Passage, RankedPassage<Passage>>,
     [query, text]: readonly [string, string],
     { signal }: { readonly signal?: AbortSignal } = {},
@@ -113,7 +108,7 @@ export class Runner {
     // does not hold matches no judgment and would score 0 with no error.
     const foreign = answer.passages
       .map(({ passage }) => passage.source)
-      .filter((source) => !collection.corpus.has(source));
+      .filter((source) => !topics.corpus.has(source));
     const [firstForeign] = foreign;
     if (firstForeign !== undefined) {
       return {
@@ -142,7 +137,7 @@ export class Runner {
   }
 
   // A system's run from the outcomes of its queries, in the order of the
-  // collection's queries; failed queries end in a RunError of that system.
+  // topics' queries; failed queries end in a RunError of that system.
   assemble(
     name: string,
     outcomes: readonly Outcome[],

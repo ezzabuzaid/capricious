@@ -16,5 +16,8 @@ export { HoleFilling } from './filling/hole-filling.ts';
 export type {
   ChangedPair,
   Filled,
+  FilledTopics,
+  JudgedCollection,
   OutsidePair,
+  UngradedTopics,
 } from './filling/hole-filling.ts';

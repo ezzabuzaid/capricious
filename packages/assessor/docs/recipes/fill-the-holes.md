@@ -26,14 +26,14 @@ Level 2 matches SciFact's meaning of relevant: an abstract that holds evidence t
 
 ## The program
 
-`filledCollection` of `packages/cli/src/stages.ts`, which the `judge` stage of a collection and a judge and the `score` stage of an evaluation call: it fills the collection's qrels on the collection's scale (`{ relevance: 'binary', relevanceLevel: 2 }` in `apps/scifact/src/collections/scifact.ts`) from every judgments file in `<outDir>/judgments/<collection>/<judge>/`, the folder of the evaluation's collection and judge, by name: its `*.json` files, not a running judge's `pending.batch.json`, and not the judge check's files, which are in `<outDir>/judge-checks/<collection>/<judge>/`. For SciFact that is `apps/scifact/output/judgments/scifact/umbrela-deepseek/13d98323-63eb-4b5c-9a70-253a40d1808c.json` (DeepSeek on the pairs to grade); each `capricious judge scifact-bm25` adds one `<judging id>.json`. With no judgments file, the filled qrels are the human qrels. It loads the collection with `loadCollection`, which one command shares among its stages, so the command parses each collection once (`loadEachCollectionOnce`).
+`filling` of `packages/cli/src/stages.ts`, which the `judge` stage of a collection and a judge (`poolFilled`) and the `score` stage of an evaluation (`filledCollection`) call: of a graded collection it fills the collection's qrels on the collection's scale (`{ relevance: 'binary', relevanceLevel: 2 }` in `apps/scifact/src/collections/scifact.ts`) from every judgments file in `<outDir>/judgments/<collection>/<judge>/`, the folder of the evaluation's collection and judge, by name: its `*.json` files, not a running judge's `pending.batch.json`, and not the judge check's files, which are in `<outDir>/judge-checks/<collection>/<judge>/`. For SciFact that is `apps/scifact/output/judgments/scifact/umbrela-deepseek/13d98323-63eb-4b5c-9a70-253a40d1808c.json` (DeepSeek on the pairs to grade); each `capricious judge scifact-bm25` adds one `<judging id>.json`. With no judgments file, the filled qrels are the human qrels. It loads the collection with `loadCollection`, which one command shares among its stages, so the command parses each collection once (`loadEachCollectionOnce`).
 
 ```ts
-export async function filledCollection(
+async function filling(
   { name, evaluation }: LoadedEvaluation,
   paths: { readonly judgments: string },
   loadCollection: LoadCollection,
-): Promise<LoadedCollection> {
+): Promise<Filling> {
   const sources = (
     await Array.fromAsync(
       glob(join(paths.judgments, '*.json'), {
@@ -45,11 +45,15 @@ export async function filledCollection(
     sources.map((source) => new JudgmentsFile(source).read()),
   );
 
-  const loaded = await loadCollection(evaluation.collection);
-  const { qrels, outside, changed } = new HoleFilling(
+  const holeFilling = new HoleFilling(
     evaluation.judge.prompt,
     judgeModelOf(evaluation.judge),
-  ).fill(loaded, judgments);
+  );
+  const declared = evaluation.collection;
+  const { filled, outside, changed } =
+    'scale' in declared
+      ? filledQrels(holeFilling, await loadCollection(declared), judgments)
+      : filledTopics(holeFilling, await loadCollection(declared), judgments);
   // Warnings, not refusals: the other grades of the file are still the
   // collection's, and they were paid for.
   for (const [at, { id }] of judgments.entries()) {
@@ -67,18 +71,33 @@ export async function filledCollection(
         `${file}: ${holes.length} judged pairs are holes again, as their query, their passage, or the judge's model, settings, prompt or grades changed since they were graded, the first query ${firstHole.query} and document ${firstHole.document}; capricious judge ${name} grades them`,
       );
   }
-  const { collection } = loaded;
+  return filled;
+}
+
+function filledQrels(
+  holeFilling: HoleFilling,
+  loaded: LoadedCollection,
+  judgments: readonly Judgments[],
+): FilledBy {
+  const { qrels, outside, changed } = holeFilling.fill(loaded, judgments);
+  const { snapshot, collection } = loaded;
   return {
-    ...loaded,
-    collection: new TestCollection({
-      corpus: collection.corpus,
-      queries: collection.queries,
-      qrels,
-      ignoreIdenticalIds: collection.ignoreIdenticalIds,
-    }),
+    outside,
+    changed,
+    filled: {
+      snapshot,
+      collection: new TestCollection({
+        corpus: collection.corpus,
+        queries: collection.queries,
+        qrels,
+        ignoreIdenticalIds: collection.ignoreIdenticalIds,
+      }),
+    },
   };
 }
 ```
+
+Of a collection that no one graded, a `TopicsLoader`'s, `filledTopics` calls `fill({ topics }, judgments)`, which gives the judge's grades as they are, with no scale, as a map: before the first judging it is empty, which `Qrels` refuses. The score stage scores a `TestCollection` of only the queries that they judge, and refuses topics with no grade yet ([Pool the runs to judge](../../../cli/docs/recipes/pool-the-runs-to-judge.md#pool-first-then-judge)).
 
 A judgments file of the earlier format, whose grades keep no request, stops the stage with exit 1 and one line, a `JudgmentsFileError` of `JudgmentsFile.read`: `<file> is not a judgments file: qrels.<query>.<document>: the bare grade <n> of a file written before each grade kept the SHA-256 of its request; migrate the file, or move it out of its folder and judge its pairs again`.
 
@@ -143,6 +162,11 @@ class HoleFilling {
     },
     judgments: readonly Judgments[],
   ): Filled; // a hole graded twice: a TypeError
+  // The judge's grades of topics that no one graded, as given.
+  fill(
+    topics: { readonly topics: Topics }, // of @zukhruf/evals/ranking
+    judgments: readonly Judgments[],
+  ): FilledTopics; // { grades, outside, changed }
 }
 
 type Filled = {

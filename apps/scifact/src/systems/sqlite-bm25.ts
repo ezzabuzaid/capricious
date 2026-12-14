@@ -1,10 +1,10 @@
-import type { TestCollection } from '@zukhruf/evals/ranking';
+import type { Topics } from '@zukhruf/evals/ranking';
 import { OrMatch, SqliteBM25Retriever } from '@zukhruf/retrieval/sqlite';
 
 import { Fts5Indexer } from '../indexing/fts5-indexer.ts';
 
 export default async function sqliteBm25(
-  collection: TestCollection,
+  collection: Topics,
   scope: AsyncDisposableStack,
 ) {
   const index = scope.use(

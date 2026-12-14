@@ -23,6 +23,7 @@ import {
   PaidStageError,
   RunFileError,
   TestCollectionError,
+  UngradedTopicsError,
   UnknownComparisonError,
   UnknownEvaluationError,
   UnknownNameError,
@@ -394,6 +395,7 @@ function lineOf(error: Error): string | undefined {
     error instanceof RunFileError ||
     error instanceof JudgmentsFileError ||
     error instanceof TestCollectionError ||
+    error instanceof UngradedTopicsError ||
     error instanceof RunError ||
     error instanceof MissingOutputError ||
     error instanceof LockFileError ||

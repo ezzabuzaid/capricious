@@ -2,7 +2,7 @@ import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 
-import type { TestCollection } from '@zukhruf/evals/ranking';
+import type { Topics } from '@zukhruf/evals/ranking';
 
 import type { Outcome } from '@capricious/run';
 
@@ -40,9 +40,9 @@ export const servingModule = new URL(
   import.meta.url,
 );
 
-// Answers every query of the collection on workers threads, each with its own
+// Answers every query of the topics on workers threads, each with its own
 // system built from the declarations, and up to concurrency queries in flight
-// on each (ADR 0004). The outcomes come back in the collection's order of
+// on each (ADR 0004). The outcomes come back in the topics' order of
 // queries, so the run is the run of one thread. buildMs is the slowest
 // worker's factory; wallMs runs from every worker ready to the last outcome.
 // An abort, a worker's error or a worker's exit stops every worker, and the
@@ -50,13 +50,13 @@ export const servingModule = new URL(
 export async function answerOnWorkers(
   job: WorkerJob,
   {
-    collection,
+    topics,
     workers,
     concurrency,
     signal,
     built,
   }: {
-    readonly collection: TestCollection;
+    readonly topics: Topics;
     readonly workers: number;
     readonly concurrency: number;
     readonly signal: AbortSignal;
@@ -70,7 +70,7 @@ export async function answerOnWorkers(
   readonly outcomes: readonly Outcome[];
 }> {
   signal.throwIfAborted();
-  const queries = [...collection.queries];
+  const queries = [...topics.queries];
   const threads = Array.from(
     { length: workers },
     () => new Worker(workerModule, { workerData: job satisfies WorkerJob }),

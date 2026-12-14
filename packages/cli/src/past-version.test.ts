@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { glob, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import {
+  glob,
+  mkdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { devNull } from 'node:os';
 import { join, relative } from 'node:path';
 import { text } from 'node:stream/consumers';
@@ -16,6 +23,7 @@ import { z } from 'zod';
 import { JudgmentsFile, UmbrelaJudge } from '@capricious/assessor';
 
 import { CollectionLoader } from './collection-loader.ts';
+import { TopicsLoader } from './topics-loader.ts';
 
 const cli = fileURLToPath(new URL('./cli.ts', import.meta.url));
 const nodeModules = fileURLToPath(
@@ -1129,3 +1137,214 @@ void test('SIGINT during a run on workers aborts the retrievals of every worker,
     { code: 'ENOENT' },
   );
 });
+
+// tiny as a collection that no one graded yet: a TopicsLoader of the same
+// corpus and queries, and no qrels file.
+async function topicsRoot() {
+  const folder = await root();
+  await writeFile(
+    join(folder.path, 'src/collections/tiny.ts'),
+    `import { fileURLToPath } from 'node:url';
+import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+import { TopicsLoader } from '@capricious/cli/collection';
+
+export default new TopicsLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  new JsonQrelsLayout(),
+  { ignoreIdenticalIds: false },
+);
+`,
+  );
+  await rm(join(folder.path, 'data/qrels.json'));
+  return folder;
+}
+
+void test('a collection of topics, a folder with no qrels file, plans each stage and runs its systems', async () => {
+  // Arrange
+  await using folder = await topicsRoot();
+
+  // Act
+  const planned = await capricious('plan', '--root', folder.path);
+  const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(planned.code, 0, planned.stderr);
+  assert.deepEqual(
+    planned.lines
+      .filter(Boolean)
+      .map((line) => /^(.+?: \w+ \(\w+\))/.exec(line)?.[1]),
+    [
+      'run:tiny/words: run (automatic)',
+      'judge:tiny/judge: hold (manual)',
+      'judge-check:tiny/judge: hold (manual)',
+      'score:tiny-eval: run (automatic)',
+    ],
+  );
+  assert.equal(ran.code, 0, ran.stderr);
+  assert.equal(
+    await readFile(join(folder.path, 'output/runs/tiny/words.txt'), 'utf8'),
+    wordsRun,
+  );
+});
+
+void test("plan's estimate of the judge of a collection of topics pools every pair of the runs as a hole, and its judge check has no pair", async () => {
+  // Arrange
+  await using folder = await topicsRoot();
+  const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.equal(ran.code, 0, ran.stderr);
+
+  // Act
+  const result = await capricious('plan', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  // words ranks each of the 3 documents for each of the 3 queries.
+  const judge = result.lines.find((line) => line.startsWith('judge:'));
+  assert.ok(judge, result.stdout);
+  assert.match(judge, /; 9 pairs, /);
+  const check = result.lines.find((line) => line.startsWith('judge-check:'));
+  assert.ok(check, result.stdout);
+  assert.match(check, /; 0 pairs, /);
+});
+
+void test('after a judgments file that grades two pairs of q1 in a collection of topics, the judge pools the other seven as holes, and score scores q1 alone on the grades as given', async () => {
+  // Arrange
+  await using folder = await topicsRoot();
+  const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.equal(ran.code, 0, ran.stderr);
+  const { snapshot, topics } = await new TopicsLoader(
+    new DirFileSystem(join(folder.path, 'data')),
+    new JsonQrelsLayout(),
+    { ignoreIdenticalIds: false },
+  ).load();
+  const judge = new UmbrelaJudge();
+  // The model of the root's judge, which declares no settings.
+  const model = { model: 'none', settings: {} };
+  // A judge, by hand, grades q1's d1 3 and its d2 0.
+  await new JudgmentsFile(
+    join(folder.path, 'output/judgments/tiny/judge/by-hand.json'),
+  ).write({
+    id: 'by-hand',
+    snapshot,
+    judge: { ...model, prompt: judge.prompt },
+    qrels: new Map([
+      [
+        'q1',
+        new Map(
+          judge
+            .prompts(
+              topics,
+              [
+                { query: 'q1', document: 'd1' },
+                { query: 'q1', document: 'd2' },
+              ],
+              model,
+            )
+            .map(({ document, request }) => [
+              document,
+              { grade: document === 'd1' ? 3 : 0, request },
+            ]),
+        ),
+      ],
+    ]),
+    failed: [],
+    usage: { calls: 2, inputTokens: 0, outputTokens: 0, cost: 0 },
+  });
+
+  // Act
+  const planned = await capricious('plan', '--root', folder.path);
+  const scored = await capricious('score', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(planned.code, 0, planned.stderr);
+  const judgeLine = planned.lines.find((line) => line.startsWith('judge:'));
+  assert.ok(judgeLine, planned.stdout);
+  assert.match(judgeLine, /; 7 pairs, /);
+  assert.equal(scored.code, 0, scored.stderr);
+  const scores = new TrecRes().parse(
+    await readFile(
+      join(folder.path, 'output/scores/tiny-eval/words.txt'),
+      'utf8',
+    ),
+  ).scores;
+  const nDcg = scores.get('nDCG@10');
+  assert.ok(nDcg, [...scores.keys()].join(', '));
+  assert.deepEqual([...nDcg.keys()], ['q1']);
+  const filled = await capricious('qrels', 'tiny-eval', '--root', folder.path);
+  assert.equal(filled.code, 0, filled.stderr);
+  assert.deepEqual(JSON.parse(filled.stdout), { q1: { d1: 3, d2: 0 } });
+});
+
+void test('score of a collection of topics that no judge graded yet is refused in one line that names the judgments folder and the judge command', async () => {
+  // Arrange
+  await using folder = await topicsRoot();
+  const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.equal(ran.code, 0, ran.stderr);
+
+  // Act
+  const result = await capricious('score', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    `capricious: The stage "score:tiny-eval" failed: ${relative(process.cwd(), join(folder.path, 'output/judgments/tiny/judge'))} holds no grade, and the collection of tiny-eval has no human grade: a score needs one graded query or more; capricious judge tiny-eval grades the pool\n`,
+  );
+});
+
+void test('a CollectionLoader of a folder with no qrels file is refused, and the refusal names the file', async () => {
+  // Arrange
+  await using folder = await root();
+  await rm(join(folder.path, 'data/qrels.json'));
+
+  // Act
+  const result = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.match(result.stderr, /- qrels\.json is missing\n/);
+});
+
+void test.each<{ readonly workers: number }>(
+  [{ workers: 1 }, { workers: 2 }],
+  ({ workers }) =>
+    test(`a system run on ${workers} workers gets the topics of a graded collection, with no qrels on them`, async () => {
+      // Arrange
+      await using folder = await root();
+      await writeFile(
+        join(folder.path, 'src/systems/words.ts'),
+        `import { appendFileSync } from 'node:fs';
+
+export default async function words(collection) {
+  appendFileSync(new URL('../../seen.log', import.meta.url), \`\${Object.keys(collection).toSorted().join(',')}\\n\`);
+  return {
+    retrieve: async () => ({
+      passages: [{ passage: { id: 'd1', source: 'd1', content: '' } }],
+      failures: new Map(),
+    }),
+  };
+}
+`,
+      );
+
+      // Act
+      const result = await capricious(
+        'run',
+        'tiny-eval',
+        '--root',
+        folder.path,
+        '--workers',
+        String(workers),
+      );
+
+      // Assert
+      assert.equal(result.code, 0, result.stderr);
+      const seen = (await readFile(join(folder.path, 'seen.log'), 'utf8'))
+        .split('\n')
+        .filter(Boolean);
+      assert.equal(seen.length, workers);
+      for (const keys of seen)
+        assert.equal(keys, 'corpus,ignoreIdenticalIds,queries');
+    }),
+);

@@ -30,7 +30,7 @@ export async function score(
   loadCollection: LoadCollection,
 ): Promise<void> {
   const { name, evaluation } = loaded;
-  const { collection } = await filledCollection(loaded, paths, loadCollection);
+  const collection = await filledCollection(loaded, paths, loadCollection);
   const runs = await readRuns(Object.keys(evaluation.systems), paths);
   const names = runs.map((run) => run.name);
   const repeated = names.filter((run, index) => names.indexOf(run) !== index);

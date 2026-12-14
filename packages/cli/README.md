@@ -68,6 +68,7 @@ export class UnknownComparisonError extends Error {}
 
 // @capricious/cli/collection
 export class CollectionLoader {
+  readonly kind: 'judged';
   constructor(
     fileSystem: FileSystem & { readonly root: string },
     layout: Layout,
@@ -76,6 +77,17 @@ export class CollectionLoader {
   );
   snapshot(): Promise<string>;
   load(): Promise<LoadedCollection>; // { snapshot, scale, collection }
+}
+// A collection that no one graded yet: no qrels file, no scale.
+export class TopicsLoader {
+  readonly kind: 'topics';
+  constructor(
+    fileSystem: FileSystem & { readonly root: string },
+    layout: Layout,
+    options: { readonly ignoreIdenticalIds: boolean },
+  );
+  snapshot(): Promise<string>;
+  load(): Promise<LoadedTopics>; // { snapshot, topics }
 }
 export class TestCollectionError extends Error {}
 ```

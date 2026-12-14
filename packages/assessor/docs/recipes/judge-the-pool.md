@@ -40,7 +40,7 @@ async function grade(
   // One rendering: the batch is sent these prompts, and each grade keeps the
   // request of its own.
   const model = judgeModelOf(declared);
-  const prompts = declared.prompt.prompts(loaded.collection, pairs, model);
+  const prompts = declared.prompt.prompts(topics, pairs, model);
   const options = batchOptions(declared, prompts, signal);
   // The count is free and the batch is not: a budget is kept before the send.
   // A resumed batch is paid already.

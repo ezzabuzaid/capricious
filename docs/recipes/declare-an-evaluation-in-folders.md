@@ -56,30 +56,32 @@ export default new CollectionLoader(
 );
 ```
 
+A collection that no one graded yet, with a corpus and queries and no qrels file, default-exports a `TopicsLoader` instead: the file system, the layout and `{ ignoreIdenticalIds }`, and no grade scale. Its runs are pooled first and judged, and the judge's grades are its only grades ([Load a test collection](../../packages/cli/docs/recipes/load-a-test-collection.md#a-collection-that-no-one-graded-yet)).
+
 The file systems and the layouts are in [Load a test collection](../../packages/cli/docs/recipes/load-a-test-collection.md).
 
 ### A system
 
-A system file default-exports a `System` (`packages/cli/src/declarations.ts:24-28`):
+A system file default-exports a `System` (`packages/cli/src/declarations.ts:20-30`):
 
 ```ts
 export type System = (
-  collection: TestCollection,
+  collection: Topics,
   scope: AsyncDisposableStack,
   snapshot: string,
 ) => Promise<Retriever<string, Passage, RankedPassage<Passage>>>;
 ```
 
-The function gets the loaded test collection, a `TestCollection` of `@zukhruf/evals/ranking`, and gives a ready `Retriever`. Its answer is a list of passages, best first; the run file keeps that order, tied documents too, and scores each document by its place, so a scored answer fits and its scores are not read. The snapshot names the collection's files, so a system that keeps its index between runs, as agent-backlog's systems do, keeps one for each snapshot; SciFact's systems leave it out. It indexes the corpus itself. It puts what it holds, such as an index, on `scope`. The run stage disposes the scope after the run (`packages/cli/src/stages.ts:784`); with `--workers` above 1, each worker builds the system on its own scope and disposes it before it exits (`packages/cli/src/run-worker.ts:41`, `run-worker.ts:75`). The evaluation never sees how a system indexes. A system over a search API or over an index that already exists does not read the corpus. It only gives a retriever.
+The function gets the topics of the loaded collection, a `Topics` of `@zukhruf/evals/ranking` (its corpus, its queries and `ignoreIdenticalIds`, with no qrels on them, of a graded collection too, so a system never reads a grade), and gives a ready `Retriever`. Its answer is a list of passages, best first; the run file keeps that order, tied documents too, and scores each document by its place, so a scored answer fits and its scores are not read. The snapshot names the collection's files, so a system that keeps its index between runs, as agent-backlog's systems do, keeps one for each snapshot; SciFact's systems leave it out. It indexes the corpus itself. It puts what it holds, such as an index, on `scope`. The run stage disposes the scope after the run (`packages/cli/src/stages.ts:784`); with `--workers` above 1, each worker builds the system on its own scope and disposes it before it exits (`packages/cli/src/run-worker.ts:41`, `run-worker.ts:75`). The evaluation never sees how a system indexes. A system over a search API or over an index that already exists does not read the corpus. It only gives a retriever.
 
 ```ts title="apps/scifact/src/systems/sqlite-bm25.ts"
-import type { TestCollection } from '@zukhruf/evals/ranking';
+import type { Topics } from '@zukhruf/evals/ranking';
 import { OrMatch, SqliteBM25Retriever } from '@zukhruf/retrieval/sqlite';
 
 import { Fts5Indexer } from '../indexing/fts5-indexer.ts';
 
 export default async function sqliteBm25(
-  collection: TestCollection,
+  collection: Topics,
   scope: AsyncDisposableStack,
 ) {
   const index = scope.use(

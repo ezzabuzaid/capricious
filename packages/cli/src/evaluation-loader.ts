@@ -7,7 +7,6 @@ import { z } from 'zod';
 
 import type { RubricJudge } from '@capricious/assessor';
 
-import type { CollectionLoader } from './collection-loader.ts';
 import type { Evaluation, Judge, System } from './declarations.ts';
 import {
   type DeclaredFile,
@@ -155,13 +154,29 @@ const scale = z.discriminatedUnion('relevance', [
   z.strictObject({ relevance: z.literal('graded') }),
 ]);
 
-const collection = members<CollectionLoader>('a CollectionLoader', {
-  load: 'function',
-  scale: 'object',
-}).superRefine((loader, context) => {
-  // members names a missing scale.
+// A TopicsLoader declares no scale; a CollectionLoader's scale is checked.
+const collection = members<Evaluation['collection']>(
+  'a CollectionLoader or a TopicsLoader',
+  { load: 'function', kind: 'string' },
+).superRefine((loader, context) => {
+  const kind: unknown = Reflect.get(Object(loader), 'kind');
+  if (kind === 'topics' || typeof kind !== 'string') return;
+  if (kind !== 'judged') {
+    context.addIssue({
+      code: 'custom',
+      path: ['kind'],
+      message: `is "${kind}", not "judged" (a CollectionLoader) or "topics" (a TopicsLoader)`,
+    });
+    return;
+  }
   const declared: unknown = Reflect.get(Object(loader), 'scale');
-  if (typeof declared !== 'object' || declared === null) return;
+  if (typeof declared !== 'object' || declared === null) {
+    context.addIssue({
+      code: 'custom',
+      message: 'is not a CollectionLoader: it has no scale object',
+    });
+    return;
+  }
   for (const issue of scale.safeParse(declared).error?.issues ?? [])
     context.addIssue({
       code: 'custom',
@@ -282,7 +297,9 @@ const evaluation: z.ZodType<Evaluation> = z
   // a judge grade can fall on each side of it. The collection and the judge
   // are declared apart, so only their evaluation can check it.
   .superRefine(
-    ({ collection: { scale }, judge: { prompt } }, context) => {
+    ({ collection, judge: { prompt } }, context) => {
+      if (collection.kind === 'topics') return;
+      const { scale } = collection;
       if (scale.relevance !== 'binary') return;
       const [, ...levels] = prompt.grades;
       if (!levels.includes(scale.relevanceLevel))

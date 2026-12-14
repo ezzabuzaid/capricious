@@ -8,21 +8,23 @@ import type {
   AllPairsDesign,
   ManyToOneDesign,
   Ranking,
-  TestCollection,
+  Topics,
 } from '@zukhruf/evals/ranking';
 import type { Passage, RankedPassage, Retriever } from '@zukhruf/retrieval';
 
 import type { RubricJudge } from '@capricious/assessor';
 
 import type { CollectionLoader } from './collection-loader.ts';
+import type { TopicsLoader } from './topics-loader.ts';
 
-// What the retriever holds (an index) goes on scope, which the runner
-// disposes after the run. The snapshot names the collection's files, so a
-// system that keeps its index between runs keeps one for each snapshot. The
-// run reads only the order of its answer, best first, so a scored answer fits
-// and its scores are not read.
+// A system gets the collection's topics, its corpus and its queries, and no
+// grade: of a graded collection too, no qrels are on them. What the retriever
+// holds (an index) goes on scope, which the runner disposes after the run.
+// The snapshot names the collection's files, so a system that keeps its index
+// between runs keeps one for each snapshot. The run reads only the order of
+// its answer, best first, so a scored answer fits and its scores are not read.
 export type System = (
-  collection: TestCollection,
+  collection: Topics,
   scope: AsyncDisposableStack,
   snapshot: string,
 ) => Promise<Retriever<string, Passage, RankedPassage<Passage>>>;
@@ -55,7 +57,9 @@ type Judging =
     };
 
 export type Evaluation = {
-  readonly collection: CollectionLoader;
+  // A collection that people graded, or one that no one graded yet, pooled
+  // first and then judged: each stage switches on its kind.
+  readonly collection: CollectionLoader | TopicsLoader;
   // Each key names a run file and its TREC tag.
   readonly systems: Readonly<Record<string, System>>;
   // Documents each system returns per query.

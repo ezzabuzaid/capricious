@@ -15,3 +15,10 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Same: a temporary folder of `@zukhruf/fs` with the declared files written in it and a `node_modules` junction to the repository's, so the declarations' imports resolve; the bin run as `node src/cli.ts <command> --root <folder>` through `spawn`, with its exit code and output collected.
 - Changed: the files each test writes (a config with `srcDir` and `outDir`, or one system whose run file a comparison names at a git revision) and the command it runs; `past-version.test.ts`'s root is also a git repository (`git init`, with no user or system git config), and its `capricious` also splits the output into lines.
 - A fix to one copy is made in both, and the commit names both files. A third test that runs the bin on a temporary root moves the folder and the run into one test module of this package (backlog #7821), designed from the leaders' CLI test harnesses (Go's testscript), not from these copies.
+
+**The read of a collection's files by its layout (source code).**
+
+- Places: `CollectionLoader#read` in `src/collection-loader.ts` and `TopicsLoader#read` in `src/topics-loader.ts` (#8128).
+- Same: the call of the layout on the file system, a `FileNotFoundError` read as the problem `<path> is missing` and a `RangeError`, `TypeError` or `SyntaxError` as its message, each a `TestCollectionError` that names the file system's root, with the refusal as its cause.
+- Changed: the layout's method (`read`, which reads the qrels too, or `readTopics`, which opens no qrels file) and what it gives (`SplitData` or `TopicsData`).
+- A fix to one copy is made in both, and the commit names both files. A third loader of a collection's files moves the mapping of a layout's refusal into one function of this package, designed from the leaders, not from these copies.

@@ -44,7 +44,7 @@ export class RubricJudge {
   readonly grades: JudgeGrades;
   readonly output: Output.Output<{ score: number }>; // score: a literal union of the grades
   prompts(
-    collection: TestCollection,
+    topics: Topics, // a TestCollection is Topics with its qrels
     pairs: readonly Pair[],
     model: JudgeModel, // the model the prompts are sent to, and its settings
   ): Prompt[];
@@ -87,20 +87,34 @@ export function gradesOffScale(qrels: Qrels, scale: GradeScale): string[]; // 0 
 
 export class HoleFilling {
   constructor(judge: RubricJudge, model: JudgeModel); // the judge that grades the holes now, and its model
+  // A graded collection: its people's grades, and each judge's grade of a
+  // hole on its scale.
   fill(
-    loaded: {
-      readonly collection: TestCollection;
-      readonly scale: GradeScale;
-    },
+    collection: JudgedCollection, // { collection: TestCollection, scale: GradeScale }
     judgments: readonly Judgments[],
   ): Filled; // { qrels, outside, changed }
+  // Topics that no one graded: each judge's grade as given, none before the
+  // first judging, which Qrels refuses, so a map.
+  fill(
+    topics: UngradedTopics, // { topics: Topics }
+    judgments: readonly Judgments[],
+  ): FilledTopics; // { grades, outside, changed }; a TestCollection as topics: a TypeError
 }
 
 export class JudgmentsFileError extends Error {
   readonly file: string;
 }
 
-export type { Grades, Judgments, Filled, OutsidePair, ChangedPair };
+export type {
+  Grades,
+  Judgments,
+  JudgedCollection,
+  UngradedTopics,
+  Filled,
+  FilledTopics,
+  OutsidePair,
+  ChangedPair,
+};
 ```
 
 ## Documentation

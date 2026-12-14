@@ -2,7 +2,7 @@
 
 **Use case.** You compare retrieval systems on one test collection. A `Runner` asks each system every query, and each system's answers become a TREC run file: the only thing the next stages read to score. Beside each run, the runner gives how long each query's retrieve took and the wall time of all of them, which the `capricious` bin writes to the run's speed record for the report ([ADR 0003](../../../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md)). Stage 2 only runs; scoring is stage 4, which reads the run files (`packages/cli/docs/recipes/score-the-runs-of-an-evaluation.md`).
 
-**What you need.** A `TestCollection` (stage 1), a ready `Retriever` of `@zukhruf/retrieval` for each system, and `Runner` of `@capricious/run`. The example is SciFact, this repo's example root (`apps/scifact`); its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
+**What you need.** The `Topics` of a collection (stage 1): its corpus and its queries, which a `TestCollection` holds with its qrels, a ready `Retriever` of `@zukhruf/retrieval` for each system, and `Runner` of `@capricious/run`. The example is SciFact, this repo's example root (`apps/scifact`); its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
 
 ## The steps
 
@@ -15,7 +15,7 @@
 SciFact declares each system as a file of `apps/scifact/src/systems/`, a function that indexes the collection on a scope and gives a ready retriever (`apps/scifact/src/systems/sqlite-bm25.ts`):
 
 ```ts
-import type { TestCollection } from '@zukhruf/evals/ranking';
+import type { Topics } from '@zukhruf/evals/ranking';
 import { OrMatch, SqliteBM25Retriever } from '@zukhruf/retrieval/sqlite';
 
 import { Fts5Indexer } from '../indexing/fts5-indexer.ts';
@@ -23,7 +23,7 @@ import { Fts5Indexer } from '../indexing/fts5-indexer.ts';
 // BM25 over an FTS5 index with the Porter stemmer, as retrieval ADR 0018's
 // "OR bm25" form.
 export default async function sqliteBm25(
-  collection: TestCollection,
+  collection: Topics,
   scope: AsyncDisposableStack,
 ) {
   const index = scope.use(
@@ -33,7 +33,7 @@ export default async function sqliteBm25(
 }
 ```
 
-`runSystem` of `packages/cli/src/stages.ts`, the work of each `run:<collection>/<system>` stage, gives one system to a `Runner` and writes its run file and its speed record; `npx capricious run scifact-bm25 --root apps/scifact` runs it for each system of the evaluation. It loads the collection with `loadCollection`, which the command's stages share, so the command parses each collection once (`loadEachCollectionOnce`):
+`runSystem` of `packages/cli/src/stages.ts`, the work of each `run:<collection>/<system>` stage, gives one system to a `Runner` and writes its run file and its speed record; `npx capricious run scifact-bm25 --root apps/scifact` runs it for each system of the evaluation. It loads the collection with `loadCollection`, which the command's stages share, so the command parses each collection once (`loadEachCollectionOnce`), and gives the system its topics alone, with no qrels on them, of a graded collection too (`systemTopics` of `packages/cli/src/load-collection.ts`):
 
 ```ts
 export async function runSystem(
@@ -50,20 +50,23 @@ export async function runSystem(
     readonly signal: AbortSignal;
   },
 ): Promise<void> {
-  const { collection, snapshot } = await loadCollection(evaluation.collection);
+  const { topics, snapshot } = await systemTopics(
+    evaluation.collection,
+    loadCollection,
+  );
   await using scope = new AsyncDisposableStack();
   // The factory is a system's index time (MTEB's index(corpus)), and the
   // retriever's retrieve is its query time (search(queries)), so timing the
   // factory times the indexing (#7989).
   const started = performance.now();
-  const retriever = await system(collection, scope, snapshot);
+  const retriever = await system(topics, scope, snapshot);
   const buildMs = performance.now() - started;
   console.log(`${name}: indexed in ${Math.round(buildMs)} ms`);
   // An abort rejects before any run file is written.
   const runs = await new Runner({
     depth: evaluation.depth,
     concurrency,
-  }).run(collection, new Map([[name, retriever]]), { signal });
+  }).run(topics, new Map([[name, retriever]]), { signal });
   for (const { run, wallMs, latencyMs } of runs) {
     const path = paths.run(name);
     await mkdir(dirname(path), { recursive: true });
@@ -143,19 +146,19 @@ class Runner {
     readonly concurrency: number; // the most retrievals of a system at once
   });
   run(
-    collection: TestCollection,
+    topics: Topics,
     systems: Systems,
     options?: { readonly signal?: AbortSignal }, // its abort stops the run
   ): Promise<TimedRun[]>; // one for each system
   answer(
-    collection: TestCollection,
+    topics: Topics,
     retriever: Retriever<string, Passage, RankedPassage<Passage>>,
     query: readonly [string, string], // id, text
     options?: { readonly signal?: AbortSignal },
   ): Promise<Outcome>; // one query's outcome
   assemble(
     name: string,
-    outcomes: readonly Outcome[], // in the collection's order of queries
+    outcomes: readonly Outcome[], // in the topics' order of queries
     wallMs: number,
   ): TimedRun; // a failure throws a RunError of that system
 }

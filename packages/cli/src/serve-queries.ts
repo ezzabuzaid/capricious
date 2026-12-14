@@ -8,15 +8,15 @@ import type { MessagePort } from 'node:worker_threads';
 
 import { Runner } from '@capricious/run';
 
-import type { CollectionLoader } from './collection-loader.ts';
-import type { System } from './declarations.ts';
+import type { Evaluation, System } from './declarations.ts';
+import { loadEachCollectionOnce, systemTopics } from './load-collection.ts';
 import type { FromWorker, ToWorker } from './run-workers.ts';
 
 // The values of the declarations that a worker serves: the system that its
 // evaluation declares under the job's key, its collection and its depth.
 export type Served = {
   readonly system: System;
-  readonly collection: CollectionLoader;
+  readonly collection: Evaluation['collection'];
   readonly depth: number;
 };
 
@@ -55,14 +55,17 @@ export async function serveQueries(
   const scope = new AsyncDisposableStack();
   try {
     const { system, collection: declared, depth } = await find();
-    const { collection, snapshot } = await declared.load();
+    const { topics, snapshot } = await systemTopics(
+      declared,
+      loadEachCollectionOnce(),
+    );
     const started = performance.now();
-    const retriever = await system(collection, scope, snapshot);
+    const retriever = await system(topics, scope, snapshot);
     const buildMs = performance.now() - started;
     const runner = new Runner({ depth, concurrency: 1 });
     answering.answer = (query) => {
       const task = runner
-        .answer(collection, retriever, query, { signal: controller.signal })
+        .answer(topics, retriever, query, { signal: controller.signal })
         .then((outcome) => send({ kind: 'outcome', outcome }), fail)
         .finally(() => tasks.delete(task));
       tasks.add(task);

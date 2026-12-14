@@ -18,7 +18,8 @@ import {
   JsonVerdicts,
   type ManyToOneDesign,
   type Pair,
-  type Pool,
+  Pool,
+  Qrels,
   type Ranking,
   RelevanceEvaluator,
   Run,
@@ -26,6 +27,7 @@ import {
   RunScorecards,
   type RunScores,
   TestCollection,
+  Topics,
   TrecRes,
   TrecRun,
   Unjudged,
@@ -39,32 +41,40 @@ import { APICallError, LoadAPIKeyError } from 'ai';
 import { z } from 'zod';
 
 import {
+  type Filled,
+  type FilledTopics,
   HoleFilling,
   type JudgeModel,
+  type Judgments,
   JudgmentsFile,
   type Prompt,
 } from '@capricious/assessor';
 import { ReportPage } from '@capricious/report';
 import { Runner, type TimedRun } from '@capricious/run';
 
-import type {
-  CollectionLoader,
-  LoadedCollection,
-} from './collection-loader.ts';
+import type { LoadedCollection } from './collection-loader.ts';
 import type { LoadedComparison } from './comparison-loader.ts';
 import type { ResolvedConfig } from './config.ts';
-import type { Comparison, Judge, System, SystemRef } from './declarations.ts';
+import type {
+  Comparison,
+  Evaluation,
+  Judge,
+  System,
+  SystemRef,
+} from './declarations.ts';
 import type { DeclaredFile } from './declared-files.ts';
 import {
   DeclarationError,
   MissingSpeedRecordError,
   OverBudgetError,
   RunFileError,
+  UngradedTopicsError,
   type UnresolvedOperand,
   UnresolvedOperandError,
   usd,
 } from './errors.ts';
 import type { LoadedEvaluation } from './evaluation-loader.ts';
+import { type LoadCollection, systemTopics } from './load-collection.ts';
 import {
   type CollectionJudgePaths,
   type ComparisonPaths,
@@ -79,6 +89,7 @@ import {
   servingModule,
 } from './run-workers.ts';
 import { labelOf } from './system-ref.ts';
+import type { LoadedTopics } from './topics-loader.ts';
 
 // A comparison's operand: a system as it runs now, or its run file at a git
 // revision, by the hash of the blob that the revision resolved to. The
@@ -179,9 +190,22 @@ function poolDepth({ evaluations }: CollectionJudge): number {
 // collection of one file of collections/.
 function declaredOf({ evaluations: [{ evaluation }] }: CollectionJudge): {
   readonly judge: Judge;
-  readonly collection: CollectionLoader;
+  readonly collection: Evaluation['collection'];
 } {
   return { judge: evaluation.judge, collection: evaluation.collection };
+}
+
+// A collection that no one graded has no scale: the judge's grades stay as
+// given, so its score stage's definition holds none.
+function scaleEntry(collection: Evaluation['collection']): {
+  readonly [key: string]: JsonValue;
+} {
+  switch (collection.kind) {
+    case 'judged':
+      return { scale: collection.scale };
+    case 'topics':
+      return {};
+  }
 }
 
 // The lowest budget that one of its evaluations declares, and its file: the
@@ -204,19 +228,6 @@ export type Stages = {
   readonly blocked: ReadonlyMap<string, Error>;
 };
 
-// How one command loads a collection: each collection parses at most once,
-// however many of the command's stages read it, as keyOf keys it once. The
-// next command parses again.
-export type LoadCollection = (
-  collection: CollectionLoader,
-) => Promise<LoadedCollection>;
-
-export function loadEachCollectionOnce(): LoadCollection {
-  const parsed = new Map<CollectionLoader, Promise<LoadedCollection>>();
-  return (collection) =>
-    parsed.getOrInsertComputed(collection, () => collection.load());
-}
-
 // Each definition holds the collection's snapshot and its declared layout,
 // as Bazel and Nx key by declared inputs: the key parses no file of the
 // collection, so declaring the stages parses none. concurrency and workers
@@ -236,8 +247,8 @@ export async function stagesOf(
 ): Promise<Stages> {
   const under = (path: string) => relative(root, path).split(sep).join('/');
   const url = (file: string) => pathToFileURL(file);
-  const keys = new Map<CollectionLoader, Promise<JsonValue>>();
-  const keyOf = (collection: CollectionLoader) =>
+  const keys = new Map<Evaluation['collection'], Promise<JsonValue>>();
+  const keyOf = (collection: Evaluation['collection']) =>
     keys.getOrInsertComputed(collection, async () => ({
       snapshot: await collection.snapshot(),
       layout: collection.layout.toJSON(),
@@ -247,7 +258,7 @@ export async function stagesOf(
   const runs = new Map<
     string,
     {
-      readonly made: readonly [CollectionLoader, System, number];
+      readonly made: readonly [Evaluation['collection'], System, number];
       readonly evaluation: string;
     }
   >();
@@ -334,7 +345,7 @@ export async function stagesOf(
         measures: Object.keys(evaluation.measures),
         // The depth of each run's coverage, unjudged@<pool depth>.
         pool: evaluation.pool.depth,
-        scale: evaluation.collection.scale,
+        ...scaleEntry(evaluation.collection),
         ignoreIdenticalIds: evaluation.collection.ignoreIdenticalIds,
         collection: collectionKey,
       },
@@ -719,13 +730,16 @@ export async function runSystem(
   },
 ): Promise<void> {
   const { evaluation } = loaded;
-  const { collection, snapshot } = await loadCollection(evaluation.collection);
+  const { topics, snapshot } = await systemTopics(
+    evaluation.collection,
+    loadCollection,
+  );
   const runner = new Runner({ depth: evaluation.depth, concurrency });
   // An abort rejects before any run file is written.
   const { buildMs, runs } =
     workers === 1
       ? await runInThread(runner, [name, system], {
-          collection,
+          topics,
           snapshot,
           signal,
         })
@@ -733,7 +747,7 @@ export async function runSystem(
           runner,
           { srcDir, evaluation: loaded.name, system: name },
           {
-            collection,
+            topics,
             workers,
             concurrency,
             signal,
@@ -772,21 +786,21 @@ async function runInThread(
   runner: Runner,
   [name, system]: readonly [string, System],
   {
-    collection,
+    topics,
     snapshot,
     signal,
   }: {
-    readonly collection: TestCollection;
+    readonly topics: Topics;
     readonly snapshot: string;
     readonly signal: AbortSignal;
   },
 ): Promise<{ readonly buildMs: number; readonly runs: readonly TimedRun[] }> {
   await using scope = new AsyncDisposableStack();
   const started = performance.now();
-  const retriever = await system(collection, scope, snapshot);
+  const retriever = await system(topics, scope, snapshot);
   const buildMs = performance.now() - started;
   console.log(`${name}: indexed in ${Math.round(buildMs)} ms`);
-  const runs = await runner.run(collection, new Map([[name, retriever]]), {
+  const runs = await runner.run(topics, new Map([[name, retriever]]), {
     signal,
   });
   return { buildMs, runs };
@@ -798,19 +812,19 @@ async function runOnWorkers(
   runner: Runner,
   job: WorkerJob,
   {
-    collection,
+    topics,
     workers,
     concurrency,
     signal,
   }: {
-    readonly collection: TestCollection;
+    readonly topics: Topics;
     readonly workers: number;
     readonly concurrency: number;
     readonly signal: AbortSignal;
   },
 ): Promise<{ readonly buildMs: number; readonly runs: readonly TimedRun[] }> {
   const { buildMs, wallMs, outcomes } = await answerOnWorkers(job, {
-    collection,
+    topics,
     workers,
     concurrency,
     signal,
@@ -840,12 +854,10 @@ type SpeedRecord = z.infer<typeof speedRecord>;
 
 export type JudgeStage = 'judge' | 'judge-check';
 
-// What a judge stage sends: the pairs of its pool, the collection that holds
-// their texts and whose snapshot its judgments are made from, the folder of
-// its judgments files and the file of its running batch.
-type Sending = {
-  readonly loaded: LoadedCollection;
-  readonly pool: Pool;
+// What a judge stage sends: the pairs of its pool, the topics that hold their
+// texts, the snapshot its judgments are made from, the folder of its
+// judgments files and the file of its running batch.
+type Sending = Pooled & {
   readonly pairs: readonly Pair[];
   readonly folder: string;
   readonly pendingBatch: string;
@@ -858,26 +870,22 @@ async function readSending(
   loadCollection: LoadCollection,
 ): Promise<Sending> {
   if (stage === 'judge') {
-    // The filled qrels, so a pair a judge already graded is no hole again.
-    // Any of its evaluations names the judge command in an error.
-    const loaded = await filledCollection(
-      collectionJudge.evaluations[0],
-      paths,
-      loadCollection,
-    );
-    const pool = await poolRuns(collectionJudge, paths, loaded.collection);
+    const pooled = await poolFilled(collectionJudge, paths, loadCollection);
     return {
-      loaded,
-      pool,
-      pairs: pool.select('to-grade'),
+      ...pooled,
+      pairs: pooled.pool.select('to-grade'),
       folder: paths.judgments,
       pendingBatch: paths.pendingBatch,
     };
   }
-  const loaded = await loadCollection(declaredOf(collectionJudge).collection);
-  const pool = await poolRuns(collectionJudge, paths, loaded.collection);
+  const { snapshot, topics } = await humanGraded(
+    declaredOf(collectionJudge).collection,
+    loadCollection,
+  );
+  const pool = await poolRuns(collectionJudge, paths, topics);
   return {
-    loaded,
+    snapshot,
+    topics,
     pool,
     pairs: pool.select('graded'),
     folder: paths.judgeChecks,
@@ -885,14 +893,112 @@ async function readSending(
   };
 }
 
+// The pool of a judge stage and the topics that hold the texts of its pairs.
+type Pooled = LoadedTopics & { readonly pool: Pool };
+
+// The topics that the judge check pools, with their human grades: DepthPool
+// keeps each grade of a TestCollection, and a collection that no one graded
+// has none, so its pool holds no pair to check.
+async function humanGraded(
+  collection: Evaluation['collection'],
+  loadCollection: LoadCollection,
+): Promise<LoadedTopics> {
+  switch (collection.kind) {
+    case 'judged': {
+      const { snapshot, collection: graded } = await loadCollection(collection);
+      return { snapshot, topics: graded };
+    }
+    case 'topics':
+      return loadCollection(collection);
+  }
+}
+
+// Against the filled qrels, so a pair a judge already graded is no hole
+// again. Any of its evaluations names the judge command in an error.
+async function poolFilled(
+  collectionJudge: CollectionJudge,
+  paths: CollectionJudgePaths,
+  loadCollection: LoadCollection,
+): Promise<Pooled> {
+  const filled = await filling(
+    collectionJudge.evaluations[0],
+    paths,
+    loadCollection,
+  );
+  switch (filled.kind) {
+    case 'judged': {
+      const { snapshot, collection } = filled;
+      return {
+        snapshot,
+        topics: collection,
+        pool: await poolRuns(collectionJudge, paths, collection),
+      };
+    }
+    case 'topics':
+      return poolGraded(collectionJudge, paths, filled);
+  }
+}
+
+// DepthPool keeps each grade of a TestCollection, which judges each query it
+// holds: the queries that the judge graded pool as one, and the others as
+// Topics, each pooled pair of which is a hole. Qrels hold one query or more,
+// so before the first grade every query pools as Topics.
+async function poolGraded(
+  collectionJudge: CollectionJudge,
+  paths: CollectionJudgePaths,
+  { snapshot, topics, grades }: TopicsFilling,
+): Promise<Pooled> {
+  const { corpus, queries, ignoreIdenticalIds } = topics;
+  const ungraded = new Topics({
+    corpus,
+    queries: new Map(queries.entries().filter(([query]) => !grades.has(query))),
+    ignoreIdenticalIds,
+  });
+  const parts =
+    grades.size === 0
+      ? [ungraded]
+      : [ungraded, gradedCollection(topics, grades)];
+  const pooled = new Map(
+    (
+      await Promise.all(
+        parts.map((part) => poolRuns(collectionJudge, paths, part)),
+      )
+    ).flatMap((pool) => [...pool.qrels]),
+  );
+  // In the order of the topics' queries, as one pool of them would be.
+  const pool = new Pool(
+    new Map(
+      queries.keys().flatMap((query) => {
+        const documents = pooled.get(query);
+        return documents === undefined ? [] : [[query, documents] as const];
+      }),
+    ),
+  );
+  return { snapshot, topics, pool };
+}
+
+// The topics' queries that the grades judge, with the grades as their qrels:
+// trec_eval and BEIR score only the queries that the qrels judge.
+function gradedCollection(
+  { corpus, queries, ignoreIdenticalIds }: Topics,
+  grades: Grades,
+): TestCollection {
+  return new TestCollection({
+    corpus,
+    queries: new Map(queries.entries().filter(([query]) => grades.has(query))),
+    qrels: new Qrels(grades),
+    ignoreIdenticalIds,
+  });
+}
+
 async function poolRuns(
   collectionJudge: CollectionJudge,
   paths: CollectionJudgePaths,
-  collection: TestCollection,
+  topics: Topics,
 ): Promise<Pool> {
   const runs = await readRuns(pooledSystems(collectionJudge), paths);
   return new DepthPool({ depth: poolDepth(collectionJudge) }).pool(
-    collection,
+    topics,
     runs,
   );
 }
@@ -972,7 +1078,7 @@ async function grade(
   sending: Sending,
   signal: AbortSignal,
 ): Promise<void> {
-  const { loaded, pairs, folder, pendingBatch } = sending;
+  const { snapshot, topics, pairs, folder, pendingBatch } = sending;
   if (pairs.length === 0) {
     console.log('0 pairs to grade');
     return;
@@ -983,7 +1089,7 @@ async function grade(
   // One rendering: the batch is sent these prompts, and each grade keeps the
   // request of its own.
   const model = judgeModelOf(declared);
-  const prompts = declared.prompt.prompts(loaded.collection, pairs, model);
+  const prompts = declared.prompt.prompts(topics, pairs, model);
   const options = batchOptions(declared, prompts, signal);
   // The count is free and the batch is not: a budget is kept before the send.
   // A resumed batch is paid already.
@@ -1010,7 +1116,7 @@ async function grade(
   // can fail comes between the grades and their file.
   const judgments = {
     id: randomUUID(),
-    snapshot: loaded.snapshot,
+    snapshot,
     judge: { ...model, prompt: declared.prompt.prompt },
     qrels: graded.qrels,
     failed: graded.failed,
@@ -1079,7 +1185,7 @@ export async function estimateJudging(
   const declared = declaredOf(collectionJudge).judge;
   try {
     const prompts = declared.prompt.prompts(
-      sending.loaded.collection,
+      sending.topics,
       sending.pairs,
       judgeModelOf(declared),
     );
@@ -1156,7 +1262,7 @@ export async function score(
   loadCollection: LoadCollection,
 ): Promise<void> {
   const { name, evaluation } = loaded;
-  const { collection } = await filledCollection(loaded, paths, loadCollection);
+  const collection = await filledCollection(loaded, paths, loadCollection);
   const runs = await readRuns(Object.keys(evaluation.systems), paths);
   const names = runs.map((run) => run.name);
   const repeated = names.filter((run, index) => names.indexOf(run) !== index);
@@ -1216,7 +1322,7 @@ export async function scorePast(
   operand: Extract<Operand, { readonly kind: 'past' }>,
   loadCollection: LoadCollection,
 ): Promise<void> {
-  const { collection } = await filledCollection(loaded, paths, loadCollection);
+  const collection = await filledCollection(loaded, paths, loadCollection);
   const run = await pastRun(root, operand);
   const scores = new RelevanceEvaluator(
     collection,
@@ -1486,11 +1592,46 @@ function printVerdicts(result: ComparisonResult): void {
   }
 }
 
+type Grades = FilledTopics['grades'];
+
+// A graded collection with the filled qrels, or the topics of a collection
+// that no one graded with the judge's grades, none before the first judging.
+type Filling =
+  | {
+      readonly kind: 'judged';
+      readonly snapshot: string;
+      readonly collection: TestCollection;
+    }
+  | TopicsFilling;
+
+type TopicsFilling = LoadedTopics & {
+  readonly kind: 'topics';
+  readonly grades: Grades;
+};
+
+// The collection that score scores: of a collection that no one graded, only
+// the queries that the judge graded.
 export async function filledCollection(
+  loaded: LoadedEvaluation,
+  paths: { readonly judgments: string },
+  loadCollection: LoadCollection,
+): Promise<TestCollection> {
+  const filled = await filling(loaded, paths, loadCollection);
+  switch (filled.kind) {
+    case 'judged':
+      return filled.collection;
+    case 'topics':
+      if (filled.grades.size === 0)
+        throw new UngradedTopicsError(shown(paths.judgments), loaded.name);
+      return gradedCollection(filled.topics, filled.grades);
+  }
+}
+
+async function filling(
   { name, evaluation }: LoadedEvaluation,
   paths: { readonly judgments: string },
   loadCollection: LoadCollection,
-): Promise<LoadedCollection> {
+): Promise<Filling> {
   const sources = (
     await Array.fromAsync(
       glob(join(paths.judgments, '*.json'), {
@@ -1504,11 +1645,16 @@ export async function filledCollection(
     sources.map((source) => new JudgmentsFile(source).read()),
   );
 
-  const loaded = await loadCollection(evaluation.collection);
-  const { qrels, outside, changed } = new HoleFilling(
+  const holeFilling = new HoleFilling(
     evaluation.judge.prompt,
     judgeModelOf(evaluation.judge),
-  ).fill(loaded, judgments);
+  );
+  const { filled, outside, changed } = await fillDeclared(
+    holeFilling,
+    evaluation.collection,
+    loadCollection,
+    judgments,
+  );
   // Warnings, not refusals: the other grades of the file are still the
   // collection's, and they were paid for.
   for (const [at, { id }] of judgments.entries()) {
@@ -1526,16 +1672,63 @@ export async function filledCollection(
         `${file}: ${holes.length} judged pairs are holes again, as their query, their passage, or the judge's model, settings, prompt or grades changed since they were graded, the first query ${firstHole.query} and document ${firstHole.document}; capricious judge ${name} grades them`,
       );
   }
-  const { collection } = loaded;
+  return filled;
+}
+
+type FilledBy = Omit<Filled, 'qrels'> & { readonly filled: Filling };
+
+async function fillDeclared(
+  holeFilling: HoleFilling,
+  collection: Evaluation['collection'],
+  loadCollection: LoadCollection,
+  judgments: readonly Judgments[],
+): Promise<FilledBy> {
+  switch (collection.kind) {
+    case 'judged':
+      return filledQrels(
+        holeFilling,
+        await loadCollection(collection),
+        judgments,
+      );
+    case 'topics':
+      return filledTopics(
+        holeFilling,
+        await loadCollection(collection),
+        judgments,
+      );
+  }
+}
+
+function filledQrels(
+  holeFilling: HoleFilling,
+  loaded: LoadedCollection,
+  judgments: readonly Judgments[],
+): FilledBy {
+  const { qrels, outside, changed } = holeFilling.fill(loaded, judgments);
+  const { snapshot, collection } = loaded;
   return {
-    ...loaded,
-    collection: new TestCollection({
-      corpus: collection.corpus,
-      queries: collection.queries,
-      qrels,
-      ignoreIdenticalIds: collection.ignoreIdenticalIds,
-    }),
+    outside,
+    changed,
+    filled: {
+      kind: 'judged',
+      snapshot,
+      collection: new TestCollection({
+        corpus: collection.corpus,
+        queries: collection.queries,
+        qrels,
+        ignoreIdenticalIds: collection.ignoreIdenticalIds,
+      }),
+    },
   };
+}
+
+function filledTopics(
+  holeFilling: HoleFilling,
+  loaded: LoadedTopics,
+  judgments: readonly Judgments[],
+): FilledBy {
+  const { grades, outside, changed } = holeFilling.fill(loaded, judgments);
+  return { outside, changed, filled: { kind: 'topics', ...loaded, grades } };
 }
 
 // The runs of the systems named, not every file of runs/<collection>/: the

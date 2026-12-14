@@ -13,8 +13,12 @@ One job that a retrieval system does for its users, given as one test collection
 _Avoid_: Job (the user's word for it), exam
 
 **Test collection**:
-The corpus, the queries and the qrels of one eval, and whether its queries are documents of its corpus (`TestCollection` of `@zukhruf/evals/ranking`). `CollectionLoader` (`packages/cli/src/collection-loader.ts`) reads the parts with a layout from a file system, and gives the collection beside the snapshot they were read from and its grade scale (`LoadedCollection`); it refuses parts that do not agree, such as qrels that grade a document that the corpus does not hold.
+The corpus, the queries and the qrels of one eval, and whether its queries are documents of its corpus (`TestCollection` of `@zukhruf/evals/ranking`): topics with their qrels, each query of which the qrels judge. `CollectionLoader` (`packages/cli/src/collection-loader.ts`) reads the parts with a layout from a file system, and gives the collection beside the snapshot they were read from and its grade scale (`LoadedCollection`); it refuses parts that do not agree, such as qrels that grade a document that the corpus does not hold, and a folder without its qrels file. The score stage scores a test collection: the human qrels filled with the judge's grades, or, of topics, the judge's grades alone, with only the queries that they judge (`filledCollection`, `packages/cli/src/stages.ts`).
 _Avoid_: Dataset (the files on the Hugging Face Hub, before the loader reads them)
+
+**Topics**:
+The corpus and the queries of a collection, with no grade, and whether its queries are documents of its corpus (`Topics` of `@zukhruf/evals/ranking`, as trectools and PyTerrier's `get_topics()` name them). A system gets the topics of its collection, never its grades (`System`, `packages/cli/src/declarations.ts`). A collection that no one graded yet is declared as topics: `TopicsLoader` (`packages/cli/src/topics-loader.ts`) reads them with `layout.readTopics`, opens no qrels file, has no grade scale, and gives them beside their snapshot (`LoadedTopics`). Its runs are pooled first, every pooled pair a hole, and the judge's grades are its only grades, as given.
+_Avoid_: Unjudged collection, empty qrels
 
 **Corpus**:
 The documents that a retrieval system searches, each one by its id, with a title and a text.
@@ -74,7 +78,7 @@ How many documents of a ranking a stage takes for each query. `Runner({ depth })
 ### Judging
 
 **Pool**:
-The pairs that runs returned within a depth for each query of a snapshot, as a qrels map: a pair that people graded keeps its grade, and a hole has -1. A pair outside the pool is absent (`Pool` of `@zukhruf/evals/ranking`).
+The pairs that runs returned within a depth for each query of a snapshot, as a qrels map: a pair that people graded keeps its grade, and a hole has -1. A pair outside the pool is absent (`Pool` of `@zukhruf/evals/ranking`). It is pooled from topics (`DepthPool.pool(topics, runs)`): a test collection keeps its grades in the pool, and each pair of topics that no one graded is a hole, so a collection can be pooled before any grade, as TREC pools its runs before its assessors judge.
 
 **Depth-k pool**:
 TREC's pool: for each query, the union of every run's top k documents, in the run's order, after the query's own document leaves the run when the collection ignores identical ids (`DepthPool` of `@zukhruf/evals/ranking`).

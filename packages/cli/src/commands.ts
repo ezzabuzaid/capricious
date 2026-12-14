@@ -27,18 +27,20 @@ import {
   EvaluationLoader,
   type LoadedEvaluation,
 } from './evaluation-loader.ts';
+import {
+  type LoadCollection,
+  loadEachCollectionOnce,
+} from './load-collection.ts';
 import { collectionJudgePathsOf, pathsOf } from './paths.ts';
 import {
   type Declared,
   type JudgeEstimate,
   type JudgeStage,
-  type LoadCollection,
   type Stages,
   collectionJudgesOf,
   estimateJudging,
   estimateLine,
   filledCollection,
-  loadEachCollectionOnce,
   pooledSystems,
   stageNames,
   stagesOf,
@@ -244,7 +246,7 @@ export async function qrels({
 }): Promise<void> {
   const { srcDir, outDir } = await loadConfig(root);
   const loaded = await new EvaluationLoader({ srcDir }).load(evaluation);
-  const { collection } = await filledCollection(
+  const collection = await filledCollection(
     loaded,
     pathsOf(outDir, loaded),
     loadEachCollectionOnce(),

@@ -3,11 +3,12 @@ import { hash } from 'node:crypto';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { JsonQrels, TestCollection } from '@zukhruf/evals/ranking';
+import { JsonQrels, TestCollection, Topics } from '@zukhruf/evals/ranking';
 import { TemporaryFiles } from '@zukhruf/fs';
 
 import {
   type GradeScale,
+  type Graded,
   HoleFilling,
   type JudgeModel,
   type Judgments,
@@ -296,4 +297,86 @@ test('a binary scale must name its relevance level, and a graded one cannot', ()
 
   // Assert
   assert.equal(scales.length, 2);
+});
+
+test('topics that no one graded take each grade of the judge as given, and leave out a judged pair whose document their corpus lacks', () => {
+  // Arrange
+  const topics = new Topics({
+    ignoreIdenticalIds: false,
+    corpus: new Map([
+      ['d1', { title: '', text: 'd1' }],
+      ['d2', { title: '', text: 'd2' }],
+    ]),
+    queries: new Map([['q1', 'first query']]),
+  });
+  const prompts = new UmbrelaJudge().prompts(
+    topics,
+    [
+      { query: 'q1', document: 'd1' },
+      { query: 'q1', document: 'd2' },
+    ],
+    judgeModel,
+  );
+  const judgments: Judgments = {
+    id: 'judgments-1',
+    snapshot: 'memory',
+    judge: { ...judgeModel, prompt: new UmbrelaJudge().prompt },
+    qrels: new Map([
+      [
+        'q1',
+        new Map<string, Graded>([
+          ...prompts.map(({ document, request }): [string, Graded] => [
+            document,
+            { grade: document === 'd1' ? 3 : 0, request },
+          ]),
+          ['d9', { grade: 2, request: 'sha256:elsewhere' }],
+        ]),
+      ],
+    ]),
+    failed: [],
+    usage: { calls: 3, inputTokens: 1, outputTokens: 1, cost: 0 },
+  };
+
+  // Act
+  const filled = new HoleFilling(new UmbrelaJudge(), judgeModel).fill(
+    { topics },
+    [judgments],
+  );
+
+  // Assert
+  assert.deepEqual(filled, {
+    grades: new Map([
+      [
+        'q1',
+        new Map([
+          ['d1', 3],
+          ['d2', 0],
+        ]),
+      ],
+    ]),
+    outside: [{ judgments: 'judgments-1', query: 'q1', document: 'd9' }],
+    changed: [],
+  });
+});
+
+test('a TestCollection given as topics is refused in one line, so its human grades are never dropped', () => {
+  // Arrange
+  const { collection } = collectionOf(
+    { q1: { d1: 3 } },
+    { relevance: 'graded' },
+  );
+
+  // Act
+  const fill = () =>
+    new HoleFilling(new UmbrelaJudge(), judgeModel).fill(
+      { topics: collection },
+      [],
+    );
+
+  // Assert
+  assert.throws(fill, {
+    name: 'TypeError',
+    message:
+      'A TestCollection holds human grades, so fill takes it with the scale of its grades, as { collection, scale }, not as { topics }',
+  });
 });

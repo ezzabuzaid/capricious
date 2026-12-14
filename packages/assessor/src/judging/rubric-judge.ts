@@ -1,7 +1,7 @@
 import { hash } from 'node:crypto';
 
 import type { BatchResult } from '@zukhruf/batch';
-import type { Pair, TestCollection } from '@zukhruf/evals/ranking';
+import type { Pair, Topics } from '@zukhruf/evals/ranking';
 import { Output, tokenUsage } from 'ai';
 import { z } from 'zod';
 
@@ -89,13 +89,13 @@ export class RubricJudge {
   // the pair's index: Anthropic request ids take only letters, digits, "_"
   // and "-".
   prompts(
-    collection: TestCollection,
+    topics: Topics,
     pairs: readonly Pair[],
     { model, settings }: JudgeModel,
   ): Prompt[] {
     return pairs.map(({ query, document }, index) => {
-      const queryText = collection.queries.get(query);
-      const found = collection.corpus.get(document);
+      const queryText = topics.queries.get(query);
+      const found = topics.corpus.get(document);
       if (queryText === undefined || found === undefined)
         throw new TypeError(
           `The pair of query ${query} and document ${document} is not in the collection's queries and corpus`,

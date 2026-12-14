@@ -59,9 +59,9 @@ export class UnknownNameError extends Error {
   }
 }
 
-// A test collection that CollectionLoader refuses, with each problem it found:
-// a missing file, a refusal of a file or of the collection by
-// @zukhruf/evals, a grade off the scale.
+// A test collection that CollectionLoader or TopicsLoader refuses, with each
+// problem it found: a missing file, a refusal of a file or of the collection
+// by @zukhruf/evals, a grade off the scale.
 export class TestCollectionError extends Error {
   readonly problems: readonly string[];
 
@@ -76,6 +76,21 @@ export class TestCollectionError extends Error {
     );
     this.name = 'TestCollectionError';
     this.problems = problems;
+  }
+}
+
+// An evaluation of a collection that no one graded, whose judge has graded
+// none of its pairs yet: trec_eval and BEIR score only the queries that the
+// qrels judge, and there is none.
+export class UngradedTopicsError extends Error {
+  readonly evaluation: string;
+
+  constructor(folder: string, evaluation: string) {
+    super(
+      `${folder} holds no grade, and the collection of ${evaluation} has no human grade: a score needs one graded query or more; capricious judge ${evaluation} grades the pool`,
+    );
+    this.name = 'UngradedTopicsError';
+    this.evaluation = evaluation;
   }
 }
 
