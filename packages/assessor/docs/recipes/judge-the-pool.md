@@ -14,7 +14,7 @@
 
 ## The program
 
-`packages/cli/src/stages.ts` holds the two manual stages of a collection and a judge, each a paid round that a person starts: no other command runs them, and `plan` shows them as `hold`. The evaluations that declare one collection and one judge share them (`CollectionJudge`, `stages.ts:128-186`). Each reads its pairs with `readSending`: it pools the runs of every one of those evaluations ([recipe: Pool the runs to judge](../../../cli/docs/recipes/pool-the-runs-to-judge.md)) and selects the pairs, then `grade` sends them, into the folder the stage owns, `<outDir>/judgments/<collection>/<judge>/` or `<outDir>/judge-checks/<collection>/<judge>/` (`CollectionJudgePaths.from`, `packages/cli/src/paths.ts:23-51`). `judge <evaluation>` names any of those evaluations, and runs the stage of its collection and judge. The bin reads the provider's key with `--env-file`, as `node --env-file` reads one.
+`packages/cli/src/stages.ts` holds the two manual stages of a collection and a judge, each a paid round that a person starts: no other command runs them, and `plan` shows them as `hold`. The evaluations that declare one collection and one judge share them (`CollectionJudge`, `stages.ts:128-186`). Each reads what it sends with `readSending`: it pools the runs of every one of those evaluations ([recipe: Pool the runs to judge](../../../cli/docs/recipes/pool-the-runs-to-judge.md)), selects the pairs and renders their prompts once (the judge check drops each pair a check holds with the same request), then `grade` sends those prompts, into the folder the stage owns, `<outDir>/judgments/<collection>/<judge>/` or `<outDir>/judge-checks/<collection>/<judge>/` (`CollectionJudgePaths.from`, `packages/cli/src/paths.ts:23-51`). `judge <evaluation>` names any of those evaluations, and runs the stage of its collection and judge. The bin reads the provider's key with `--env-file`, as `node --env-file` reads one.
 
 | Command                                                                       | Stage                                  | Pools against                                                              | Pairs                                                                                                        | Writes into                                                                        |
 | ----------------------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
@@ -29,8 +29,8 @@ async function grade(
   sending: Sending,
   signal: AbortSignal,
 ): Promise<void> {
-  const { loaded, pairs, folder, pendingBatch } = sending;
-  if (pairs.length === 0) {
+  const { snapshot, prompts, folder, pendingBatch } = sending;
+  if (prompts.length === 0) {
     console.log('0 pairs to grade');
     return;
   }
@@ -40,7 +40,6 @@ async function grade(
   // One rendering: the batch is sent these prompts, and each grade keeps the
   // request of its own.
   const model = judgeModel(declared);
-  const prompts = declared.prompt.prompts(topics, pairs, model);
   const options = batchOptions(declared, prompts, signal);
   // The count is free and the batch is not: a budget is kept before the send.
   // A resumed batch is paid already.

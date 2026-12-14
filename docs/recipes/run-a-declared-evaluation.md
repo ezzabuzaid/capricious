@@ -144,7 +144,7 @@ unjudged@10	all	0
 
 ## The commands
 
-The usage is in `packages/cli/src/cli.ts:35-73`, and `capricious --help` prints it.
+The usage is in `packages/cli/src/cli.ts:36-75`, and `capricious --help` prints it.
 
 | Command                    | What it does                                                                                                                                                                                               |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -339,8 +339,8 @@ capricious: The stage "judge:<collection>/<judge>" failed: <pairs> pairs of <inp
 | 2    | The command line is wrong: no command, an unknown command, an unknown option, a missing or an extra name, or a `--concurrency` or `--workers` that is not a whole number of 1 or more. stderr has the message, then the usage.                                      |
 | 130  | Ctrl-C stopped a command that runs stages: 128 plus the number of SIGINT, as a shell gives it.                                                                                                                                                                      |
 
-- **The errors of exit 1 are a list** (`cli.ts:372-404`): `DeclarationError`, `UnknownEvaluationError`, `UnknownComparisonError`, `UnknownNameError`, `UnknownStageError`, `PaidStageError`, `UnknownPriceError`, `OverBudgetError`, `UnresolvedOperandError`, `RunFileError`, `JudgmentsFileError`, `TestCollectionError`, `UngradedTopicsError`, `RunError`, `MissingOutputError`, `LockFileError` and `PipelineBusyError`. The engine's `InvalidPipelineError` prints `the stages cannot form a pipeline: <problems>`. A process that failed, such as `git` outside a repository, prints the first line of its `ExitError`. The bin looks for them along the cause chain, because the engine wraps a stage's error in a `StageFailedError` (`cli.ts:360-369`).
-- **Declared files that do not load** print each `DeclarationError`, then one line such as `capricious: 1 of 1 evaluations do not load` (`cli.ts:352-359`).
+- **The errors of exit 1 are a list** (`cli.ts:374-407`): `DeclarationError`, `UnknownEvaluationError`, `UnknownComparisonError`, `UnknownNameError`, `UnknownStageError`, `PaidStageError`, `UnknownPriceError`, `OverBudgetError`, `UnresolvedOperandError`, `RunFileError`, `JudgmentsFileError`, `TestCollectionError`, `UngradedTopicsError`, `RunError`, `MissingOutputError`, `LockFileError` and `PipelineBusyError`. The engine's `InvalidPipelineError` prints `the stages cannot form a pipeline: <problems>`. A process that failed, such as `git` outside a repository, prints the first line of its `ExitError`. The bin looks for them along the cause chain, because the engine wraps a stage's error in a `StageFailedError` (`cli.ts:360-369`).
+- **Declared files that do not load** print each `DeclarationError`, then one line such as `capricious: 1 of 1 evaluations do not load` (`cli.ts:354-361`).
 - **A reader that closes stdout early ends the bin with exit 0** and nothing on stderr. The bin exits quietly on `EPIPE`, as coreutils end on SIGPIPE (`cli.ts:86-93`, commit `caeabaf`). On SciFact, `npx capricious qrels scifact-bm25 --root apps/scifact | head -n 3` prints 3 of the 4,605 lines, and the bin exits 0 with nothing on stderr.
 - **Node reads `--env-file` itself, before the bin.** When the file does not exist, Node exits 9 with `<node>: <file>: not found`, and the bin does not run. This is so on every command, and also after the command's name. Run on Node 26.14:
 
@@ -359,7 +359,7 @@ capricious: The stage "judge:<collection>/<judge>" failed: <pairs> pairs of <inp
 
 ## Ctrl-C
 
-`run`, `judge`, `judge-check`, `score`, `compare`, `report` and `repro` take Ctrl-C (`cli.ts:320-333`):
+`run`, `judge`, `judge-check`, `score`, `compare`, `report` and `repro` take Ctrl-C (`cli.ts:322-335`):
 
 - **The first Ctrl-C aborts the run.** The engine starts no other stage, and the running stage gets the abort. The bin prints `capricious: interrupted by SIGINT` on stderr, and exits 130. The aborted stage writes no lock entry.
 - **A run stage stops at the next query, and writes no run file.** On one worker, the abort starts no further query, gives each retrieval in flight the abort, and rejects once they have settled (`packages/run/src/runner.ts:33-39`). With `--workers` above 1, the main thread posts the abort to each worker, which aborts its retrievals, disposes its scope and exits, and the run rejects once every worker has exited (`packages/cli/src/run-workers.ts:39-40`, ADR 0004). Either rejection comes before the stage writes its run file (`stages.ts:724-742`).

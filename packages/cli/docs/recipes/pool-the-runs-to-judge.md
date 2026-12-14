@@ -7,7 +7,7 @@
 ## The steps
 
 1. Run `npx capricious plan --root <root>`. For each held judge stage it pools the runs as the stage would, and prints how many pairs it would send and what they would cost.
-2. Run `npx capricious judge <evaluation> --root <root> --env-file <file>` to grade the pairs that no one graded, or `judge-check` to grade the pairs that people graded ([recipe: Judge the pool](../../../assessor/docs/recipes/judge-the-pool.md)). Both send paid calls.
+2. Run `npx capricious judge <evaluation> --root <root> --env-file <file>` to grade the pairs that no one graded, or `judge-check` to grade the pairs that people graded and that no file of `judge-checks/<collection>/<judge>/` holds with the request the judge sends now ([recipe: Judge the pool](../../../assessor/docs/recipes/judge-the-pool.md)). Both send paid calls.
 
 ## The program
 
