@@ -2,7 +2,7 @@
 
 **Use case.** You compare retrieval systems on one test collection. A `Runner` asks each system every query, and each system's answers become a TREC run file: the only thing the next stages read to score. Beside each run, the runner gives how long each query's retrieve took and the wall time of all of them, which the `capricious` bin writes to the run's speed record for the report ([ADR 0003](../../../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md)). Stage 2 only runs; scoring is stage 4, which reads the run files (`packages/cli/docs/recipes/score-the-runs-of-an-evaluation.md`).
 
-**What you need.** A `TestCollection` (stage 1), a ready `Retriever` of `@zukhruf/retrieval` for each system, and `Runner` of `@capricious/run`. The example is SciFact, a root of the retrieval-eval repo (`apps/scifact`) that uses these packages; its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
+**What you need.** A `TestCollection` (stage 1), a ready `Retriever` of `@zukhruf/retrieval` for each system, and `Runner` of `@capricious/run`. The example is SciFact, this repo's example root (`apps/scifact`); its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
 
 ## The steps
 

@@ -2,7 +2,7 @@
 
 **Use case.** You want the filled qrels of an evaluation as a file. Maybe you share them, or you score another system with your own tools. capricious writes no filled qrels: the `judge` and `score` stages compute them in memory. The `qrels` command prints them.
 
-**What you need.** A root that declares the evaluation, such as SciFact's, `apps/scifact` of the retrieval-eval repo, which uses these packages. The judgments files of its collection by its judge, in `<outDir>/judgments/<collection>/<judge>/`, are optional. The command needs no run file and no scores.
+**What you need.** A root that declares the evaluation, such as SciFact's, `apps/scifact`, this repo's example root. The judgments files of its collection by its judge, in `<outDir>/judgments/<collection>/<judge>/`, are optional. The command needs no run file and no scores.
 
 ## The program
 
@@ -28,7 +28,7 @@ export async function qrels({
 }
 ```
 
-Run it from the root of the retrieval-eval repo, and send the output to a file:
+Run it from this repo's root, and send the output to a file:
 
 ```sh
 npx capricious qrels scifact-bm25 --root apps/scifact > scifact-filled.json

@@ -2,7 +2,7 @@
 
 **Use case.** Stage 5 says that the plain `unicode61` tokenizer is worse than porter on SciFact, in a few lines of a terminal. A reader then asks which queries it lost, by how much, and whether one query alone makes the difference. The report page answers these questions in one HTML file: the verdicts of each change with both runs' means and coverage, each query's score in both runs, the queries that moved most, and the query whose removal moves each measure most.
 
-**What you need.** A comparison, many-to-one or all pairs, and the files of the stages before: the run file and the speed record of each of its systems (stage 2), their scores files (stage 4) and the comparison's verdicts file (stage 5). Then `ReportPage` of `@capricious/report`, `RunScorecards` and `JsonVerdicts` of `@zukhruf/evals/ranking`, `RunLog` of `@zukhruf/evals` and `HtmlRenderer` of `@zukhruf/evals/report`. The example is SciFact, a root of the retrieval-eval repo (`apps/scifact`) that uses these packages; its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
+**What you need.** A comparison, many-to-one or all pairs, and the files of the stages before: the run file and the speed record of each of its systems (stage 2), their scores files (stage 4) and the comparison's verdicts file (stage 5). Then `ReportPage` of `@capricious/report`, `RunScorecards` and `JsonVerdicts` of `@zukhruf/evals/ranking`, `RunLog` of `@zukhruf/evals` and `HtmlRenderer` of `@zukhruf/evals/report`. The example is SciFact, this repo's example root (`apps/scifact`); its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
 
 ## The steps
 

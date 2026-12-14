@@ -1,6 +1,6 @@
 # Recipe: Declare an evaluation in folders
 
-**Use case.** You want to score retrieval systems on a test collection, and compare them. You do not write a script for each stage. You write down what exists: the collection, the systems, the judge, the evaluation and the comparisons, one file for each. The `capricious` bin finds the files, checks them, and derives the stages and their files ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)). This recipe uses SciFact's root as the example: `apps/scifact` of the retrieval-eval repo, which uses these packages.
+**Use case.** You want to score retrieval systems on a test collection, and compare them. You do not write a script for each stage. You write down what exists: the collection, the systems, the judge, the evaluation and the comparisons, one file for each. The `capricious` bin finds the files, checks them, and derives the stages and their files ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)). This recipe uses SciFact's root as the example: `apps/scifact`, this repo's example root.
 
 **What you need.** The `@capricious/cli` package for the types, the collection's `CollectionLoader` and the bin, `@capricious/assessor` for the judge's prompt, `@zukhruf/evals` for the measures, and a `Retriever` of `@zukhruf/retrieval` for each system. The judge needs a provider's batch API, such as `OpenRouterBatch` of `@zukhruf/batch/openrouter` with `@openrouter/ai-sdk-provider` beside it, which SciFact uses, or `anthropic.experimental_batch()` of `@ai-sdk/anthropic`. The bin runs from `packages/cli/dist`, so build it first with `npx nx run cli:build`.
 
@@ -16,7 +16,7 @@
 
 ## The program
 
-The program is SciFact's root. These are its files in the retrieval-eval repo on 2026-12-13, with each import of the framework under the package names of this repo.
+The program is SciFact's root. These are its files as they were in the retrieval-eval repo on 2026-12-13, with each import of the framework under the package names of this repo; since 2026-12-14 they are in this repo's `apps/scifact`.
 
 ### The config
 
@@ -217,7 +217,7 @@ export default {
 
 ### List what the root declares
 
-Run the command from the root of the retrieval-eval repo:
+Run the command from this repo's root:
 
 ```sh
 npx capricious list --root apps/scifact

@@ -2,7 +2,7 @@
 
 **Use case.** A root declares an evaluation in files: the collection, the systems, the judge and the measures. You want the run files and the scores, and you do not want to write a script that names each step and each path. You also do not want a step to run again when nothing that it used changed, because a run of every system takes minutes and a judge costs money. The `capricious` bin of `@capricious/cli` derives the stages of each evaluation from its files, runs the stages that are stale, and skips the others by its lock. It never runs the judge for you ([ADR 0001](../adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md), [ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
 
-**What you need.** A root that declares an evaluation, such as SciFact's, `apps/scifact` of the retrieval-eval repo, which uses these packages. How to write its files is in [Declare an evaluation in folders](./declare-an-evaluation-in-folders.md). The bin is `packages/cli/bin/capricious.js`, and it runs `packages/cli/dist/cli.js`, so build it first with `npx nx run cli:build`. For `judge` and `judge-check`, an API key of the judge's provider, in an env file.
+**What you need.** A root that declares an evaluation, such as SciFact's, `apps/scifact`, this repo's example root. How to write its files is in [Declare an evaluation in folders](./declare-an-evaluation-in-folders.md). The bin is `packages/cli/bin/capricious.js`, and it runs `packages/cli/dist/cli.js`, so build it first with `npx nx run cli:build`. For `judge` and `judge-check`, an API key of the judge's provider, in an env file.
 
 ## The steps
 
@@ -14,7 +14,7 @@
 
 ## The program
 
-The program is the bin's commands on SciFact. Run them from the root of the retrieval-eval repo, where SciFact lives. Each output below is pasted from a run there, with its date. The bin was named `retrieval-eval` until 2026-12-13, so an output of that time can show that name. First the declarations of the root:
+The program is the bin's commands on SciFact. Run them from this repo's root, where SciFact lives in `apps/scifact`. Each output below is pasted from a run there, with its date. The bin was named `retrieval-eval` until 2026-12-13, so an output of that time can show that name. First the declarations of the root:
 
 ```sh
 npx capricious list --root apps/scifact

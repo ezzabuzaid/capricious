@@ -2,7 +2,7 @@
 
 **Use case.** SciFact's people graded 339 pairs of its test queries, and they graded a pair only when they found the document relevant. A run that returns a relevant document that no one graded gets no credit for it: the scorer reads a hole as not relevant. The judge graded the holes of the pool on UMBRELA's 0 to 3 scale. To score the runs with those grades, each judge grade is put on SciFact's 0 or 1 scale and added to the human qrels. The runs are then scored on the filled qrels.
 
-**What you need.** A loaded collection from stage 1 (`{ snapshot, scale, collection }`, a `LoadedCollection` of `CollectionLoader.load()` in `@capricious/cli`), the judgments files of stage 3b read with `JudgmentsFile` and `HoleFilling` of `@capricious/assessor`, and `Qrels` of `@zukhruf/evals/ranking`. The example is SciFact, a root of the retrieval-eval repo (`apps/scifact`) that uses these packages; its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
+**What you need.** A loaded collection from stage 1 (`{ snapshot, scale, collection }`, a `LoadedCollection` of `CollectionLoader.load()` in `@capricious/cli`), the judgments files of stage 3b read with `JudgmentsFile` and `HoleFilling` of `@capricious/assessor`, and `Qrels` of `@zukhruf/evals/ranking`. The example is SciFact, this repo's example root (`apps/scifact`); its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
 
 ## The rule
 

@@ -2,7 +2,7 @@
 
 **Use case.** You write a script that runs the public pieces yourself, or a tool that shows what a root declares. The script needs each evaluation and each comparison as values it can call: the collection loader, each system's function, the depths, the judge and the measures, with the names that the output paths are made from. A file that is wrong must fail when it is loaded, with its path and each wrong field, and never halfway through a run. `EvaluationLoader` and `ComparisonLoader` of the `retrieval-eval` package give you both ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
 
-**What you need.** A root that declares its evaluations and comparisons, such as SciFact's, `apps/scifact` of the retrieval-eval repo, which uses these packages. How to write its files is in [Declare an evaluation in folders](./declare-an-evaluation-in-folders.md). The `@capricious/cli` package exports the two loaders, their `LoadedEvaluation` and `LoadedComparison` types, and the errors `DeclarationError`, `UnknownEvaluationError` and `UnknownComparisonError` (`packages/cli/src/index.ts`).
+**What you need.** A root that declares its evaluations and comparisons, such as SciFact's, `apps/scifact`, this repo's example root. How to write its files is in [Declare an evaluation in folders](./declare-an-evaluation-in-folders.md). The `@capricious/cli` package exports the two loaders, their `LoadedEvaluation` and `LoadedComparison` types, and the errors `DeclarationError`, `UnknownEvaluationError` and `UnknownComparisonError` (`packages/cli/src/index.ts`).
 
 ## The steps
 
@@ -105,7 +105,7 @@ comparison sqlite-bm25-vs-head: many-to-one on scifact-bm25, 10000 resamples, se
 UnknownEvaluationError: no "scifact-bm5"; known: scifact-bm25
 ```
 
-The `list` command of the bin loads and checks the same files. Run it from the root of the retrieval-eval repo:
+The `list` command of the bin loads and checks the same files. Run it from this repo's root:
 
 ```sh
 npx capricious list --root apps/scifact

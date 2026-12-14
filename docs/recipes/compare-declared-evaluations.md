@@ -2,7 +2,7 @@
 
 **Use case.** An evaluation gives each system's scores, but two means side by side do not say whether one system is better or only lucky in its queries. You want verdicts: better, worse or inconclusive for each measure, read as one family so that more systems or more measures do not give more false results. You write the question down before the scores exist, as a comparison file, and the `capricious` bin gives the verdicts file and the report page. A third system is one more entry in the design, with no new script ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
 
-**What you need.** A root with an evaluation that `capricious score` has scored, such as SciFact's, `apps/scifact` of the retrieval-eval repo, which uses these packages ([Run a declared evaluation](./run-a-declared-evaluation.md)). How to write the files of a root is in [Declare an evaluation in folders](./declare-an-evaluation-in-folders.md). The bin runs from `packages/cli/dist`, so build it first with `npx nx run cli:build`.
+**What you need.** A root with an evaluation that `capricious score` has scored, such as SciFact's, `apps/scifact`, this repo's example root ([Run a declared evaluation](./run-a-declared-evaluation.md)). How to write the files of a root is in [Declare an evaluation in folders](./declare-an-evaluation-in-folders.md). The bin runs from `packages/cli/dist`, so build it first with `npx nx run cli:build`.
 
 ## The steps
 
@@ -55,7 +55,7 @@ export default {
 
 The third, `sqlite-bm25-vs-head.ts`, is the same question for `sqlite-bm25`. It is in [A comparison](./declare-an-evaluation-in-folders.md#a-comparison).
 
-Run the commands from the root of the retrieval-eval repo, where SciFact lives. Each output below is pasted from a run there, with its date. First the plan of the comparison:
+Run the commands from this repo's root, where SciFact lives in `apps/scifact`. Each output below is pasted from a run there, with its date. First the plan of the comparison:
 
 ```sh
 npx capricious plan porter-vs-unicode61 --root apps/scifact
