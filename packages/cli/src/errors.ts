@@ -1,5 +1,3 @@
-import type { StaleJudgmentsError } from '@capricious/assessor';
-
 export class DeclarationError extends Error {
   readonly file: string;
   readonly problems: readonly string[];
@@ -93,28 +91,6 @@ export class RunFileError extends Error {
   ) {
     super(`${file}: ${options.cause.message}`, options);
     this.name = 'RunFileError';
-    this.file = file;
-  }
-}
-
-// A judgments file that HoleFilling refuses because the collection changed
-// since the judge graded it: the refusal names both snapshots, this error
-// names the file and the way out. The judge stage fills the collection too,
-// so the file leaves the folder before the new collection is judged.
-export class StaleJudgmentsFileError extends Error {
-  readonly file: string;
-
-  constructor(
-    file: string,
-    folder: string,
-    evaluation: string,
-    options: { readonly cause: StaleJudgmentsError },
-  ) {
-    super(
-      `${file}: ${options.cause.message}; move it out of ${folder}, then judge the new collection with capricious judge ${evaluation}`,
-      options,
-    );
-    this.name = 'StaleJudgmentsFileError';
     this.file = file;
   }
 }

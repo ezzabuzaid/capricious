@@ -39,10 +39,10 @@ import { APICallError, LoadAPIKeyError } from 'ai';
 import { z } from 'zod';
 
 import {
-  type Filled,
   HoleFilling,
+  type JudgeModel,
   JudgmentsFile,
-  StaleJudgmentsError,
+  type Prompt,
 } from '@capricious/assessor';
 import { ReportPage } from '@capricious/report';
 import { Runner, type TimedRun } from '@capricious/run';
@@ -60,7 +60,6 @@ import {
   MissingSpeedRecordError,
   OverBudgetError,
   RunFileError,
-  StaleJudgmentsFileError,
   type UnresolvedOperand,
   UnresolvedOperandError,
   usd,
@@ -939,20 +938,30 @@ function newBatch(judge: Judge, pendingBatch: string): ProviderBatch {
   });
 }
 
+// The model and the settings that the batch is sent with, as each grade's
+// request and the judgments file hold them.
+function judgeModelOf(judge: Judge): JudgeModel {
+  return {
+    model: judge.model,
+    settings: {
+      providerOptions: judge.providerOptions,
+      maxOutputTokens: judge.maxOutputTokens,
+    },
+  };
+}
+
 function batchOptions(
   judge: Judge,
-  { loaded, pairs }: Sending,
+  prompts: readonly Prompt[],
   signal: AbortSignal | undefined,
 ): BatchOptions {
   return {
-    requests: judge.prompt
-      .prompts(loaded.collection, pairs)
-      .map(({ id, prompt }) => ({
-        id,
-        type: 'text',
-        prompt,
-        maxOutputTokens: judge.maxOutputTokens,
-      })),
+    requests: prompts.map(({ id, prompt }) => ({
+      id,
+      type: 'text',
+      prompt,
+      maxOutputTokens: judge.maxOutputTokens,
+    })),
     output: judge.prompt.output,
     signal,
   };
@@ -971,7 +980,11 @@ async function grade(
 
   const declared = declaredOf(collectionJudge).judge;
   const batch = newBatch(declared, pendingBatch);
-  const options = batchOptions(declared, sending, signal);
+  // One rendering: the batch is sent these prompts, and each grade keeps the
+  // request of its own.
+  const model = judgeModelOf(declared);
+  const prompts = declared.prompt.prompts(loaded.collection, pairs, model);
+  const options = batchOptions(declared, prompts, signal);
   // The count is free and the batch is not: a budget is kept before the send.
   // A resumed batch is paid already.
   const budget = budgetOf(collectionJudge);
@@ -991,21 +1004,14 @@ async function grade(
     console.log(estimateLine(estimated(estimate, budget.usd)));
   }
   const results = batch.send(options);
-  const graded = await declared.prompt.grades(pairs, results);
+  const graded = await declared.prompt.grades(prompts, results);
 
   // The batch's reference is gone once its results are read: nothing that
   // can fail comes between the grades and their file.
   const judgments = {
     id: randomUUID(),
     snapshot: loaded.snapshot,
-    judge: {
-      model: declared.model,
-      settings: {
-        providerOptions: declared.providerOptions,
-        maxOutputTokens: declared.maxOutputTokens,
-      },
-      prompt: declared.prompt.prompt,
-    },
+    judge: { ...model, prompt: declared.prompt.prompt },
     qrels: graded.qrels,
     failed: graded.failed,
     usage: graded.usage,
@@ -1013,9 +1019,9 @@ async function grade(
   const path = join(folder, `${judgments.id}.json`);
   await new JudgmentsFile(path).write(judgments);
 
-  const givenGrades = [...judgments.qrels.values()].flatMap((documents) => [
-    ...documents.values(),
-  ]);
+  const givenGrades = [...judgments.qrels.values()].flatMap((documents) =>
+    [...documents.values()].map(({ grade }) => grade),
+  );
   const countPerGrade = [0, 1, 2, 3].map(
     (grade) => givenGrades.filter((given) => given === grade).length,
   );
@@ -1072,8 +1078,13 @@ export async function estimateJudging(
   );
   const declared = declaredOf(collectionJudge).judge;
   try {
+    const prompts = declared.prompt.prompts(
+      sending.loaded.collection,
+      sending.pairs,
+      judgeModelOf(declared),
+    );
     const estimate = await newBatch(declared, sending.pendingBatch).estimate(
-      batchOptions(declared, sending, undefined),
+      batchOptions(declared, prompts, undefined),
     );
     return estimated(estimate, budgetOf(collectionJudge)?.usd);
   } catch (error) {
@@ -1486,37 +1497,33 @@ export async function filledCollection(
         exclude: [join(paths.judgments, '*.batch.json')],
       }),
     )
-  ).toSorted();
+  )
+    .map(shown)
+    .toSorted();
   const judgments = await Promise.all(
     sources.map((source) => new JudgmentsFile(source).read()),
   );
 
   const loaded = await loadCollection(evaluation.collection);
-  let filled: Filled;
-  try {
-    filled = new HoleFilling().fill(loaded, judgments);
-  } catch (error) {
-    if (!(error instanceof StaleJudgmentsError)) throw error;
-    const at = judgments.findIndex(
-      ({ id, snapshot }) =>
-        id === error.judgments && snapshot === error.snapshot,
-    );
-    throw new StaleJudgmentsFileError(
-      shown(sources[at]!),
-      shown(paths.judgments),
-      name,
-      { cause: error },
-    );
-  }
-  const { qrels, outside } = filled;
-  // A warning, not a refusal: the other grades of the file are still the
+  const { qrels, outside, changed } = new HoleFilling(
+    evaluation.judge.prompt,
+    judgeModelOf(evaluation.judge),
+  ).fill(loaded, judgments);
+  // Warnings, not refusals: the other grades of the file are still the
   // collection's, and they were paid for.
   for (const [at, { id }] of judgments.entries()) {
-    const pairs = outside.filter((pair) => pair.judgments === id);
-    const [first] = pairs;
-    if (first !== undefined)
+    const file = shown(sources[at]!);
+    const away = outside.filter((pair) => pair.judgments === id);
+    const [firstAway] = away;
+    if (firstAway !== undefined)
       console.warn(
-        `${shown(sources[at]!)}: ${pairs.length} judged pairs are not in the collection and are not scored, the first query ${first.query} and document ${first.document}`,
+        `${file}: ${away.length} judged pairs are not in the collection and are not scored, the first query ${firstAway.query} and document ${firstAway.document}`,
+      );
+    const holes = changed.filter((pair) => pair.judgments === id);
+    const [firstHole] = holes;
+    if (firstHole !== undefined)
+      console.warn(
+        `${file}: ${holes.length} judged pairs are holes again, as their query, their passage, or the judge's model, settings or prompt changed since they were graded, the first query ${firstHole.query} and document ${firstHole.document}; capricious judge ${name} grades them`,
       );
   }
   const { collection } = loaded;

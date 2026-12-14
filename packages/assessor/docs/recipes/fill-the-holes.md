@@ -19,8 +19,8 @@ Level 2 matches SciFact's meaning of relevant: an abstract that holds evidence t
 
 ## The steps
 
-1. **`new HoleFilling()`** takes nothing: the loaded collection's `scale` says how a judge grade enters its qrels.
-2. **`.fill({ collection, snapshot, scale }, judgments)`** gives `{ qrels, outside }`. `qrels` are the filled qrels: it starts from the collection's qrels, then adds each judge grade of a pair that people did not grade, mapped to 1 or 0 at the relevance level of a binary collection, or as given in a graded one. Judgments made from another snapshot than the collection's are refused with a `StaleJudgmentsError` that names the judgments' id and both snapshots, in its fields `judgments`, `snapshot` and `collectionSnapshot` too. No grade carries over to another snapshot, not even the grade of a pair whose texts are unchanged: TREC and ir_datasets tie qrels to one version of a collection, so a new version is judged anew. A hole that two judgments files grade is refused with a `TypeError` that names the pair; `judge` grades only holes, so a judge's files never grade one hole twice. A judged pair whose query is not one of the collection's queries, or whose document is not in its corpus, is not part of the evaluation: it is left out of `qrels` and listed in `outside` as `{ judgments, query, document }`, the id of its judgments first. Added to the qrels, such a query scored 0 for every run and lowered each mean.
+1. **`new HoleFilling(judge, model)`** takes the `UmbrelaJudge` that grades the collection's holes now and its `JudgeModel`, the model it sends the prompts to and its settings; the loaded collection's `scale` says how a judge grade enters its qrels.
+2. **`.fill({ collection, scale }, judgments)`** gives `{ qrels, outside, changed }`. `qrels` are the filled qrels: it starts from the collection's qrels, then adds each judge grade of a pair that people did not grade, mapped to 1 or 0 at the relevance level of a binary collection, or as given in a graded one. A grade fills its hole only when the judge renders the pair's request from the collection, as it is now, as the request the grade keeps: the SHA-256 of the whole batch request that the judge sent, the model, its settings and the prompt, UMBRELA's template with the query's text and the passage's text in it (`UmbrelaJudge.prompts`, the one function that renders the prompts the judge stage sends). A pair whose query text, passage text, or judge model, settings or prompt changed since its grade is a hole again: it is left out of `qrels` and listed in `changed` as `{ judgments, query, document }`. So a rebuilt collection keeps the grade of each pair whose texts are unchanged, as UMBRELA caches a grade by its pair, and a change of the judge's model or settings makes every pair a hole again; the snapshot in a judgments file records where its grades were made and gates nothing (ADR 0002, Changed 2026-12-14). A hole that two judgments files grade is refused with a `TypeError` that names the pair; `judge` grades only holes, so a judge's files never grade one hole twice. A judged pair whose query is not one of the collection's queries, or whose document is not in its corpus, is not part of the evaluation: it is left out of `qrels` and listed in `outside` as `{ judgments, query, document }`, the id of its judgments first. Added to the qrels, such a query scored 0 for every run and lowered each mean.
 3. **`new JsonQrels().stringify(filled.qrels)`** gives the text of the filled qrels, to keep them as a file. capricious writes none: its judge and score stages compute them in memory.
 4. The scoring of stage 4 takes the filled qrels in place of the collection's: a new `TestCollection` of `@zukhruf/evals/ranking` with the collection's corpus, queries and `ignoreIdenticalIds`, and `filled.qrels`. Stages 5 and 6 read only scores files and run files, so they run on the filled scores as they are.
 
@@ -46,31 +46,25 @@ export async function filledCollection(
   );
 
   const loaded = await loadCollection(evaluation.collection);
-  let filled: Filled;
-  try {
-    filled = new HoleFilling().fill(loaded, judgments);
-  } catch (error) {
-    if (!(error instanceof StaleJudgmentsError)) throw error;
-    const at = judgments.findIndex(
-      ({ id, snapshot }) =>
-        id === error.judgments && snapshot === error.snapshot,
-    );
-    throw new StaleJudgmentsFileError(
-      shown(sources[at]!),
-      shown(paths.judgments),
-      name,
-      { cause: error },
-    );
-  }
-  const { qrels, outside } = filled;
-  // A warning, not a refusal: the other grades of the file are still the
+  const { qrels, outside, changed } = new HoleFilling(
+    evaluation.judge.prompt,
+    judgeModelOf(evaluation.judge),
+  ).fill(loaded, judgments);
+  // Warnings, not refusals: the other grades of the file are still the
   // collection's, and they were paid for.
   for (const [at, { id }] of judgments.entries()) {
-    const pairs = outside.filter((pair) => pair.judgments === id);
-    const [first] = pairs;
-    if (first !== undefined)
+    const file = shown(sources[at]!);
+    const away = outside.filter((pair) => pair.judgments === id);
+    const [firstAway] = away;
+    if (firstAway !== undefined)
       console.warn(
-        `${shown(sources[at]!)}: ${pairs.length} judged pairs are not in the collection and are not scored, the first query ${first.query} and document ${first.document}`,
+        `${file}: ${away.length} judged pairs are not in the collection and are not scored, the first query ${firstAway.query} and document ${firstAway.document}`,
+      );
+    const holes = changed.filter((pair) => pair.judgments === id);
+    const [firstHole] = holes;
+    if (firstHole !== undefined)
+      console.warn(
+        `${file}: ${holes.length} judged pairs are holes again, as their query, their passage, or the judge's model, settings or prompt changed since they were graded, the first query ${firstHole.query} and document ${firstHole.document}; capricious judge ${name} grades them`,
       );
   }
   const { collection } = loaded;
@@ -86,9 +80,9 @@ export async function filledCollection(
 }
 ```
 
-A judgments file made from another snapshot stops the stage with a `StaleJudgmentsFileError`: its message is the path of the file, then the `StaleJudgmentsError`'s, then tells you to move the file out of the judgments folder and judge the new collection with `capricious judge <evaluation>`.
+A judgments file of the earlier format, whose grades keep no request, stops the stage with exit 1 and one line, a `JudgmentsFileError` of `JudgmentsFile.read`: `<file> is not a judgments file: qrels.<query>.<document>: the bare grade <n> of a file written before each grade kept the SHA-256 of its request; migrate the file, or move it out of its folder and judge its pairs again`.
 
-Each judgments file that grades pairs outside the collection gets one line on stderr, for example `output/judgments/tiny/later.json: 2 judged pairs are not in the collection and are not scored, the first query q1 and document d-gone`; the `qrels` command prints the filled qrels on stdout as before.
+Each judgments file that grades pairs outside the collection gets one line on stderr, for example `output/judgments/tiny/later.json: 2 judged pairs are not in the collection and are not scored, the first query q1 and document d-gone`; the `qrels` command prints the filled qrels on stdout as before. Each judgments file that holds changed pairs gets one line too, for example `output/judgments/tiny/judge/<id>.json: 2 judged pairs are holes again, as their query, their passage, or the judge's model, settings or prompt changed since they were graded, the first query q1 and document d3; capricious judge tiny-eval grades them`.
 
 `score` scores the runs against the filled qrels only, and `judge` pools them against the filled qrels too, so a hole a judge graded is not sent again. The human columns below were measured on 2026-12-09, when the scripts still scored both qrels.
 
@@ -140,20 +134,22 @@ On the human qrels the verdict was nDCG@10 -0.0289 [-0.0472, -0.0112], p 0.0006.
 
 ```ts
 class HoleFilling {
+  constructor(judge: UmbrelaJudge, model: JudgeModel); // the judge that grades the holes now, and its model
   // The filled qrels on scale, and the judged pairs left out of them.
   fill(
     loaded: {
       readonly collection: TestCollection; // of @zukhruf/evals/ranking
-      readonly snapshot: string;
       readonly scale: GradeScale;
     },
     judgments: readonly Judgments[],
-  ): Filled; // judgments of another snapshot: a StaleJudgmentsError; a hole graded twice: a TypeError
+  ): Filled; // a hole graded twice: a TypeError
 }
 
 type Filled = {
   readonly qrels: Qrels; // of @zukhruf/evals/ranking
-  readonly outside: readonly OutsidePair[]; // in the order of the judgments, then of their pairs
+  // Each in the order of the judgments, then of their pairs.
+  readonly outside: readonly OutsidePair[];
+  readonly changed: readonly ChangedPair[];
 };
 
 // A judged pair whose query is not one of the collection's queries, or whose
@@ -163,9 +159,17 @@ type OutsidePair = {
   readonly query: string;
   readonly document: string;
 };
+
+// A judged pair that the collection and the judge send now as another
+// request than its grade's: a hole again, not in qrels.
+type ChangedPair = {
+  readonly judgments: string;
+  readonly query: string;
+  readonly document: string;
+};
 ```
 
-`Filled` and `OutsidePair` are exported as types from `@capricious/assessor`.
+`Filled`, `OutsidePair` and `ChangedPair` are exported as types from `@capricious/assessor`.
 
 | Part                   | What happens underneath                                                                                                                                                                                                                                                                                                             |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

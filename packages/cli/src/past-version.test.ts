@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { glob, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { devNull } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 
@@ -13,7 +13,7 @@ import { test } from '@zukhruf/parameterized-test';
 import { Command, ExitError } from '@zukhruf/process';
 import { z } from 'zod';
 
-import { JudgmentsFile } from '@capricious/assessor';
+import { JudgmentsFile, UmbrelaJudge } from '@capricious/assessor';
 
 import { CollectionLoader } from './collection-loader.ts';
 
@@ -356,19 +356,34 @@ void test('a past run is scored with the judgments added after its commit', asyn
   await using folder = await root();
   await commitRun(folder.path);
   // A judge grades a hole of q1, the third document that words ranks.
-  const { snapshot } = await new CollectionLoader(
+  const { snapshot, collection } = await new CollectionLoader(
     new DirFileSystem(join(folder.path, 'data')),
     new JsonQrelsLayout(),
     { relevance: 'graded' },
     { ignoreIdenticalIds: false },
   ).load();
+  const judge = new UmbrelaJudge();
+  // The model of the root's judge, which declares no settings.
+  const model = { model: 'none', settings: {} };
   await new JudgmentsFile(
     join(folder.path, 'output/judgments/tiny/judge/later.json'),
   ).write({
     id: 'later',
     snapshot,
-    judge: { model: 'none', settings: {}, prompt: 'none' },
-    qrels: new Map([['q1', new Map([['d3', 3 as const]])]]),
+    judge: { ...model, prompt: judge.prompt },
+    qrels: new Map([
+      [
+        'q1',
+        new Map(
+          judge
+            .prompts(collection, [{ query: 'q1', document: 'd3' }], model)
+            .map(({ document, request }) => [
+              document,
+              { grade: 3 as const, request },
+            ]),
+        ),
+      ],
+    ]),
     failed: [],
     usage: { calls: 1, inputTokens: 0, outputTokens: 0, cost: 0 },
   });
@@ -605,6 +620,95 @@ void test('judge with a priced model asks the provider for its batch', async () 
   assert.equal(
     await readFile(join(folder.path, 'provider.log'), 'utf8'),
     'batch\n',
+  );
+});
+
+void test('judge after one passage of the collection changed grades only the pairs of that passage, and keeps every other grade', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5');
+  const first = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(first.code, 0, first.stderr);
+  const corpus = join(folder.path, 'data/corpus.jsonl');
+  await writeFile(
+    corpus,
+    (await readFile(corpus, 'utf8')).replace('cherry tart', 'cherry pie'),
+  );
+
+  // Act
+  const second = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(second.code, 0, second.stderr);
+  // People graded one document of each query; d3 is a hole of q1 and of q2.
+  assert.ok(
+    second.lines.includes('9 pairs: 7 judged, 2 to grade'),
+    second.stdout,
+  );
+  assert.match(
+    second.stderr,
+    /: 2 judged pairs are holes again, as their query, their passage, or the judge's model, settings or prompt changed since they were graded, the first query q1 and document d3; capricious judge tiny-eval grades them\n/,
+  );
+  const filled = await capricious('qrels', 'tiny-eval', '--root', folder.path);
+  assert.equal(filled.code, 0, filled.stderr);
+  assert.deepEqual(JSON.parse(filled.stdout), {
+    q1: { d1: 2, d2: 2, d3: 2 },
+    q2: { d1: 2, d2: 2, d3: 2 },
+    q3: { d1: 2, d2: 2, d3: 1 },
+  });
+});
+
+void test('judge after the model of the judge changed grades every judged pair again', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5');
+  const first = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(first.code, 0, first.stderr);
+  await declareJudge(folder.path, 'claude-sonnet-5');
+
+  // Act
+  const second = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(second.code, 0, second.stderr);
+  // People graded one document of each query, and no judge grade holds.
+  assert.ok(
+    second.lines.includes('9 pairs: 3 judged, 6 to grade'),
+    second.stdout,
+  );
+  assert.match(
+    second.stderr,
+    /: 6 judged pairs are holes again, as their query, their passage, or the judge's model, settings or prompt changed since they were graded, the first query q1 and document d\d; capricious judge tiny-eval grades them\n/,
+  );
+});
+
+void test('a judgments file of the format before each grade kept its request is refused in one line that names the file and its first bare grade', async () => {
+  // Arrange
+  await using folder = await root();
+  const old = join(folder.path, 'output/judgments/tiny/judge/old.json');
+  await mkdir(join(folder.path, 'output/judgments/tiny/judge'), {
+    recursive: true,
+  });
+  await writeFile(
+    old,
+    JSON.stringify({
+      id: 'old',
+      snapshot: 'a snapshot',
+      judge: { model: 'none', settings: {}, prompt: 'none' },
+      qrels: { q1: { d3: 3 } },
+      failed: [],
+      usage: { calls: 1, inputTokens: 0, outputTokens: 0, cost: 0 },
+    }),
+  );
+
+  // Act
+  const result = await capricious('qrels', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    `capricious: ${relative(process.cwd(), old)} is not a judgments file: qrels.q1.d3: the bare grade 3 of a file written before each grade kept the SHA-256 of its request; migrate the file, or move it out of its folder and judge its pairs again\n`,
   );
 });
 

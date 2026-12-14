@@ -70,7 +70,7 @@ export type System = (
 ) => Promise<Retriever<string, Passage, ScoredPassage<Passage>>>;
 ```
 
-The function gets the loaded test collection, a `TestCollection` of `@zukhruf/evals/ranking`, and gives a ready `Retriever`. The snapshot names the collection's files, so a system that keeps its index between runs, as agent-backlog's systems do, keeps one for each snapshot; SciFact's systems leave it out. It indexes the corpus itself. It puts what it holds, such as an index, on `scope`. The run stage disposes the scope after the run (`packages/cli/src/stages.ts:785`); with `--workers` above 1, each worker builds the system on its own scope and disposes it before it exits (`packages/cli/src/run-worker.ts:41`, `run-worker.ts:75`). The evaluation never sees how a system indexes. A system over a search API or over an index that already exists does not read the corpus. It only gives a retriever.
+The function gets the loaded test collection, a `TestCollection` of `@zukhruf/evals/ranking`, and gives a ready `Retriever`. The snapshot names the collection's files, so a system that keeps its index between runs, as agent-backlog's systems do, keeps one for each snapshot; SciFact's systems leave it out. It indexes the corpus itself. It puts what it holds, such as an index, on `scope`. The run stage disposes the scope after the run (`packages/cli/src/stages.ts:784`); with `--workers` above 1, each worker builds the system on its own scope and disposes it before it exits (`packages/cli/src/run-worker.ts:41`, `run-worker.ts:75`). The evaluation never sees how a system indexes. A system over a search API or over an index that already exists does not read the corpus. It only gives a retriever.
 
 ```ts title="apps/scifact/src/systems/sqlite-bm25.ts"
 import type { TestCollection } from '@zukhruf/evals/ranking';
@@ -240,7 +240,7 @@ sqlite-bm25-vs-head  evaluation scifact-bm25  many-to-one  systems sqlite-bm25@H
 
 ## What the loaders refuse
 
-`EvaluationLoader` and `ComparisonLoader` check each default export by its shape, not by its class, because a declared file and the bin can resolve two copies of a package (`packages/cli/src/evaluation-loader.ts:97-98`). They put every problem of one file in one `DeclarationError`, whose message is `<file> has <n> problems:` with one `- <field>: <problem>` line for each (`packages/cli/src/errors.ts:3-20`). The type already refuses most of these problems. The loaders refuse them again because a file can leave out `satisfies` (`packages/cli/src/comparison-loader.ts:90-92`).
+`EvaluationLoader` and `ComparisonLoader` check each default export by its shape, not by its class, because a declared file and the bin can resolve two copies of a package (`packages/cli/src/evaluation-loader.ts:97-98`). They put every problem of one file in one `DeclarationError`, whose message is `<file> has <n> problems:` with one `- <field>: <problem>` line for each (`packages/cli/src/errors.ts:1-18`). The type already refuses most of these problems. The loaders refuse them again because a file can leave out `satisfies` (`packages/cli/src/comparison-loader.ts:90-92`).
 
 An evaluation (`evaluation-loader.ts`):
 
@@ -284,7 +284,7 @@ A comparison (`comparison-loader.ts`):
 
 The loaders compare systems by label. So `sqlite-bm25@HEAD` as the baseline and `sqlite-bm25` as the change are two systems, and SciFact's `sqlite-bm25-vs-head` loads.
 
-A file that throws while Node loads it, such as a file with a syntax error, is a problem of that file: `does not load: <the first line of the error>` (`packages/cli/src/declared-files.ts:27-39`). A name with no file stops the command with `UnknownEvaluationError` or `UnknownComparisonError`, whose message lists the names that the folder has (`errors.ts:22-48`).
+A file that throws while Node loads it, such as a file with a syntax error, is a problem of that file: `does not load: <the first line of the error>` (`packages/cli/src/declared-files.ts:27-39`). A name with no file stops the command with `UnknownEvaluationError` or `UnknownComparisonError`, whose message lists the names that the folder has (`errors.ts:20-46`).
 
 ## Where the outputs go
 

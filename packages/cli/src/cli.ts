@@ -12,6 +12,7 @@ import {
 } from '@zukhruf/incremental';
 import { ExitError } from '@zukhruf/process';
 
+import { JudgmentsFileError } from '@capricious/assessor';
 import { RunError } from '@capricious/run';
 
 import { dag, list, plan, qrels, run } from './commands.ts';
@@ -20,7 +21,6 @@ import {
   MissingSpeedRecordError,
   OverBudgetError,
   RunFileError,
-  StaleJudgmentsFileError,
   TestCollectionError,
   UnknownComparisonError,
   UnknownEvaluationError,
@@ -357,7 +357,7 @@ function lineOf(error: Error): string | undefined {
     error instanceof UnresolvedOperandError ||
     error instanceof MissingSpeedRecordError ||
     error instanceof RunFileError ||
-    error instanceof StaleJudgmentsFileError ||
+    error instanceof JudgmentsFileError ||
     error instanceof TestCollectionError ||
     error instanceof RunError ||
     error instanceof MissingOutputError ||

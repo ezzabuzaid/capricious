@@ -1,30 +1,38 @@
 import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { JsonQrels, TestCollection } from '@zukhruf/evals/ranking';
+import { TemporaryFiles } from '@zukhruf/fs';
 
 import {
   type Grade,
   type GradeScale,
   HoleFilling,
+  type JudgeModel,
   type Judgments,
+  JudgmentsFile,
+  UmbrelaJudge,
 } from '../index.ts';
+
+const judgeModel: JudgeModel = { model: 'a-model', settings: {} };
 
 type Loaded = Parameters<HoleFilling['fill']>[0];
 
 function collectionOf(
   qrels: Readonly<Record<string, Readonly<Record<string, number>>>>,
   scale: GradeScale,
+  texts: Readonly<Record<string, string>> = {},
 ): Loaded {
   return {
-    snapshot: 'memory',
     scale,
     collection: new TestCollection({
       ignoreIdenticalIds: false,
       corpus: new Map(
         ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'].map((id) => [
           id,
-          { title: '', text: id },
+          { title: '', text: texts[id] ?? id },
         ]),
       ),
       queries: new Map([['q1', 'first query']]),
@@ -33,15 +41,33 @@ function collectionOf(
   };
 }
 
+// The grades of q1's documents, each with the request that the judge sends
+// the model for its pair from the collection.
 function judgmentsOf(
-  collection: Loaded,
+  { collection }: Loaded,
+  model: JudgeModel,
   grades: Readonly<Record<string, Grade>>,
 ): Judgments {
+  const prompts = new UmbrelaJudge().prompts(
+    collection,
+    Object.keys(grades).map((document) => ({ query: 'q1', document })),
+    model,
+  );
   return {
     id: 'judgments-1',
-    snapshot: collection.snapshot,
-    judge: { model: 'a-model', settings: {}, prompt: 'a prompt' },
-    qrels: new Map([['q1', new Map(Object.entries(grades))]]),
+    snapshot: 'memory',
+    judge: { ...model, prompt: new UmbrelaJudge().prompt },
+    qrels: new Map([
+      [
+        'q1',
+        new Map(
+          prompts.map(({ document, request }) => [
+            document,
+            { grade: grades[document]!, request },
+          ]),
+        ),
+      ],
+    ]),
     failed: [],
     usage: { calls: 1, inputTokens: 1, outputTokens: 1, cost: 0 },
   };
@@ -53,7 +79,7 @@ test('a graded collection keeps the 0 to 3 of the judge in each hole, beside the
     { q1: { d1: 3, d2: 1, d3: 0 } },
     { relevance: 'graded' },
   );
-  const judgments = judgmentsOf(collection, {
+  const judgments = judgmentsOf(collection, judgeModel, {
     d2: 3,
     d4: 1,
     d5: 3,
@@ -62,7 +88,10 @@ test('a graded collection keeps the 0 to 3 of the judge in each hole, beside the
   });
 
   // Act
-  const filled = new HoleFilling().fill(collection, [judgments]);
+  const filled = new HoleFilling(new UmbrelaJudge(), judgeModel).fill(
+    collection,
+    [judgments],
+  );
 
   // Assert
   assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
@@ -76,7 +105,7 @@ test('a binary collection makes a judge grade of its relevance level or more 1 a
     { q1: { d1: 1 } },
     { relevance: 'binary', relevanceLevel: 2 },
   );
-  const judgments = judgmentsOf(collection, {
+  const judgments = judgmentsOf(collection, judgeModel, {
     d1: 0,
     d2: 0,
     d3: 1,
@@ -85,12 +114,176 @@ test('a binary collection makes a judge grade of its relevance level or more 1 a
   });
 
   // Act
-  const filled = new HoleFilling().fill(collection, [judgments]);
+  const filled = new HoleFilling(new UmbrelaJudge(), judgeModel).fill(
+    collection,
+    [judgments],
+  );
 
   // Assert
   assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
     q1: { d1: 1, d2: 0, d3: 0, d4: 1, d5: 1 },
   });
+});
+
+test('a rebuilt collection with one changed passage makes only that pair a hole again, and the other pairs keep their grades', () => {
+  // Arrange
+  const before = collectionOf({ q1: { d1: 3 } }, { relevance: 'graded' });
+  const judgments = judgmentsOf(before, judgeModel, { d2: 3, d3: 1, d4: 2 });
+  const rebuilt = collectionOf(
+    { q1: { d1: 3 } },
+    { relevance: 'graded' },
+    { d3: 'd3, rewritten' },
+  );
+
+  // Act
+  const filled = new HoleFilling(new UmbrelaJudge(), judgeModel).fill(rebuilt, [
+    judgments,
+  ]);
+
+  // Assert
+  assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
+    q1: { d1: 3, d2: 3, d4: 2 },
+  });
+  assert.deepEqual(filled.changed, [
+    { judgments: 'judgments-1', query: 'q1', document: 'd3' },
+  ]);
+});
+
+test('grades that answer the prompt of another template are all holes again', () => {
+  // Arrange
+  const collection = collectionOf({ q1: { d1: 3 } }, { relevance: 'graded' });
+  const current = judgmentsOf(collection, judgeModel, { d2: 3, d3: 1 });
+  // UMBRELA's template as the judge sent it before its last line went: the
+  // query and the passage are the same, the prompt is not.
+  const earlier: Judgments = {
+    ...current,
+    qrels: new Map(
+      current.qrels.entries().map(([query, grades]) => [
+        query,
+        new Map(
+          new UmbrelaJudge()
+            .prompts(
+              collection.collection,
+              [...grades.keys()].map((document) => ({ query, document })),
+              judgeModel,
+            )
+            .map(({ document, prompt }) => [
+              document,
+              {
+                grade: grades.get(document)!.grade,
+                request: `sha256:${hash(
+                  'sha256',
+                  JSON.stringify({
+                    model: 'a-model',
+                    prompt: `${prompt}\nDo not provide any code in result. Provide each score in the format of: ##final score: score without providing any reasoning.`,
+                    settings: {},
+                  }),
+                  'hex',
+                )}`,
+              },
+            ]),
+        ),
+      ]),
+    ),
+  };
+
+  // Act
+  const filled = new HoleFilling(new UmbrelaJudge(), judgeModel).fill(
+    collection,
+    [earlier],
+  );
+
+  // Assert
+  assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
+    q1: { d1: 3 },
+  });
+  assert.deepEqual(
+    filled.changed.map(({ document }) => document),
+    ['d2', 'd3'],
+  );
+});
+
+test('a judge that sends its prompts to another model makes every graded pair a hole again', () => {
+  // Arrange
+  const collection = collectionOf({ q1: { d1: 3 } }, { relevance: 'graded' });
+  const judgments = judgmentsOf(collection, judgeModel, { d2: 3, d3: 1 });
+
+  // Act
+  const filled = new HoleFilling(new UmbrelaJudge(), {
+    model: 'another-model',
+    settings: {},
+  }).fill(collection, [judgments]);
+
+  // Assert
+  assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
+    q1: { d1: 3 },
+  });
+  assert.deepEqual(
+    filled.changed.map(({ document }) => document),
+    ['d2', 'd3'],
+  );
+});
+
+test('a judge that sends its prompts with other settings makes every graded pair a hole again', () => {
+  // Arrange
+  const collection = collectionOf({ q1: { d1: 3 } }, { relevance: 'graded' });
+  const judgments = judgmentsOf(
+    collection,
+    { model: 'a-model', settings: { maxOutputTokens: 4096 } },
+    { d2: 3, d3: 1 },
+  );
+
+  // Act
+  const filled = new HoleFilling(new UmbrelaJudge(), {
+    model: 'a-model',
+    settings: { maxOutputTokens: 1024 },
+  }).fill(collection, [judgments]);
+
+  // Assert
+  assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
+    q1: { d1: 3 },
+  });
+  assert.deepEqual(
+    filled.changed.map(({ document }) => document),
+    ['d2', 'd3'],
+  );
+});
+
+test('an unchanged judge keeps every grade of a judgments file it wrote, whatever order it gives its settings in', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('hole-filling-');
+  const collection = collectionOf({ q1: { d1: 3 } }, { relevance: 'graded' });
+  const file = new JudgmentsFile(join(folder.path, 'judgments.json'));
+  await file.write(
+    judgmentsOf(
+      collection,
+      {
+        model: 'a-model',
+        settings: {
+          providerOptions: {
+            anthropic: { effort: 'low', thinking: undefined },
+          },
+          maxOutputTokens: 4096,
+        },
+      },
+      { d2: 3, d3: 1 },
+    ),
+  );
+
+  // Act
+  const filled = new HoleFilling(new UmbrelaJudge(), {
+    model: 'a-model',
+    settings: {
+      maxOutputTokens: 4096,
+      providerOptions: { anthropic: { effort: 'low' } },
+    },
+  }).fill(collection, [await file.read()]);
+
+  // Assert
+  assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
+    q1: { d1: 3, d2: 3, d3: 1 },
+  });
+  assert.deepEqual(filled.changed, []);
 });
 
 test('a binary scale must name its relevance level, and a graded one cannot', () => {

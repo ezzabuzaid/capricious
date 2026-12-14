@@ -9,11 +9,36 @@ const answer = z.object({ score: z.literal([0, 1, 2, 3]) });
 
 export type Grade = z.infer<typeof answer>['score'];
 
+// The model that a judge's prompts are sent to, and the settings it is sent
+// them with, as a judgments file records them.
+export type JudgeModel = {
+  readonly model: string;
+  readonly settings: Readonly<Record<string, unknown>>;
+};
+
+// The prompt of one pair as the judge sends it. request is the SHA-256 of the
+// whole batch request, "sha256:<hex>": the model, its settings and the prompt,
+// UMBRELA's template, which the judge's prompt id names, with the query's text
+// and the passage's text in it. A grade keeps it, so it holds for a collection
+// only while the collection and the judge send the same request for its pair.
+export type Prompt = {
+  readonly id: string;
+  readonly query: string;
+  readonly document: string;
+  readonly prompt: string;
+  readonly request: string;
+};
+
+// A grade and the request of the prompt it answers.
+export type Graded = { readonly grade: Grade; readonly request: string };
+
 export type Grades = {
-  readonly qrels: ReadonlyMap<string, ReadonlyMap<string, Grade>>;
+  // query → document → graded
+  readonly qrels: ReadonlyMap<string, ReadonlyMap<string, Graded>>;
   readonly failed: readonly {
     readonly query: string;
     readonly document: string;
+    readonly request: string;
     readonly reason: string;
   }[];
   // The calls that answered; cost in US dollars, the sum of the cost that
@@ -57,7 +82,8 @@ export class UmbrelaJudge {
   prompts(
     collection: TestCollection,
     pairs: readonly Pair[],
-  ): { readonly id: string; readonly prompt: string }[] {
+    { model, settings }: JudgeModel,
+  ): Prompt[] {
     return pairs.map(({ query, document }, index) => {
       const queryText = collection.queries.get(query);
       const found = collection.corpus.get(document);
@@ -66,25 +92,38 @@ export class UmbrelaJudge {
           `The pair of query ${query} and document ${document} is not in the collection's queries and corpus`,
         );
       const passage = [found.title, found.text].filter(Boolean).join(' ');
-      return { id: String(index), prompt: this.#render(queryText, passage) };
+      const prompt = this.#render(queryText, passage);
+      return {
+        id: String(index),
+        query,
+        document,
+        prompt,
+        request: `sha256:${hash('sha256', canonical({ model, settings, prompt }), 'hex')}`,
+      };
     });
   }
 
+  // The prompts that the batch was sent, so each grade keeps the request of
+  // the prompt that was paid for.
   async grades(
-    pairs: readonly Pair[],
+    prompts: readonly Prompt[],
     results: AsyncIterable<BatchResult>,
   ): Promise<Grades> {
-    const qrels = new Map<string, Map<string, Grade>>();
-    const failed: { query: string; document: string; reason: string }[] = [];
+    const sent = new Map(prompts.map((prompt) => [prompt.id, prompt]));
+    const qrels = new Map<string, Map<string, Graded>>();
+    const failed: Grades['failed'][number][] = [];
     const tokens = tokenUsage();
     let cost = 0;
     for await (const result of results) {
-      const pair = pairs[Number(result.id)];
-      if (pair === undefined)
+      const prompt = sent.get(result.id);
+      if (prompt === undefined)
         throw new TypeError(`No pair has the request id ${result.id}`);
+      const { query, document, request } = prompt;
       if (result.status !== 'succeeded') {
         failed.push({
-          ...pair,
+          query,
+          document,
+          request,
           reason:
             result.status === 'failed' ? result.error.message : result.status,
         });
@@ -93,13 +132,18 @@ export class UmbrelaJudge {
       tokens.record(result.usage);
       cost += result.cost.total_price;
       if (result.outputError !== undefined) {
-        failed.push({ ...pair, reason: result.outputError.message });
+        failed.push({
+          query,
+          document,
+          request,
+          reason: result.outputError.message,
+        });
         continue;
       }
       const { score } = answer.parse(result.output);
       qrels
-        .getOrInsertComputed(pair.query, () => new Map())
-        .set(pair.document, score);
+        .getOrInsertComputed(query, () => new Map())
+        .set(document, { grade: score, request });
     }
     const { inputTokens, outputTokens } = tokens.totals;
     return {
@@ -118,4 +162,23 @@ export class UmbrelaJudge {
       (_, slot: keyof typeof slots) => slots[slot],
     );
   }
+}
+
+// JSON as a judgments file writes it, with the keys of each object sorted, so
+// a request hashes the same whatever order a declaration or a file gives the
+// settings in.
+function canonical(request: {
+  readonly model: string;
+  readonly settings: JudgeModel['settings'];
+  readonly prompt: string;
+}): string {
+  return JSON.stringify(request, (_, value: unknown) =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value).toSorted(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0,
+          ),
+        )
+      : value,
+  );
 }

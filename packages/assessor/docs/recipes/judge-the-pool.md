@@ -7,14 +7,14 @@
 ## The steps
 
 1. **`new Pool(qrels).select(which)`** gives the pairs to ask about: `'to-grade'` the pairs with a grade below 0 (`-1` in a pool that `DepthPool` makes), `'graded'` the pairs that have a grade (0 or more), or a list of `{ query, document }`. A listed pair that is not in the pool is refused with a `TypeError` that names it. With no pair, the program prints `0 pairs to grade` and ends: no batch, no request and no file.
-2. **`new UmbrelaJudge()`** holds UMBRELA's zero-shot Bing prompt (the `prefix_user` of castorini/umbrela's `qrel_zeroshot_bing.yaml`, less its last line, SHA-256 `b79b0657…a6ea`) and the answer shape `output`, the AI SDK structured output `{ score: 0 | 1 | 2 | 3 }`. It holds no model: the host chooses who answers. `umbrela.prompts(collection, pairs)` fills the prompt with each pair's query text and passage (the document's title and text joined by a space, as the indexer joins them), with the pair's index as its id.
+2. **`new UmbrelaJudge()`** holds UMBRELA's zero-shot Bing prompt (the `prefix_user` of castorini/umbrela's `qrel_zeroshot_bing.yaml`, less its last line, SHA-256 `b79b0657…a6ea`) and the answer shape `output`, the AI SDK structured output `{ score: 0 | 1 | 2 | 3 }`. It holds no model: the host chooses who answers. `umbrela.prompts(collection, pairs, model)` fills the prompt with each pair's query text and passage (the document's title and text joined by a space, as the indexer joins them), with the pair's index as its id, and gives each prompt's `request`: the SHA-256 of the whole batch request, `sha256:<hex>`, the JSON of `{ model, prompt, settings }` with the keys of each object sorted. `model` is a `JudgeModel`, the judge's model and its settings as the judgments file records them (`judgeModelOf` of `packages/cli/src/stages.ts`), so a change of either makes every grade's pair a hole again. The judge stage renders the prompts once, sends them, and gives the same prompts to `grades`, so each grade keeps the request of the prompt that was paid for.
 3. **`new ProviderBatch({ provider, counter, model, providerOptions, reference, interval, clock })`** of `@zukhruf/batch` takes the judge's batch API, SciFact's `new OpenRouterBatch({ provider: { only: ['morph'] } })`, and the judge's token counter, when it declares one; SciFact's declares none. Each request carries the judge's `maxOutputTokens`. Before it starts, it looks up the batch price of the model with genai-prices and refuses a model that has none with its `UnknownPriceError`, so nothing is paid for a result it cannot price. It then sends every request in one batch to `deepseek/deepseek-v4.1-flash-1017:batch`, waits until the batch ends, and gives one result for each request; an answered result carries its `cost` in US dollars. The running batch is saved at `pending.batch.json` in the judgments folder, so a rerun after a crash attaches to it and pays nothing twice.
-4. **`umbrela.grades(pairs, results)`** reads each result: a reply in the structured output is a grade; a refused, cut or expired request, or a reply that does not fit the output, is a failed pair with its reason. It counts the calls that answered and their tokens with `tokenUsage()` of `ai`, and adds up their `cost`. `pending.batch.json` is deleted once the last result is read.
+4. **`umbrela.grades(prompts, results)`** reads each result by its id among the prompts sent: a reply in the structured output is a grade, kept as `{ grade, request }`; a refused, cut or expired request, or a reply that does not fit the output, is a failed pair with its request and its reason. It counts the calls that answered and their tokens with `tokenUsage()` of `ai`, and adds up their `cost`. `pending.batch.json` is deleted once the last result is read.
 5. **`new JudgmentsFile(path).write(judgments)`** writes the grades into `<judgments folder>/<judging id>.json`, with `judge`: the model, its settings and the prompt, and the usage that `grades` counted. Nothing that can fail runs between the grades and this write, and the write is `atomicWrite` of `@zukhruf/fs`: a crash during it leaves no file or the whole file, never a truncated one, though `pending.batch.json` is already gone.
 
 ## The program
 
-`packages/cli/src/stages.ts` holds the two manual stages of a collection and a judge, each a paid round that a person starts: no other command runs them, and `plan` shows them as `hold`. The evaluations that declare one collection and one judge share them (`CollectionJudge`, `stages.ts:131-161`). Each reads its pairs with `readSending`: it pools the runs of every one of those evaluations ([recipe: Pool the runs to judge](../../../cli/docs/recipes/pool-the-runs-to-judge.md)) and selects the pairs, then `grade` sends them, into the folder the stage owns, `<outDir>/judgments/<collection>/<judge>/` or `<outDir>/judge-checks/<collection>/<judge>/` (`collectionJudgePathsOf`, `packages/cli/src/paths.ts:23-43`). `judge <evaluation>` names any of those evaluations, and runs the stage of its collection and judge. The bin reads the provider's key with `--env-file`, as `node --env-file` reads one.
+`packages/cli/src/stages.ts` holds the two manual stages of a collection and a judge, each a paid round that a person starts: no other command runs them, and `plan` shows them as `hold`. The evaluations that declare one collection and one judge share them (`CollectionJudge`, `stages.ts:130-160`). Each reads its pairs with `readSending`: it pools the runs of every one of those evaluations ([recipe: Pool the runs to judge](../../../cli/docs/recipes/pool-the-runs-to-judge.md)) and selects the pairs, then `grade` sends them, into the folder the stage owns, `<outDir>/judgments/<collection>/<judge>/` or `<outDir>/judge-checks/<collection>/<judge>/` (`collectionJudgePathsOf`, `packages/cli/src/paths.ts:23-43`). `judge <evaluation>` names any of those evaluations, and runs the stage of its collection and judge. The bin reads the provider's key with `--env-file`, as `node --env-file` reads one.
 
 | Command                                                                       | Stage                                  | Pools against                                                              | Pairs                                      | Writes into                                                                        |
 | ----------------------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------- |
@@ -37,7 +37,11 @@ async function grade(
 
   const declared = declaredOf(collectionJudge).judge;
   const batch = newBatch(declared, pendingBatch);
-  const options = batchOptions(declared, sending, signal);
+  // One rendering: the batch is sent these prompts, and each grade keeps the
+  // request of its own.
+  const model = judgeModelOf(declared);
+  const prompts = declared.prompt.prompts(loaded.collection, pairs, model);
+  const options = batchOptions(declared, prompts, signal);
   // The count is free and the batch is not: a budget is kept before the send.
   // A resumed batch is paid already.
   const budget = budgetOf(collectionJudge);
@@ -57,21 +61,14 @@ async function grade(
     console.log(estimateLine(estimated(estimate, budget.usd)));
   }
   const results = batch.send(options);
-  const graded = await declared.prompt.grades(pairs, results);
+  const graded = await declared.prompt.grades(prompts, results);
 
   // The batch's reference is gone once its results are read: nothing that
   // can fail comes between the grades and their file.
   const judgments = {
     id: randomUUID(),
     snapshot: loaded.snapshot,
-    judge: {
-      model: declared.model,
-      settings: {
-        providerOptions: declared.providerOptions,
-        maxOutputTokens: declared.maxOutputTokens,
-      },
-      prompt: declared.prompt.prompt,
-    },
+    judge: { ...model, prompt: declared.prompt.prompt },
     qrels: graded.qrels,
     failed: graded.failed,
     usage: graded.usage,
@@ -88,11 +85,11 @@ async function grade(
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | no pair                              | always                                                                                                                                                       | `0 pairs to grade`; no batch, no count, no file                                                                                                                                                                                                                             |
 | the model's price                    | always                                                                                                                                                       | genai-prices has no price for the model: `UnknownPriceError`, one line, exit 1, nothing sent                                                                                                                                                                                |
-| the estimate against the budget      | an evaluation of the collection and judge declares a `budget` (so its judge has a counter); the lowest one of them is kept (`budgetOf`, `stages.ts:188-199`) | the counter counts each request (free calls); a high bound above the budget is `OverBudgetError`, one line that names the pairs, the input tokens, the most output tokens, both bounds and the budget, exit 1, nothing sent; else one line with the estimate, then the send |
+| the estimate against the budget      | an evaluation of the collection and judge declares a `budget` (so its judge has a counter); the lowest one of them is kept (`budgetOf`, `stages.ts:187-198`) | the counter counts each request (free calls); a high bound above the budget is `OverBudgetError`, one line that names the pairs, the input tokens, the most output tokens, both bounds and the budget, exit 1, nothing sent; else one line with the estimate, then the send |
 | a batch that a stopped round started | an evaluation of the collection and judge declares a `budget`                                                                                                | `resumed`: no count, and the send attaches to the batch, whatever the budget, because nothing new is paid                                                                                                                                                                   |
 | no budget                            | no evaluation of the collection and judge declares one                                                                                                       | no estimate: the batch is sent as before; `plan` still shows the estimate when the judge has a counter                                                                                                                                                                      |
 
-The refusal is the message of `OverBudgetError` (`packages/cli/src/errors.ts:186-188`), with each cost to 4 decimals and the file of the evaluation with the lowest budget named from the working directory:
+The refusal is the message of `OverBudgetError` (`packages/cli/src/errors.ts:162-164`), with each cost to 4 decimals and the file of the evaluation with the lowest budget named from the working directory:
 
 ```text
 capricious: The stage "judge:<collection>/<judge>" failed: <pairs> pairs of <input tokens> input tokens and at most <output tokens> output tokens cost $<low> to $<high>, above the budget of $<budget> that <file> declares; nothing was sent
@@ -136,16 +133,19 @@ Anthropic returns no price. A full raw Messages API response (2026-12-09, `claud
 ```ts
 type Judgments = {
   readonly id: string; // names the judging
-  readonly snapshot: string;
+  readonly snapshot: string; // where the grades were made; it gates nothing
   readonly judge: {
     readonly model: string; // 'deepseek/deepseek-v4.1-flash-1017:batch'
     readonly settings: Readonly<Record<string, unknown>>; // { maxOutputTokens: 4096 }
     readonly prompt: string; // 'umbrela qrel_zeroshot_bing sha256:<hex>'
   };
-  readonly qrels: ReadonlyMap<string, ReadonlyMap<string, 0 | 1 | 2 | 3>>;
+  // query → document → { grade, request }, request the SHA-256 of the
+  // model, the settings and the prompt sent, 'sha256:<hex>'
+  readonly qrels: ReadonlyMap<string, ReadonlyMap<string, Graded>>;
   readonly failed: readonly {
     readonly query: string;
     readonly document: string;
+    readonly request: string;
     readonly reason: string;
   }[];
   readonly usage: {
@@ -156,3 +156,5 @@ type Judgments = {
   };
 };
 ```
+
+In the file a grade is `{ "grade": 2, "request": "sha256:<hex>" }` and a failed pair is `{ "query", "document", "request", "reason" }`. `JudgmentsFile.read` refuses a file of the earlier format, whose grades are bare numbers, with a `JudgmentsFileError` whose one line names the file and its first bare grade: no default stands in for the missing request.

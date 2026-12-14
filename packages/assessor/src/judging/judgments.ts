@@ -1,25 +1,13 @@
-import type { Grade } from '../umbrela/umbrela-judge.ts';
+import type { Grades, JudgeModel } from '../umbrela/umbrela-judge.ts';
 
+// The snapshot names the collection that the judge was sent, as provenance:
+// a grade holds for a collection by the request it keeps (Prompt).
 export type Judgments = {
   readonly id: string;
   readonly snapshot: string;
-  readonly judge: {
-    readonly model: string;
-    readonly settings: Readonly<Record<string, unknown>>;
-    readonly prompt: string;
-  };
-  // query → document → grade
-  readonly qrels: ReadonlyMap<string, ReadonlyMap<string, Grade>>;
-  readonly failed: readonly {
-    readonly query: string;
-    readonly document: string;
-    readonly reason: string;
-  }[];
+  readonly judge: JudgeModel & { readonly prompt: string };
+  readonly qrels: Grades['qrels'];
+  readonly failed: Grades['failed'];
   // Only the calls that answered; cost in US dollars.
-  readonly usage: {
-    readonly calls: number;
-    readonly inputTokens: number;
-    readonly outputTokens: number;
-    readonly cost: number;
-  };
+  readonly usage: Grades['usage'];
 };

@@ -1,9 +1,13 @@
-import { Qrels, type TestCollection } from '@zukhruf/evals/ranking';
+import { type Pair, Qrels, type TestCollection } from '@zukhruf/evals/ranking';
 
 import type { Judgments } from '../judging/judgments.ts';
-import type { Grade } from '../umbrela/umbrela-judge.ts';
+import type {
+  Grade,
+  Graded,
+  JudgeModel,
+  UmbrelaJudge,
+} from '../umbrela/umbrela-judge.ts';
 import type { GradeScale } from './grade-scale.ts';
-import { StaleJudgmentsError } from './stale-judgments-error.ts';
 
 // A judged pair whose query is not one of the collection's queries, or whose
 // document is not in its corpus. It is not part of the evaluation, as a
@@ -16,24 +20,42 @@ export type OutsidePair = {
   readonly document: string;
 };
 
+// A judged pair that the collection and the judge send now as another
+// request than the one its grade answers: the query's text, the passage's
+// text, or the judge's model, settings or prompt changed. It is a hole again.
+export type ChangedPair = {
+  readonly judgments: string;
+  readonly query: string;
+  readonly document: string;
+};
+
 export type Filled = {
   readonly qrels: Qrels;
   // In the order of the judgments, then of their pairs.
   readonly outside: readonly OutsidePair[];
+  readonly changed: readonly ChangedPair[];
 };
 
+// A grade holds for the pair it answers, not for a version of the
+// collection: it fills a hole while the collection and the judge send the
+// pair as the request the grade keeps, as UMBRELA caches a grade by its pair.
 export class HoleFilling {
-  // The collection as it was loaded: the snapshot of its files, which each
-  // judgments must be made from, and the scale that its grades are on, which
-  // each judge's grade is put on.
+  readonly #judge: UmbrelaJudge;
+  readonly #model: JudgeModel;
+
+  // The judge that grades the collection's holes now, and its model.
+  constructor(judge: UmbrelaJudge, model: JudgeModel) {
+    this.#judge = judge;
+    this.#model = model;
+  }
+
+  // Each judge's grade is put on the scale of the collection's grades.
   fill(
     {
       collection,
-      snapshot,
       scale,
     }: {
       readonly collection: TestCollection;
-      readonly snapshot: string;
       readonly scale: GradeScale;
     },
     judgments: readonly Judgments[],
@@ -49,34 +71,42 @@ export class HoleFilling {
     );
     const filledBy = new Map<string, Map<string, string>>();
     const outside: OutsidePair[] = [];
-    for (const graded of judgments) {
-      if (graded.snapshot !== snapshot)
-        throw new StaleJudgmentsError(graded.id, graded.snapshot, snapshot);
-      for (const [query, grades] of graded.qrels) {
-        for (const [document, grade] of grades) {
+    const changed: ChangedPair[] = [];
+    for (const judged of judgments) {
+      const holes: (Pair & { readonly graded: Graded })[] = [];
+      for (const [query, grades] of judged.qrels) {
+        for (const [document, graded] of grades) {
           if (
             !collection.queries.has(query) ||
             !collection.corpus.has(document)
           ) {
-            outside.push({ judgments: graded.id, query, document });
+            outside.push({ judgments: judged.id, query, document });
             continue;
           }
           if (human.get(query)?.has(document)) continue;
-          const earlier = filledBy.get(query)?.get(document);
-          if (earlier !== undefined)
-            throw new TypeError(
-              `The pair of query ${query} and document ${document} has no human grade and is graded by both judgments ${earlier} and ${graded.id}; each hole takes the grade of one judge`,
-            );
-          filledBy
-            .getOrInsertComputed(query, () => new Map())
-            .set(document, graded.id);
-          qrels
-            .getOrInsertComputed(query, () => new Map())
-            .set(document, onScale(grade, scale));
+          holes.push({ query, document, graded });
         }
       }
+      const prompts = this.#judge.prompts(collection, holes, this.#model);
+      for (const [at, { query, document, graded }] of holes.entries()) {
+        if (prompts[at]?.request !== graded.request) {
+          changed.push({ judgments: judged.id, query, document });
+          continue;
+        }
+        const earlier = filledBy.get(query)?.get(document);
+        if (earlier !== undefined)
+          throw new TypeError(
+            `The pair of query ${query} and document ${document} has no human grade and is graded by both judgments ${earlier} and ${judged.id}; each hole takes the grade of one judge`,
+          );
+        filledBy
+          .getOrInsertComputed(query, () => new Map())
+          .set(document, judged.id);
+        qrels
+          .getOrInsertComputed(query, () => new Map())
+          .set(document, onScale(graded.grade, scale));
+      }
     }
-    return { qrels: new Qrels(qrels), outside };
+    return { qrels: new Qrels(qrels), outside, changed };
   }
 }
 

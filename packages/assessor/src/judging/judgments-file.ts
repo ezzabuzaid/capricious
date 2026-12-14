@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { atomicWrite } from '@zukhruf/fs';
 import { z } from 'zod';
 
+import { JudgmentsFileError } from './judgments-file-error.ts';
 import type { Judgments } from './judgments.ts';
 
 export class JudgmentsFile {
@@ -28,9 +29,26 @@ export class JudgmentsFile {
           qrels: Object.fromEntries(
             judgments.qrels
               .entries()
-              .map(([query, grades]) => [query, Object.fromEntries(grades)]),
+              .map(([query, grades]) => [
+                query,
+                Object.fromEntries(
+                  grades
+                    .entries()
+                    .map(([document, { grade, request }]) => [
+                      document,
+                      { grade, request },
+                    ]),
+                ),
+              ]),
           ),
-          failed: judgments.failed,
+          failed: judgments.failed.map(
+            ({ query, document, request, reason }) => ({
+              query,
+              document,
+              request,
+              reason,
+            }),
+          ),
           usage: judgments.usage,
         },
         undefined,
@@ -44,10 +62,15 @@ export class JudgmentsFile {
     const parsed = judgments.safeParse(
       JSON.parse(await readFile(this.#path, 'utf8')),
     );
-    if (!parsed.success)
-      throw new SyntaxError(
-        `${this.#path} is not a judgments file:\n${z.prettifyError(parsed.error)}`,
+    if (!parsed.success) {
+      const [first] = parsed.error.issues;
+      throw new JudgmentsFileError(
+        this.#path,
+        first === undefined
+          ? z.prettifyError(parsed.error)
+          : `${first.path.join('.')}: ${first.message}`,
       );
+    }
     const { qrels, ...rest } = parsed.data;
     return {
       ...rest,
@@ -61,7 +84,20 @@ export class JudgmentsFile {
   }
 }
 
-const pair = { query: z.string(), document: z.string() };
+const request = z.string().regex(/^sha256:[0-9a-f]{64}$/);
+
+const pair = { query: z.string(), document: z.string(), request };
+
+// A file of the format before each grade kept its request holds a bare grade.
+const graded = z.object(
+  { grade: z.literal([0, 1, 2, 3]), request },
+  {
+    error: ({ code, input }) =>
+      code === 'invalid_type' && typeof input === 'number'
+        ? `the bare grade ${input} of a file written before each grade kept the SHA-256 of its request; migrate the file, or move it out of its folder and judge its pairs again`
+        : undefined,
+  },
+);
 
 const judgments = z.object({
   id: z.string(),
@@ -71,7 +107,7 @@ const judgments = z.object({
     settings: z.record(z.string(), z.json()),
     prompt: z.string(),
   }),
-  qrels: z.record(z.string(), z.record(z.string(), z.literal([0, 1, 2, 3]))),
+  qrels: z.record(z.string(), z.record(z.string(), graded)),
   failed: z.array(z.object({ ...pair, reason: z.string() })),
   usage: z.object({
     calls: z.int().min(0),
