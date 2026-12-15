@@ -231,7 +231,7 @@ A command that runs stages prints one line for each event of the engine, on stdo
 
 A stage prints its own lines between `running` and `done`:
 
-- **A run stage** prints `<system>: indexed in <n> ms`, the time its factory took, which is the system's index time (#7989) (with `--workers` above 1, `<system>: indexed in <n> ms, the slowest of <workers> workers`, once every worker is ready), then `<run file>: <n> queries` and `<speed record>: <n> query times`. The speed record is JSON beside the run file, all in ms ([ADR 0003](../adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md)): `build`, the factory's time as a `Call` of `@zukhruf/evals`; `workers`; `concurrency`; `wallMs`, all the queries; `latencyMs`, the time of each query's retrieve by query id; `build.calls` and `calls`, the model calls of the factory and of each query's retrieve by query id. The score stage never reads it; the report stage does. A record changes with every run, so a committed run stage is byte-identical in its run file only.
+- **A run stage** prints `<system>: indexed in <n> ms`, the time its factory took, which is the system's index time (#7989) (with `--workers` above 1, `<system>: indexed in <n> ms, the slowest of <workers> workers`, once every worker is ready), then `<run file>: <n> queries` and `<speed record>: <n> query times`. A run that resumes prints `<system>: resumed with <n> of <m> queries answered` first ([A run that stops](#a-run-that-stops)). The speed record is JSON beside the run file, all in ms ([ADR 0003](../adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md)): `kind`, `whole` for a run of one process; `build`, the factory's time as a `Call` of `@zukhruf/evals`; `workers`; `concurrency`; `wallMs`, all the queries; `latencyMs`, the time of each query's retrieve by query id; `retries`, how many times each query was asked again after a transient failure ([ADR 0008](../adr/0008-a-run-asks-a-query-again-after-a-transient-failure.md)), by query id; `build.calls` and `calls`, the model calls of the factory and of each query's retrieve by query id. A resumed run's record is `kind` `resumed`, with `segments` in place of `build`, `workers`, `concurrency` and `wallMs`: one for each process that answered a query, each with those four fields and `queries`, how many it answered. The score stage never reads it; the report stage does. A record changes with every run, so a committed run stage is byte-identical in its run file only.
 
   The host writes nothing to record its model calls: each thread that builds a system and answers its queries registers the AI SDK's telemetry (`registerTelemetry`, `packages/cli/src/model-calls.ts`), which records each language, embedding, reranking, decision and extraction model call that an AI SDK function makes under the query whose retrieve made it, or under the build. A language call keeps the AI SDK's `responseTimeMs`; the other kinds report no time, so their ms run from the call's start event to its end event. Each call is priced at the standard price of `ModelPrices` of `@zukhruf/batch`; a model that genai-prices has no price for keeps no `cost`, and a reranking, which reports no usage, keeps none either. It cannot see a model call made outside the AI SDK's functions (a provider's own client, a raw `fetch`), nor one whose function is given its own telemetry `integrations` or `isEnabled: false`. A call that fails is not recorded.
 
@@ -254,6 +254,86 @@ A stage prints its own lines between `running` and `done`:
 - **`judge-check` grades the pairs that people graded and no check holds**, from a pool of the runs against the collection's own qrels. It sends a graded pair only when no file of `judge-checks/<collection>/<split>/<judge>/` holds its grade with the request that the judge sends now, as `judge` reuses a grade (#8278): a pair whose query text, passage text, or judge model, settings or prompt changed is sent again, and so is a pair a check failed. It writes `judge-checks/<collection>/<split>/<judge>/<id>.json`, which the agreement stage reads (`readSending`, `checkedGrades`). Then `judge-check` runs `agreement:<collection>@<split>/<judge>` of a collection that people graded: it writes how far the check's current grades agree with the people's to `agreements/<collection>/<split>/<judge>.json` and prints two lines, and costs nothing (GLOSSARY "Agreement"). It is automatic, so `repro agreement:<collection>@<split>/<judge>` runs it too, with the check's folder as it is. Before the first `judge-check`, the folder does not exist, and `plan` shows the agreement `blocked` with the command to run.
 - **A stopped judge pays nothing twice.** The batch is saved at `judgments/<collection>/<split>/<judge>/pending.batch.json` while it runs (`packages/cli/src/paths.ts:23-43`). The next `judge` attaches to that batch and sends no new one (`stages.ts:926-939`).
 - **A waiting judge holds the root.** A judge keeps the file lock while it waits for its batch, so every other command on the root fails with `PipelineBusyError` until the batch ends. DVC (one repo lock for a whole `dvc repro`) and Bazel (one command at a time) do the same. To use the root while a batch runs, stop the judge with Ctrl-C, run the other commands, then run `judge` again: it attaches to the saved batch (2026-12-12, SciFact's DeepSeek judge, #8009).
+
+## A run that stops
+
+A run stage keeps a journal of the queries it answered, so a run that fails, or whose process dies (a crash, a second Ctrl-C), asks only the rest when it runs again ([ADR 0009](../adr/0009-a-run-resumes-from-a-journal-keyed-by-its-stage-fingerprint.md)). Its retries come first: a query that fails for a moment is asked again in the same run ([ADR 0008](../adr/0008-a-run-asks-a-query-again-after-a-transient-failure.md)).
+
+- **The journal is `.journal/<collection>/<split>/<system>.<key>.jsonl` under the outDir**, where the key is the first 12 hex digits of the run stage's fingerprint, the hash that the lock keys the stage by. The bin writes `.journal/.gitignore` with `*`, so git ignores the folder with no line of the root's own. No stage reads it, and the lock does not list it.
+- **A failed run leaves the journal and no run file.** The journal holds one line for the process, its build, workers and concurrency, then one line for each query that the system answered, as it answered it. A failed query is not written, so the next run asks it again.
+- **The next command that runs the stage resumes.** The lock leaves a failed stage stale, so `run`, `score`, `report` or `repro` runs it again. The stage builds the system, asks only the queries that the journal lacks, and writes the run file of all of them in the topics' order, byte for byte the run file of a run that never stopped. Then it writes the speed record, of kind `resumed`, and deletes the journal.
+- **A changed system starts again.** An edit of anything that the lock follows for the stage (the system's file, a module it imports, a package, the collection, the depth) gives another key. The stage deletes the system's journals of other keys before it starts, and asks every query.
+- **A system that the lock cannot follow keeps no journal.** A stage whose code imports a module by an expression is stale at every call, and it has no key, so it runs whole each time, and deletes the journals that tracked runs of its system left.
+- **A journal cut short by a crash loses at most its last line.** A line counts once its newline is written, so the query of a cut line is asked again. Any other line that does not read fails the stage with `CorruptJournalError`, which names the file and the line; delete the file to run the system from its first query.
+- **A rerun with a query left builds the system again.** The journal keeps the answers, not the index. A rerun whose journal holds every answer, because the run failed after its last answer, builds nothing: it writes the run file and the speed record from the journal.
+- **On workers, an answer in flight when another query fails is kept.** The stage fails once every worker has stopped and each answer that came is in the journal.
+
+A root whose system dies at its third query, `cherry`, run twice from the sources with `node --conditions=@capricious/source packages/cli/src/cli.ts` (2026-12-15, a temporary root with the tiny collection of `past-version.test.ts`, whose system exits at `cherry` while a file `stop` is in the root):
+
+```text
+$ capricious run tiny-eval --root <root>; echo "exit $?"
+run:tiny@test/words: running
+words: indexed in 0 ms
+exit 1
+$ cat output/.journal/tiny/test/words.d1437a140359.jsonl
+{"kind":"segment","build":{"replayed":false,"latencyMs":0.10663100000010672,"calls":[]},"workers":1,"concurrency":1}
+{"kind":"answer","query":"q1","latencyMs":0.16188000000011016,"retries":0,"documents":[{"id":"d1","score":3},{"id":"d2","score":2},{"id":"d3","score":1}],"calls":[],"wallMs":0.842630999999983}
+{"kind":"answer","query":"q2","latencyMs":0.046260999999958585,"retries":0,"documents":[{"id":"d2","score":3},{"id":"d1","score":2},{"id":"d3","score":1}],"calls":[],"wallMs":1.3006820000000516}
+$ capricious run tiny-eval --root <root>
+run:tiny@test/words: running
+words: resumed with 2 of 3 queries answered
+words: indexed in 0 ms
+output/runs/tiny/test/words.txt: 3 queries
+output/runs/tiny/test/words.json: 3 query times
+run:tiny@test/words: done
+```
+
+The speed record of the second run holds both processes; `latencyMs`, `retries` and `calls` keep the values of `q1` and `q2` from the first:
+
+```json
+{
+  "kind": "resumed",
+  "segments": [
+    {
+      "build": {
+        "replayed": false,
+        "latencyMs": 0.10663100000010672,
+        "calls": []
+      },
+      "workers": 1,
+      "concurrency": 1,
+      "wallMs": 1.3006820000000516,
+      "queries": 2
+    },
+    {
+      "build": {
+        "replayed": false,
+        "latencyMs": 0.09599099999991267,
+        "calls": []
+      },
+      "workers": 1,
+      "concurrency": 1,
+      "wallMs": 1.0978920000000016,
+      "queries": 1
+    }
+  ],
+  "latencyMs": {
+    "q1": 0.16188000000011016,
+    "q2": 0.046260999999958585,
+    "q3": 0.22272099999986494
+  },
+  "retries": {
+    "q1": 0,
+    "q2": 0,
+    "q3": 0
+  },
+  "calls": {
+    "q1": [],
+    "q2": [],
+    "q3": []
+  }
+}
+```
 
 ## Bring one stage up to date
 

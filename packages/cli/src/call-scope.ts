@@ -30,23 +30,34 @@ export async function collectCalls<T>(
   return { value, calls: [...calls] };
 }
 
-// A Runner that answers each query in a scope of its own and keeps the calls
-// of each query it answered, by query id. Runner's run answers each query
-// with answer, so a run of one thread scopes each query too; the bin's test
-// of a run on one worker proves that the calls land under their query.
+type Answered = (
+  outcome: Outcome,
+  calls: readonly ModelCall[],
+) => Promise<void>;
+
+// A Runner that answers each query in a scope of its own and hands its
+// outcome with the calls it made to answered, once per query it answered.
+// Runner's run answers each query with answer, so a run of one thread scopes
+// each query too; the bin's test of a run on one worker proves that the
+// calls land under their query.
 export class CallScopedRunner extends Runner {
-  readonly #calls = new Map<string, readonly ModelCall[]>();
+  readonly #answered: Answered;
+
+  constructor({
+    answered,
+    ...options
+  }: ConstructorParameters<typeof Runner>[0] & {
+    readonly answered: Answered;
+  }) {
+    super(options);
+    this.#answered = answered;
+  }
 
   override async answer<Q extends QueryType>(
     ...args: Parameters<typeof Runner.prototype.answer<Q>>
   ): Promise<Outcome> {
-    const [, , [query]] = args;
     const { value, calls } = await collectCalls(() => super.answer(...args));
-    this.#calls.set(query, calls);
+    await this.#answered(value, calls);
     return value;
-  }
-
-  get calls(): ReadonlyMap<string, readonly ModelCall[]> {
-    return this.#calls;
   }
 }

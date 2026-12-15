@@ -218,7 +218,10 @@ export default { srcDir: 'decl', outDir: 'out' } satisfies Config;
     await lockedPaths(folder.path),
     outputs.map((output) => `out/${output}`),
   );
+  // .journal holds the journals of runs that have not ended, and its
+  // .gitignore (ADR 0009).
   assert.deepEqual((await readdir(join(folder.path, 'out'))).toSorted(), [
+    '.journal',
     'reports',
     'runs',
     'scores',

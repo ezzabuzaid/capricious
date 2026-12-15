@@ -2,7 +2,6 @@ import { extname } from 'node:path';
 import { Worker } from 'node:worker_threads';
 
 import type { ModelCall } from '@zukhruf/evals';
-import type { Topics } from '@zukhruf/evals/ranking';
 
 import type { Outcome } from '@capricious/run';
 
@@ -52,41 +51,49 @@ export const servingModule = new URL(
   import.meta.url,
 );
 
-// Answers every query of the topics on workers threads, each with its own
-// system built from the declarations, and up to concurrency queries in flight
-// on each (ADR 0004). The outcomes come back in the topics' order of
-// queries, so the run is the run of one thread. buildMs is the slowest
-// worker's factory, and buildCalls the model calls of every worker's factory,
-// as each builds its own system; wallMs runs from every worker ready to the
-// last outcome, and calls holds the model calls of each query by query id.
-// An abort, a worker's error or a worker's exit stops every worker, and the
-// promise rejects once all have exited.
+// Answers the queries on workers threads, each with its own system built
+// from the declarations, and up to concurrency queries in flight on each (ADR
+// 0004). buildMs is the slowest worker's factory, and buildCalls the model
+// calls of every worker's factory, as each builds its own system; wallMs runs
+// from every worker ready to the last outcome, and outcomes and calls hold
+// the outcome and the model calls of each query by query id. The main thread
+// hands each to its callbacks as it comes, so it is their one writer (ADR
+// 0009). An abort, a worker's error or a worker's exit, or a rejection of a
+// callback, stops every worker, and the promise rejects once all have exited.
 export async function answerOnWorkers(
   job: WorkerJob,
   {
-    topics,
+    queries,
     workers,
     concurrency,
     signal,
     built,
+    answered,
   }: {
-    readonly topics: Topics<unknown>;
+    readonly queries: readonly string[];
     readonly workers: number;
     readonly concurrency: number;
     readonly signal: AbortSignal;
-    // Called with the slowest factory's ms once every worker is ready,
-    // before the first query.
-    readonly built: (buildMs: number) => void;
+    // Called once every worker is ready, before the first query.
+    readonly built: (build: {
+      readonly buildMs: number;
+      readonly buildCalls: readonly ModelCall[];
+    }) => Promise<void>;
+    // Called with each outcome as it comes, and the ms since the first query.
+    readonly answered: (
+      outcome: Outcome,
+      calls: readonly ModelCall[],
+      wallMs: number,
+    ) => Promise<void>;
   },
 ): Promise<{
   readonly buildMs: number;
   readonly buildCalls: readonly ModelCall[];
   readonly wallMs: number;
-  readonly outcomes: readonly Outcome[];
+  readonly outcomes: ReadonlyMap<string, Outcome>;
   readonly calls: ReadonlyMap<string, readonly ModelCall[]>;
 }> {
   signal.throwIfAborted();
-  const queries = [...topics.queries.keys()];
   const threads = Array.from(
     { length: workers },
     () => new Worker(workerModule, { workerData: job satisfies WorkerJob }),
@@ -97,7 +104,7 @@ export async function answerOnWorkers(
   );
   const send = (thread: Worker, message: ToWorker) =>
     thread.postMessage(message);
-  const { promise: answered, resolve, reject } = Promise.withResolvers<void>();
+  const { promise: done, resolve, reject } = Promise.withResolvers<void>();
   let settled = false;
   const stop = (error: unknown) => {
     if (settled) return;
@@ -107,6 +114,12 @@ export async function answerOnWorkers(
   };
   const onAbort = () => stop(signal.reason);
   signal.addEventListener('abort', onAbort, { once: true });
+  // The callbacks' promises, awaited before the answers are given.
+  const handed: Promise<void>[] = [];
+  const hand = (promise: Promise<void>) => {
+    handed.push(promise);
+    promise.catch(stop);
+  };
 
   const builds: number[] = [];
   const buildCalls: ModelCall[] = [];
@@ -137,13 +150,16 @@ export async function answerOnWorkers(
   };
   for (const thread of threads) {
     thread.on('message', (message: FromWorker) => {
-      if (settled) return;
+      // An outcome that a worker posts after another's failure, of a query
+      // that was in flight, is still handed, so a journal keeps it; it takes
+      // no next query.
+      if (settled && message.kind !== 'outcome') return;
       switch (message.kind) {
         case 'ready':
           builds.push(message.buildMs);
           buildCalls.push(...message.buildCalls);
           if (builds.length < workers) return;
-          built(Math.max(...builds));
+          hand(built({ buildMs: Math.max(...builds), buildCalls }));
           started = performance.now();
           if (queries.length === 0) return finish();
           for (const each of threads) dispatch(each);
@@ -151,7 +167,15 @@ export async function answerOnWorkers(
         case 'outcome':
           outcomes.set(message.outcome.query, message.outcome);
           calls.set(message.outcome.query, message.calls);
+          hand(
+            answered(
+              message.outcome,
+              message.calls,
+              performance.now() - started,
+            ),
+          );
           inFlight.set(thread, (inFlight.get(thread) ?? 1) - 1);
+          if (settled) return;
           if (outcomes.size === queries.length) return finish();
           return dispatch(thread);
         case 'failed':
@@ -169,9 +193,17 @@ export async function answerOnWorkers(
   }
 
   try {
-    await answered;
+    await done;
+    await Promise.all(handed);
   } catch (error) {
+    // A callback can reject after the last outcome, when no worker is told
+    // to stop yet. A worker exits once each query it had in flight has
+    // posted its outcome or ended with the abort, so once every worker has
+    // exited, each outcome that came is handed; the failure is given once
+    // they are written (ADR 0009).
+    for (const thread of threads) send(thread, { kind: 'abort' });
     await Promise.all(exits);
+    await Promise.allSettled(handed);
     throw error;
   } finally {
     signal.removeEventListener('abort', onAbort);
@@ -182,12 +214,7 @@ export async function answerOnWorkers(
     buildMs: Math.max(...builds),
     buildCalls,
     wallMs,
-    outcomes: queries.map((query) => {
-      const outcome = outcomes.get(query);
-      if (outcome === undefined)
-        throw new Error(`no worker answered query ${query}`);
-      return outcome;
-    }),
+    outcomes,
     calls,
   };
 }

@@ -140,6 +140,7 @@ export class UnknownSplitError extends Error {}
 - [ADR 0006](../../docs/adr/0006-a-collection-declares-its-splits.md): a collection declares its splits.
 - [ADR 0007](../../docs/adr/0007-a-decision-confirms-one-change-once-on-a-held-out-split.md): a decision confirms one change once on a held-out split.
 - [ADR 0008](../../docs/adr/0008-a-run-asks-a-query-again-after-a-transient-failure.md): a run asks a query again after a transient failure.
+- [ADR 0009](../../docs/adr/0009-a-run-resumes-from-a-journal-keyed-by-its-stage-fingerprint.md): a run resumes from a journal keyed by its stage's fingerprint.
 
 **Copied code**
 

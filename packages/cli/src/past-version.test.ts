@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
+  appendFile,
   glob,
   mkdir,
   readFile,
+  readdir,
   rm,
   symlink,
   writeFile,
@@ -911,7 +913,7 @@ const wordsRun = [
   '',
 ].join('\n');
 
-void test('run writes the run file in the system order and beside it the speed record: the build, the workers, the concurrency, the wall time and one time of retrieve per query, in ms, and the model calls of the build and of each query, none for a system that records none', async () => {
+void test('run writes the run file in the system order and beside it the speed record of a whole run: the build, the workers, the concurrency, the wall time and one time of retrieve per query, in ms, and the model calls of the build and of each query, none for a system that records none', async () => {
   await using folder = await root();
 
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
@@ -930,6 +932,7 @@ void test('run writes the run file in the system order and beside it the speed r
   );
   const record = z
     .strictObject({
+      kind: z.literal('whole'),
       build: z.strictObject({
         replayed: z.literal(false),
         latencyMs: z.number(),
@@ -939,15 +942,27 @@ void test('run writes the run file in the system order and beside it the speed r
       concurrency: z.number(),
       wallMs: z.number(),
       latencyMs: z.record(z.string(), z.number()),
+      retries: z.record(z.string(), z.number()),
       calls: z.record(z.string(), z.array(z.unknown())),
     })
     .parse(JSON.parse(text));
   // The keys of the record in the order it writes them.
   assert.deepEqual(
     [...text.matchAll(/^ {2}"(\w+)":/gm)].map(([, key]) => key),
-    ['build', 'workers', 'concurrency', 'wallMs', 'latencyMs', 'calls'],
+    [
+      'kind',
+      'build',
+      'workers',
+      'concurrency',
+      'wallMs',
+      'latencyMs',
+      'retries',
+      'calls',
+    ],
   );
-  const { build, workers, concurrency, wallMs, latencyMs, calls } = record;
+  const { build, workers, concurrency, wallMs, latencyMs, retries, calls } =
+    record;
+  assert.deepEqual(retries, { q1: 0, q2: 0, q3: 0 });
   assert.deepEqual(build.calls, []);
   assert.deepEqual(calls, { q1: [], q2: [], q3: [] });
   assert.ok(build.latencyMs >= 0, `${build.latencyMs}`);
@@ -1265,13 +1280,18 @@ void test('a past speed record of the format before it held model calls reads as
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
   assert.equal(ran.code, 0, ran.stderr);
   const path = join(folder.path, 'output/runs/tiny/test/words.json');
-  const { build, calls, ...older } = z
+  // That format held no kind and no retries either: they came with #8429.
+  const { kind, retries, build, calls, ...older } = z
     .looseObject({
+      kind: z.literal('whole'),
+      retries: z.unknown(),
       build: z.looseObject({ calls: z.array(z.unknown()) }),
       calls: z.unknown(),
     })
     .parse(JSON.parse(await readFile(path, 'utf8')));
   const { calls: buildCalls, ...olderBuild } = build;
+  assert.equal(kind, 'whole');
+  assert.ok(retries);
   assert.deepEqual(buildCalls, []);
   assert.ok(calls);
   await writeFile(path, JSON.stringify({ ...older, build: olderBuild }));
@@ -1299,6 +1319,613 @@ void test('a past speed record of the format before it held model calls reads as
       )
     ).includes('made no model call'),
   );
+});
+
+// words, which writes built to built.txt at the root each time its factory
+// runs and each query it is asked to asked.txt, and breaks as broken says on
+// the query that the file die-at at the root names, while that file is there. The marker is no file of the stage, so the
+// system's code, and so the run stage's fingerprint, stays the same.
+function dyingWords(broken: string, head = ''): string {
+  return `${head}import { appendFileSync, readFileSync } from 'node:fs';
+
+const root = new URL('../../', import.meta.url);
+
+function dieAt() {
+  try {
+    return readFileSync(new URL('die-at', root), 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+export default async function words(collection) {
+  appendFileSync(new URL('built.txt', root), 'built\\n');
+  return {
+    retrieve: async (query) => {
+      appendFileSync(new URL('asked.txt', root), \`\${query}\\n\`);
+      if (dieAt() === query) ${broken};
+      return {
+        passages: [...collection.corpus]
+          .map(([id, doc]) => ({
+            passage: { id, source: id, content: doc.text },
+            score: doc.text.includes(query) ? 2 : 1,
+          }))
+          .toSorted((a, b) => b.score - a.score),
+        failures: new Map(),
+      };
+    },
+  };
+}
+`;
+}
+
+const journals = 'output/.journal/tiny/test';
+
+// How many times the system's factory ran.
+async function built(folder: string): Promise<number> {
+  return (await readFile(join(folder, 'built.txt'), 'utf8'))
+    .split('\n')
+    .filter((line) => line !== '').length;
+}
+
+// The queries a system was asked, in the order it was asked them.
+async function asked(folder: string): Promise<string[]> {
+  return (await readFile(join(folder, 'asked.txt'), 'utf8'))
+    .split('\n')
+    .filter((line) => line !== '');
+}
+
+// The journal files of the tiny collection's test split.
+async function journalFiles(folder: string): Promise<string[]> {
+  try {
+    return (await readdir(join(folder, journals))).filter((name) =>
+      name.endsWith('.jsonl'),
+    );
+  } catch (error) {
+    if (Error.isError(error) && 'code' in error && error.code === 'ENOENT')
+      return [];
+    throw error;
+  }
+}
+
+// The queries that the one journal of words holds an answer of.
+async function journaled(folder: string): Promise<string[]> {
+  const [file, ...more] = await journalFiles(folder);
+  assert.ok(file !== undefined && more.length === 0, `${file} ${more}`);
+  return (await readFile(join(folder, journals, file), 'utf8'))
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) =>
+      z
+        .looseObject({ kind: z.string(), query: z.string().optional() })
+        .parse(JSON.parse(line)),
+    )
+    .flatMap(({ kind, query }) =>
+      kind === 'answer' && query !== undefined ? [query] : [],
+    );
+}
+
+const resumedRecord = z.looseObject({
+  kind: z.literal('resumed'),
+  segments: z.array(
+    z.strictObject({
+      build: z.looseObject({ replayed: z.literal(false) }),
+      workers: z.number(),
+      concurrency: z.number(),
+      wallMs: z.number(),
+      queries: z.number(),
+    }),
+  ),
+  latencyMs: z.record(z.string(), z.number()),
+  retries: z.record(z.string(), z.number()),
+  calls: z.record(z.string(), z.array(z.unknown())),
+});
+
+async function speedRecord(folder: string): Promise<unknown> {
+  return JSON.parse(
+    await readFile(join(folder, 'output/runs/tiny/test/words.json'), 'utf8'),
+  );
+}
+
+void test.each<{ readonly how: string; readonly broken: string }>(
+  [
+    { how: 'its process exits', broken: 'process.exit(1)' },
+    { how: 'the system throws', broken: "throw new Error('broken')" },
+  ],
+  ({ how, broken }) =>
+    test(`a run that stops at its second query because ${how} asks only the rest when it runs again, writes the run file of a run that never stopped, removes its journal, and keeps the speed record of 2 segments`, async () => {
+      await using folder = await root();
+      await writeFile(
+        join(folder.path, 'src/systems/words.ts'),
+        dyingWords(broken),
+      );
+      await writeFile(join(folder.path, 'die-at'), 'banana');
+      const failed = await capricious(
+        'run',
+        'tiny-eval',
+        '--root',
+        folder.path,
+      );
+      assert.notEqual(failed.code, 0, failed.stdout);
+      assert.deepEqual(await journaled(folder.path), ['q1']);
+      await rm(join(folder.path, 'die-at'));
+
+      const result = await capricious(
+        'run',
+        'tiny-eval',
+        '--root',
+        folder.path,
+      );
+
+      assert.equal(result.code, 0, result.stderr);
+      assert.deepEqual(await asked(folder.path), [
+        'apple',
+        'banana',
+        'banana',
+        'cherry',
+      ]);
+      assert.equal(
+        await readFile(
+          join(folder.path, 'output/runs/tiny/test/words.txt'),
+          'utf8',
+        ),
+        wordsRun,
+      );
+      assert.deepEqual(await journalFiles(folder.path), []);
+      const record = resumedRecord.parse(await speedRecord(folder.path));
+      assert.deepEqual(
+        record.segments.map(({ queries }) => queries),
+        [1, 2],
+      );
+      assert.deepEqual(Object.keys(record.latencyMs), ['q1', 'q2', 'q3']);
+      assert.deepEqual(record.retries, { q1: 0, q2: 0, q3: 0 });
+      assert.deepEqual(record.calls, { q1: [], q2: [], q3: [] });
+    }),
+);
+
+void test('a run on 2 workers that fails at a query asks again only the queries that its journal lacks, and writes the run file of a run that never stopped', async () => {
+  await using folder = await root();
+  await writeFile(
+    join(folder.path, 'src/systems/words.ts'),
+    dyingWords("throw new Error('broken')"),
+  );
+  await writeFile(join(folder.path, 'die-at'), 'cherry');
+  const failed = await capricious(
+    'run',
+    'tiny-eval',
+    '--root',
+    folder.path,
+    '--workers',
+    '2',
+  );
+  assert.notEqual(failed.code, 0, failed.stdout);
+  const kept = await journaled(folder.path);
+  assert.ok(kept.length > 0 && !kept.includes('q3'), `${kept}`);
+  await rm(join(folder.path, 'die-at'));
+  const before = (await asked(folder.path)).length;
+
+  const result = await capricious(
+    'run',
+    'tiny-eval',
+    '--root',
+    folder.path,
+    '--workers',
+    '2',
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  const texts: Record<string, string> = {
+    q1: 'apple',
+    q2: 'banana',
+    q3: 'cherry',
+  };
+  assert.deepEqual(
+    (await asked(folder.path)).slice(before).toSorted(),
+    ['q1', 'q2', 'q3']
+      .filter((query) => !kept.includes(query))
+      .map((query) => texts[query]),
+  );
+  assert.equal(
+    await readFile(
+      join(folder.path, 'output/runs/tiny/test/words.txt'),
+      'utf8',
+    ),
+    wordsRun,
+  );
+  assert.deepEqual(await journalFiles(folder.path), []);
+  const record = resumedRecord.parse(await speedRecord(folder.path));
+  assert.equal(record.segments.length, 2);
+  assert.deepEqual(
+    record.segments.map(({ workers }) => workers),
+    [2, 2],
+  );
+});
+
+void test("an edit of a system's file after its run stopped starts its run again from its first query, and deletes the journal of the earlier code", async () => {
+  await using folder = await root();
+  const system = join(folder.path, 'src/systems/words.ts');
+  await writeFile(system, dyingWords('process.exit(1)'));
+  await writeFile(join(folder.path, 'die-at'), 'banana');
+  const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.notEqual(failed.code, 0, failed.stdout);
+  const [earlier] = await journalFiles(folder.path);
+  assert.ok(earlier);
+  await rm(join(folder.path, 'die-at'));
+  await appendFile(system, '// edited\n');
+  // The run of the edited system stops too, so its journal is left.
+  await writeFile(join(folder.path, 'die-at'), 'cherry');
+
+  const result = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  assert.notEqual(result.code, 0, result.stdout);
+  assert.deepEqual(await asked(folder.path), [
+    'apple',
+    'banana',
+    'apple',
+    'banana',
+    'cherry',
+  ]);
+  const [now, ...more] = await journalFiles(folder.path);
+  assert.deepEqual(more, []);
+  assert.ok(now !== undefined && now !== earlier, `${now} ${earlier}`);
+  assert.deepEqual(await journaled(folder.path), ['q1', 'q2']);
+});
+
+void test('a run whose system file imports a module by an expression, which the lock cannot follow, keeps no journal and asks every query again', async () => {
+  await using folder = await root();
+  await writeFile(
+    join(folder.path, 'src/systems/words.ts'),
+    dyingWords(
+      'process.exit(1)',
+      "await import(['node', 'path'].join(':'));\n",
+    ),
+  );
+  await writeFile(join(folder.path, 'die-at'), 'banana');
+  const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.notEqual(failed.code, 0, failed.stdout);
+  assert.deepEqual(await journalFiles(folder.path), []);
+  await rm(join(folder.path, 'die-at'));
+
+  const result = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(await asked(folder.path), [
+    'apple',
+    'banana',
+    'apple',
+    'banana',
+    'cherry',
+  ]);
+  assert.equal(
+    z.looseObject({ kind: z.string() }).parse(await speedRecord(folder.path))
+      .kind,
+    'whole',
+  );
+});
+
+void test('a journal whose last line a crash cut short drops that line, and the rerun asks its query again', async () => {
+  await using folder = await root();
+  await writeFile(
+    join(folder.path, 'src/systems/words.ts'),
+    dyingWords('process.exit(1)'),
+  );
+  await writeFile(join(folder.path, 'die-at'), 'cherry');
+  const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.notEqual(failed.code, 0, failed.stdout);
+  assert.deepEqual(await journaled(folder.path), ['q1', 'q2']);
+  const [file = ''] = await journalFiles(folder.path);
+  const path = join(folder.path, journals, file);
+  // The answer of q2 cut in the middle, with no newline.
+  const text = await readFile(path, 'utf8');
+  await writeFile(path, text.slice(0, text.lastIndexOf('"query"')));
+  await rm(join(folder.path, 'die-at'));
+
+  const result = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual((await asked(folder.path)).slice(3), ['banana', 'cherry']);
+  assert.equal(
+    await readFile(
+      join(folder.path, 'output/runs/tiny/test/words.txt'),
+      'utf8',
+    ),
+    wordsRun,
+  );
+});
+
+void test('a run on 2 workers keeps the answer of a query that was in flight when another query failed, and the rerun does not ask it again', async () => {
+  await using folder = await root();
+  // apple fails after 50 ms while the file fail is in the root; banana
+  // answers after 300 ms and does not stop at the abort, as a fetch that
+  // ignores its signal does.
+  await writeFile(
+    join(folder.path, 'src/systems/words.ts'),
+    `import { appendFileSync, existsSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+const root = new URL('../../', import.meta.url);
+
+export default async function words(collection) {
+  return {
+    retrieve: async (query) => {
+      appendFileSync(new URL('asked.txt', root), \`\${query}\\n\`);
+      if (query === 'apple' && existsSync(new URL('fail', root))) {
+        await sleep(50);
+        throw new Error('broken');
+      }
+      if (query === 'banana') await sleep(300);
+      return {
+        passages: [...collection.corpus]
+          .map(([id, doc]) => ({
+            passage: { id, source: id, content: doc.text },
+            score: doc.text.includes(query) ? 2 : 1,
+          }))
+          .toSorted((a, b) => b.score - a.score),
+        failures: new Map(),
+      };
+    },
+  };
+}
+`,
+  );
+  await writeFile(join(folder.path, 'fail'), '');
+  const run = () =>
+    capricious('run', 'tiny-eval', '--root', folder.path, '--workers', '2');
+  const failed = await run();
+  assert.notEqual(failed.code, 0, failed.stdout);
+  assert.deepEqual(await journaled(folder.path), ['q2']);
+  await rm(join(folder.path, 'fail'));
+
+  const result = await run();
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual((await asked(folder.path)).slice(2).toSorted(), [
+    'apple',
+    'cherry',
+  ]);
+  assert.equal(
+    await readFile(
+      join(folder.path, 'output/runs/tiny/test/words.txt'),
+      'utf8',
+    ),
+    wordsRun,
+  );
+});
+
+// A journal's answer lines, by query.
+async function journalAnswers(
+  folder: string,
+): Promise<Map<string, Record<string, unknown>>> {
+  const [file = ''] = await journalFiles(folder);
+  return new Map(
+    (await readFile(join(folder, journals, file), 'utf8'))
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) =>
+        z
+          .looseObject({ kind: z.string(), query: z.string().optional() })
+          .parse(JSON.parse(line)),
+      )
+      .flatMap((line) =>
+        line.kind === 'answer' && line.query !== undefined
+          ? [[line.query, line] as const]
+          : [],
+      ),
+  );
+}
+
+void test("a resumed run's speed record keeps the time, the retries and the model calls of each query that an earlier process answered, as its journal holds them", async () => {
+  await using folder = await root();
+  // Each retrieve asks a mock model through the AI SDK, so its call is
+  // recorded; apple's first answer fails for a moment, so it is asked again.
+  await writeFile(
+    join(folder.path, 'src/systems/words.ts'),
+    `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { generateText } from 'ai';
+import { MockLanguageModelV4 } from 'ai/test';
+
+const root = new URL('../../', import.meta.url);
+
+const language = new MockLanguageModelV4({
+  provider: 'openai.responses',
+  modelId: 'gpt-4o-mini',
+  doGenerate: async () => ({
+    content: [{ type: 'text', text: 'apple' }],
+    finishReason: { unified: 'stop', raw: 'stop' },
+    usage: {
+      inputTokens: { total: 1000, noCache: 1000, cacheRead: undefined, cacheWrite: undefined },
+      outputTokens: { total: 100, text: 100, reasoning: undefined },
+    },
+    warnings: [],
+  }),
+});
+
+function dieAt() {
+  try {
+    return readFileSync(new URL('die-at', root), 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+export default async function words(collection) {
+  return {
+    retrieve: async (query) => {
+      appendFileSync(new URL('asked.txt', root), \`\${query}\\n\`);
+      if (dieAt() === query) process.exit(1);
+      await generateText({ model: language, prompt: query });
+      const failed = new URL('apple-failed', root);
+      if (query === 'apple' && !existsSync(failed)) {
+        writeFileSync(failed, '');
+        return { passages: [], failures: new Map([['index', new Error('busy')]]) };
+      }
+      return {
+        passages: [...collection.corpus]
+          .map(([id, doc]) => ({
+            passage: { id, source: id, content: doc.text },
+            score: doc.text.includes(query) ? 2 : 1,
+          }))
+          .toSorted((a, b) => b.score - a.score),
+        failures: new Map(),
+      };
+    },
+  };
+}
+`,
+  );
+  await writeFile(join(folder.path, 'die-at'), 'cherry');
+  const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.notEqual(failed.code, 0, failed.stdout);
+  const kept = await journalAnswers(folder.path);
+  await rm(join(folder.path, 'die-at'));
+
+  const result = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  assert.equal(result.code, 0, result.stderr);
+  const record = resumedRecord.parse(await speedRecord(folder.path));
+  for (const query of ['q1', 'q2']) {
+    const answer = kept.get(query);
+    assert.ok(answer, query);
+    assert.equal(record.latencyMs[query], answer.latencyMs, query);
+    assert.equal(record.retries[query], answer.retries, query);
+    assert.deepEqual(record.calls[query], answer.calls, query);
+  }
+  assert.deepEqual(record.retries, { q1: 1, q2: 0, q3: 0 });
+  assert.deepEqual(
+    Object.values(record.calls).map((calls) => calls.length),
+    [2, 1, 1],
+  );
+});
+
+void test('a process that stopped before its first answer is no segment of the resumed run', async () => {
+  await using folder = await root();
+  await writeFile(
+    join(folder.path, 'src/systems/words.ts'),
+    dyingWords('process.exit(1)'),
+  );
+  for (const query of ['apple', 'cherry']) {
+    await writeFile(join(folder.path, 'die-at'), query);
+    const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
+    assert.notEqual(failed.code, 0, failed.stdout);
+  }
+  await rm(join(folder.path, 'die-at'));
+
+  const result = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(await asked(folder.path), [
+    'apple',
+    'apple',
+    'banana',
+    'cherry',
+    'cherry',
+  ]);
+  const record = resumedRecord.parse(await speedRecord(folder.path));
+  assert.deepEqual(
+    record.segments.map(({ queries }) => queries),
+    [2, 1],
+  );
+});
+
+void test('a rerun whose journal holds every answer builds no system, and writes the run file and the speed record from the journal', async () => {
+  await using folder = await root();
+  await writeFile(
+    join(folder.path, 'src/systems/words.ts'),
+    dyingWords('process.exit(1)'),
+  );
+  // A folder where the run file goes fails its write after every answer.
+  const runFile = join(folder.path, 'output/runs/tiny/test/words.txt');
+  await mkdir(runFile, { recursive: true });
+  const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.notEqual(failed.code, 0, failed.stdout);
+  assert.deepEqual(await journaled(folder.path), ['q1', 'q2', 'q3']);
+  await rm(runFile, { recursive: true });
+
+  const result = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(await built(folder.path), 1);
+  assert.deepEqual(await asked(folder.path), ['apple', 'banana', 'cherry']);
+  assert.equal(await readFile(runFile, 'utf8'), wordsRun);
+  assert.equal(
+    z.looseObject({ kind: z.string() }).parse(await speedRecord(folder.path))
+      .kind,
+    'whole',
+  );
+  assert.deepEqual(await journalFiles(folder.path), []);
+});
+
+void test('a run whose code the lock cannot follow deletes the journal that a tracked run of its system left', async () => {
+  await using folder = await root();
+  const system = join(folder.path, 'src/systems/words.ts');
+  await writeFile(system, dyingWords('process.exit(1)'));
+  await writeFile(join(folder.path, 'die-at'), 'banana');
+  const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.notEqual(failed.code, 0, failed.stdout);
+  assert.equal((await journalFiles(folder.path)).length, 1);
+  await rm(join(folder.path, 'die-at'));
+  await writeFile(
+    system,
+    dyingWords(
+      'process.exit(1)',
+      "await import(['node', 'path'].join(':'));\n",
+    ),
+  );
+
+  const result = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(await journalFiles(folder.path), []);
+});
+
+void test('the report of a resumed run shows the build and the wall time of each of its segments, and Build and Throughput show the whole runs', async () => {
+  await using folder = await root();
+  await writeFile(
+    join(folder.path, 'src/systems/words.ts'),
+    dyingWords('process.exit(1)'),
+  );
+  await commitRun(folder.path);
+  await declareComparison(
+    folder.path,
+    'words-vs-head',
+    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+  );
+  // A missing output makes the run stage run again.
+  await rm(join(folder.path, 'output/runs/tiny/test/words.txt'));
+  await writeFile(join(folder.path, 'die-at'), 'banana');
+  const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.notEqual(failed.code, 0, failed.stdout);
+  await rm(join(folder.path, 'die-at'));
+
+  const result = await capricious(
+    'report',
+    'words-vs-head',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  const html = await readFile(
+    join(folder.path, 'output/reports/words-vs-head.html'),
+    'utf8',
+  );
+  const section = (id: string) =>
+    new RegExp(`<section[^>]* id="${id}"[^>]*>([\\s\\S]*?)</section>`).exec(
+      html,
+    )?.[1] ?? '';
+  assert.deepEqual(
+    [...html.matchAll(/<section[^>]* id="([^"]+)"/g)]
+      .map(([, id]) => id)
+      .slice(0, 6),
+    ['verdicts', 'build', 'latency', 'cost', 'throughput', 'resumed'],
+  );
+  assert.ok(
+    section('resumed').includes('words was resumed in 2 segments'),
+    section('resumed'),
+  );
+  assert.ok(section('resumed').includes('1 of 2'), section('resumed'));
+  assert.ok(section('build').includes('words@HEAD'), section('build'));
+  assert.ok(!section('build').includes('>words<'), section('build'));
 });
 
 // words, with each worker's scope disposal written to a file named for its

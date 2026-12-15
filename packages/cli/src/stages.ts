@@ -54,7 +54,12 @@ import {
 } from '@zukhruf/evals/ranking';
 import { HtmlRenderer } from '@zukhruf/evals/report';
 import { atomicWrite } from '@zukhruf/fs';
-import type { Input, JsonValue, Stage } from '@zukhruf/incremental';
+import type {
+  Input,
+  JsonValue,
+  Stage,
+  StageIdentity,
+} from '@zukhruf/incremental';
 import { Command, type Completed, ExitError } from '@zukhruf/process';
 import type { QueryType } from '@zukhruf/retrieval';
 import { APICallError, LoadAPIKeyError } from 'ai';
@@ -74,8 +79,12 @@ import {
   gradeOnScale,
   gradesOffJudge,
 } from '@capricious/assessor';
-import { ReportPage } from '@capricious/report';
-import { Runner, type TimedRun } from '@capricious/run';
+import {
+  ReportPage,
+  type ResumedSpeed,
+  type WholeSpeed,
+} from '@capricious/report';
+import { type Outcome, Runner } from '@capricious/run';
 
 import {
   type Agreement,
@@ -120,11 +129,13 @@ import {
   DecisionPaths,
   Paths,
 } from './paths.ts';
+import { RunProgress } from './run-journal.ts';
 import {
   type WorkerJob,
   answerOnWorkers,
   servingModule,
 } from './run-workers.ts';
+import { type Segment, type SpeedRecord, speedRecord } from './speed-record.ts';
 import { operandLabel } from './system-ref.ts';
 import type { LoadedTopics } from './topics-loader.ts';
 
@@ -520,13 +531,14 @@ export const Stages = {
             url(loaded.systemFiles[system] ?? loaded.file),
             url(collection.file),
           ],
-          run: ({ signal }) =>
+          run: ({ signal, identity }) =>
             runSystem(loaded, split, paths, [system, build], {
               srcDir,
               concurrency,
               workers,
               loadCollection,
               signal,
+              identity,
             }),
         });
       }
@@ -1206,12 +1218,14 @@ export async function runSystem(
     workers,
     loadCollection,
     signal,
+    identity,
   }: {
     readonly srcDir: string;
     readonly concurrency: number;
     readonly workers: number;
     readonly loadCollection: LoadCollection;
     readonly signal: AbortSignal;
+    readonly identity: StageIdentity;
   },
 ): Promise<void> {
   const { evaluation } = loaded;
@@ -1220,217 +1234,239 @@ export async function runSystem(
     split,
     loadCollection,
   );
-  // An abort rejects before any run file is written.
-  const { buildMs, buildCalls, runs, calls } =
-    workers === 1
-      ? await runInThread(
-          new CallScopedRunner({
-            depth: evaluation.depth,
-            concurrency,
-            clock: globalThis,
-          }),
-          [name, system],
-          {
-            topics,
-            snapshot,
-            signal,
-          },
-        )
-      : await runOnWorkers(
-          new Runner({
-            depth: evaluation.depth,
-            concurrency,
-            clock: globalThis,
-          }),
-          { srcDir, evaluation: loaded.name, split, system: name },
-          {
-            topics,
-            workers,
-            concurrency,
-            signal,
-          },
-        );
-  for (const { run, wallMs, latencyMs } of runs) {
-    const path = paths.run(name);
-    await mkdir(dirname(path), { recursive: true });
-    // A second Ctrl-C takes Node's default exit during this write, so one
-    // rename puts the whole run file at the path, or nothing.
-    await atomicWrite(path, new TrecRun().stringify(run), {
-      clock: globalThis,
-    });
-    console.log(`${shown(path)}: ${run.queries.size} queries`);
-    // Every run calls the factory, so its build is new: no factory says that
-    // it reused an index.
-    const speed: SpeedRecord = {
-      build: { replayed: false, latencyMs: buildMs, calls: buildCalls },
-      workers,
-      concurrency,
-      wallMs,
-      latencyMs: Object.fromEntries(latencyMs),
-      // In the order of the topics' queries, as latencyMs, not the order in
-      // which their answers ended.
-      calls: Object.fromEntries(
-        [...latencyMs.keys()].map((query) => {
-          const made = calls.get(query);
-          if (made === undefined)
-            throw new Error(`no model calls were kept of query ${query}`);
-          return [query, made];
-        }),
-      ),
-    };
-    const speedPath = paths.speed(name);
-    await atomicWrite(speedPath, `${JSON.stringify(speed, null, 2)}\n`, {
-      clock: globalThis,
-    });
-    console.log(`${shown(speedPath)}: ${latencyMs.size} query times`);
+  const progress = await RunProgress.of(identity, paths.journals, name);
+  const earlier = await progress.earlier();
+  const queries = [...topics.queries.keys()];
+  // Only the queries that no earlier process of the run answered (ADR 0009).
+  const asked = queries.filter((query) => !earlier.answers.has(query));
+  if (earlier.answers.size > 0)
+    console.log(
+      `${name}: resumed with ${earlier.answers.size} of ${queries.length} queries answered`,
+    );
+  const runner = new Runner({
+    depth: evaluation.depth,
+    concurrency,
+    clock: globalThis,
+  });
+  // A process builds the system only to ask a query, or for a run with no
+  // journal: a rerun whose journal holds every answer builds nothing. An
+  // abort rejects before any run file is written.
+  let now: Answering | undefined;
+  if (asked.length === 0 && earlier.segments.length > 0) {
+    now = undefined;
+  } else if (workers === 1) {
+    now = await answerInThread(
+      { depth: evaluation.depth, concurrency },
+      [name, system],
+      { topics, asked, snapshot, signal, progress },
+    );
+  } else {
+    now = await answerWithWorkers(
+      { srcDir, evaluation: loaded.name, split, system: name },
+      { asked, workers, concurrency, signal, progress },
+    );
   }
+  // Each query's outcome and calls, of the process that answered it, in the
+  // order of the topics' queries, so the run file is the one of a run that
+  // never stopped.
+  const answers = queries.map(
+    (
+      query,
+    ): {
+      readonly outcome: Outcome;
+      readonly calls: readonly ModelCall[];
+    } => {
+      const answered = earlier.answers.get(query);
+      if (answered !== undefined) return answered;
+      const outcome = now?.outcomes.get(query);
+      const calls = now?.calls.get(query);
+      if (outcome === undefined || calls === undefined)
+        throw new Error(
+          `no outcome or model calls were kept of query ${query}`,
+        );
+      return { outcome, calls };
+    },
+  );
+  const [first, second, ...more] = [
+    ...earlier.segments,
+    ...(now === undefined ? [] : [now.segment]),
+  ];
+  if (first === undefined) throw new Error(`no process ran system ${name}`);
+  const { run, latencyMs } = runner.assemble(
+    name,
+    answers.map(({ outcome }) => outcome),
+    first.wallMs,
+  );
+  const path = paths.run(name);
+  await mkdir(dirname(path), { recursive: true });
+  // A second Ctrl-C takes Node's default exit during this write, so one
+  // rename puts the whole run file at the path, or nothing.
+  await atomicWrite(path, new TrecRun().stringify(run), {
+    clock: globalThis,
+  });
+  console.log(`${shown(path)}: ${run.queries.size} queries`);
+  const perQuery = {
+    latencyMs: Object.fromEntries(latencyMs),
+    // From the journal for a query an earlier process answered.
+    retries: Object.fromEntries(
+      answers.map(({ outcome }) => [outcome.query, outcome.retries]),
+    ),
+    calls: Object.fromEntries(
+      answers.map(({ outcome, calls }) => [outcome.query, calls]),
+    ),
+  };
+  const speed: SpeedRecord =
+    second === undefined
+      ? {
+          kind: 'whole',
+          build: first.build,
+          workers: first.workers,
+          concurrency: first.concurrency,
+          wallMs: first.wallMs,
+          ...perQuery,
+        }
+      : { kind: 'resumed', segments: [first, second, ...more], ...perQuery };
+  const speedPath = paths.speed(name);
+  await atomicWrite(speedPath, `${JSON.stringify(speed, null, 2)}\n`, {
+    clock: globalThis,
+  });
+  console.log(`${shown(speedPath)}: ${latencyMs.size} query times`);
+  await progress.ended();
 }
+
+// What one process of a run answered: its segment, and the outcome and the
+// model calls of each query it asked, by query id.
+type Answering = {
+  readonly segment: Segment;
+  readonly outcomes: ReadonlyMap<string, Outcome>;
+  readonly calls: ReadonlyMap<string, readonly ModelCall[]>;
+};
 
 // The factory is a system's index time (MTEB's index(corpus)), and the
 // retriever's retrieve is its query time (search(queries)), so timing the
 // factory times the indexing (#7989). The factory runs in a scope of its own,
 // so the model calls of the AI SDK that it makes are the build's.
-async function runInThread(
-  runner: CallScopedRunner,
+async function answerInThread(
+  {
+    depth,
+    concurrency,
+  }: { readonly depth: number; readonly concurrency: number },
   [name, system]: readonly [string, System<QueryType>],
   {
     topics,
+    asked,
     snapshot,
     signal,
+    progress,
   }: {
     readonly topics: Topics<QueryType>;
+    readonly asked: readonly string[];
     readonly snapshot: string;
     readonly signal: AbortSignal;
+    readonly progress: RunProgress;
   },
-): Promise<Built> {
+): Promise<Answering> {
   recordModelCalls();
   await using scope = new AsyncDisposableStack();
-  const started = performance.now();
+  const built = performance.now();
   const { value: retriever, calls: buildCalls } = await collectCalls(() =>
     system(topics, scope, snapshot),
   );
-  const buildMs = performance.now() - started;
-  console.log(`${name}: indexed in ${Math.round(buildMs)} ms`);
-  const runs = await runner.run(topics, new Map([[name, retriever]]), {
-    signal,
-  });
-  return { buildMs, buildCalls, runs, calls: runner.calls };
-}
-
-// Each worker builds its own system and answers a share of the queries
-// (ADR 0004); the build is the slowest worker's factory.
-async function runOnWorkers(
-  runner: Runner,
-  job: WorkerJob,
-  {
-    topics,
-    workers,
+  const build = {
+    replayed: false as const,
+    latencyMs: performance.now() - built,
+    calls: buildCalls,
+  };
+  console.log(`${name}: indexed in ${Math.round(build.latencyMs)} ms`);
+  await progress.began({ build, workers: 1, concurrency });
+  const outcomes = new Map<string, Outcome>();
+  const calls = new Map<string, readonly ModelCall[]>();
+  const started = performance.now();
+  const runner = new CallScopedRunner({
+    depth,
     concurrency,
-    signal,
-  }: {
-    readonly topics: Topics<unknown>;
-    readonly workers: number;
-    readonly concurrency: number;
-    readonly signal: AbortSignal;
-  },
-): Promise<Built> {
-  const { buildMs, buildCalls, wallMs, outcomes, calls } =
-    await answerOnWorkers(job, {
-      topics,
-      workers,
-      concurrency,
-      signal,
-      built: (buildMs) =>
-        console.log(
-          `${job.system}: indexed in ${Math.round(buildMs)} ms, the slowest of ${workers} workers`,
-        ),
-    });
+    clock: globalThis,
+    answered: async (outcome, made) => {
+      outcomes.set(outcome.query, outcome);
+      calls.set(outcome.query, made);
+      await progress.answered(outcome, made, performance.now() - started);
+    },
+  });
+  const left = new Set(asked);
+  const [timed] = await runner.run(
+    new Topics({
+      corpus: topics.corpus,
+      queries: new Map(
+        [...topics.queries].filter(([query]) => left.has(query)),
+      ),
+      ignoreIdenticalIds: topics.ignoreIdenticalIds,
+    }),
+    new Map([[name, retriever]]),
+    { signal },
+  );
+  if (timed === undefined) throw new Error(`system ${name} gave no run`);
   return {
-    buildMs,
-    buildCalls,
-    runs: [runner.assemble(job.system, outcomes, wallMs)],
+    segment: {
+      build,
+      workers: 1,
+      concurrency,
+      wallMs: timed.wallMs,
+      queries: asked.length,
+    },
+    outcomes,
     calls,
   };
 }
 
-// What the run stage keeps of a system: the ms of its slowest factory, the
-// model calls of every factory that built it, its runs, and the model calls
-// of each query by query id.
-type Built = {
-  readonly buildMs: number;
-  readonly buildCalls: readonly ModelCall[];
-  readonly runs: readonly TimedRun[];
-  readonly calls: ReadonlyMap<string, readonly ModelCall[]>;
-};
-
-// A model call as @zukhruf/evals' ModelCall keeps it. JSON drops a key whose
-// value is undefined, so a missing responseModel, usage or cost reads back as
-// undefined: an unknown response model, usage or price.
-const modelCallFields = {
-  requestModel: z.string(),
-  responseModel: z.string().optional(),
-  usage: z
-    .strictObject({
-      input: z.number(),
-      output: z.number(),
-      cachedInput: z.number(),
-      cost: z.number().optional(),
-    })
-    .optional(),
-};
-const modelCall = z
-  .discriminatedUnion('replayed', [
-    z.strictObject({
-      replayed: z.literal(false),
-      latencyMs: z.number(),
-      ...modelCallFields,
-    }),
-    z.strictObject({ replayed: z.literal(true), ...modelCallFields }),
-  ])
-  .transform(({ responseModel, usage, ...call }): ModelCall => ({
-    ...call,
-    responseModel,
-    usage: usage === undefined ? undefined : { ...usage, cost: usage.cost },
-  }));
-
-// The speed record of a run (ADR 0003): its build with the model calls of its
-// factory, the concurrency of its queries, their wall time, each query's time
-// of retrieve by query id, all in ms as @zukhruf/evals' Call keeps them, and
-// the model calls of each query's retrieve by query id. Nothing derived is
-// stored: report derives the percentiles, the queries per second, the tokens
-// and the cost.
-//
-// A record written before #8119 holds no calls. A past operand reads its
-// record from a git blob at its revision, which no rerun rewrites, so such a
-// record reads as one of no call: each record committed then is of a system
-// that called no model.
-const speedRecord = z
-  .strictObject({
-    build: z.discriminatedUnion('replayed', [
-      z.strictObject({
-        replayed: z.literal(false),
-        latencyMs: z.number(),
-        calls: z.array(modelCall).readonly().default([]),
-      }),
-      z.strictObject({ replayed: z.literal(true) }),
-    ]),
-    workers: z.int().positive(),
-    concurrency: z.int().positive(),
-    wallMs: z.number().positive(),
-    latencyMs: z.record(z.string(), z.number()),
-    calls: z.record(z.string(), z.array(modelCall).readonly()).optional(),
-  })
-  .transform(({ calls, ...record }) => ({
-    ...record,
-    calls:
-      calls ??
-      Object.fromEntries(
-        Object.keys(record.latencyMs).map(
-          (query): [string, readonly ModelCall[]] => [query, []],
-        ),
-      ),
-  }));
-type SpeedRecord = z.infer<typeof speedRecord>;
+// Each worker builds its own system and answers a share of the queries
+// (ADR 0004); the build is the slowest worker's factory.
+async function answerWithWorkers(
+  job: WorkerJob,
+  {
+    asked,
+    workers,
+    concurrency,
+    signal,
+    progress,
+  }: {
+    readonly asked: readonly string[];
+    readonly workers: number;
+    readonly concurrency: number;
+    readonly signal: AbortSignal;
+    readonly progress: RunProgress;
+  },
+): Promise<Answering> {
+  const { buildMs, buildCalls, wallMs, outcomes, calls } =
+    await answerOnWorkers(job, {
+      queries: asked,
+      workers,
+      concurrency,
+      signal,
+      built: ({ buildMs, buildCalls }) => {
+        console.log(
+          `${job.system}: indexed in ${Math.round(buildMs)} ms, the slowest of ${workers} workers`,
+        );
+        return progress.began({
+          build: { replayed: false, latencyMs: buildMs, calls: buildCalls },
+          workers,
+          concurrency,
+        });
+      },
+      answered: (outcome, made, wallMs) =>
+        progress.answered(outcome, made, wallMs),
+    });
+  return {
+    segment: {
+      build: { replayed: false, latencyMs: buildMs, calls: buildCalls },
+      workers,
+      concurrency,
+      wallMs,
+      queries: asked.length,
+    },
+    outcomes,
+    calls,
+  };
+}
 
 export type JudgeStage = 'judge' | 'judge-check';
 
@@ -2737,12 +2773,7 @@ export async function report(
           id: operand.label,
           label: operand.label,
           createdAt: (await stat(scores)).mtime,
-          build: record.build,
-          // The calls in flight at once, @zukhruf/evals' concurrency.
-          wall: {
-            ms: record.wallMs,
-            concurrency: record.workers * record.concurrency,
-          },
+          ...reportedSpeed(record),
         },
         samples.map((sample) => {
           const latencyMs = record.latencyMs[sample.test];
@@ -2770,6 +2801,32 @@ export async function report(
   await mkdir(dirname(paths.report), { recursive: true });
   await writeFile(paths.report, html);
   console.log(shown(paths.report));
+}
+
+// The speed of a run as the report shows it: the calls in flight at once are
+// @zukhruf/evals' concurrency.
+function reportedSpeed(record: SpeedRecord): WholeSpeed | ResumedSpeed {
+  const wall = ({
+    wallMs,
+    workers,
+    concurrency,
+  }: {
+    readonly wallMs: number;
+    readonly workers: number;
+    readonly concurrency: number;
+  }) => ({ ms: wallMs, concurrency: workers * concurrency });
+  if (record.kind === 'whole')
+    return { kind: 'whole', build: record.build, wall: wall(record) };
+  const toSegment = (segment: Segment) => ({
+    build: segment.build,
+    wall: wall(segment),
+    answers: segment.queries,
+  });
+  const [first, second, ...more] = record.segments;
+  return {
+    kind: 'resumed',
+    segments: [toSegment(first), toSegment(second), ...more.map(toSegment)],
+  };
 }
 
 // A run's speed record, and the file it names in an error.

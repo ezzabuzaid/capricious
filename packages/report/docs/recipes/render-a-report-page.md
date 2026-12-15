@@ -7,8 +7,8 @@
 ## The steps
 
 1. **Stage 5 writes the verdicts file**, `output/verdicts/porter-vs-unicode61.json` ([compare recipe](../../../cli/docs/recipes/compare-the-runs-of-a-comparison.md)), and `new JsonVerdicts().parse` reads it back.
-2. **`RunScorecards` turns each system's scores and run into the samples of a run log** (`RunLog` of `@zukhruf/evals`, the input of its report sections): one sample for each query, its scorecard the query's measures, its answer the documents the run returned. The run's speed record, `output/runs/<collection>/<split>/<system>.json`, gives each sample its `call` (the ms of the query's retrieve) and its `calls` (the model calls of the query's retrieve, #8119) and the log its `build` and its `wall` time at its concurrency ([ADR 0003](../../../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md)).
-3. **`ReportPage` composes the page** from the logs, the evaluation's measures (for the direction of each) and the verdicts file, whose verdicts it shows as they are, each run's coverage under them: the `Verdicts` of every change first, then the speed and the cost of every run (`Build`, `Latency`, `Cost` and `Throughput` of `@zukhruf/evals/report`, one row per run), then the detail of each change's pair. `HtmlRenderer` writes it as one HTML file, `output/reports/<comparison>.html`.
+2. **`RunScorecards` turns each system's scores and run into the samples of a run log** (`RunLog` of `@zukhruf/evals`, the input of its report sections): one sample for each query, its scorecard the query's measures, its answer the documents the run returned. The run's speed record, `output/runs/<collection>/<split>/<system>.json`, gives each sample its `call` (the ms of the query's retrieve) and its `calls` (the model calls of the query's retrieve, #8119) and the log its speed: for a whole run, `kind: 'whole'` with its `build` and its `wall` time at its concurrency; for a resumed run, `kind: 'resumed'` with the `build`, the `wall` time and the `answers` of each segment ([ADR 0003](../../../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md), [ADR 0009](../../../../docs/adr/0009-a-run-resumes-from-a-journal-keyed-by-its-stage-fingerprint.md)).
+3. **`ReportPage` composes the page** from the logs, the evaluation's measures (for the direction of each) and the verdicts file, whose verdicts it shows as they are, each run's coverage under them: the `Verdicts` of every change first, then the speed and the cost of every run (`Build`, `Latency`, `Cost` and `Throughput` of `@zukhruf/evals/report`, one row per run; `Build` and `Throughput` hold the whole runs, and `Resumed` of this package each segment of each resumed run), then the detail of each change's pair. `HtmlRenderer` writes it as one HTML file, `output/reports/<comparison>.html`.
 
 ## The program
 
@@ -43,12 +43,7 @@ export async function report(
           id: operand.label,
           label: operand.label,
           createdAt: (await stat(scores)).mtime,
-          build: record.build,
-          // The calls in flight at once: each worker's concurrency.
-          wall: {
-            ms: record.wallMs,
-            concurrency: record.workers * record.concurrency,
-          },
+          ...reportedSpeed(record),
         },
         samples.map((sample) => {
           const latencyMs = record.latencyMs[sample.test];
@@ -76,6 +71,32 @@ export async function report(
   await mkdir(dirname(paths.report), { recursive: true });
   await writeFile(paths.report, html);
   console.log(shown(paths.report));
+}
+
+// The speed of a run as the report shows it: the calls in flight at once are
+// @zukhruf/evals' concurrency.
+function reportedSpeed(record: SpeedRecord): WholeSpeed | ResumedSpeed {
+  const wall = ({
+    wallMs,
+    workers,
+    concurrency,
+  }: {
+    readonly wallMs: number;
+    readonly workers: number;
+    readonly concurrency: number;
+  }) => ({ ms: wallMs, concurrency: workers * concurrency });
+  if (record.kind === 'whole')
+    return { kind: 'whole', build: record.build, wall: wall(record) };
+  const toSegment = (segment: Segment) => ({
+    build: segment.build,
+    wall: wall(segment),
+    answers: segment.queries,
+  });
+  const [first, second, ...more] = record.segments;
+  return {
+    kind: 'resumed',
+    segments: [toSegment(first), toSegment(second), ...more.map(toSegment)],
+  };
 }
 
 async function readRun(path: string, system: string): Promise<Run> {
@@ -174,24 +195,36 @@ class ReportPage {
   ): Page;
 }
 // A run's log with its speed and cost: each sample's call and model calls,
-// the run's build and its wall time at its concurrency (@zukhruf/evals ADRs
-// 0016, 0017, 0018).
+// and the build and the wall time of the run at its concurrency, or of each
+// segment of a resumed run (@zukhruf/evals ADRs 0016, 0017, 0018; capricious
+// ADR 0009).
 type TimedLog<Answer, C extends Weighted> = RunLog<
   Answer,
   C,
   Calls<Call>,
-  {
-    readonly build: Call;
-    readonly wall: { readonly ms: number; readonly concurrency: number };
-  }
+  WholeSpeed | ResumedSpeed
 >;
+type WholeSpeed = {
+  readonly kind: 'whole';
+  readonly build: Call;
+  readonly wall: { readonly ms: number; readonly concurrency: number };
+};
+type ResumedSpeed = {
+  readonly kind: 'resumed';
+  readonly segments: readonly [Segment, Segment, ...Segment[]];
+};
+type Segment = {
+  readonly build: Call;
+  readonly wall: { readonly ms: number; readonly concurrency: number };
+  readonly answers: number;
+};
 // Page and HtmlRenderer: @zukhruf/evals/report. new HtmlRenderer().render(page) gives the HTML.
 ```
 
-| Part         | What happens underneath                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| a sample     | one query of `new RunScorecards(scores).samples(run)`: epoch 0, its case `{ weight: 1 }` (trec_eval weighs each query the same), each measure a `Ratio(value, 1)`, so a measure's ratio of sums is its mean over the queries, as stage 5's `compareRuns` builds its experiments; its answer the run's ranking of the query, which no section of the page reads; a run whose name is not the scores' run is refused; its call is the query's retrieve, `{ replayed: false, latencyMs }`, and its `calls` the model calls that retrieve made (`ModelCall[]`, from the speed record's `calls`), so the sample is `@zukhruf/evals`' core `Sample` with `Calls<Call>`                                                                                                                      |
-| coverage     | under the table of each `Verdicts` and `AllPairs` section, a table of `run` and `Unjudged@<k>` for each of its runs, to 3 decimals, from the verdicts file's `coverage`; a run with no coverage is refused                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| the sections | `Verdicts` of each change, in the order of the changes; then `Build`, `Latency` (p50, p95 and p99 of the retrieves), `Cost` (the model calls of the run's queries, their tokens and their price; a call of unknown price shows as such, never as zero) and `Throughput` (queries per second over the wall time, at the run's workers times its concurrency, the calls in flight across all workers), one row per run, the baseline first; then for each change, `TestScores` and `TestsMoved` on the primary measure and `Influence` on every measure, the primary first, each in the direction of the measure of its name (`higherIsBetter`), so a drop of `Unjudged@10` counts as a better test. `Verdicts` already shows each run's mean, so the page has no `Summary` of each run |
-| two changes  | a page of two or more changes repeats a section; `HtmlRenderer` of `@zukhruf/evals` 0.8.425 gives the second `id="verdicts-1"`, as pandoc numbers a repeated heading (#7794)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| all-pairs    | one `AllPairs` section of `@zukhruf/evals/report` (0.8.425, #7795) for each measure's family, in the order of the design's measures, over the logs in the order of the design's systems: each run's mean and the runs it is better than, and each pair's difference with its marginal interval, p, Holm-adjusted p and simultaneous interval (evals ADR 0019, since 0.8.538); then `Build`, `Latency`, `Cost` and `Throughput` in the same order. The page is `Every pair of <runs>`                                                                                                                                                                                                                                                                                                  |
+| Part         | What happens underneath                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a sample     | one query of `new RunScorecards(scores).samples(run)`: epoch 0, its case `{ weight: 1 }` (trec_eval weighs each query the same), each measure a `Ratio(value, 1)`, so a measure's ratio of sums is its mean over the queries, as stage 5's `compareRuns` builds its experiments; its answer the run's ranking of the query, which no section of the page reads; a run whose name is not the scores' run is refused; its call is the query's retrieve, `{ replayed: false, latencyMs }`, and its `calls` the model calls that retrieve made (`ModelCall[]`, from the speed record's `calls`), so the sample is `@zukhruf/evals`' core `Sample` with `Calls<Call>`                                                                                                                                                                                                                                                                                                                                                                                    |
+| coverage     | under the table of each `Verdicts` and `AllPairs` section, a table of `run` and `Unjudged@<k>` for each of its runs, to 3 decimals, from the verdicts file's `coverage`; a run with no coverage is refused                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| the sections | `Verdicts` of each change, in the order of the changes; then `Build`, `Latency` (p50, p95 and p99 of the retrieves), `Cost` (the model calls of the run's queries, their tokens and their price; a call of unknown price shows as such, never as zero) and `Throughput` (queries per second over the wall time, at the run's workers times its concurrency, the calls in flight across all workers), one row per run, the baseline first; `Build` and `Throughput` hold the whole runs only, and when a run resumed after a failure, `Resumed` follows `Throughput` with one row for each segment of each resumed run: its build, its answers, its concurrency and its wall time (capricious ADR 0009); then for each change, `TestScores` and `TestsMoved` on the primary measure and `Influence` on every measure, the primary first, each in the direction of the measure of its name (`higherIsBetter`), so a drop of `Unjudged@10` counts as a better test. `Verdicts` already shows each run's mean, so the page has no `Summary` of each run |
+| two changes  | a page of two or more changes repeats a section; `HtmlRenderer` of `@zukhruf/evals` 0.8.425 gives the second `id="verdicts-1"`, as pandoc numbers a repeated heading (#7794)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| all-pairs    | one `AllPairs` section of `@zukhruf/evals/report` (0.8.425, #7795) for each measure's family, in the order of the design's measures, over the logs in the order of the design's systems: each run's mean and the runs it is better than, and each pair's difference with its marginal interval, p, Holm-adjusted p and simultaneous interval (evals ADR 0019, since 0.8.538); then `Build`, `Latency`, `Cost` and `Throughput` in the same order. The page is `Every pair of <runs>`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |

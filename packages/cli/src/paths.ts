@@ -13,6 +13,9 @@ export type CollectionJudgePaths = {
   // The speed record of a run, beside its TREC run file, which has no column
   // for time (ADR 0003).
   speed(system: string): string;
+  // The journals of the runs of the split (ADR 0009): files of no stage, in a
+  // folder that git ignores by the .gitignore of the journals' root.
+  readonly journals: JournalPaths;
   readonly judgments: string;
   readonly pendingBatch: string;
   // Not under judgments: the engine refuses an output inside another stage's
@@ -54,6 +57,10 @@ export const CollectionJudgePaths = {
     return {
       run: (system) => join(runs, `${system}.txt`),
       speed: (system) => join(runs, `${system}.json`),
+      journals: {
+        ignore: join(outDir, '.journal', '.gitignore'),
+        folder: join(outDir, '.journal', collection.name, split),
+      },
       judgments,
       pendingBatch: join(judgments, 'pending.batch.json'),
       judgeChecks,
@@ -69,9 +76,15 @@ export const CollectionJudgePaths = {
   },
 };
 
+export type JournalPaths = {
+  readonly ignore: string;
+  readonly folder: string;
+};
+
 export type Paths = {
   run(system: string): string;
   speed(system: string): string;
+  readonly journals: JournalPaths;
   // The grades of the split of the evaluation's collection by its judge.
   readonly judgments: string;
   scores(system: string): string;
@@ -91,15 +104,19 @@ export const Paths = {
     { name, collection, judge }: LoadedEvaluation,
     split: string,
   ): Paths {
-    const { run, speed, judgments } = CollectionJudgePaths.from(outDir, {
-      collection,
-      split,
-      judge,
-    });
+    const { run, speed, journals, judgments } = CollectionJudgePaths.from(
+      outDir,
+      {
+        collection,
+        split,
+        judge,
+      },
+    );
     const scores = join(outDir, 'scores', name, split);
     return {
       run,
       speed,
+      journals,
       judgments,
       scores: (system) => join(scores, `${system}.txt`),
       pastScores: (system, blob) =>

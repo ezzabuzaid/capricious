@@ -45,6 +45,7 @@
     "@zukhruf/evals": "^0.8.555",
     "@zukhruf/fs": "^0.8.555",
     "@zukhruf/incremental": "^0.8.555",
+    "@zukhruf/journal": "^0.8.555",
     "@zukhruf/process": "^0.8.555",
     "@zukhruf/retrieval": "^0.8.555",
     "@zukhruf/statistics": "^0.8.555",
