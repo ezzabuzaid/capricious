@@ -1,4 +1,4 @@
-import { RunPair, Table } from '@zukhruf/evals';
+import { RunPair, Table, byName } from '@zukhruf/evals';
 import type {
   Call,
   Calls,
@@ -75,8 +75,9 @@ function manyToOne<Answer, C extends Weighted>(
   measures: readonly Measure[],
 ): Page {
   const { design } = result;
+  const named = byName(measures);
   const score = (name: string): Score => {
-    const measure = measures.find((each) => each.name === name);
+    const measure = named.get(name);
     if (measure === undefined)
       throw new TypeError(
         `The page of ${result.comparison} shows ${name}, and no measure is of it; measures: ${measures.map((each) => each.name).join(', ')}`,

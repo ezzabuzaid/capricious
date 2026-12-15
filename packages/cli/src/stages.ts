@@ -24,6 +24,7 @@ import {
   RunLog,
   type SimultaneousInterval,
   type TestedVerdict,
+  byName,
   simultaneousNotation,
 } from '@zukhruf/evals';
 import {
@@ -726,13 +727,7 @@ export const Stages = {
       const verdicts = under(paths.verdicts);
       // Both stages compare each measure in its own direction, which the
       // evaluation's file declares and neither stage's code holds.
-      // A copy of the confirm stage's map (packages/cli/docs/copied-code.md).
-      const higherIsBetter = Object.fromEntries(
-        evaluation.evaluation.measures.map(({ name, higherIsBetter }) => [
-          name,
-          higherIsBetter,
-        ]),
-      );
+      const higherIsBetter = directions(evaluation.evaluation.measures);
       // The comparison's file is data, all of it in the definition: its code
       // would make the verdicts stale with each edit of a system.
       stages.push(
@@ -793,6 +788,18 @@ export const Stages = {
     return { stages, blocked };
   },
 };
+
+// The direction of each measure by its name, as JSON for a stage's
+// definition, which goes stale when one changes.
+function directions(
+  measures: readonly Measure[],
+): Readonly<Record<string, boolean>> {
+  return Object.fromEntries(
+    byName(measures)
+      .entries()
+      .map(([name, { higherIsBetter }]) => [name, higherIsBetter]),
+  );
+}
 
 // One judge stage and one judge-check stage of a split and a judge: each
 // pools the runs on the split of every evaluation that declares both. A
@@ -935,11 +942,11 @@ function agreementStage(
 // The measures of the evaluations that pool the split and the judge, one of
 // each name: of two that declare one name, the first's.
 function rankedMeasures(collectionJudge: CollectionJudge): readonly Measure[] {
-  const byName = new Map<string, Measure>();
+  const firsts = new Map<string, Measure>();
   for (const { evaluation } of collectionJudge.evaluations)
     for (const measure of evaluation.measures)
-      if (!byName.has(measure.name)) byName.set(measure.name, measure);
-  return [...byName.values()];
+      if (!firsts.has(measure.name)) firsts.set(measure.name, measure);
+  return [...firsts.values()];
 }
 
 export async function agree(
@@ -2011,13 +2018,7 @@ function confirmStage(
         rule: confirm.rule,
         test,
       }),
-      // A copy of the compare stage's map (packages/cli/docs/copied-code.md).
-      higherIsBetter: Object.fromEntries(
-        loaded.evaluation.measures.map(({ name, higherIsBetter }) => [
-          name,
-          higherIsBetter,
-        ]),
-      ),
+      higherIsBetter: directions(loaded.evaluation.measures),
     },
     // The evaluation's file declares the measures, and imports the rest.
     code: [stagesModule, pathToFileURL(loaded.file)],
