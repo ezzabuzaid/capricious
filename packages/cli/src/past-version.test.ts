@@ -790,6 +790,38 @@ void test('judge-check of a pool that holds no pair that people graded checks no
   });
 });
 
+void test('plan --check after the judge, its check and the score ran, with every stage up to date, exits 0 and names no manual stage', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
+  const judged = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(judged.code, 0, judged.stderr);
+  const checked = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+  assert.equal(checked.code, 0, checked.stderr);
+  const scored = await capricious('score', 'tiny-eval', '--root', folder.path);
+  assert.equal(scored.code, 0, scored.stderr);
+
+  // Act
+  const result = await capricious('plan', '--check', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.deepEqual(result.lines, [
+    'run:tiny@test/words: skip (automatic): up to date',
+    'judge:tiny@test/judge: hold (manual): up to date',
+    'judge-check:tiny@test/judge: hold (manual): up to date',
+    'agreement:tiny@test/judge: skip (automatic): up to date',
+    'score:tiny-eval@test: skip (automatic): up to date',
+    '',
+  ]);
+});
+
 // A host's own rubric on 0 to 2.
 const rubric = {
   prompt:

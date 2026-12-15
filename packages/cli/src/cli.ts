@@ -26,6 +26,7 @@ import {
   RecordFileError,
   RunFileError,
   SpentSplitError,
+  StaleStagesError,
   TestCollectionError,
   UngradedTopicsError,
   UnknownComparisonError,
@@ -92,6 +93,9 @@ Options:
   --split <split>      the split of the collection: qrels, needed when the
                        collection has more than one
   --json               print JSON: list, plan
+  --check              plan: exit 1 when an automatic stage is stale;
+                       a stale manual stage is only named, with no
+                       estimate
   -h, --help           print this help`;
 
 class UsageError extends Error {}
@@ -142,7 +146,13 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
     case 'plan': {
       const { values, positionals } = parseArgs({
         args,
-        options: { root, json, 'env-file': { type: 'string' }, help },
+        options: {
+          root,
+          json,
+          check: { type: 'boolean', default: false },
+          'env-file': { type: 'string' },
+          help,
+        },
         strict: true,
         allowPositionals: true,
       });
@@ -153,6 +163,7 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
         root: resolve(values.root),
         name: optionalName(command, positionals),
         json: values.json,
+        check: values.check,
       });
     }
     case 'dag': {
@@ -442,6 +453,7 @@ function userErrorLine(error: Error): string | undefined {
     error instanceof UnknownSplitError ||
     error instanceof UnknownStageError ||
     error instanceof PaidStageError ||
+    error instanceof StaleStagesError ||
     error instanceof ChangeNotSetError ||
     error instanceof SpentSplitError ||
     error instanceof UnknownPriceError ||

@@ -11,6 +11,7 @@
 3. Run `npx capricious score <evaluation> --root <root>`. It runs the stale run stages, then the score stage.
 4. When `score` warns that a run's top holds pairs that no one graded, run `npx capricious judge <evaluation> --root <root> --env-file <file>`. This sends paid calls. It grades the holes of the evaluation's collection by its judge, for every evaluation that declares both. Then run `score` again.
 5. To compare the systems, run `compare` and `report` ([Compare declared evaluations](./compare-declared-evaluations.md)).
+6. Before you commit, run `npx capricious plan --check --root <root>`. It exits 1 while an automatic stage is stale, and names the `repro` commands that bring it up to date ([Check the lock in CI](#check-the-lock-in-ci)).
 
 ## The program
 
@@ -142,11 +143,11 @@ Unjudged@10	all	0
 
 ## What the output shows
 
-- **`list` loads and checks every file, and runs no stage.** It prints one line for each evaluation, with its collection, its judge and its systems, then one for each comparison. A comparison's past version is `<system>@<revision>` (`packages/cli/src/commands.ts:51-96`). What `list` refuses is in [What the loaders refuse](./declare-an-evaluation-in-folders.md#what-the-loaders-refuse).
+- **`list` loads and checks every file, and runs no stage.** It prints one line for each evaluation, with its collection, its judge and its systems, then one for each comparison. A comparison's past version is `<system>@<revision>` (`list` in `packages/cli/src/commands.ts`). What `list` refuses is in [What the loaders refuse](./declare-an-evaluation-in-folders.md#what-the-loaders-refuse).
 - **An evaluation has six stages.** One run stage for each system, the two manual stages of its split and judge, `judge:scifact@test/umbrela-deepseek` and `judge-check:scifact@test/umbrela-deepseek`, the automatic `agreement:scifact@test/umbrela-deepseek` of the check, and one score stage (the blocks above, run before the agreement stage, show five). The comparisons add their own stages ([When the stages are stale](./compare-declared-evaluations.md#when-the-stages-are-stale)).
 - **The order comes from the files.** `score:scifact-bm25@test` reads both run files and the judgments folder, so it comes after the run stages. The judge stages read the run files. Only the agreement stage reads the judge check's folder.
 - **A manual stage is an inverted trapezoid** (`s2`, `s3`). An automatic stage is a rectangle, and a file or a folder is a parallelogram ([`@zukhruf/incremental`'s README](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/incremental/README.md), "Plan before you run").
-- **`dag <name>` draws the name's stages only**, because a graph reads no lock (`commands.ts:216-235`). It also draws the other evaluations of the same collection and judge, with their run and score stages, because the judge stages pool their runs too (`declaredBy`, `commands.ts:371-384`). `dag` with no name draws every stage of the root.
+- **`dag <name>` draws the name's stages only**, because a graph reads no lock (`dag` in `commands.ts`). It also draws the other evaluations of the same collection and judge, with their run and score stages, because the judge stages pool their runs too (`declaredBy` in `commands.ts`). `dag` with no name draws every stage of the root.
 - **`plan` with no name plans every stage of the root**, the comparisons' too. Each stage is `skip` because the lock matches what it used.
 - **The two judge stages are `hold`.** No command except `judge` and `judge-check` runs them. Both are up to date: the lock holds their last runs, judging `13d98323` and judge check `e5708928` of 2026-12-12 (`d31b9ca`), so `plan` estimates nothing for them.
 - **A stale judge stage of SciFact would show no cost.** SciFact's judge, `umbrela-deepseek.ts`, declares no counter, since OpenRouter has no count endpoint. So `plan` would give such a stage's pairs as `<n> pairs, cost unknown: the judge has no counter` (`estimateLine`, `stages.ts:1135-1154`), and SciFact declares no budget, which needs a counter.
@@ -154,12 +155,12 @@ Unjudged@10	all	0
 
 ## The commands
 
-The usage is in `packages/cli/src/cli.ts:36-75`, and `capricious --help` prints it.
+The usage is `usage` in `packages/cli/src/cli.ts`, and `capricious --help` prints it.
 
 | Command                    | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `list`                     | Loads every evaluation, comparison and decision of the root, and prints one line for each. It runs no stage.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `plan [<name>]`            | Prints each stage that the name needs, in run order, and why it will run, then a `confirmed` line for each confirmed held-out split of a decision (with `--json`, a `confirmed` step with the record's `place`). It runs no stage. With no name, it prints every stage of the root.                                                                                                                                                                                                                                                                                                                         |
+| `plan [<name>]`            | Prints each stage that the name needs, in run order, and why it will run, then a `confirmed` line for each confirmed held-out split of a decision (with `--json`, a `confirmed` step with the record's `place`). It runs no stage. With no name, it prints every stage of the root. With `--check`, it exits 1 when an automatic stage is stale ([Check the lock in CI](#check-the-lock-in-ci)).                                                                                                                                                                                                            |
 | `dag [<name>]`             | Prints the graph of the name's stages and files, as Mermaid. With no name, it draws every stage.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `run <evaluation>`         | Runs the stale run stages of the evaluation, one for each system on each split of its collection that no decision holds out.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `judge <evaluation>`       | Runs the stale run stages, then the judge stage of each split of the evaluation's collection and its judge: it grades the new holes of the split's pool in one paid batch. A held-out split's pool is the runs of its decision's baseline and change, until it is confirmed.                                                                                                                                                                                                                                                                                                                                |
@@ -181,12 +182,13 @@ The options:
 | `--env-file <file>` | `plan`, `run`, `judge`, `judge-check`, `score`, `compare`, `report`, `confirm`, `repro` | Loads the provider's key from the file with `process.loadEnvFile`, before the bin loads the declared files                                                                                                                                                                                                                                                                        |
 | `--split <split>`   | `qrels`                                                                                 | The split of the evaluation's collection. Needed when the collection has more than one; with one, its only split. Any other is an `UnknownSplitError` that names the splits                                                                                                                                                                                                       |
 | `--json`            | `list`, `plan`                                                                          | Prints JSON in place of the lines                                                                                                                                                                                                                                                                                                                                                 |
+| `--check`           | `plan`                                                                                  | Exits 1 when an automatic stage is stale, with one line that names the stale stages and the `repro` commands that bring them up to date. A stale manual stage is named in a last line on stdout, and never fails the check. It reads no collection data: the judge estimate is plain `plan`'s                                                                                     |
 | `-h`, `--help`      | all                                                                                     | Prints the usage                                                                                                                                                                                                                                                                                                                                                                  |
 
-- **Each command takes only its own options.** Each command parses its arguments with its own strict `parseArgs`, so an option of another command is a usage error (`cli.ts:103-282`).
-- **`plan` and `dag` take an evaluation or a comparison.** `plan <evaluation>` plans up to the score stage of each split, `score:<evaluation>@<split>`, and `plan <comparison>` up to `report:<comparison>` (`commands.ts:365-369`).
-- **A name is checked before any stage.** An unknown evaluation is an `UnknownEvaluationError`, an unknown comparison an `UnknownComparisonError`, and for `plan` and `dag` an unknown name is an `UnknownNameError` (`commands.ts:285-363`). Each one lists the names that the root has. For `repro`, a name that no stage has is an `UnknownStageError`, which names the stage and `capricious plan`, which prints every stage.
-- **`judge` and `judge-check` take an evaluation, as `run` does.** `run <evaluation>` targets the run stages of the evaluation's collection, and `judge <evaluation>` targets the judge stage of each split of its collection and its judge, which pools every evaluation that declares both (`commandTargets`, `commands.ts:286-327`). Any of those evaluations names the same stage.
+- **Each command takes only its own options.** Each command parses its arguments with its own strict `parseArgs`, so an option of another command is a usage error (`main` in `cli.ts`).
+- **`plan` and `dag` take an evaluation or a comparison.** `plan <evaluation>` plans up to the score stage of each split, `score:<evaluation>@<split>`, and `plan <comparison>` up to `report:<comparison>` (`lastStageNames` in `commands.ts`).
+- **A name is checked before any stage.** An unknown evaluation is an `UnknownEvaluationError`, an unknown comparison an `UnknownComparisonError`, and for `plan` and `dag` an unknown name is an `UnknownNameError` (`evaluationNamed`, `commandTargets`, `decisionNamed` and `named` in `commands.ts`). Each one lists the names that the root has. For `repro`, a name that no stage has is an `UnknownStageError`, which names the stage and `capricious plan`, which prints every stage.
+- **`judge` and `judge-check` take an evaluation, as `run` does.** `run <evaluation>` targets the run stages of the evaluation's collection, and `judge <evaluation>` targets the judge stage of each split of its collection and its judge, which pools every evaluation that declares both (`commandTargets` in `commands.ts`). Any of those evaluations names the same stage.
 
 ## The stages and the lock
 
@@ -207,18 +209,18 @@ Each path is under the outDir ([Where the outputs go](./declare-an-evaluation-in
 - **The code of a stage is its modules.** A run stage's code is `stages.ts`, `serve-queries.ts` (what each worker runs), the system's file and the collection's file, so an edit of `serve-queries.ts` makes every run stage stale. The worker's entry `run-worker.ts` and the loaders that find the declared files are no stage's code: their `import()` of a declared file is code that `@zukhruf/incremental` cannot follow, which would make the stage stale at every call (#8241). So an edit of one system makes only its run stage and the score stage stale. The score stage's code is `stages.ts` and the evaluation's file, which imports every system (`stages.ts:296-301`, `stages.ts:352-353`). A judge stage's code is `stages.ts`, the judge's file and the collection's file (`stages.ts:536-540`). The agreement stage's code is the same, with the files of the evaluations that pool the collection and the judge when they pool 5 systems or more, since their measures rank the systems; `stages.ts` imports `agreement.ts`, so its edits stale the agreement too.
 - **The definition holds the collection's key**: `{ snapshot, layout }`, the snapshot of its file system and its layout's `toJSON()`. A stage loads the collection through its declaration, not as a file. So a new snapshot, or another layout of the same bytes such as another split, makes the stages stale, though no file of the root changed (`snapshotKey` in `Stages.from`, `packages/cli/src/stages.ts`).
 - **The key parses nothing.** `CollectionLoader.snapshot()` asks the file system for its snapshot and parses no file (`packages/cli/src/collection-loader.ts:46-50`): the commit of a Hub repo, the hash of a folder's bytes. So `dag` parses no collection, and `plan` parses one only for a judge estimate.
-- **A command parses each collection at most once.** Its stages share one `loadEachCollectionOnce()` (`load-collection.ts:10-31`, `commands.ts:115`, `commands.ts:232-279`): a run of both SciFact systems, then their score, parses the corpus once, where it parsed it four times before (once for the key, once per run, once for the score), and `plan` parses it once for both judge estimates. The next command parses again.
+- **A command parses each collection at most once.** Its stages share one `loadEachCollectionOnce()` (`loadEachCollectionOnce` in `load-collection.ts`, `plan` and `buildPipeline` in `commands.ts`): a run of both SciFact systems, then their score, parses the corpus once, where it parsed it four times before (once for the key, once per run, once for the score), and `plan` parses it once for both judge estimates. The next command parses again.
 - **A scale change stales `score`, not the paid judge.** The judge's definition has no grade scale: a hole is a pair with no grade, whatever a grade's value (`stages.ts:524-535`). It has no budget either, because a budget changes no grade.
 - **The judge's earlier judgments files are its output, not its input.** An edit or a deletion of one makes the judge stage stale through its output (`stages.ts:545-548`).
 - **Two evaluations of one collection share a run stage** when they declare one system at one depth. Any other two would write one run file, so `Stages.from` refuses them with a `DeclarationError` that names both evaluations (`stages.ts:277-288`, commit `25774f3`).
 - **Two evaluations of one collection and one judge share the judge stages.** Their judge stage pools the runs of both, each system once, at the deeper of their two pool depths (`pooledSystems` and `poolDepth`, `stages.ts:162-176`). A grade belongs to a (query, document) pair, so a pair that both pools hold is graded once, and a pool of depth k keeps every measure at a cutoff of k or less exact (TREC DL 2019). Each evaluation's score stage reads the same judgments folder. Two evaluations with two judges of one collection have two judgings, and two folders.
-- **The lock is `<root>/capricious.lock.json`** (`commands.ts:49`). Commit it: it records the hash of each stage's definition, modules, inputs and outputs. Its file lock, `capricious.lock.json.lock`, stays out of git. While one command runs stages, a second one fails with `PipelineBusyError`.
-- **Every command that plans or runs builds one pipeline of every stage of the root**, because the lock keeps an entry only for a stage that the pipeline declares (`commands.ts:386-410`). So these commands fail when any declared file of the root does not load.
-- **The lock fingerprints the modules that run.** The bin with no condition runs `dist`, and the lock records `dist`. A run with `--conditions=@capricious/source` runs `src`, and the lock records `src` (`commands.ts:412-427`). So a lock written by one of them is stale for the other. Write the committed lock with the bin.
+- **The lock is `<root>/capricious.lock.json`** (`lock` in `commands.ts`). Commit it: it records the hash of each stage's definition, modules, inputs and outputs. Its file lock, `capricious.lock.json.lock`, stays out of git. While one command runs stages, a second one fails with `PipelineBusyError`.
+- **Every command that plans or runs builds one pipeline of every stage of the root**, because the lock keeps an entry only for a stage that the pipeline declares (`buildPipeline` in `commands.ts`). So these commands fail when any declared file of the root does not load.
+- **The lock fingerprints the modules that run.** The bin with no condition runs `dist`, and the lock records `dist`. A run with `--conditions=@capricious/source` runs `src`, and the lock records `src` (`conditionsOfThisProcess` in `commands.ts`). So a lock written by one of them is stale for the other. Write the committed lock with the bin.
 
 ## What the commands print
 
-A command that runs stages prints one line for each event of the engine, on stdout (`commands.ts:429-440`):
+A command that runs stages prints one line for each event of the engine, on stdout (`eventLine` in `commands.ts`):
 
 | Line                                             | When                                                                       |
 | ------------------------------------------------ | -------------------------------------------------------------------------- |
@@ -227,7 +229,7 @@ A command that runs stages prints one line for each event of the engine, on stdo
 | `<stage>: up to date`                            | The stage is not stale, so it does not run.                                |
 | `<stage>: up to date, its inputs did not change` | A stage upstream ran and wrote the same bytes, so this stage does not run. |
 
-`plan` prints one line for each stage, in run order: `<stage>: run (<trigger>): <reasons>`, `<stage>: skip (<trigger>): up to date`, `<stage>: hold (manual): <status>`, or `<stage>: blocked (<trigger>): <reason>` for a comparison stage that cannot run ([A past version](./compare-declared-evaluations.md#a-past-version)). `--json` prints the same steps as data (`commands.ts:98-154`).
+`plan` prints one line for each stage, in run order: `<stage>: run (<trigger>): <reasons>`, `<stage>: skip (<trigger>): up to date`, `<stage>: hold (manual): <status>`, or `<stage>: blocked (<trigger>): <reason>` for a comparison stage that cannot run ([A past version](./compare-declared-evaluations.md#a-past-version)). `--json` prints the same steps as data (`plan` in `commands.ts`). With `--check`, a last line names each stale manual stage, `manual stages not checked: <stages>`, and `--json` adds a `check` field ([Check the lock in CI](#check-the-lock-in-ci)).
 
 A stage prints its own lines between `running` and `done`:
 
@@ -337,7 +339,7 @@ The speed record of the second run holds both processes; `latencyMs`, `retries` 
 
 ## Bring one stage up to date
 
-`run <evaluation>` runs every stale run stage of the evaluation. When one system needs a new run file and the others call a paid model as they answer, `repro <stage>` runs that one stage. As `dvc repro <stage>` does, it runs the stale automatic stages upstream of the stage, then the stage, and nothing else (`repro`, `commands.ts:497-531`). The stage is a name that `plan` prints: `run:<collection>@<split>/<system>`, `score:<evaluation>@<split>`, `compare:<comparison>` or `report:<comparison>`.
+`run <evaluation>` runs every stale run stage of the evaluation. When one system needs a new run file and the others call a paid model as they answer, `repro <stage>` runs that one stage. As `dvc repro <stage>` does, it runs the stale automatic stages upstream of the stage, then the stage, and nothing else (`repro` in `commands.ts`). The stage is a name that `plan` prints: `run:<collection>@<split>/<system>`, `score:<evaluation>@<split>`, `compare:<comparison>` or `report:<comparison>`.
 
 On 2026-12-14, Meddit's evaluation `holdout-8026` had one free system, `today`, and three systems that called Cohere's paid reranker: `cross-encoder`, `ce-label-protected` and `ce-label-protected-per-document`. After a package upgrade all four run stages were stale, and `run holdout-8026` would pay the reranker again to refresh `today` (#8220). To run `today` alone, on the split of its collection (the stage names carry the split since [ADR 0006](../adr/0006-a-collection-declares-its-splits.md)):
 
@@ -382,7 +384,7 @@ Since 2026-12-15 ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)) t
 
 - **A stage that is up to date runs nothing**, and `repro` prints `<stage>: up to date` for it ([What the commands print](#what-the-commands-print)).
 - **A judge stage upstream is held**, as for every target but itself: the engine runs a manual stage only when it is the target, so the score reads the judgments folder as it is.
-- **A judge stage is refused.** `repro judge:<collection>@<split>/<judge>` and `repro judge-check:<collection>@<split>/<judge>` exit 1 before any stage runs, with one line, a `PaidStageError`, that names the command that sends the batch (`paidStages`, `commands.ts:532-552`, `errors.ts:182-203`):
+- **A judge stage is refused.** `repro judge:<collection>@<split>/<judge>` and `repro judge-check:<collection>@<split>/<judge>` exit 1 before any stage runs, with one line, a `PaidStageError`, that names the command that sends the batch (`paidStages` in `commands.ts`, `PaidStageError` in `errors.ts`):
 
   ```text
   capricious: judge:tiny@test/judge sends a paid batch, which repro never does; run capricious judge tiny-eval
@@ -396,9 +398,77 @@ Since 2026-12-15 ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)) t
 
 - **`--concurrency` and `--workers` apply to each run stage that it runs**, as they do for `run`.
 
+## Check the lock in CI
+
+A root commits its lock and its outputs, and `plan` exits 0 whatever it finds. `plan --check [<name>] --root <root>` prints the same plan, then exits 1 when an automatic stage would run, as `dvc status -q` exits 1 on a change ([ADR 0010](../adr/0010-plan-check-fails-when-an-automatic-stage-is-stale.md), `checkPlan` in `commands.ts`):
+
+- **Exit 0** when every automatic stage is up to date.
+- **Exit 1** when one is stale. stderr has one line, a `StaleStagesError`: `capricious: <n> automatic stages are stale: <stages>; bring them up to date with capricious repro <stage> --root <root> and …`. It names one `repro` for each last stale stage, one that no other stale stage reads, so the commands run every stale automatic stage and nothing else. The root is the path from the current folder.
+- **A manual stage never fails it.** `judge` and `judge-check` send a paid batch and `confirm` spends a held-out split, so a person runs each. A stale manual stage is named in a last line on stdout: `manual stages not checked: <stages>`.
+- **`--check` reads no collection data.** The judge estimate is plain `plan`'s ([The judge's estimate in the plan](#the-judges-estimate-in-the-plan)): a manual stage never fails the check, so `--check` estimates none, and a held judge stage shows its status only. So the check needs no network for a collection on the Hugging Face Hub, and no provider key.
+- **`--json` adds a `check` field** to the plan's JSON: `{ "ok": true, "manual": [...] }`, or `{ "ok": false, "stale": [...], "commands": [...], "manual": [...] }`. stdout stays one JSON document, and the exit code and the stderr line are the same as without `--json`.
+
+SciFact on 2026-12-15, after `86c12a0` moved the `@zukhruf` packages to 0.8.565 and this change rebuilt `packages/cli/dist/errors.js`, with the built bin (the reasons cut here):
+
+```sh
+npx capricious plan --check --root apps/scifact; echo "exit $?"
+```
+
+```text
+run:scifact@test/sqlite-bm25: run (automatic): module "../../packages/cli/dist/errors.js" modified, package @zukhruf/batch@0.8.565 modified
+run:scifact@test/sqlite-bm25-unicode61: run (automatic): module "../../packages/cli/dist/errors.js" modified, package @zukhruf/batch@0.8.565 modified
+judge:scifact@test/umbrela-deepseek: hold (manual): stale: module "../../packages/assessor/dist/filling/grade-scale.js" modified, …, upstream "run:scifact@test/sqlite-bm25-unicode61"
+judge-check:scifact@test/umbrela-deepseek: hold (manual): stale: module "../../packages/assessor/dist/filling/grade-scale.js" modified, …, upstream "run:scifact@test/sqlite-bm25-unicode61"
+agreement:scifact@test/umbrela-deepseek: run (automatic): module "../../packages/cli/dist/errors.js" modified, package @zukhruf/batch@0.8.565 modified
+…
+report:sqlite-bm25-vs-head: run (automatic): definition, module "../../packages/cli/dist/errors.js" modified, …
+manual stages not checked: judge:scifact@test/umbrela-deepseek, judge-check:scifact@test/umbrela-deepseek
+capricious: 12 automatic stages are stale: run:scifact@test/sqlite-bm25, run:scifact@test/sqlite-bm25-unicode61, agreement:scifact@test/umbrela-deepseek, score:scifact-bm25@test, compare:porter-vs-unicode61, report:porter-vs-unicode61, score:scifact-bm25@test:sqlite-bm25-unicode61@527011e4a084, compare:sqlite-bm25-unicode61-vs-head, report:sqlite-bm25-unicode61-vs-head, score:scifact-bm25@test:sqlite-bm25@464fb56d80f7, compare:sqlite-bm25-vs-head, report:sqlite-bm25-vs-head; bring them up to date with capricious repro agreement:scifact@test/umbrela-deepseek --root apps/scifact and capricious repro report:porter-vs-unicode61 --root apps/scifact and capricious repro report:sqlite-bm25-unicode61-vs-head --root apps/scifact and capricious repro report:sqlite-bm25-vs-head --root apps/scifact
+exit 1
+```
+
+With `--json`, the same plan's `check` field:
+
+```json
+{
+  "ok": false,
+  "stale": [
+    "run:scifact@test/sqlite-bm25",
+    "run:scifact@test/sqlite-bm25-unicode61",
+    "agreement:scifact@test/umbrela-deepseek",
+    "score:scifact-bm25@test",
+    "compare:porter-vs-unicode61",
+    "report:porter-vs-unicode61",
+    "score:scifact-bm25@test:sqlite-bm25-unicode61@527011e4a084",
+    "compare:sqlite-bm25-unicode61-vs-head",
+    "report:sqlite-bm25-unicode61-vs-head",
+    "score:scifact-bm25@test:sqlite-bm25@464fb56d80f7",
+    "compare:sqlite-bm25-vs-head",
+    "report:sqlite-bm25-vs-head"
+  ],
+  "commands": [
+    "capricious repro agreement:scifact@test/umbrela-deepseek --root apps/scifact",
+    "capricious repro report:porter-vs-unicode61 --root apps/scifact",
+    "capricious repro report:sqlite-bm25-unicode61-vs-head --root apps/scifact",
+    "capricious repro report:sqlite-bm25-vs-head --root apps/scifact"
+  ],
+  "manual": [
+    "judge:scifact@test/umbrela-deepseek",
+    "judge-check:scifact@test/umbrela-deepseek"
+  ]
+}
+```
+
+On the tiny root of `config.test.ts`, after `report words-vs-reverse` and the agreement of a check, `plan --check` exits 0 with nothing on stderr, and its last line is `manual stages not checked: judge:tiny@test/judge, judge-check:tiny@test/judge`. When the judge, its check and the score ran too (`past-version.test.ts`), it prints no such line. With a collection whose read fails, as a Hub collection fails on a runner with no cache and no network, plain `plan` exits 1 on the judge estimate, and `plan --check` exits 0.
+
+- **Every change to the code that a stage reaches fails the check** until someone runs the `repro` commands and commits the lock and the outputs. An `@zukhruf` bump, or an edit of `packages/cli`, stales every SciFact stage.
+- **It needs the packages built.** The built bin's lock fingerprints `dist` (AGENTS.md), so build every package first.
+- **No network.** Plain `plan` estimates SciFact's held judge stages once their runs are up to date, and the estimate loads the collection (`estimateHeldJudges` in `commands.ts`, `readSending` in `stages.ts`), which downloads `mteb/scifact` from the Hugging Face Hub into an empty cache: with an empty cache and no network the load fails with `TestCollectionError: The test collection in hf://datasets/mteb/scifact@d56462d0e63a25450459c4f213e49ffdb866f7f9 has 1 problems: - fetch failed` (2026-12-15, `HF_HOME` on an empty folder and a proxy that refuses each connection). `plan --check` skips that estimate: on the same empty cache and proxy it prints the same plan and line as above, and leaves the cache empty.
+- **This repo's CI does not run it yet.** A step that runs `npx capricious plan --check --root apps/scifact` after the build is a change of its own.
+
 ## The judge's estimate in the plan
 
-For each stale judge stage that it holds, `plan` adds what the stage would send and pay, after a `;` (`commands.ts:157-214`, `stages.ts:1046-1154`, commit `8317ca9`). The estimate makes only free calls: the provider's count endpoint counts the input tokens of each request. It sends no batch. Give the provider's key with `--env-file`. The line is one of these:
+For each stale judge stage that it holds, `plan` adds what the stage would send and pay, after a `;`. `plan --check` adds none, and reads no collection ([Check the lock in CI](#check-the-lock-in-ci)) (`estimateHeldJudges` in `commands.ts`, `estimateJudging` in `stages.ts`, commit `8317ca9`). The estimate makes only free calls: the provider's count endpoint counts the input tokens of each request. It sends no batch. Give the provider's key with `--env-file`. The line is one of these:
 
 | Line                                                                     | When                                                                                                                                        |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -409,7 +479,7 @@ For each stale judge stage that it holds, `plan` adds what the stage would send 
 | `<n> pairs in a batch that runs already, nothing new to pay`             | A stopped judge started a batch, and the next `judge` attaches to it.                                                                       |
 | `<n> pairs, not counted: <reason>`                                       | The count failed, such as with no key, or the model has no price. The plan goes on.                                                         |
 
-`estimateLine` writes each line (`stages.ts:1135-1154`). `plan <name>` plans apart the runs that the name's judge stage pools, since its own plan holds only the runs that the name's stages read (`upToDate`, `commands.ts:205-214`). On 2026-12-11, before the 8ba84b30 judging, `plan --root apps/scifact` gave these lines, first with both runs stale, then with them up to date:
+`estimateLine` in `stages.ts` writes each line. `plan <name>` plans apart the runs that the name's judge stage pools, since its own plan holds only the runs that the name's stages read (`upToDate` in `commands.ts`). On 2026-12-11, before the 8ba84b30 judging, `plan --root apps/scifact` gave these lines, first with both runs stale, then with them up to date:
 
 ```text
 judge:scifact/umbrela-haiku: hold (manual): stale: never run, upstream "run:scifact/sqlite-bm25", upstream "run:scifact/sqlite-bm25-unicode61"; pairs unknown until the runs run
@@ -435,17 +505,17 @@ capricious: The stage "judge:<collection>@<split>/<judge>" failed: <pairs> pairs
 
 ## Exit codes
 
-| Exit | When                                                                                                                                                                                                                                                                              |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | The command did its work. Also when `score` warns about holes, when `judge` finds 0 pairs to grade, when the agreement after `judge-check` finds no pair that people graded (`no-pairs`), and when a reader closes stdout early, such as `capricious qrels <evaluation> \| head`. |
-| 1    | A declared file, a stage or the pipeline failed with an error that a person can fix. stderr has one line: `capricious: <message>`, or `capricious: The stage "<stage>" failed: <message>` when a stage failed. Any other error is a bug, and Node prints its stack.               |
-| 2    | The command line is wrong: no command, an unknown command, an unknown option, a missing or an extra name, or a `--concurrency` or `--workers` that is not a whole number of 1 or more. stderr has the message, then the usage.                                                    |
-| 3    | `confirm` did its work, and a held-out split does not ship: its record's decision is `dont-ship`. stdout has each split's decision and each measure's status.                                                                                                                     |
-| 130  | Ctrl-C stopped a command that runs stages: 128 plus the number of SIGINT, as a shell gives it.                                                                                                                                                                                    |
+| Exit | When                                                                                                                                                                                                                                                                                                                      |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | The command did its work. Also when `score` warns about holes, when `judge` finds 0 pairs to grade, when the agreement after `judge-check` finds no pair that people graded (`no-pairs`), and when a reader closes stdout early, such as `capricious qrels <evaluation> \| head`.                                         |
+| 1    | A declared file, a stage or the pipeline failed with an error that a person can fix. stderr has one line: `capricious: <message>`, or `capricious: The stage "<stage>" failed: <message>` when a stage failed. Also `plan --check` when an automatic stage is stale. Any other error is a bug, and Node prints its stack. |
+| 2    | The command line is wrong: no command, an unknown command, an unknown option, a missing or an extra name, or a `--concurrency` or `--workers` that is not a whole number of 1 or more. stderr has the message, then the usage.                                                                                            |
+| 3    | `confirm` did its work, and a held-out split does not ship: its record's decision is `dont-ship`. stdout has each split's decision and each measure's status.                                                                                                                                                             |
+| 130  | Ctrl-C stopped a command that runs stages: 128 plus the number of SIGINT, as a shell gives it.                                                                                                                                                                                                                            |
 
-- **The errors of exit 1 are a list** (`cli.ts:374-407`): `DeclarationError`, `UnknownEvaluationError`, `UnknownComparisonError`, `UnknownDecisionError`, `UnknownNameError`, `UnknownStageError`, `PaidStageError`, `ChangeNotSetError`, `SpentSplitError`, `RecordFileError`, `UnknownPriceError`, `OverBudgetError`, `UnresolvedOperandError`, `RunFileError`, `JudgmentsFileError`, `TestCollectionError`, `UngradedTopicsError`, `NoJudgeCheckError`, `GradesOffJudgeError`, `RunError`, `MissingOutputError`, `LockFileError` and `PipelineBusyError`. The engine's `InvalidPipelineError` prints `the stages cannot form a pipeline: <problems>`. A process that failed, such as `git` outside a repository, prints the first line of its `ExitError`. The bin looks for them along the cause chain, because the engine wraps a stage's error in a `StageFailedError` (`cli.ts:360-369`).
-- **Declared files that do not load** print each `DeclarationError`, then one line such as `capricious: 1 of 1 evaluations do not load` (`cli.ts:354-361`).
-- **A reader that closes stdout early ends the bin with exit 0** and nothing on stderr. The bin exits quietly on `EPIPE`, as coreutils end on SIGPIPE (`cli.ts:86-93`, commit `caeabaf`). On SciFact, `npx capricious qrels scifact-bm25 --root apps/scifact | head -n 3` prints 3 of the 4,605 lines, and the bin exits 0 with nothing on stderr.
+- **The errors of exit 1 are a list** (`userErrorLine` in `cli.ts`): `DeclarationError`, `UnknownEvaluationError`, `UnknownComparisonError`, `UnknownDecisionError`, `UnknownNameError`, `UnknownStageError`, `PaidStageError`, `StaleStagesError`, `ChangeNotSetError`, `SpentSplitError`, `RecordFileError`, `UnknownPriceError`, `OverBudgetError`, `UnresolvedOperandError`, `RunFileError`, `JudgmentsFileError`, `TestCollectionError`, `UngradedTopicsError`, `NoJudgeCheckError`, `GradesOffJudgeError`, `RunError`, `MissingOutputError`, `LockFileError` and `PipelineBusyError`. The engine's `InvalidPipelineError` prints `the stages cannot form a pipeline: <problems>`. A process that failed, such as `git` outside a repository, prints the first line of its `ExitError`. The bin looks for them along the cause chain, because the engine wraps a stage's error in a `StageFailedError` (`exitCode` in `cli.ts`).
+- **Declared files that do not load** print each `DeclarationError`, then one line such as `capricious: 1 of 1 evaluations do not load` (`exitCode` in `cli.ts`).
+- **A reader that closes stdout early ends the bin with exit 0** and nothing on stderr. The bin exits quietly on `EPIPE`, as coreutils end on SIGPIPE (`cli` in `cli.ts`, commit `caeabaf`). On SciFact, `npx capricious qrels scifact-bm25 --root apps/scifact | head -n 3` prints 3 of the 4,605 lines, and the bin exits 0 with nothing on stderr.
 - **Node reads `--env-file` itself, before the bin.** When the file does not exist, Node exits 9 with `<node>: <file>: not found`, and the bin does not run. This is so on every command, and also after the command's name. Run on Node 26.14:
 
   ```sh
@@ -463,7 +533,7 @@ capricious: The stage "judge:<collection>@<split>/<judge>" failed: <pairs> pairs
 
 ## Ctrl-C
 
-`run`, `judge`, `judge-check`, `score`, `compare`, `report` and `repro` take Ctrl-C (`cli.ts:322-335`):
+`run`, `judge`, `judge-check`, `score`, `compare`, `report` and `repro` take Ctrl-C (`interruptible` in `cli.ts`):
 
 - **The first Ctrl-C aborts the run.** The engine starts no other stage, and the running stage gets the abort. The bin prints `capricious: interrupted by SIGINT` on stderr, and exits 130. The aborted stage writes no lock entry.
 - **A run stage stops at the next query, and writes no run file.** On one worker, the abort starts no further query, gives each retrieval in flight and each wait before a retry the abort, and rejects once they have settled (`Runner.run` and `Runner.answer` in `packages/run/src/runner.ts`). With `--workers` above 1, the main thread posts the abort to each worker, which aborts its retrievals, disposes its scope and exits, and the run rejects once every worker has exited (`packages/cli/src/run-workers.ts:39-40`, ADR 0004). Either rejection comes before the stage writes its run file (`stages.ts:724-742`).

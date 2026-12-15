@@ -16,7 +16,7 @@
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
         "../../packages/cli/dist/collection-loader.js": "sha256:05948fc61b8583ee8bd738f69843d4dcce1958a5156a0428f7a22fcb1b1e7567",
         "../../packages/cli/dist/collection.js": "sha256:b7e5349e3e12eb10f2c79f953339c37edbe4188171bcdac59b7c3ed21a55e8b8",
-        "../../packages/cli/dist/errors.js": "sha256:8e6bc7018819ec0077bd5d8201bccda01d1ae1f09eb4774c1d692b7323553c11",
+        "../../packages/cli/dist/errors.js": "sha256:4b665cf56815fc97ba21ef89ebb361edd76b9a4165783e86f579a50e33c5ce2c",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
         "../../packages/cli/dist/model-calls.js": "sha256:36b67c129961128061ac7017568e725d9ca236b68b6906fc34b61ef3974127f7",
@@ -248,7 +248,7 @@
         "@vercel/oidc": "sha256:d46109b292ef4bc38909513a0e73060745ad00a31adf7aeaaefe3fcfdd576c67",
         "@workflow/serde": "sha256:b13c49e790a3ae693237cd99d11269c45c00ccea7ffeb5d7b97a26c3685a0cc5",
         "@zukhruf/async": "sha256:1b40675e92eda61d52f50d394a4f1d37999e58f9f07a6cc527040543df0645d5",
-        "@zukhruf/batch": "sha256:2dd0765b8c042d6fe95ffcf51626cbd87206134eb86a87803f0bf1db81def446",
+        "@zukhruf/batch": "sha256:507cd2d042cacdab740a3ba056a26b8dca638df92dd5a2a47736260f5623c83f",
         "@zukhruf/evals": "sha256:b483e6025009da6d86d38522917273505be04d41c6b3b5acf88fb1b81b1054fa",
         "@zukhruf/fs": "sha256:549f83985c5e307eabb7bcf1505378c93abdbdcae7f23139ce2d4d56de0e6c15",
         "@zukhruf/journal": "sha256:659977b06dbb4f59ee02b5171cd6fbb734ed0125a78f03662b5bb01108451692",
@@ -404,7 +404,7 @@
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/agreement.js": "sha256:efa504c2f8f277417eee94382724138002216173eb99ff83fe5194ffcb8d8d15",
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
-        "../../packages/cli/dist/errors.js": "sha256:8e6bc7018819ec0077bd5d8201bccda01d1ae1f09eb4774c1d692b7323553c11",
+        "../../packages/cli/dist/errors.js": "sha256:4b665cf56815fc97ba21ef89ebb361edd76b9a4165783e86f579a50e33c5ce2c",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
         "../../packages/cli/dist/model-calls.js": "sha256:36b67c129961128061ac7017568e725d9ca236b68b6906fc34b61ef3974127f7",
@@ -632,7 +632,7 @@
         "@vercel/oidc": "sha256:d46109b292ef4bc38909513a0e73060745ad00a31adf7aeaaefe3fcfdd576c67",
         "@workflow/serde": "sha256:b13c49e790a3ae693237cd99d11269c45c00ccea7ffeb5d7b97a26c3685a0cc5",
         "@zukhruf/async": "sha256:1b40675e92eda61d52f50d394a4f1d37999e58f9f07a6cc527040543df0645d5",
-        "@zukhruf/batch": "sha256:2dd0765b8c042d6fe95ffcf51626cbd87206134eb86a87803f0bf1db81def446",
+        "@zukhruf/batch": "sha256:507cd2d042cacdab740a3ba056a26b8dca638df92dd5a2a47736260f5623c83f",
         "@zukhruf/evals": "sha256:b483e6025009da6d86d38522917273505be04d41c6b3b5acf88fb1b81b1054fa",
         "@zukhruf/fs": "sha256:549f83985c5e307eabb7bcf1505378c93abdbdcae7f23139ce2d4d56de0e6c15",
         "@zukhruf/journal": "sha256:659977b06dbb4f59ee02b5171cd6fbb734ed0125a78f03662b5bb01108451692",
@@ -790,7 +790,7 @@
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/agreement.js": "sha256:efa504c2f8f277417eee94382724138002216173eb99ff83fe5194ffcb8d8d15",
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
-        "../../packages/cli/dist/errors.js": "sha256:8e6bc7018819ec0077bd5d8201bccda01d1ae1f09eb4774c1d692b7323553c11",
+        "../../packages/cli/dist/errors.js": "sha256:4b665cf56815fc97ba21ef89ebb361edd76b9a4165783e86f579a50e33c5ce2c",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
         "../../packages/cli/dist/model-calls.js": "sha256:36b67c129961128061ac7017568e725d9ca236b68b6906fc34b61ef3974127f7",
@@ -1018,7 +1018,7 @@
         "@vercel/oidc": "sha256:d46109b292ef4bc38909513a0e73060745ad00a31adf7aeaaefe3fcfdd576c67",
         "@workflow/serde": "sha256:b13c49e790a3ae693237cd99d11269c45c00ccea7ffeb5d7b97a26c3685a0cc5",
         "@zukhruf/async": "sha256:1b40675e92eda61d52f50d394a4f1d37999e58f9f07a6cc527040543df0645d5",
-        "@zukhruf/batch": "sha256:2dd0765b8c042d6fe95ffcf51626cbd87206134eb86a87803f0bf1db81def446",
+        "@zukhruf/batch": "sha256:507cd2d042cacdab740a3ba056a26b8dca638df92dd5a2a47736260f5623c83f",
         "@zukhruf/evals": "sha256:b483e6025009da6d86d38522917273505be04d41c6b3b5acf88fb1b81b1054fa",
         "@zukhruf/fs": "sha256:549f83985c5e307eabb7bcf1505378c93abdbdcae7f23139ce2d4d56de0e6c15",
         "@zukhruf/journal": "sha256:659977b06dbb4f59ee02b5171cd6fbb734ed0125a78f03662b5bb01108451692",
@@ -1176,7 +1176,7 @@
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/agreement.js": "sha256:efa504c2f8f277417eee94382724138002216173eb99ff83fe5194ffcb8d8d15",
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
-        "../../packages/cli/dist/errors.js": "sha256:8e6bc7018819ec0077bd5d8201bccda01d1ae1f09eb4774c1d692b7323553c11",
+        "../../packages/cli/dist/errors.js": "sha256:4b665cf56815fc97ba21ef89ebb361edd76b9a4165783e86f579a50e33c5ce2c",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
         "../../packages/cli/dist/model-calls.js": "sha256:36b67c129961128061ac7017568e725d9ca236b68b6906fc34b61ef3974127f7",
@@ -1404,7 +1404,7 @@
         "@vercel/oidc": "sha256:d46109b292ef4bc38909513a0e73060745ad00a31adf7aeaaefe3fcfdd576c67",
         "@workflow/serde": "sha256:b13c49e790a3ae693237cd99d11269c45c00ccea7ffeb5d7b97a26c3685a0cc5",
         "@zukhruf/async": "sha256:1b40675e92eda61d52f50d394a4f1d37999e58f9f07a6cc527040543df0645d5",
-        "@zukhruf/batch": "sha256:2dd0765b8c042d6fe95ffcf51626cbd87206134eb86a87803f0bf1db81def446",
+        "@zukhruf/batch": "sha256:507cd2d042cacdab740a3ba056a26b8dca638df92dd5a2a47736260f5623c83f",
         "@zukhruf/evals": "sha256:b483e6025009da6d86d38522917273505be04d41c6b3b5acf88fb1b81b1054fa",
         "@zukhruf/fs": "sha256:549f83985c5e307eabb7bcf1505378c93abdbdcae7f23139ce2d4d56de0e6c15",
         "@zukhruf/journal": "sha256:659977b06dbb4f59ee02b5171cd6fbb734ed0125a78f03662b5bb01108451692",
@@ -2175,7 +2175,7 @@
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/agreement.js": "sha256:efa504c2f8f277417eee94382724138002216173eb99ff83fe5194ffcb8d8d15",
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
-        "../../packages/cli/dist/errors.js": "sha256:8e6bc7018819ec0077bd5d8201bccda01d1ae1f09eb4774c1d692b7323553c11",
+        "../../packages/cli/dist/errors.js": "sha256:4b665cf56815fc97ba21ef89ebb361edd76b9a4165783e86f579a50e33c5ce2c",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
         "../../packages/cli/dist/model-calls.js": "sha256:36b67c129961128061ac7017568e725d9ca236b68b6906fc34b61ef3974127f7",
@@ -2403,7 +2403,7 @@
         "@vercel/oidc": "sha256:d46109b292ef4bc38909513a0e73060745ad00a31adf7aeaaefe3fcfdd576c67",
         "@workflow/serde": "sha256:b13c49e790a3ae693237cd99d11269c45c00ccea7ffeb5d7b97a26c3685a0cc5",
         "@zukhruf/async": "sha256:1b40675e92eda61d52f50d394a4f1d37999e58f9f07a6cc527040543df0645d5",
-        "@zukhruf/batch": "sha256:2dd0765b8c042d6fe95ffcf51626cbd87206134eb86a87803f0bf1db81def446",
+        "@zukhruf/batch": "sha256:507cd2d042cacdab740a3ba056a26b8dca638df92dd5a2a47736260f5623c83f",
         "@zukhruf/evals": "sha256:b483e6025009da6d86d38522917273505be04d41c6b3b5acf88fb1b81b1054fa",
         "@zukhruf/fs": "sha256:549f83985c5e307eabb7bcf1505378c93abdbdcae7f23139ce2d4d56de0e6c15",
         "@zukhruf/journal": "sha256:659977b06dbb4f59ee02b5171cd6fbb734ed0125a78f03662b5bb01108451692",
@@ -2539,20 +2539,20 @@
         "zwitch": "sha256:85b75fa32afb1e5332addc68e9df6ff79e674a13d7f362e68e70d7c119e6f276"
       },
       "inputs": {
-        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:2b4571b54217b19a670857e08da4443333c4062115fc0efbf469d60b9950fcea",
+        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:e383611cf15b33564bfa47300949fd4e10268479a550b605bcc853c7477e446c",
         "output/runs/scifact/test/sqlite-bm25-unicode61.txt": "sha256:4a2b1f6901d25348f57b5d8b02263b8886de7e1ae62d68490930a9dbb3fb7171",
-        "output/runs/scifact/test/sqlite-bm25.json": "sha256:6b6f63e651b09352192bfcd19034306e1e577c01b8f60b9849904fe2fa8713a3",
+        "output/runs/scifact/test/sqlite-bm25.json": "sha256:79a3a3c848d2a3ff88bc2feb052cac83d39c9f3aab786a0c8d15db4b80621200",
         "output/runs/scifact/test/sqlite-bm25.txt": "sha256:ea7a16b9bb2a3c2b92cecea1241dbb9b59104b6693a88ceb1c25f9e32986a671",
         "output/scores/scifact-bm25/test/sqlite-bm25-unicode61.txt": "sha256:f8903e0308b0ba29cd889bb8265c31b43698d55fc8da942f8ca4606eee101448",
         "output/scores/scifact-bm25/test/sqlite-bm25.txt": "sha256:9e8235babe9f5235e14048367a92780ddec46f74a6e43bace1771d042c06fac5",
         "output/verdicts/porter-vs-unicode61.json": "sha256:5bb9e5699a555048962fb8648963d188194efc88b79b54c0b32267c049100973"
       },
       "outputs": {
-        "output/reports/porter-vs-unicode61.html": "sha256:24216a752621695d31615ce6ecc0a0405886f5cee43edbcbfd3e91577bbf28f5"
+        "output/reports/porter-vs-unicode61.html": "sha256:9995c6025f366685aa70b89d871d1c9980485ee31e10c036be2fa86c0ce19740"
       }
     },
     "report:sqlite-bm25-unicode61-vs-head": {
-      "definition": "sha256:0c8fa4e25f1408b3607a4525ba711186775d732a018f3fd8079ec1d31a856699",
+      "definition": "sha256:1e1729e6e3c1d39e0509df265094bf00d942cd0304773d29dec7b691d9b65eda",
       "modules": {
         "../../packages/assessor/dist/filling/grade-scale.js": "sha256:ff79ca6c513a615e48a4d9528a95b37b47d9a179a9e79b22f1a7282bfecc3dcd",
         "../../packages/assessor/dist/filling/grades-off-judge-error.js": "sha256:80cb71f38f39671acd07c2e4afb444d06300a1c8627ed01435e29eeacdd46be9",
@@ -2564,7 +2564,7 @@
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/agreement.js": "sha256:efa504c2f8f277417eee94382724138002216173eb99ff83fe5194ffcb8d8d15",
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
-        "../../packages/cli/dist/errors.js": "sha256:8e6bc7018819ec0077bd5d8201bccda01d1ae1f09eb4774c1d692b7323553c11",
+        "../../packages/cli/dist/errors.js": "sha256:4b665cf56815fc97ba21ef89ebb361edd76b9a4165783e86f579a50e33c5ce2c",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
         "../../packages/cli/dist/model-calls.js": "sha256:36b67c129961128061ac7017568e725d9ca236b68b6906fc34b61ef3974127f7",
@@ -2792,7 +2792,7 @@
         "@vercel/oidc": "sha256:d46109b292ef4bc38909513a0e73060745ad00a31adf7aeaaefe3fcfdd576c67",
         "@workflow/serde": "sha256:b13c49e790a3ae693237cd99d11269c45c00ccea7ffeb5d7b97a26c3685a0cc5",
         "@zukhruf/async": "sha256:1b40675e92eda61d52f50d394a4f1d37999e58f9f07a6cc527040543df0645d5",
-        "@zukhruf/batch": "sha256:2dd0765b8c042d6fe95ffcf51626cbd87206134eb86a87803f0bf1db81def446",
+        "@zukhruf/batch": "sha256:507cd2d042cacdab740a3ba056a26b8dca638df92dd5a2a47736260f5623c83f",
         "@zukhruf/evals": "sha256:b483e6025009da6d86d38522917273505be04d41c6b3b5acf88fb1b81b1054fa",
         "@zukhruf/fs": "sha256:549f83985c5e307eabb7bcf1505378c93abdbdcae7f23139ce2d4d56de0e6c15",
         "@zukhruf/journal": "sha256:659977b06dbb4f59ee02b5171cd6fbb734ed0125a78f03662b5bb01108451692",
@@ -2928,18 +2928,18 @@
         "zwitch": "sha256:85b75fa32afb1e5332addc68e9df6ff79e674a13d7f362e68e70d7c119e6f276"
       },
       "inputs": {
-        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:2b4571b54217b19a670857e08da4443333c4062115fc0efbf469d60b9950fcea",
+        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:e383611cf15b33564bfa47300949fd4e10268479a550b605bcc853c7477e446c",
         "output/runs/scifact/test/sqlite-bm25-unicode61.txt": "sha256:4a2b1f6901d25348f57b5d8b02263b8886de7e1ae62d68490930a9dbb3fb7171",
         "output/scores/scifact-bm25/test/sqlite-bm25-unicode61.txt": "sha256:f8903e0308b0ba29cd889bb8265c31b43698d55fc8da942f8ca4606eee101448",
         "output/scores/scifact-bm25/test/sqlite-bm25-unicode61@527011e4a084.txt": "sha256:f8903e0308b0ba29cd889bb8265c31b43698d55fc8da942f8ca4606eee101448",
         "output/verdicts/sqlite-bm25-unicode61-vs-head.json": "sha256:8b549c35be8c815abcd150dafac22d824f7bba73f266f78a3e14d5e1e9f8b1e8"
       },
       "outputs": {
-        "output/reports/sqlite-bm25-unicode61-vs-head.html": "sha256:a75408618a5631db44a3671dfdb1d1500d1e3e4fd6afc2570dcf19c957349ebf"
+        "output/reports/sqlite-bm25-unicode61-vs-head.html": "sha256:52432d0738570503423997239acfcb56d6cea1c2fa89d6c35c323ee9d0ae7d14"
       }
     },
     "report:sqlite-bm25-vs-head": {
-      "definition": "sha256:f2c8afdd09963dd74723e092b93558458758d6dc8d59d37bc184c79212578729",
+      "definition": "sha256:ee3652963f695afd743563ba44eacc2fa2a4f350e0392fda2b281d19193f8c6c",
       "modules": {
         "../../packages/assessor/dist/filling/grade-scale.js": "sha256:ff79ca6c513a615e48a4d9528a95b37b47d9a179a9e79b22f1a7282bfecc3dcd",
         "../../packages/assessor/dist/filling/grades-off-judge-error.js": "sha256:80cb71f38f39671acd07c2e4afb444d06300a1c8627ed01435e29eeacdd46be9",
@@ -2951,7 +2951,7 @@
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/agreement.js": "sha256:efa504c2f8f277417eee94382724138002216173eb99ff83fe5194ffcb8d8d15",
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
-        "../../packages/cli/dist/errors.js": "sha256:8e6bc7018819ec0077bd5d8201bccda01d1ae1f09eb4774c1d692b7323553c11",
+        "../../packages/cli/dist/errors.js": "sha256:4b665cf56815fc97ba21ef89ebb361edd76b9a4165783e86f579a50e33c5ce2c",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
         "../../packages/cli/dist/model-calls.js": "sha256:36b67c129961128061ac7017568e725d9ca236b68b6906fc34b61ef3974127f7",
@@ -3179,7 +3179,7 @@
         "@vercel/oidc": "sha256:d46109b292ef4bc38909513a0e73060745ad00a31adf7aeaaefe3fcfdd576c67",
         "@workflow/serde": "sha256:b13c49e790a3ae693237cd99d11269c45c00ccea7ffeb5d7b97a26c3685a0cc5",
         "@zukhruf/async": "sha256:1b40675e92eda61d52f50d394a4f1d37999e58f9f07a6cc527040543df0645d5",
-        "@zukhruf/batch": "sha256:2dd0765b8c042d6fe95ffcf51626cbd87206134eb86a87803f0bf1db81def446",
+        "@zukhruf/batch": "sha256:507cd2d042cacdab740a3ba056a26b8dca638df92dd5a2a47736260f5623c83f",
         "@zukhruf/evals": "sha256:b483e6025009da6d86d38522917273505be04d41c6b3b5acf88fb1b81b1054fa",
         "@zukhruf/fs": "sha256:549f83985c5e307eabb7bcf1505378c93abdbdcae7f23139ce2d4d56de0e6c15",
         "@zukhruf/journal": "sha256:659977b06dbb4f59ee02b5171cd6fbb734ed0125a78f03662b5bb01108451692",
@@ -3315,14 +3315,14 @@
         "zwitch": "sha256:85b75fa32afb1e5332addc68e9df6ff79e674a13d7f362e68e70d7c119e6f276"
       },
       "inputs": {
-        "output/runs/scifact/test/sqlite-bm25.json": "sha256:6b6f63e651b09352192bfcd19034306e1e577c01b8f60b9849904fe2fa8713a3",
+        "output/runs/scifact/test/sqlite-bm25.json": "sha256:79a3a3c848d2a3ff88bc2feb052cac83d39c9f3aab786a0c8d15db4b80621200",
         "output/runs/scifact/test/sqlite-bm25.txt": "sha256:ea7a16b9bb2a3c2b92cecea1241dbb9b59104b6693a88ceb1c25f9e32986a671",
         "output/scores/scifact-bm25/test/sqlite-bm25.txt": "sha256:9e8235babe9f5235e14048367a92780ddec46f74a6e43bace1771d042c06fac5",
         "output/scores/scifact-bm25/test/sqlite-bm25@464fb56d80f7.txt": "sha256:9e8235babe9f5235e14048367a92780ddec46f74a6e43bace1771d042c06fac5",
         "output/verdicts/sqlite-bm25-vs-head.json": "sha256:066b07764ced84b46a3faf06ed48699335061e6a1777e188b535a4eb2bedb4d9"
       },
       "outputs": {
-        "output/reports/sqlite-bm25-vs-head.html": "sha256:18154f93f3dae48ad24159e03cb5fc615ee99b636632c47cc689215399fac285"
+        "output/reports/sqlite-bm25-vs-head.html": "sha256:a044cd313a81f344548d3f7daac53883087056ec85ede0b5ccb0e508f60d824b"
       }
     },
     "run:scifact@test/sqlite-bm25": {
@@ -3340,7 +3340,7 @@
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
         "../../packages/cli/dist/collection-loader.js": "sha256:05948fc61b8583ee8bd738f69843d4dcce1958a5156a0428f7a22fcb1b1e7567",
         "../../packages/cli/dist/collection.js": "sha256:b7e5349e3e12eb10f2c79f953339c37edbe4188171bcdac59b7c3ed21a55e8b8",
-        "../../packages/cli/dist/errors.js": "sha256:8e6bc7018819ec0077bd5d8201bccda01d1ae1f09eb4774c1d692b7323553c11",
+        "../../packages/cli/dist/errors.js": "sha256:4b665cf56815fc97ba21ef89ebb361edd76b9a4165783e86f579a50e33c5ce2c",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
         "../../packages/cli/dist/model-calls.js": "sha256:36b67c129961128061ac7017568e725d9ca236b68b6906fc34b61ef3974127f7",
@@ -3575,7 +3575,7 @@
         "@vercel/oidc": "sha256:d46109b292ef4bc38909513a0e73060745ad00a31adf7aeaaefe3fcfdd576c67",
         "@workflow/serde": "sha256:b13c49e790a3ae693237cd99d11269c45c00ccea7ffeb5d7b97a26c3685a0cc5",
         "@zukhruf/async": "sha256:1b40675e92eda61d52f50d394a4f1d37999e58f9f07a6cc527040543df0645d5",
-        "@zukhruf/batch": "sha256:2dd0765b8c042d6fe95ffcf51626cbd87206134eb86a87803f0bf1db81def446",
+        "@zukhruf/batch": "sha256:507cd2d042cacdab740a3ba056a26b8dca638df92dd5a2a47736260f5623c83f",
         "@zukhruf/evals": "sha256:b483e6025009da6d86d38522917273505be04d41c6b3b5acf88fb1b81b1054fa",
         "@zukhruf/fs": "sha256:549f83985c5e307eabb7bcf1505378c93abdbdcae7f23139ce2d4d56de0e6c15",
         "@zukhruf/journal": "sha256:659977b06dbb4f59ee02b5171cd6fbb734ed0125a78f03662b5bb01108451692",
@@ -3714,7 +3714,7 @@
       },
       "inputs": {},
       "outputs": {
-        "output/runs/scifact/test/sqlite-bm25.json": "sha256:6b6f63e651b09352192bfcd19034306e1e577c01b8f60b9849904fe2fa8713a3",
+        "output/runs/scifact/test/sqlite-bm25.json": "sha256:79a3a3c848d2a3ff88bc2feb052cac83d39c9f3aab786a0c8d15db4b80621200",
         "output/runs/scifact/test/sqlite-bm25.txt": "sha256:ea7a16b9bb2a3c2b92cecea1241dbb9b59104b6693a88ceb1c25f9e32986a671"
       }
     },
@@ -3733,7 +3733,7 @@
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
         "../../packages/cli/dist/collection-loader.js": "sha256:05948fc61b8583ee8bd738f69843d4dcce1958a5156a0428f7a22fcb1b1e7567",
         "../../packages/cli/dist/collection.js": "sha256:b7e5349e3e12eb10f2c79f953339c37edbe4188171bcdac59b7c3ed21a55e8b8",
-        "../../packages/cli/dist/errors.js": "sha256:8e6bc7018819ec0077bd5d8201bccda01d1ae1f09eb4774c1d692b7323553c11",
+        "../../packages/cli/dist/errors.js": "sha256:4b665cf56815fc97ba21ef89ebb361edd76b9a4165783e86f579a50e33c5ce2c",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
         "../../packages/cli/dist/model-calls.js": "sha256:36b67c129961128061ac7017568e725d9ca236b68b6906fc34b61ef3974127f7",
@@ -3968,7 +3968,7 @@
         "@vercel/oidc": "sha256:d46109b292ef4bc38909513a0e73060745ad00a31adf7aeaaefe3fcfdd576c67",
         "@workflow/serde": "sha256:b13c49e790a3ae693237cd99d11269c45c00ccea7ffeb5d7b97a26c3685a0cc5",
         "@zukhruf/async": "sha256:1b40675e92eda61d52f50d394a4f1d37999e58f9f07a6cc527040543df0645d5",
-        "@zukhruf/batch": "sha256:2dd0765b8c042d6fe95ffcf51626cbd87206134eb86a87803f0bf1db81def446",
+        "@zukhruf/batch": "sha256:507cd2d042cacdab740a3ba056a26b8dca638df92dd5a2a47736260f5623c83f",
         "@zukhruf/evals": "sha256:b483e6025009da6d86d38522917273505be04d41c6b3b5acf88fb1b81b1054fa",
         "@zukhruf/fs": "sha256:549f83985c5e307eabb7bcf1505378c93abdbdcae7f23139ce2d4d56de0e6c15",
         "@zukhruf/journal": "sha256:659977b06dbb4f59ee02b5171cd6fbb734ed0125a78f03662b5bb01108451692",
@@ -4107,7 +4107,7 @@
       },
       "inputs": {},
       "outputs": {
-        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:2b4571b54217b19a670857e08da4443333c4062115fc0efbf469d60b9950fcea",
+        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:e383611cf15b33564bfa47300949fd4e10268479a550b605bcc853c7477e446c",
         "output/runs/scifact/test/sqlite-bm25-unicode61.txt": "sha256:4a2b1f6901d25348f57b5d8b02263b8886de7e1ae62d68490930a9dbb3fb7171"
       }
     },
@@ -4126,7 +4126,7 @@
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
         "../../packages/cli/dist/collection-loader.js": "sha256:05948fc61b8583ee8bd738f69843d4dcce1958a5156a0428f7a22fcb1b1e7567",
         "../../packages/cli/dist/collection.js": "sha256:b7e5349e3e12eb10f2c79f953339c37edbe4188171bcdac59b7c3ed21a55e8b8",
-        "../../packages/cli/dist/errors.js": "sha256:8e6bc7018819ec0077bd5d8201bccda01d1ae1f09eb4774c1d692b7323553c11",
+        "../../packages/cli/dist/errors.js": "sha256:4b665cf56815fc97ba21ef89ebb361edd76b9a4165783e86f579a50e33c5ce2c",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
         "../../packages/cli/dist/model-calls.js": "sha256:36b67c129961128061ac7017568e725d9ca236b68b6906fc34b61ef3974127f7",
@@ -4363,7 +4363,7 @@
         "@vercel/oidc": "sha256:d46109b292ef4bc38909513a0e73060745ad00a31adf7aeaaefe3fcfdd576c67",
         "@workflow/serde": "sha256:b13c49e790a3ae693237cd99d11269c45c00ccea7ffeb5d7b97a26c3685a0cc5",
         "@zukhruf/async": "sha256:1b40675e92eda61d52f50d394a4f1d37999e58f9f07a6cc527040543df0645d5",
-        "@zukhruf/batch": "sha256:2dd0765b8c042d6fe95ffcf51626cbd87206134eb86a87803f0bf1db81def446",
+        "@zukhruf/batch": "sha256:507cd2d042cacdab740a3ba056a26b8dca638df92dd5a2a47736260f5623c83f",
         "@zukhruf/evals": "sha256:b483e6025009da6d86d38522917273505be04d41c6b3b5acf88fb1b81b1054fa",
         "@zukhruf/fs": "sha256:549f83985c5e307eabb7bcf1505378c93abdbdcae7f23139ce2d4d56de0e6c15",
         "@zukhruf/journal": "sha256:659977b06dbb4f59ee02b5171cd6fbb734ed0125a78f03662b5bb01108451692",
@@ -4527,7 +4527,7 @@
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
         "../../packages/cli/dist/collection-loader.js": "sha256:05948fc61b8583ee8bd738f69843d4dcce1958a5156a0428f7a22fcb1b1e7567",
         "../../packages/cli/dist/collection.js": "sha256:b7e5349e3e12eb10f2c79f953339c37edbe4188171bcdac59b7c3ed21a55e8b8",
-        "../../packages/cli/dist/errors.js": "sha256:8e6bc7018819ec0077bd5d8201bccda01d1ae1f09eb4774c1d692b7323553c11",
+        "../../packages/cli/dist/errors.js": "sha256:4b665cf56815fc97ba21ef89ebb361edd76b9a4165783e86f579a50e33c5ce2c",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
         "../../packages/cli/dist/model-calls.js": "sha256:36b67c129961128061ac7017568e725d9ca236b68b6906fc34b61ef3974127f7",
@@ -4764,7 +4764,7 @@
         "@vercel/oidc": "sha256:d46109b292ef4bc38909513a0e73060745ad00a31adf7aeaaefe3fcfdd576c67",
         "@workflow/serde": "sha256:b13c49e790a3ae693237cd99d11269c45c00ccea7ffeb5d7b97a26c3685a0cc5",
         "@zukhruf/async": "sha256:1b40675e92eda61d52f50d394a4f1d37999e58f9f07a6cc527040543df0645d5",
-        "@zukhruf/batch": "sha256:2dd0765b8c042d6fe95ffcf51626cbd87206134eb86a87803f0bf1db81def446",
+        "@zukhruf/batch": "sha256:507cd2d042cacdab740a3ba056a26b8dca638df92dd5a2a47736260f5623c83f",
         "@zukhruf/evals": "sha256:b483e6025009da6d86d38522917273505be04d41c6b3b5acf88fb1b81b1054fa",
         "@zukhruf/fs": "sha256:549f83985c5e307eabb7bcf1505378c93abdbdcae7f23139ce2d4d56de0e6c15",
         "@zukhruf/journal": "sha256:659977b06dbb4f59ee02b5171cd6fbb734ed0125a78f03662b5bb01108451692",
@@ -4924,7 +4924,7 @@
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
         "../../packages/cli/dist/collection-loader.js": "sha256:05948fc61b8583ee8bd738f69843d4dcce1958a5156a0428f7a22fcb1b1e7567",
         "../../packages/cli/dist/collection.js": "sha256:b7e5349e3e12eb10f2c79f953339c37edbe4188171bcdac59b7c3ed21a55e8b8",
-        "../../packages/cli/dist/errors.js": "sha256:8e6bc7018819ec0077bd5d8201bccda01d1ae1f09eb4774c1d692b7323553c11",
+        "../../packages/cli/dist/errors.js": "sha256:4b665cf56815fc97ba21ef89ebb361edd76b9a4165783e86f579a50e33c5ce2c",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
         "../../packages/cli/dist/model-calls.js": "sha256:36b67c129961128061ac7017568e725d9ca236b68b6906fc34b61ef3974127f7",
@@ -5161,7 +5161,7 @@
         "@vercel/oidc": "sha256:d46109b292ef4bc38909513a0e73060745ad00a31adf7aeaaefe3fcfdd576c67",
         "@workflow/serde": "sha256:b13c49e790a3ae693237cd99d11269c45c00ccea7ffeb5d7b97a26c3685a0cc5",
         "@zukhruf/async": "sha256:1b40675e92eda61d52f50d394a4f1d37999e58f9f07a6cc527040543df0645d5",
-        "@zukhruf/batch": "sha256:2dd0765b8c042d6fe95ffcf51626cbd87206134eb86a87803f0bf1db81def446",
+        "@zukhruf/batch": "sha256:507cd2d042cacdab740a3ba056a26b8dca638df92dd5a2a47736260f5623c83f",
         "@zukhruf/evals": "sha256:b483e6025009da6d86d38522917273505be04d41c6b3b5acf88fb1b81b1054fa",
         "@zukhruf/fs": "sha256:549f83985c5e307eabb7bcf1505378c93abdbdcae7f23139ce2d4d56de0e6c15",
         "@zukhruf/journal": "sha256:659977b06dbb4f59ee02b5171cd6fbb734ed0125a78f03662b5bb01108451692",

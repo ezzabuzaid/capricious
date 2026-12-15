@@ -768,6 +768,140 @@ void test("an edit of one system's file after a run makes only that system's run
   ]);
 });
 
+// Brings every automatic stage of tiny up to date: the report, which runs
+// the runs, the scores and the comparison, and the agreement of a check.
+// The judge and the judge check stay stale: each sends a paid batch.
+async function runEveryAutomaticStage(folder: string): Promise<void> {
+  const reported = await capricious(
+    'report',
+    'words-vs-reverse',
+    '--root',
+    folder,
+  );
+  assert.equal(reported.code, 0, reported.stderr);
+  await writeCheck(folder);
+  const agreed = await capricious(
+    'repro',
+    'agreement:tiny@test/judge',
+    '--root',
+    folder,
+  );
+  assert.equal(agreed.code, 0, agreed.stderr);
+}
+
+void test('plan --check after every automatic stage ran exits 0 and names the stale manual stages in its last line', async () => {
+  await using folder = await root(declarations('src'));
+  await runEveryAutomaticStage(folder.path);
+
+  const result = await capricious('plan', '--check', '--root', folder.path);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.equal(
+    result.stdout.trimEnd().split('\n').at(-1),
+    'manual stages not checked: judge:tiny@test/judge, judge-check:tiny@test/judge',
+  );
+});
+
+void test("plan --check after an edit of one system's file exits 1, names each stale automatic stage and the repro that brings them up to date", async () => {
+  await using folder = await root(declarations('src'));
+  await runEveryAutomaticStage(folder.path);
+  await appendFile(join(folder.path, 'src/systems/words.ts'), '// edited\n');
+
+  const result = await capricious('plan', '--check', '--root', folder.path);
+
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    `capricious: 4 automatic stages are stale: run:tiny@test/words, score:tiny-eval@test, compare:words-vs-reverse, report:words-vs-reverse; bring them up to date with capricious repro report:words-vs-reverse --root ${relative(process.cwd(), folder.path)}\n`,
+  );
+});
+
+// The tiny collection, whose layout fails to read it, as a Hub collection
+// does on a runner with no cache and no network, while a file offline is in
+// the root. The marker is no file of a stage, so no stage's fingerprint
+// changes with it.
+const offlineTiny = `import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+import { CollectionLoader } from '@capricious/cli/collection';
+
+class OfflineLayout extends JsonQrelsLayout {
+  async read(fileSystem) {
+    if (existsSync(fileURLToPath(new URL('../../offline', import.meta.url))))
+      throw new TypeError('fetch failed');
+    return super.read(fileSystem);
+  }
+}
+
+export default new CollectionLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  () => new OfflineLayout(),
+  { relevance: 'graded' },
+  { ignoreIdenticalIds: false, splits: ['test'] },
+);
+`;
+
+void test('plan --check reads no collection to estimate a held judge stage: on a collection that cannot be read, it exits 0 when every automatic stage is up to date', async () => {
+  // Arrange
+  await using folder = await root({
+    ...declarations('src'),
+    'src/collections/tiny.ts': offlineTiny,
+  });
+  await runEveryAutomaticStage(folder.path);
+  await writeFile(join(folder.path, 'offline'), '');
+  // plan estimates the held judge stages, so it reads the collection.
+  const planned = await capricious('plan', '--root', folder.path);
+  assert.equal(planned.code, 1, planned.stdout);
+  assert.match(planned.stderr, /fetch failed/);
+
+  // Act
+  const result = await capricious('plan', '--check', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.ok(
+    result.stdout
+      .split('\n')
+      .includes('judge:tiny@test/judge: hold (manual): stale: never run'),
+    result.stdout,
+  );
+});
+
+void test('plan --check --json prints the plan with the check: the stale automatic stages, their repro and the stale manual stages', async () => {
+  await using folder = await root(declarations('src'));
+  await runEveryAutomaticStage(folder.path);
+  await appendFile(join(folder.path, 'src/systems/words.ts'), '// edited\n');
+
+  const result = await capricious(
+    'plan',
+    '--check',
+    '--json',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 1, result.stdout);
+  assert.deepEqual(
+    z.object({ check: z.unknown() }).parse(JSON.parse(result.stdout)).check,
+    {
+      ok: false,
+      stale: [
+        'run:tiny@test/words',
+        'score:tiny-eval@test',
+        'compare:words-vs-reverse',
+        'report:words-vs-reverse',
+      ],
+      commands: [
+        `capricious repro report:words-vs-reverse --root ${relative(process.cwd(), folder.path)}`,
+      ],
+      manual: ['judge:tiny@test/judge', 'judge-check:tiny@test/judge'],
+    },
+  );
+});
+
 // A check file of the tiny collection, id.json, that grades each pair that
 // people graded with grade(document). Its grades carry the requests of
 // UmbrelaJudge on the model "none" with the given settings: with none, the

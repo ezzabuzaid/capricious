@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { ComparisonDesign, JsonQrels } from '@zukhruf/evals/ranking';
@@ -19,6 +19,7 @@ import { DecisionLoader, type LoadedDecision } from './decision-loader.ts';
 import {
   DeclarationError,
   PaidStageError,
+  StaleStagesError,
   UnknownComparisonError,
   UnknownDecisionError,
   UnknownEvaluationError,
@@ -131,10 +132,12 @@ export async function plan({
   root,
   name,
   json,
+  check,
 }: {
   readonly root: string;
   readonly name: string | undefined;
   readonly json: boolean;
+  readonly check: boolean;
 }): Promise<void> {
   const config = await loadConfig(root);
   const declared = await loadEvery(config);
@@ -142,7 +145,7 @@ export async function plan({
   const targets =
     each === undefined ? undefined : lastStageNames(declared, each);
   // The stage keys parse no collection; the estimates of held judges parse
-  // each of theirs once.
+  // each of theirs once, and only without --check.
   const loadCollection = loadEachCollectionOnce();
   const { pipeline, blocked } = await buildPipeline(config, declared, {
     concurrency: 1,
@@ -158,12 +161,16 @@ export async function plan({
         ? []
         : (await pipeline.plan({ targets: [first, ...rest] })).steps;
   // The engine plans a stage that fails when it runs as stale; the plan
-  // shows it blocked, with the error it fails with.
-  const estimates = await estimateHeldJudges(config, declared, {
-    steps: planned,
-    pipeline,
-    loadCollection,
-  });
+  // shows it blocked, with the error it fails with. A manual stage never
+  // fails --check, so the check reads no collection to estimate one, and
+  // needs no network for a collection on the Hugging Face Hub (ADR 0010).
+  const estimates = check
+    ? new Map<string, JudgeEstimate>()
+    : await estimateHeldJudges(config, declared, {
+        steps: planned,
+        pipeline,
+        loadCollection,
+      });
   const confirmed =
     each === undefined
       ? declared.confirmed.all()
@@ -185,9 +192,18 @@ export async function plan({
     const estimate = estimates.get(step.stage);
     return estimate === undefined ? step : { ...step, estimate };
   });
+  // From the engine's steps: a blocked stage is stale or not as the lock says.
+  const checked = check ? checkPlan(planned, root) : undefined;
   console.log(
     json
-      ? JSON.stringify({ steps: [...steps, ...confirmedSteps] }, null, 2)
+      ? JSON.stringify(
+          {
+            steps: [...steps, ...confirmedSteps],
+            ...(checked === undefined ? {} : { check: checked }),
+          },
+          null,
+          2,
+        )
       : [
           ...steps.map((step) => {
             if (step.action === 'blocked')
@@ -198,8 +214,64 @@ export async function plan({
               : line;
           }),
           ...confirmed.map(confirmedLine),
+          ...(checked === undefined || checked.manual.length === 0
+            ? []
+            : [`manual stages not checked: ${checked.manual.join(', ')}`]),
         ].join('\n'),
   );
+  if (checked?.ok === false)
+    throw new StaleStagesError(checked.stale, checked.commands);
+}
+
+type Check =
+  | { readonly ok: true; readonly manual: readonly string[] }
+  | {
+      readonly ok: false;
+      readonly stale: readonly [string, ...string[]];
+      readonly commands: readonly [string, ...string[]];
+      readonly manual: readonly string[];
+    };
+
+// The verdict of plan --check, as `dvc status -q` and `terraform plan
+// -detailed-exitcode` give one: an automatic stage that would run fails it; a
+// manual stage sends a paid batch or confirms a decision once, so a person
+// runs it, and it is only named.
+function checkPlan(steps: readonly PlanStep[], root: string): Check {
+  const manual = steps
+    .filter(
+      (step) =>
+        step.trigger === 'manual' &&
+        (step.action === 'run' ||
+          (step.action === 'hold' && step.status.state === 'stale')),
+    )
+    .map(({ stage }) => stage);
+  const stale = steps.filter(
+    (step): step is Extract<PlanStep, { readonly action: 'run' }> =>
+      step.action === 'run' && step.trigger === 'automatic',
+  );
+  // A stale stage that another stale stage reads is brought up to date by
+  // the repro of that one.
+  const upstream = new Set(
+    stale.flatMap(({ reasons }) =>
+      reasons.flatMap((reason) =>
+        reason.kind === 'upstream' ? [reason.stage] : [],
+      ),
+    ),
+  );
+  // The root as a path from the current folder, as prettier --check and nx
+  // format:check name a file, so a CI log reads --root apps/scifact.
+  const given = relative(process.cwd(), root) || '.';
+  const [first, ...rest] = stale.map(({ stage }) => stage);
+  const [command, ...commands] = stale
+    .filter(({ stage }) => !upstream.has(stage))
+    .map(({ stage }) => `capricious repro ${stage} --root ${given}`);
+  if (first === undefined || command === undefined) return { ok: true, manual };
+  return {
+    ok: false,
+    stale: [first, ...rest],
+    commands: [command, ...commands],
+    manual,
+  };
 }
 
 // The estimate of each stale judge stage that plan holds: what the judge
