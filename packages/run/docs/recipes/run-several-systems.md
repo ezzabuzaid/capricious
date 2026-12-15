@@ -33,7 +33,7 @@ export default async function sqliteBm25(
 }
 ```
 
-`runSystem` of `packages/cli/src/stages.ts`, the work of each `run:<collection>@<split>/<system>` stage, gives one system to a `Runner` and writes its run file and its speed record; `npx capricious run scifact-bm25 --root apps/scifact` runs it for each system of the evaluation. It loads the collection with `loadCollection`, which the command's stages share, so the command parses each collection once (`loadEachCollectionOnce`), and gives the system its topics alone, with no qrels on them, of a graded collection too (`systemTopics` of `packages/cli/src/load-collection.ts`):
+`runSystem` of `packages/cli/src/stages.ts`, the work of each `run:<collection>@<split>/<system>` stage, gives one system to a `Runner` and writes its run file and its speed record; `npx capricious run scifact-bm25 --root apps/scifact` runs it for each system of the evaluation. It loads the collection with `loadCollection`, which the command's stages share, so the command parses each collection once (`loadEachCollectionOnce`), and gives the system its topics alone, with no qrels on them, of a graded collection too (`systemTopics` of `packages/cli/src/load-collection.ts`). The program below is a run that never stops; since #8429 `runSystem` also keeps a journal of the run, keyed by the stage's fingerprint, asks only the queries the journal lacks, builds no system when the journal holds every answer, and removes the journal once the run file and the speed record are written ([ADR 0009](../../../../docs/adr/0009-a-run-resumes-from-a-journal-keyed-by-its-stage-fingerprint.md)):
 
 ```ts
 export async function runSystem(
@@ -85,10 +85,14 @@ export async function runSystem(
     console.log(`${shown(path)}: ${run.queries.size} queries`);
     // Every run calls the factory, so its build is new: no factory says that
     // it reused an index.
-    // The bin's record also holds `workers`, `build.calls` and `calls` (each
+    // The bin's record also holds `workers`, `build.calls`, `calls` (each
     // query's model calls), which the cli collects through its own internal
-    // call scope; this program records time only.
+    // call scope, and `retries` (how many times each query was asked again);
+    // a run resumed from its journal is `kind: 'resumed'`, with one
+    // `segments` entry for each process in place of `build`, `workers`,
+    // `concurrency` and `wallMs`. This program records time only.
     const speed: SpeedRecord = {
+      kind: 'whole',
       build: { replayed: false, latencyMs: buildMs },
       concurrency,
       wallMs,
