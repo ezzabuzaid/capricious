@@ -11,10 +11,13 @@ import {
   UnknownPriceError,
 } from '@zukhruf/batch';
 import {
+  type AdjustedVerdict,
   type ModelCall,
   RunLog,
   type Scorer,
+  type SimultaneousInterval,
   type TestedVerdict,
+  simultaneousNotation,
 } from '@zukhruf/evals';
 import {
   type AllPairsDesign,
@@ -1677,19 +1680,43 @@ function renamed(run: Run, name: string): Run {
   );
 }
 
+// A tested verdict that its graph does not reject, whose permutation test
+// could not give a p at or below its local level α_j whatever the data: its
+// smallest p is above α_j. α_j is known where the interval is two-sided, as
+// 1 − level (evals ADR 0019), rounded to 10 decimals to undo the float error
+// of 1 − (1 − α_j). A rejected verdict reached its level, and a level of 0 (a
+// secondary measure behind a closed gate) is the graph's, which no resample
+// count changes, so neither is named. The line holds whether the test drew
+// its sign patterns or enumerated them all, which evals does not say.
+function unreachable(
+  label: string,
+  { smallestP }: TestedVerdict,
+  interval: SimultaneousInterval,
+): string | undefined {
+  if (interval.bounds !== 'both') return undefined;
+  const alpha = Number((1 - interval.level).toFixed(10));
+  if (smallestP <= alpha) return undefined;
+  return `${label}: this test cannot give a p below ${smallestP.toFixed(4)}, above this hypothesis's local level ${alpha.toFixed(4)}, so it cannot reject: it needs more queries, or more resamples when its p is drawn`;
+}
+
+// Each tested verdict shows its marginal interval beside its raw p and its
+// simultaneous interval beside its adjusted p: the adjusted p decides the
+// verdict, and the simultaneous interval comes from the same graph (#8188).
 function printVerdicts(result: ComparisonResult): void {
   const tested = (
-    verdict: TestedVerdict,
+    { verdict, adjusted, simultaneous: interval }: AdjustedVerdict,
     outcome: string,
-    adjusted: number,
+    label: string,
   ) => {
     const { observed, low, high } = verdict.difference;
     console.log(
-      `  ${verdict.name}: ${outcome}, difference ${observed.toFixed(4)} in [${low.toFixed(4)}, ${high.toFixed(4)}], p ${verdict.p.toFixed(4)}, adjusted p ${adjusted.toFixed(4)}`,
+      `  ${verdict.name}: ${outcome}, difference ${observed.toFixed(4)}, marginal interval [${low.toFixed(4)}, ${high.toFixed(4)}], p ${verdict.p.toFixed(4)}, adjusted p ${adjusted.toFixed(4)}, simultaneous interval ${simultaneousNotation(interval)}`,
     );
     console.log(
       `    ${verdict.improvements} improved, ${verdict.regressions} regressed, ${verdict.ties} tied of ${verdict.tests} queries`,
     );
+    const warning = unreachable(label, verdict, interval);
+    if (warning !== undefined) console.log(`    ${warning}`);
   };
   // Each run's coverage, in the order given, named apart from a measure of
   // the design: coverage unjudged@10: porter 0.0090, …
@@ -1720,7 +1747,7 @@ function printVerdicts(result: ComparisonResult): void {
         ...change.secondaries,
       ].entries()) {
         const outcome = at === 0 ? `${each.result} (primary)` : each.result;
-        if ('adjusted' in each) tested(each.verdict, outcome, each.adjusted);
+        if ('adjusted' in each) tested(each, outcome, each.verdict.name);
         else console.log(`  ${each.verdict.name}: ${outcome}`);
       }
       console.log(`  ${coverage([change.change, change.baseline])}`);
@@ -1731,7 +1758,12 @@ function printVerdicts(result: ComparisonResult): void {
       console.log(`${measure}: ${pairs.length} pairs`);
       for (const pair of pairs) {
         const outcome = `${pair.second} against ${pair.first}: ${pair.result}`;
-        if ('adjusted' in pair) tested(pair.verdict, outcome, pair.adjusted);
+        if ('adjusted' in pair)
+          tested(
+            pair,
+            outcome,
+            `${pair.verdict.name}: ${pair.second} against ${pair.first}`,
+          );
         else console.log(`  ${pair.verdict.name}: ${outcome}`);
       }
     }

@@ -229,6 +229,8 @@ cross-encoder against today: gate open, family of 2
     1 improved, 6 regressed, 73 tied of 80 queries
 ```
 
+Since 2026-12-15 (#8188, evals [ADR 0019](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/0019-a-verdict-carries-a-simultaneous-interval-compatible-with-its-graph.md)) `printVerdicts` labels the interval above as the marginal interval and also prints each verdict's simultaneous interval after its adjusted p.
+
 The same counts are in the verdicts file, so a gate in CI reads them with jq:
 
 ```sh

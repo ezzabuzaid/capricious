@@ -997,3 +997,194 @@ void test.each<{ readonly split: string; readonly queries: number }>(
       assert.equal(verdicts.verdicts[0]?.primary.verdict.tests, queries);
     }),
 );
+
+// Twelve queries with one relevant document each, and three systems: words
+// ranks it first, reverse ranks it last, and near ranks it first on every
+// query but q1, so the comparison holds a verdict of each kind; unjudged@10,
+// lower-is-better, counts the two unjudged documents of words' top 3 and the
+// three of reverse's. At 1,000 resamples a permutation p reaches every local
+// level of these families; at 100 it is at least 2 / 101, and Holm over three
+// pairs leaves even 12 regressions of 12 inconclusive.
+function twelveQueries(
+  design: string,
+  resamples = 1000,
+): Record<string, string> {
+  const ids = Array.from({ length: 12 }, (_, at) => at + 1);
+  const jsonl = (rows: readonly object[]) =>
+    rows.map((row) => `${JSON.stringify(row)}\n`).join('');
+  return {
+    'data/corpus.jsonl': jsonl(
+      ids.map((id) => ({ _id: `d${id}`, title: '', text: `term${id}x` })),
+    ),
+    'data/queries.jsonl': jsonl(
+      ids.map((id) => ({ _id: `q${id}`, text: `term${id}x` })),
+    ),
+    'data/qrels.json': `${JSON.stringify(Object.fromEntries(ids.map((id) => [`q${id}`, { [`d${id}`]: 2 }])))}\n`,
+    'src/systems/near.ts': system('near', `(query === 'term1x' ? 0 : 2) : 1`),
+    'src/evaluations/tiny-eval.ts': `import { NormalizedDcg, Unjudged } from '@zukhruf/evals/ranking';
+import tiny from '../collections/tiny.ts';
+import judge from '../judges/judge.ts';
+import words from '../systems/words.ts';
+import reverse from '../systems/reverse.ts';
+import near from '../systems/near.ts';
+
+export default {
+  collection: tiny,
+  systems: { words, reverse, near },
+  depth: 3,
+  pool: { depth: 2 },
+  judge,
+  measures: { 'nDCG@10': new NormalizedDcg({ k: 10 }), 'unjudged@10': new Unjudged({ k: 10 }) },
+};
+`,
+    'src/comparisons/three-systems.ts': `import evaluation from '../evaluations/tiny-eval.ts';
+
+export default {
+  evaluation,
+  design: ${design},
+  test: { resamples: ${resamples}, seed: 1 },
+};
+`,
+  };
+}
+
+// The measure, the outcome and the simultaneous interval of each tested line
+// that compare prints, an interval that holds 0 read as "holds 0".
+function simultaneousIntervals(stdout: string): string[][] {
+  return stdout.split('\n').flatMap((line) => {
+    const tested =
+      /^ {2}(?<measure>[^\s:]+): (?<outcome>.+), difference \S+, marginal interval \[\S+, \S+\], p \S+, adjusted p \S+, simultaneous interval (?<interval>.+)$/.exec(
+        line,
+      )?.groups;
+    if (tested === undefined) return [];
+    const { measure = '', outcome = '', interval = '' } = tested;
+    const both = /^\[(?<low>\S+), (?<high>\S+)\] at [\d.]+%$/.exec(
+      interval,
+    )?.groups;
+    const holdsZero =
+      both !== undefined && Number(both.low) <= 0 && Number(both.high) >= 0;
+    return [[`${measure}: ${outcome}`, holdsZero ? 'holds 0' : interval]];
+  });
+}
+
+void test('compare of a many-to-one family of two changes prints each change its simultaneous interval: a half-line on the side of the observed difference when rejected, two-sided when not', async () => {
+  await using folder = await root({
+    ...declarations('src'),
+    ...twelveQueries(
+      `{ kind: 'many-to-one', baseline: 'words', changes: ['reverse', 'near'], primary: 'nDCG@10', secondaries: [] }`,
+    ),
+  });
+
+  const result = await capricious(
+    'compare',
+    'three-systems',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(simultaneousIntervals(result.stdout), [
+    ['nDCG@10: worse (primary)', '(−∞, 0]'],
+    ['nDCG@10: inconclusive (primary)', 'holds 0'],
+  ]);
+});
+
+void test('compare of an all-pairs family prints each pair its simultaneous interval: a half-line on the side of the observed difference when rejected, two-sided when not', async () => {
+  await using folder = await root({
+    ...declarations('src'),
+    ...twelveQueries(
+      `{ kind: 'all-pairs', systems: ['words', 'reverse', 'near'], measures: ['nDCG@10'] }`,
+    ),
+  });
+
+  const result = await capricious(
+    'compare',
+    'three-systems',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(simultaneousIntervals(result.stdout).toSorted(), [
+    ['nDCG@10: near against reverse: better', '[0, ∞)'],
+    ['nDCG@10: near against words: inconclusive', 'holds 0'],
+    ['nDCG@10: reverse against words: worse', '(−∞, 0]'],
+  ]);
+});
+
+void test('compare of a better verdict on a lower-is-better measure prints the half-line below 0, the side of change − baseline', async () => {
+  await using folder = await root({
+    ...declarations('src'),
+    ...twelveQueries(
+      `{ kind: 'many-to-one', baseline: 'reverse', changes: ['words'], primary: 'unjudged@10', secondaries: [] }`,
+    ),
+  });
+
+  const result = await capricious(
+    'compare',
+    'three-systems',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(simultaneousIntervals(result.stdout), [
+    ['unjudged@10: better (primary)', '(−∞, 0]'],
+  ]);
+});
+
+void test('compare of closed gates prints each secondary measure the whole line, at its local level of 0, beside its primary measure', async () => {
+  await using folder = await root({
+    ...declarations('src'),
+    ...twelveQueries(
+      `{ kind: 'many-to-one', baseline: 'words', changes: ['reverse', 'near'], primary: 'nDCG@10', secondaries: ['unjudged@10'] }`,
+    ),
+  });
+
+  const result = await capricious(
+    'compare',
+    'three-systems',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(simultaneousIntervals(result.stdout), [
+    ['nDCG@10: worse (primary)', '(−∞, 0]'],
+    ['unjudged@10: inconclusive', '(−∞, ∞)'],
+    ['nDCG@10: inconclusive (primary)', 'holds 0'],
+    ['unjudged@10: inconclusive', '(−∞, ∞)'],
+  ]);
+});
+
+void test('compare of an all-pairs family at 100 resamples says of each pair that its smallest p is above its local level', async () => {
+  await using folder = await root({
+    ...declarations('src'),
+    ...twelveQueries(
+      `{ kind: 'all-pairs', systems: ['words', 'reverse', 'near'], measures: ['nDCG@10'] }`,
+      100,
+    ),
+  });
+
+  const result = await capricious(
+    'compare',
+    'three-systems',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  // Holm over three pairs: each pair's local level is 0.05 / 3 until one is
+  // rejected, and none is.
+  assert.deepEqual(
+    result.stdout
+      .split('\n')
+      .filter((line) => line.includes('cannot reject'))
+      .map((line) => line.trim())
+      .toSorted(),
+    ['near against reverse', 'near against words', 'reverse against words'].map(
+      (pair) =>
+        `nDCG@10: ${pair}: this test cannot give a p below 0.0198, above this hypothesis's local level 0.0167, so it cannot reject: it needs more queries, or more resamples when its p is drawn`,
+    ),
+  );
+});
