@@ -1,0 +1,23 @@
+{
+  "kind": "one-class",
+  "pairs": 277,
+  "humanGrade": 1,
+  "judgeGrades": {
+    "0": 3,
+    "1": 90,
+    "2": 50,
+    "3": 134
+  },
+  "recallAt": {
+    "1": 0.9891696750902527,
+    "2": 0.6642599277978339,
+    "3": 0.48375451263537905
+  },
+  "ranking": {
+    "systems": [
+      "sqlite-bm25",
+      "sqlite-bm25-unicode61"
+    ],
+    "tooFew": true
+  }
+}

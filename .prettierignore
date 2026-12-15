@@ -6,3 +6,4 @@ out-tsc
 package-lock.json
 *.tsbuildinfo
 .sdk-it
+apps/*/output
