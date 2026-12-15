@@ -1,13 +1,14 @@
-import { randomUUID } from 'node:crypto';
+import { hash, randomUUID } from 'node:crypto';
 import {
   glob,
   mkdir,
+  opendir,
   readFile,
   readdir,
   stat,
   writeFile,
 } from 'node:fs/promises';
-import { dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import {
@@ -30,7 +31,9 @@ import {
   type AllPairsDesign,
   ComparisonDesign,
   type ComparisonResult,
+  type DecisionResult,
   DepthPool,
+  JsonDecision,
   JsonVerdicts,
   type ManyToOneDesign,
   Pool,
@@ -38,6 +41,7 @@ import {
   type Ranking,
   RelevanceEvaluator,
   Run,
+  type RunEvaluation,
   RunScorecards,
   type RunScores,
   TestCollection,
@@ -47,6 +51,7 @@ import {
   TrecRun,
   Unjudged,
   compareRuns,
+  decideRuns,
 } from '@zukhruf/evals/ranking';
 import { HtmlRenderer } from '@zukhruf/evals/report';
 import { atomicWrite } from '@zukhruf/fs';
@@ -54,6 +59,7 @@ import type { Input, JsonValue, Stage } from '@zukhruf/incremental';
 import { Command, type Completed, ExitError } from '@zukhruf/process';
 import type { QueryType } from '@zukhruf/retrieval';
 import { APICallError, LoadAPIKeyError } from 'ai';
+import canonicalize from 'canonicalize';
 import { z } from 'zod';
 
 import {
@@ -88,23 +94,33 @@ import type {
 } from './collection-loader.ts';
 import type { LoadedComparison } from './comparison-loader.ts';
 import type { ResolvedConfig } from './config.ts';
+import type { LoadedDecision } from './decision-loader.ts';
 import type { Comparison, Evaluation, Judge, System } from './declarations.ts';
 import type { DeclaredFile } from './declared-files.ts';
 import {
+  ChangeNotSetError,
   DeclarationError,
   MissingSpeedRecordError,
   NoJudgeCheckError,
   OverBudgetError,
+  RecordFileError,
   RunFileError,
+  SpentSplitError,
   UngradedTopicsError,
   type UnresolvedOperand,
   UnresolvedOperandError,
   usd,
 } from './errors.ts';
 import type { LoadedEvaluation } from './evaluation-loader.ts';
+import { type HeldOut, splitKey } from './held-out.ts';
 import { type LoadCollection, systemTopics } from './load-collection.ts';
 import { recordModelCalls } from './model-calls.ts';
-import { CollectionJudgePaths, ComparisonPaths, Paths } from './paths.ts';
+import {
+  CollectionJudgePaths,
+  ComparisonPaths,
+  DecisionPaths,
+  Paths,
+} from './paths.ts';
 import {
   type WorkerJob,
   answerOnWorkers,
@@ -161,12 +177,145 @@ export const stageNames = {
   score: (evaluation: string, split: string) => `score:${evaluation}@${split}`,
   compare: (comparison: string) => `compare:${comparison}`,
   report: (comparison: string) => `report:${comparison}`,
+  // A decision confirms its change once on each held-out split (ADR 0007).
+  confirm: (decision: string, split: string) => `confirm:${decision}@${split}`,
 };
 
 export type Declared = {
   readonly evaluations: readonly LoadedEvaluation[];
   readonly comparisons: readonly LoadedComparison[];
+  readonly decisions: readonly LoadedDecision[];
+  readonly heldOut: HeldOut;
+  readonly confirmed: Confirmations;
 };
+
+// A held-out split of a decision that a record of the split's declaration
+// and key confirmed, in git or on disk: final, so no stage runs a system on
+// it or scores it again, and the record stays as it was first written (ADR
+// 0007). The record's text is read in full only to be printed.
+export type Confirmed = {
+  readonly decision: LoadedDecision;
+  readonly split: string;
+  readonly stage: string;
+  readonly place: Place;
+  readonly text: string;
+};
+
+// The confirmed splits that a command knows: those found when it declared its
+// stages, and each that a confirm stage found of its own declaration when it
+// ran.
+export class Confirmations {
+  readonly #each: Confirmed[];
+
+  constructor(each: readonly Confirmed[]) {
+    this.#each = [...each];
+  }
+
+  add(confirmed: Confirmed): void {
+    this.#each.push(confirmed);
+  }
+
+  // In the order of the decisions, then of their held-out splits.
+  all(): readonly Confirmed[] {
+    return this.#each;
+  }
+
+  by(decision: LoadedDecision): readonly Confirmed[] {
+    return this.#each.filter((each) => each.decision === decision);
+  }
+
+  of(decision: LoadedDecision, split: string): Confirmed | undefined {
+    return this.by(decision).find((each) => each.split === split);
+  }
+
+  // The confirmed split whose confirm stage the name would be.
+  named(stage: string): Confirmed | undefined {
+    return this.#each.find((each) => each.stage === stage);
+  }
+}
+
+// A split that stages run systems on: a split of an evaluation's collection
+// that no decision holds out, or a held-out split of a decision whose change
+// is set, with the decision's evaluation narrowed to its baseline and its
+// change, so its run, judge and confirm stages read those two systems only.
+export type SplitRun =
+  | {
+      readonly kind: 'evaluation';
+      readonly loaded: LoadedEvaluation;
+      readonly split: string;
+    }
+  | Confirming;
+
+type Confirming = {
+  readonly kind: 'confirmation';
+  readonly loaded: LoadedEvaluation;
+  readonly split: string;
+  readonly decision: LoadedDecision;
+  readonly change: string;
+};
+
+export function splitRuns({
+  evaluations,
+  decisions,
+  heldOut,
+  confirmed,
+}: Pick<
+  Declared,
+  'evaluations' | 'decisions' | 'heldOut' | 'confirmed'
+>): SplitRun[] {
+  return [
+    ...evaluations.flatMap((loaded) =>
+      evaluationSplits(loaded, heldOut).map((split): SplitRun => ({
+        kind: 'evaluation',
+        loaded,
+        split,
+      })),
+    ),
+    ...decisions.flatMap((decision) => {
+      const { baseline, change, splits } = decision.decision.confirm;
+      if (change === undefined) return [];
+      const loaded = narrowed(decision.evaluation, [baseline, change]);
+      return splits
+        .filter((split) => confirmed.of(decision, split) === undefined)
+        .map((split): SplitRun => ({
+          kind: 'confirmation',
+          loaded,
+          split,
+          decision,
+          change,
+        }));
+    }),
+  ];
+}
+
+// The splits of an evaluation's collection that its own stages run: every
+// split that no decision holds out.
+export function evaluationSplits(
+  { evaluation }: LoadedEvaluation,
+  heldOut: HeldOut,
+): string[] {
+  return evaluation.collection.splits.filter(
+    (split) => heldOut.by(evaluation.collection, split).length === 0,
+  );
+}
+
+function narrowed(
+  loaded: LoadedEvaluation,
+  systems: readonly string[],
+): LoadedEvaluation {
+  const { evaluation } = loaded;
+  return {
+    ...loaded,
+    evaluation: {
+      ...evaluation,
+      systems: Object.fromEntries(
+        Object.entries(evaluation.systems).filter(([system]) =>
+          systems.includes(system),
+        ),
+      ),
+    },
+  };
+}
 
 // The evaluations that grade one split of a collection with one judge. Its
 // judge and judge-check stages pool the runs of all of them on the split, at
@@ -236,11 +385,8 @@ export class CollectionJudge {
 
 // One for each split of each collection and judge.
 export function groupCollectionJudges(
-  evaluations: readonly LoadedEvaluation[],
+  bySplit: readonly SplitRun[],
 ): CollectionJudge[] {
-  const bySplit = evaluations.flatMap((loaded) =>
-    loaded.evaluation.collection.splits.map((split) => ({ split, loaded })),
-  );
   return Map.groupBy(bySplit, ({ split, loaded: { collection, judge } }) =>
     stageNames.judge(collection.name, split, judge.name),
   )
@@ -285,7 +431,7 @@ export type Stages = {
 export const Stages = {
   async from(
     { root, srcDir, outDir }: ResolvedConfig,
-    { evaluations, comparisons }: Declared,
+    declared: Declared,
     {
       concurrency,
       workers,
@@ -308,10 +454,9 @@ export const Stages = {
     ) =>
       keys
         .getOrInsertComputed(collection, () => new Map())
-        .getOrInsertComputed(split, async () => ({
-          snapshot: await collection.snapshot(),
-          layout: collection.layout(split).toJSON(),
-        }));
+        .getOrInsertComputed(split, async () =>
+          splitKey(await collection.snapshot(), collection, split),
+        );
     // Two evaluations share a run only with the same collection, system and
     // depth: both would write its one file, so any other pair is refused.
     const runs = new Map<
@@ -335,120 +480,160 @@ export const Stages = {
     >();
     const stages: Stage[] = [];
     const blocked = new Map<string, Error>();
-    const collectionJudges = groupCollectionJudges(evaluations);
-    for (const loaded of evaluations)
-      for (const split of loaded.evaluation.collection.splits) {
-        const { name, evaluation, collection } = loaded;
-        const paths = Paths.from(outDir, loaded, split);
-        const collectionKey = await snapshotKey(evaluation.collection, split);
-        const systems = Object.keys(evaluation.systems);
-        const runFiles = systems.map((system) => under(paths.run(system)));
-        const judgments = under(paths.judgments);
+    const ran = splitRuns(declared);
+    const collectionJudges = groupCollectionJudges(ran);
+    for (const splitRun of ran) {
+      const { loaded, split } = splitRun;
+      const { name, evaluation, collection } = loaded;
+      const paths = Paths.from(outDir, loaded, split);
+      const collectionKey = await snapshotKey(evaluation.collection, split);
+      const systems = Object.keys(evaluation.systems);
+      const runFiles = systems.map((system) => under(paths.run(system)));
+      const judgments = under(paths.judgments);
 
-        for (const [system, build] of Object.entries(evaluation.systems)) {
-          const made = [
-            evaluation.collection,
-            build,
-            evaluation.depth,
-          ] as const;
-          const stage = stageNames.run(collection.name, split, system);
-          const shared = runs.get(stage);
-          if (shared !== undefined) {
-            if (shared.made.every((part, at) => part === made[at])) continue;
-            const [, , sharedDepth] = shared.made;
-            const differs =
-              sharedDepth === evaluation.depth
-                ? 'another system'
-                : `depth ${sharedDepth} and ${evaluation.depth}`;
-            throw new DeclarationError(loaded.file, [
-              `evaluations ${shared.evaluation} and ${name} declare system "${system}" of collection ${collection.name} with ${differs}, and both would write ${paths.run(system)}: give one of them another system key`,
-            ]);
-          }
-          runs.set(stage, { made, evaluation: name });
-          stages.push({
-            name: stage,
-            trigger: 'automatic',
-            inputs: [],
-            // The speed record changes with each run, and no stage but report
-            // reads it, so a new time stales no score (ADR 0003).
-            outputs: [under(paths.run(system)), under(paths.speed(system))],
-            definition: { depth: evaluation.depth, collection: collectionKey },
-            code: [
-              stagesModule,
-              servingModule,
-              url(loaded.systemFiles[system] ?? loaded.file),
-              url(collection.file),
-            ],
-            run: ({ signal }) =>
-              runSystem(loaded, split, paths, [system, build], {
-                srcDir,
-                concurrency,
-                workers,
-                loadCollection,
-                signal,
-              }),
-          });
+      for (const [system, build] of Object.entries(evaluation.systems)) {
+        const made = [evaluation.collection, build, evaluation.depth] as const;
+        const stage = stageNames.run(collection.name, split, system);
+        const shared = runs.get(stage);
+        if (shared !== undefined) {
+          if (shared.made.every((part, at) => part === made[at])) continue;
+          const [, , sharedDepth] = shared.made;
+          const differs =
+            sharedDepth === evaluation.depth
+              ? 'another system'
+              : `depth ${sharedDepth} and ${evaluation.depth}`;
+          throw new DeclarationError(loaded.file, [
+            `evaluations ${shared.evaluation} and ${name} declare system "${system}" of collection ${collection.name} with ${differs}, and both would write ${paths.run(system)}: give one of them another system key`,
+          ]);
         }
-
-        // The judge stages of a split and a judge follow the runs of their first
-        // evaluation on the split.
-        const [collectionJudge] = collectionJudges.filter(
-          (each) => each.evaluations[0] === loaded && each.split === split,
-        );
-        if (collectionJudge !== undefined) {
-          const judgePaths = CollectionJudgePaths.from(outDir, collectionJudge);
-          stages.push(
-            ...judgeStages(collectionJudge, {
-              paths: judgePaths,
-              collectionKey,
-              under,
-              loadCollection,
-            }),
-          );
-          // The agreement of a judge that no check ran for fails when it
-          // runs; plan shows it blocked, with the command that checks.
-          if (
-            evaluation.collection.kind === 'judged' &&
-            !(await judgeChecked(judgePaths.judgeChecks))
-          )
-            blocked.set(
-              stageNames.agreement(collection.name, split, loaded.judge.name),
-              new NoJudgeCheckError(shown(judgePaths.judgeChecks), name),
-            );
-        }
-
-        const scoring = {
-          judgments: {
-            glob: `${judgments}/*.json`,
-            exclude: [`${judgments}/*.batch.json`],
-          },
-          definition: {
-            measures: Object.keys(evaluation.measures),
-            // The depth of each run's coverage, unjudged@<pool depth>.
-            pool: evaluation.pool.depth,
-            ...scaleEntry(evaluation.collection),
-            ignoreIdenticalIds: evaluation.collection.ignoreIdenticalIds,
-            collection: collectionKey,
-          },
-        };
-        scorings.set(stageNames.score(name, split), scoring);
+        runs.set(stage, { made, evaluation: name });
         stages.push({
-          name: stageNames.score(name, split),
+          name: stage,
           trigger: 'automatic',
-          inputs: [...runFiles, scoring.judgments],
-          outputs: systems.flatMap((system) => [
-            under(paths.scores(system)),
-            under(paths.coverage(system)),
-          ]),
-          definition: scoring.definition,
-          // The evaluation's file declares the measures, and imports the rest.
-          code: [stagesModule, url(loaded.file)],
-          run: () => score(loaded, split, paths, loadCollection),
+          inputs: [],
+          // The speed record changes with each run, and no stage but report
+          // reads it, so a new time stales no score (ADR 0003).
+          outputs: [under(paths.run(system)), under(paths.speed(system))],
+          definition: { depth: evaluation.depth, collection: collectionKey },
+          code: [
+            stagesModule,
+            servingModule,
+            url(loaded.systemFiles[system] ?? loaded.file),
+            url(collection.file),
+          ],
+          run: ({ signal }) =>
+            runSystem(loaded, split, paths, [system, build], {
+              srcDir,
+              concurrency,
+              workers,
+              loadCollection,
+              signal,
+            }),
         });
       }
 
+      // The judge stages of a split and a judge follow the runs of their first
+      // evaluation on the split.
+      const [collectionJudge] = collectionJudges.filter(
+        (each) => each.evaluations[0] === loaded && each.split === split,
+      );
+      if (collectionJudge !== undefined) {
+        const judgePaths = CollectionJudgePaths.from(outDir, collectionJudge);
+        stages.push(
+          ...judgeStages(collectionJudge, {
+            paths: judgePaths,
+            collectionKey,
+            under,
+            loadCollection,
+          }),
+        );
+        // The agreement of a judge that no check ran for fails when it
+        // runs; plan shows it blocked, with the command that checks.
+        if (
+          evaluation.collection.kind === 'judged' &&
+          !(await judgeChecked(judgePaths.judgeChecks))
+        )
+          blocked.set(
+            stageNames.agreement(collection.name, split, loaded.judge.name),
+            new NoJudgeCheckError(shown(judgePaths.judgeChecks), name),
+          );
+      }
+
+      const scoring = {
+        judgments: {
+          glob: `${judgments}/*.json`,
+          exclude: [`${judgments}/*.batch.json`],
+        },
+        definition: {
+          measures: Object.keys(evaluation.measures),
+          // The depth of each run's coverage, unjudged@<pool depth>.
+          pool: evaluation.pool.depth,
+          ...scaleEntry(evaluation.collection),
+          ignoreIdenticalIds: evaluation.collection.ignoreIdenticalIds,
+          collection: collectionKey,
+        },
+      };
+      if (splitRun.kind === 'confirmation') {
+        stages.push(
+          confirmStage(splitRun, {
+            root,
+            outDir,
+            declared,
+            under,
+            paths,
+            runFiles,
+            scoring,
+            collectionKey,
+            declaration: declarationHash(
+              splitRun.decision,
+              splitRun.change,
+              split,
+            ),
+            loadCollection,
+          }),
+        );
+        continue;
+      }
+      scorings.set(stageNames.score(name, split), scoring);
+      stages.push({
+        name: stageNames.score(name, split),
+        trigger: 'automatic',
+        inputs: [...runFiles, scoring.judgments],
+        outputs: systems.flatMap((system) => [
+          under(paths.scores(system)),
+          under(paths.coverage(system)),
+        ]),
+        definition: scoring.definition,
+        // The evaluation's file declares the measures, and imports the rest.
+        code: [stagesModule, url(loaded.file)],
+        run: () => score(loaded, split, paths, loadCollection),
+      });
+    }
+
+    // Before its change is set, a decision has a confirm stage for each held-out
+    // split and no other: no system runs on a held-out split before the change
+    // is picked on the selection split.
+    for (const decision of declared.decisions) {
+      if (decision.decision.confirm.change !== undefined) continue;
+      const error = await changeNotSet(outDir, decision);
+      const records = DecisionPaths.from(outDir, decision);
+      for (const split of decision.decision.confirm.splits) {
+        const name = stageNames.confirm(decision.name, split);
+        blocked.set(name, error);
+        stages.push({
+          name,
+          trigger: 'manual',
+          inputs: [],
+          outputs: [under(records.record(split))],
+          definition: { change: null },
+          code: [stagesModule],
+          run: () => Promise.reject(error),
+        });
+      }
+    }
+
     const pastScores = new Set<string>();
-    for (const loaded of comparisons) {
+    for (const loaded of declared.comparisons) {
       const { name, comparison, evaluation, split } = loaded;
       const paths = ComparisonPaths.from(outDir, loaded);
       const scoreStage = stageNames.score(evaluation.name, split);
@@ -834,8 +1019,7 @@ async function judgeChecked(folder: string): Promise<boolean> {
     await readdir(folder);
     return true;
   } catch (error) {
-    if (Error.isError(error) && 'code' in error && error.code === 'ENOENT')
-      return false;
+    if (isNotFound(error)) return false;
     throw error;
   }
 }
@@ -970,9 +1154,13 @@ async function resolvePastSpeeds(
   return { blobs, missing };
 }
 
-function git(root: string, args: readonly string[]): Promise<Completed> {
+function git(
+  root: string,
+  args: readonly string[],
+  environment: NodeJS.ProcessEnv = {},
+): Promise<Completed> {
   return new Command('git', args, {
-    env: process.env,
+    env: { ...process.env, ...environment },
     clock: globalThis,
     cwd: root,
   }).run();
@@ -1717,12 +1905,725 @@ export async function score(
     await writeScores(path, scores);
     console.log(`${shown(path)}: ${coverage.measure}`);
   }
+  warnUnjudged(unjudged, `run capricious judge ${name}`);
+}
+
+// A warning, not a refusal: the judge can fail a pair for good.
+function warnUnjudged(
+  unjudged: readonly RunEvaluation[],
+  advice: string,
+): void {
   for (const { run, meanScores } of unjudged)
     for (const [measure, mean] of meanScores)
       if (mean > 0)
         console.warn(
-          `${run}: ${measure} ${Number(mean.toFixed(4))} > 0: the top holds pairs no one graded; run capricious judge ${name}`,
+          `${run}: ${measure} ${Number(mean.toFixed(4))} > 0: the top holds pairs no one graded; ${advice}`,
         );
+}
+
+// The confirm stage of a held-out split: it reads the runs of the baseline
+// and the change on the split and the split's judgments, and writes the
+// split's record. Manual, so only `capricious confirm` runs it. Its
+// definition holds the declaration's hash, so another declaration of the
+// decision makes the stage stale, and its run refuses a spent split.
+function confirmStage(
+  confirming: Confirming,
+  {
+    root,
+    outDir,
+    declared,
+    under,
+    paths,
+    runFiles,
+    scoring,
+    collectionKey,
+    declaration,
+    loadCollection,
+  }: {
+    readonly root: string;
+    readonly outDir: string;
+    readonly declared: Declared;
+    readonly under: (path: string) => string;
+    readonly paths: Paths;
+    readonly runFiles: readonly string[];
+    readonly scoring: {
+      readonly judgments: Input;
+      readonly definition: { readonly [key: string]: JsonValue };
+    };
+    readonly collectionKey: JsonValue;
+    readonly declaration: string;
+    readonly loadCollection: LoadCollection;
+  },
+): Stage {
+  const { decision, loaded, split, change } = confirming;
+  const { selection, confirm, test } = decision.decision;
+  const record = DecisionPaths.from(outDir, decision).record(split);
+  return {
+    name: stageNames.confirm(decision.name, split),
+    trigger: 'manual',
+    inputs: [...runFiles, scoring.judgments],
+    outputs: [under(record)],
+    definition: {
+      ...scoring.definition,
+      declaration,
+      // JSON already (the loader checks it); the parse gives it JSON's type.
+      decision: z.json().parse({
+        evaluation: loaded.name,
+        selection,
+        baseline: confirm.baseline,
+        change,
+        rule: confirm.rule,
+        test,
+      }),
+      higherIsBetter: Object.fromEntries(
+        Object.entries(loaded.evaluation.measures).map(([measure, scorer]) => [
+          measure,
+          scorer.higherIsBetter,
+        ]),
+      ),
+    },
+    // The evaluation's file declares the measures, and imports the rest.
+    code: [stagesModule, pathToFileURL(loaded.file)],
+    run: () =>
+      confirmSplit(root, confirming, {
+        paths,
+        record,
+        outDir,
+        evaluations: declared.evaluations,
+        confirmed: declared.confirmed,
+        collectionKey,
+        declaration,
+        loadCollection,
+      }),
+  };
+}
+
+// What a decision's record holds beside evals' JsonDecision (ADR 0007): the
+// collection and the split as declared, the split's key, the declaration and
+// the queries it confirmed, the commit that HEAD was at, and the splits of
+// the data that had scores before it.
+const confirmation = z.strictObject({
+  collection: z.string(),
+  split: z.string(),
+  snapshot: z.custom<JsonValue>(
+    (value) => z.json().safeParse(value).success,
+    'is not JSON',
+  ),
+  declaration: z.string(),
+  queries: z.array(z.string()),
+  commit: z.string().nullable(),
+  foreknowledge: z.array(z.string()),
+});
+
+export type ConfirmationRecord = DecisionResult & {
+  readonly confirmation: z.infer<typeof confirmation>;
+};
+
+// Scores the baseline's and the change's runs of the split, decides with
+// evals' decideRuns, and writes the record. A refusal writes nothing, so a
+// failed run spends nothing.
+export async function confirmSplit(
+  root: string,
+  { decision, loaded, split, change }: Confirming,
+  {
+    paths,
+    record,
+    outDir,
+    evaluations,
+    confirmed,
+    collectionKey,
+    declaration,
+    loadCollection,
+  }: {
+    readonly paths: Paths;
+    readonly record: string;
+    readonly outDir: string;
+    readonly evaluations: readonly LoadedEvaluation[];
+    readonly confirmed: Confirmations;
+    readonly collectionKey: JsonValue;
+    readonly declaration: string;
+    readonly loadCollection: LoadCollection;
+  },
+): Promise<void> {
+  const commit = await headCommit(root);
+  const { confirm, test } = decision.decision;
+  const { measures } = loaded.evaluation;
+  const { snapshot, topics } = await systemTopics(
+    loaded.evaluation.collection,
+    split,
+    loadCollection,
+  );
+  const queries = queryDigests(topics.queries);
+  const found = await everyRecord(root);
+  const own = spentBy(found, {
+    collection: loaded.collection.name,
+    split,
+    declaration,
+    queries,
+  });
+  if (own !== undefined) {
+    const settled = confirmedBy(decision, split, own);
+    confirmed.add(settled);
+    console.log(confirmedLine(settled));
+    await restore(record, own.text);
+    return;
+  }
+  const collection = await filledCollection(
+    loaded,
+    split,
+    paths,
+    loadCollection,
+  );
+  const runs = await readRuns([confirm.baseline, change], paths);
+  const evaluator = new RelevanceEvaluator(collection, measures);
+  const scores = runs.map((run) => evaluator.evaluate(run));
+  const coverage = unjudgedCoverage(loaded.evaluation.pool.depth);
+  const coverageEvaluator = new RelevanceEvaluator(
+    collection,
+    coverage.measures,
+  );
+  // The record is final, so a later grade changes nothing in it.
+  warnUnjudged(
+    runs.map((run) => coverageEvaluator.evaluate(run)),
+    `they count as not relevant in this confirmation; capricious judge ${loaded.name} grades them before confirm`,
+  );
+  let result: DecisionResult;
+  try {
+    result = decideRuns(
+      {
+        name: decision.name,
+        evaluation: loaded.name,
+        baseline: confirm.baseline,
+        change,
+        rule: confirm.rule,
+        test,
+      },
+      scores,
+      measures,
+    );
+  } catch (error) {
+    // The loader refuses each other RangeError of decideRuns; a relative
+    // margin of a measure whose baseline mean is not above 0 needs the
+    // scores.
+    if (error instanceof RangeError)
+      throw new DeclarationError(
+        decision.file,
+        [`confirm.rule: ${error.message}`],
+        { cause: error },
+      );
+    throw error;
+  }
+  // In the order of the keys of evals' JsonDecision.
+  const written: ConfirmationRecord = {
+    ...new JsonDecision().parse(new JsonDecision().stringify(result)),
+    confirmation: {
+      collection: loaded.collection.name,
+      split,
+      snapshot: collectionKey,
+      declaration,
+      queries,
+      commit,
+      foreknowledge: await foreknowledge(outDir, evaluations, {
+        snapshot,
+        splits: loaded.evaluation.collection.splits,
+        queries,
+        found,
+      }),
+    },
+  };
+  await mkdir(dirname(record), { recursive: true });
+  await atomicWrite(record, `${JSON.stringify(written, null, 2)}\n`, {
+    clock: globalThis,
+  });
+  console.log(shown(record));
+}
+
+// The stage's own record, when the confirmation it found is not at its path
+// (only git holds it, or another root or outDir does): the same bytes, so no
+// new confirmation, and the stage's output is there again. A file at the path
+// stays as it is.
+async function restore(record: string, text: string): Promise<void> {
+  await mkdir(dirname(record), { recursive: true });
+  try {
+    await writeFile(record, text, { flag: 'wx' });
+    console.log(`${shown(record)}: restored`);
+  } catch (error) {
+    if (Error.isError(error) && 'code' in error && error.code === 'EEXIST')
+      return;
+    throw error;
+  }
+}
+
+// A split is spent by the queries it holds, whatever its name: each is the
+// SHA-256 of the canonical JSON of its id and its value, cut to 16 hex
+// digits, so a record lists them all and stays small.
+function queryDigests(queries: ReadonlyMap<string, QueryType>): string[] {
+  return [...queries]
+    .map(([id, query]) =>
+      hash('sha256', canonicalJson(wellFormed([id, query])), 'hex').slice(
+        0,
+        16,
+      ),
+    )
+    .toSorted();
+}
+
+// canonicalize refuses a lone surrogate, which a cut emoji leaves in a text;
+// toWellFormed puts U+FFFD in its place, as a UTF-8 file of the text would.
+function wellFormed(value: unknown): unknown {
+  if (typeof value === 'string') return value.toWellFormed();
+  if (Array.isArray(value)) return value.map(wellFormed);
+  if (typeof value !== 'object' || value === null) return value;
+  if ('toJSON' in value && typeof value.toJSON === 'function')
+    return wellFormed(value.toJSON());
+  return Object.fromEntries(
+    Object.entries(value).map(([key, each]) => [
+      key.toWellFormed(),
+      wellFormed(each),
+    ]),
+  );
+}
+
+function digest(bytes: string | Buffer): string {
+  return `sha256:${hash('sha256', bytes, 'hex')}`;
+}
+
+// RFC 8785, as the engine hashes a definition: a comment, a reflow or another
+// order of keys is the same value.
+function canonicalJson(value: unknown): string {
+  const text = canonicalize(value);
+  if (text === undefined)
+    throw new TypeError('canonicalize got undefined, which has no JSON');
+  return text;
+}
+
+export async function readConfirmation(
+  path: string,
+): Promise<ConfirmationRecord> {
+  return parseConfirmation(await readFile(path, 'utf8'), shown(path));
+}
+
+// The record of a confirmed split, read in full only to be printed: a record
+// that this version cannot read names its commit and path, and stays final.
+export function confirmedRecord({
+  place,
+  text,
+}: Confirmed): ConfirmationRecord {
+  return parseConfirmation(
+    text,
+    place.kind === 'commit' ? `${place.commit}:${place.path}` : place.path,
+  );
+}
+
+// evals' JsonDecision reads its own keys and leaves capricious's out.
+function parseConfirmation(text: string, source: string): ConfirmationRecord {
+  try {
+    const result = new JsonDecision().parse(text);
+    const { confirmation: fields } = z
+      .looseObject({ confirmation })
+      .parse(JSON.parse(text));
+    return { ...result, confirmation: fields };
+  } catch (error) {
+    if (error instanceof SyntaxError)
+      throw new RecordFileError(source, error.message, { cause: error });
+    if (error instanceof z.ZodError)
+      throw new RecordFileError(source, z.prettifyError(error), {
+        cause: error,
+      });
+    throw error;
+  }
+}
+
+export function confirmedLine({ stage, place }: Confirmed): string {
+  return `${stage}: confirmed ${
+    place.kind === 'commit'
+      ? `at ${place.commit.slice(0, 12)} (${place.path})`
+      : `in ${place.path}`
+  }`;
+}
+
+// The commit that HEAD names, or null in a repository with no commit yet.
+async function headCommit(root: string): Promise<string | null> {
+  const resolved = await git(root, [
+    'rev-parse',
+    '--verify',
+    '--quiet',
+    'HEAD',
+  ]);
+  if (resolved.exitCode === 1) return null;
+  if (resolved.exitCode !== 0) throw new ExitError('git rev-parse', resolved);
+  return resolved.stdout.trim();
+}
+
+// The held-out splits that a record of their own declaration and their
+// split's key confirmed. Neither needs the split's data: the declaration is
+// the decision's, and the key is the one that held the split out. So one
+// search of git and disk, made only when a decision's change is set, finds
+// them all; the oldest record is the confirmation.
+export async function findConfirmed(
+  root: string,
+  decisions: readonly LoadedDecision[],
+  heldOut: HeldOut,
+): Promise<Confirmations> {
+  const declaring = decisions.flatMap((decision) => {
+    const { change, splits } = decision.decision.confirm;
+    if (change === undefined) return [];
+    return splits.map((split) => ({
+      decision,
+      split,
+      declaration: declarationHash(decision, change, split),
+      key: heldOut.key(decision.evaluation.evaluation.collection, split),
+    }));
+  });
+  if (declaring.length === 0) return new Confirmations([]);
+  const found = await everyRecord(root);
+  return new Confirmations(
+    declaring.flatMap(({ decision, split, declaration, key }) => {
+      const first = found.find(
+        ({ confirmation }) =>
+          confirmation.declaration === declaration &&
+          key !== undefined &&
+          canonicalJson(confirmation.snapshot) === canonicalJson(key),
+      );
+      return first === undefined ? [] : [confirmedBy(decision, split, first)];
+    }),
+  );
+}
+
+function confirmedBy(
+  decision: LoadedDecision,
+  split: string,
+  { place, text }: FoundRecord,
+): Confirmed {
+  return {
+    decision,
+    split,
+    stage: stageNames.confirm(decision.name, split),
+    place,
+    text,
+  };
+}
+
+// Where a record is: a commit and its path from the repository's top, or a
+// file on disk, by its path from the top (from the root outside git).
+export type Place =
+  | { readonly kind: 'commit'; readonly commit: string; readonly path: string }
+  | { readonly kind: 'file'; readonly path: string };
+
+// A record that confirmed queries, where it is, and its text.
+type FoundRecord = z.infer<typeof recorded> & {
+  readonly place: Place;
+  readonly text: string;
+};
+
+// Every record of every decision of the repository, whatever its root or its
+// outDir: in each commit that git reaches or that a reflog still holds (a
+// reset, an amend or an orphan branch keeps it there until gc), so a renamed,
+// deleted or reset record counts too, oldest commit first; then each file on
+// disk under the repository's top. A repository with no commit gives no log.
+// A root outside git has its files on disk only.
+async function everyRecord(root: string): Promise<FoundRecord[]> {
+  // In English whatever the locale, so the one failure it expects reads the
+  // same everywhere.
+  const topLevel = await git(root, ['rev-parse', '--show-toplevel'], {
+    LC_ALL: 'C',
+  });
+  if (
+    topLevel.exitCode === 128 &&
+    topLevel.stderr.includes('not a git repository')
+  )
+    return recordsOnDisk(root);
+  if (topLevel.exitCode !== 0) throw new ExitError('git rev-parse', topLevel);
+  const top = topLevel.stdout.trim();
+  // -z: each path as it is, with no quoting of a byte outside ASCII.
+  const log = await git(root, [
+    'log',
+    '--all',
+    '--reflog',
+    '--no-renames',
+    '-z',
+    '--format=%H',
+    '--name-only',
+    '--',
+    `:(top,glob)${DecisionPaths.anyRecord}`,
+  ]);
+  if (log.exitCode !== 0) throw new ExitError('git log', log);
+  const committed: FoundRecord[] = [];
+  // Newest first: each commit's hash, then a newline and the records it
+  // changed, by their path from the top, each ended by NUL. No record's path
+  // is a hash, as each ends in .json.
+  let current: string | undefined;
+  let first = false;
+  for (const token of log.stdout.split('\0')) {
+    if (/^(?:[\da-f]{40}|[\da-f]{64})$/.test(token)) {
+      current = token;
+      first = true;
+      continue;
+    }
+    if (token === '' || current === undefined) continue;
+    const path = first && token.startsWith('\n') ? token.slice(1) : token;
+    first = false;
+    const blob = await git(root, [
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      '--end-of-options',
+      `${current}:${path}`,
+    ]);
+    // The commit that deleted the record holds none.
+    if (blob.exitCode === 1) continue;
+    if (blob.exitCode !== 0) throw new ExitError('git rev-parse', blob);
+    const read = await git(root, ['cat-file', 'blob', blob.stdout.trim()]);
+    if (read.exitCode !== 0) throw new ExitError('git cat-file', read);
+    const each = recordedBy(read.stdout);
+    if (each !== undefined)
+      committed.push({
+        ...each,
+        place: { kind: 'commit', commit: current, path },
+        text: read.stdout,
+      });
+  }
+  return [...committed.toReversed(), ...(await recordsOnDisk(top))];
+}
+
+// Each record under the folder, dot folders included, which fs.glob skips:
+// a walk that leaves out node_modules and .git and follows no symlink.
+async function recordsOnDisk(folder: string): Promise<FoundRecord[]> {
+  const found: FoundRecord[] = [];
+  const walk = async (directory: string): Promise<void> => {
+    for await (const entry of await opendir(directory)) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== 'node_modules' && entry.name !== '.git')
+          await walk(path);
+        continue;
+      }
+      if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
+      if (basename(dirname(directory)) !== 'decisions') continue;
+      const text = await readFile(path, 'utf8');
+      const each = recordedBy(text);
+      if (each !== undefined)
+        found.push({
+          ...each,
+          place: {
+            kind: 'file',
+            path: relative(folder, path).split(sep).join('/'),
+          },
+          text,
+        });
+    }
+  };
+  await walk(folder);
+  return found;
+}
+
+// A held-out query is confirmed once (ADR 0007). A record of this split's own
+// declaration whose queries meet the split's is its confirmation, found at act
+// time (a confirm that ran meanwhile, or the split's data changed after it):
+// it is the result. Else a record whose queries meet the split's confirmed
+// them under another declaration: the oldest commit names the refusal, else
+// the file.
+function spentBy(
+  found: readonly FoundRecord[],
+  {
+    collection,
+    split,
+    declaration,
+    queries,
+  }: {
+    readonly collection: string;
+    readonly split: string;
+    readonly declaration: string;
+    readonly queries: readonly string[];
+  },
+): FoundRecord | undefined {
+  const confirming = new Set(queries);
+  const meeting = found.filter(({ confirmation }) =>
+    confirmation.queries.some((query) => confirming.has(query)),
+  );
+  const own = meeting.find(
+    ({ confirmation }) => confirmation.declaration === declaration,
+  );
+  if (own !== undefined) return own;
+  const [spending] = meeting;
+  if (spending === undefined) return undefined;
+  const { place } = spending;
+  throw new SpentSplitError(collection, split, {
+    decision: spending.name,
+    collection: spending.confirmation.collection,
+    split: spending.confirmation.split,
+    where:
+      place.kind === 'commit'
+        ? `at ${place.commit.slice(0, 12)}`
+        : `in ${place.path}`,
+  });
+}
+
+// The decision, the split, the data, the declaration and the queries of a
+// record, read loosely: finality and spent need these fields only, so a
+// record with a field this version does not know still counts. A file that
+// does not read as a record confirmed nothing.
+const recorded = z.looseObject({
+  name: z.string(),
+  confirmation: z.looseObject({
+    collection: z.string(),
+    split: z.string(),
+    snapshot: z.looseObject({ snapshot: z.string() }),
+    declaration: z.string(),
+    queries: z.array(z.string()),
+  }),
+});
+
+function recordedBy(text: string): z.infer<typeof recorded> | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined;
+    throw error;
+  }
+  return recorded.safeParse(parsed).data;
+}
+
+// The splits of the data that had scores before this confirmation: a scores
+// file of an evaluation over a collection of the same snapshot, or a record of
+// the same snapshot that confirmed none of this split's queries; in the
+// collection's order of splits, then by name.
+async function foreknowledge(
+  outDir: string,
+  evaluations: readonly LoadedEvaluation[],
+  {
+    snapshot,
+    splits,
+    queries,
+    found,
+  }: {
+    readonly snapshot: string;
+    readonly splits: readonly string[];
+    readonly queries: readonly string[];
+    readonly found: readonly FoundRecord[];
+  },
+): Promise<string[]> {
+  const scored = new Set<string>();
+  const snapshots = new Map<
+    Evaluation<QueryType>['collection'],
+    Promise<string>
+  >();
+  for (const loaded of evaluations) {
+    const { collection, systems } = loaded.evaluation;
+    const same =
+      (await snapshots.getOrInsertComputed(collection, () =>
+        collection.snapshot(),
+      )) === snapshot;
+    if (!same) continue;
+    for (const split of collection.splits) {
+      const paths = Paths.from(outDir, loaded, split);
+      for (const system of Object.keys(systems))
+        if (await exists(paths.scores(system))) scored.add(split);
+    }
+  }
+  const confirming = new Set(queries);
+  for (const { confirmation } of found)
+    if (
+      confirmation.snapshot.snapshot === snapshot &&
+      !confirmation.queries.some((query) => confirming.has(query))
+    )
+      scored.add(confirmation.split);
+  const order = (split: string) =>
+    splits.includes(split) ? splits.indexOf(split) : splits.length;
+  return [...scored].toSorted(
+    (one, other) => order(one) - order(other) || one.localeCompare(other),
+  );
+}
+
+function isNotFound(error: unknown): boolean {
+  return Error.isError(error) && 'code' in error && error.code === 'ENOENT';
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch (error) {
+    if (isNotFound(error)) return false;
+    throw error;
+  }
+}
+
+// The identity of a decision's declaration on one held-out split: the
+// SHA-256 of the canonical JSON of what it declares for the split, so a
+// comment or a reflow of its file is the same declaration, another rule,
+// baseline, change or test is another, and adding or reordering its other
+// held-out splits spends none.
+function declarationHash(
+  { evaluation, decision }: LoadedDecision,
+  change: string,
+  split: string,
+): string {
+  const { selection, confirm, test } = decision;
+  return digest(
+    canonicalJson({
+      baseline: confirm.baseline,
+      change,
+      collection: evaluation.collection.name,
+      evaluation: evaluation.name,
+      rule: confirm.rule,
+      selection,
+      split,
+      test,
+    }),
+  );
+}
+
+// The error of a decision's confirm stages before its change is set: the
+// leader on the selection split by the rule's first success measure, else its
+// first guardrail, from the scores files there.
+async function changeNotSet(
+  outDir: string,
+  { name, evaluation: loaded, decision }: LoadedDecision,
+): Promise<ChangeNotSetError> {
+  const { selection, confirm } = decision;
+  const measure =
+    confirm.rule.success[0] ?? confirm.rule.guardrails[0]?.measure;
+  const scorer =
+    measure === undefined ? undefined : loaded.evaluation.measures[measure];
+  if (measure === undefined || scorer === undefined)
+    throw new TypeError(
+      `The decision ${name} is loaded with no measure of its evaluation in its rule`,
+    );
+  const paths = Paths.from(outDir, loaded, selection);
+  const means: { readonly system: string; readonly mean: number }[] = [];
+  for (const system of Object.keys(loaded.evaluation.systems)) {
+    let scores: RunScores;
+    try {
+      scores = await readScores(paths.scores(system));
+    } catch (error) {
+      if (isNotFound(error)) continue;
+      throw error;
+    }
+    const queries = scores.scores.get(measure);
+    if (queries === undefined || queries.size === 0) continue;
+    const sum = queries.values().reduce((total, value) => total + value, 0);
+    means.push({ system, mean: sum / queries.size });
+  }
+  const [first, ...rest] = means;
+  if (first === undefined)
+    return new ChangeNotSetError(name, selection, {
+      kind: 'unscored',
+      evaluation: loaded.name,
+    });
+  const better = scorer.higherIsBetter
+    ? (one: number, other: number) => one > other
+    : (one: number, other: number) => one < other;
+  const leader = rest.reduce(
+    (best, each) => (better(each.mean, best.mean) ? each : best),
+    first,
+  );
+  return new ChangeNotSetError(name, selection, {
+    kind: 'scored',
+    measure,
+    system: leader.system,
+  });
 }
 
 // A past run file scored with today's judgments and measures, as score
@@ -1884,7 +2785,7 @@ async function readSpeed(path: string, evaluation: string): Promise<ReadSpeed> {
   try {
     text = await readFile(path, 'utf8');
   } catch (error) {
-    if (Error.isError(error) && 'code' in error && error.code === 'ENOENT')
+    if (isNotFound(error))
       throw new MissingSpeedRecordError([`${file} does not exist`], evaluation);
     throw error;
   }

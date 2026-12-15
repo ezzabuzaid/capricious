@@ -128,3 +128,21 @@ export const ComparisonPaths = {
     };
   },
 };
+
+// The record of each held-out split that a decision confirmed: one file for
+// each split, which the root commits, so git keeps the split spent (ADR 0007).
+export type DecisionPaths = {
+  record(split: string): string;
+};
+
+export const DecisionPaths = {
+  from(outDir: string, { name }: { readonly name: string }): DecisionPaths {
+    return {
+      record: (split) => join(outDir, 'decisions', name, `${split}.json`),
+    };
+  },
+  // Every record of every decision under any root and outDir, as a glob from
+  // the repository's top: a held-out query is spent by any record that
+  // confirmed it.
+  anyRecord: '**/decisions/*/*.json',
+};

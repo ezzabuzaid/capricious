@@ -1,6 +1,6 @@
 # @capricious/cli
 
-This package is the `capricious` bin and the loaders behind it. A root declares its evaluations and comparisons in files: the collections, the systems, the judges, the evaluations and the comparisons, one file for each, in the `collections/`, `systems/`, `judges/`, `evaluations/` and `comparisons/` folders of its srcDir. The bin loads and checks each file, derives the stages of each evaluation and comparison, and runs the stale ones with `@zukhruf/incremental`, which records each stage in the root's lock. It never runs a paid judge by itself ([ADR 0002](../../docs/adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
+This package is the `capricious` bin and the loaders behind it. A root declares its evaluations, comparisons and decisions in files: the collections, the systems, the judges, the evaluations, the comparisons and the decisions, one file for each, in the `collections/`, `systems/`, `judges/`, `evaluations/`, `comparisons/` and `decisions/` folders of its srcDir. The bin loads and checks each file, derives the stages of each evaluation, comparison and decision, and runs the stale ones with `@zukhruf/incremental`, which records each stage in the root's lock. It never runs a paid judge by itself ([ADR 0002](../../docs/adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
 
 The words in these documents have one meaning each. See the glossary in [GLOSSARY.md](../../GLOSSARY.md).
 
@@ -11,7 +11,7 @@ npm install @capricious/cli
 npx capricious list --root <root>
 ```
 
-`list` loads every evaluation and comparison of the root, and runs no stage. `plan [<name>]` shows which stages will run and why, `score <evaluation>` runs the stale runs and the score, and `report <comparison>` runs the stale stages up to the report page. `repro <stage>` brings one stage that `plan` names up to date, with its stale stages upstream and nothing else. `judge <evaluation>` and `judge-check <evaluation>` send a paid batch, and no other command runs them. After the check, `judge-check` runs the free stage `agreement:<collection>@<split>/<judge>`, which writes how far the judge agrees with the people's grades to `agreements/<collection>/<split>/<judge>.json` ([GLOSSARY](../../GLOSSARY.md), "Agreement"). `capricious --help` prints every command and option. The recipe [Run a declared evaluation](../../docs/recipes/run-a-declared-evaluation.md) gives the commands, their output and their exit codes.
+`list` loads every evaluation, comparison and decision of the root, and runs no stage. `plan [<name>]` shows which stages will run and why, `score <evaluation>` runs the stale runs and the score, and `report <comparison>` runs the stale stages up to the report page. `repro <stage>` brings one stage that `plan` names up to date, with its stale stages upstream and nothing else. `judge <evaluation>` and `judge-check <evaluation>` send a paid batch, and no other command runs them. After the check, `judge-check` runs the free stage `agreement:<collection>@<split>/<judge>`, which writes how far the judge agrees with the people's grades to `agreements/<collection>/<split>/<judge>.json` ([GLOSSARY](../../GLOSSARY.md), "Agreement"). `confirm <decision>` confirms a decision's change against its baseline once on each held-out split, under the rule declared before, writes `decisions/<decision>/<split>.json`, and exits 0 when every split ships and 3 when one does not; a split is spent by its first confirmation, for every decision of the collection ([ADR 0007](../../docs/adr/0007-a-decision-confirms-one-change-once-on-a-held-out-split.md), [Confirm a decision](../../docs/recipes/confirm-a-decision.md)). `capricious --help` prints every command and option. The recipe [Run a declared evaluation](../../docs/recipes/run-a-declared-evaluation.md) gives the commands, their output and their exit codes.
 
 ## Declare a collection
 
@@ -29,15 +29,18 @@ The recipe [Load a test collection](./docs/recipes/load-a-test-collection.md) gi
 
 ## Errors
 
-| Error                    | When                                                                                                                                                                                |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DeclarationError`       | A declared file does not load, or its default export does not have the declared shape. It lists each problem of the file.                                                           |
-| `UnknownEvaluationError` | No file of `evaluations/` has the name. `known` lists the names that the folder has.                                                                                                |
-| `UnknownComparisonError` | No file of `comparisons/` has the name. `known` lists the names that the folder has.                                                                                                |
-| `TestCollectionError`    | The parts of a collection do not agree, or a file of its layout is missing. It lists each problem, and names the file system.                                                       |
-| `UnknownSplitError`      | A loader's `load(split)`, or `qrels --split`, names a split that the collection does not declare, or `qrels` names none of a collection of more than one. `known` lists the splits. |
+| Error                    | When                                                                                                                                                                                                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DeclarationError`       | A declared file does not load, or its default export does not have the declared shape. It lists each problem of the file.                                                                                                                                                 |
+| `UnknownEvaluationError` | No file of `evaluations/` has the name. `known` lists the names that the folder has.                                                                                                                                                                                      |
+| `UnknownComparisonError` | No file of `comparisons/` has the name. `known` lists the names that the folder has.                                                                                                                                                                                      |
+| `UnknownDecisionError`   | No file of `decisions/` has the name. `known` lists the names that the folder has.                                                                                                                                                                                        |
+| `ChangeNotSetError`      | A confirm stage of a decision whose `confirm.change` is not set: it names the leader on the selection split, or the command that scores it.                                                                                                                               |
+| `SpentSplitError`        | A confirm stage of a held-out split some of whose queries the record of another declaration, of any decision of the repository, in git (any branch, reflog included) or on disk, confirmed: it names the record's decision, collection and split, and its commit or file. |
+| `TestCollectionError`    | The parts of a collection do not agree, or a file of its layout is missing. It lists each problem, and names the file system.                                                                                                                                             |
+| `UnknownSplitError`      | A loader's `load(split)`, or `qrels --split`, names a split that the collection does not declare, or `qrels` names none of a collection of more than one. `known` lists the splits.                                                                                       |
 
-The bin exits 1 with one `capricious: <message>` line for an error that a person can fix, 2 for a wrong command line, and 130 after Ctrl-C ([Exit codes](../../docs/recipes/run-a-declared-evaluation.md#exit-codes)).
+The bin exits 1 with one `capricious: <message>` line for an error that a person can fix, 2 for a wrong command line, 3 when `confirm` decides that a held-out split does not ship, and 130 after Ctrl-C ([Exit codes](../../docs/recipes/run-a-declared-evaluation.md#exit-codes)).
 
 ## API
 
@@ -47,6 +50,7 @@ export type {
   Config,
   Evaluation,
   Comparison,
+  Decision,
   ManyToOne,
   AllPairs,
   System,
@@ -63,9 +67,17 @@ export class ComparisonLoader {
   list(): Promise<string[]>;
   load(name: string): Promise<LoadedComparison>;
 }
+export class DecisionLoader {
+  constructor(options: { readonly srcDir: string });
+  list(): Promise<string[]>;
+  load(name: string): Promise<LoadedDecision>;
+}
 export class DeclarationError extends Error {}
 export class UnknownEvaluationError extends Error {}
 export class UnknownComparisonError extends Error {}
+export class UnknownDecisionError extends Error {}
+export class ChangeNotSetError extends Error {}
+export class SpentSplitError extends Error {}
 
 // @capricious/cli/collection
 type Splits = readonly [string, ...string[]];
@@ -109,6 +121,7 @@ export class UnknownSplitError extends Error {}
 - [A safety rule is a measure and its regression count](../../docs/recipes/a-safety-rule-is-a-measure-and-its-regression-count.md)
 - [Load declared evaluations](../../docs/recipes/load-declared-evaluations.md)
 - [Export an evaluation's filled qrels](../../docs/recipes/export-filled-qrels.md)
+- [Confirm a decision](../../docs/recipes/confirm-a-decision.md)
 
 **Recipes of the stages**
 
@@ -125,6 +138,7 @@ export class UnknownSplitError extends Error {}
 - [ADR 0004](../../docs/adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md): a run answers its queries on worker threads, each with its own system.
 - [ADR 0005](../../docs/adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md): a system gets each query of its collection as the layout read it.
 - [ADR 0006](../../docs/adr/0006-a-collection-declares-its-splits.md): a collection declares its splits.
+- [ADR 0007](../../docs/adr/0007-a-decision-confirms-one-change-once-on-a-held-out-split.md): a decision confirms one change once on a held-out split.
 
 **Copied code**
 

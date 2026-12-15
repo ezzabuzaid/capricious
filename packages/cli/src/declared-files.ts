@@ -21,6 +21,43 @@ export async function declaredFiles(
   }));
 }
 
+// The default export of <folder>/<name>.ts of srcDir with its file, as c12's
+// loadConfig and Vite's loadConfigFromFile give a config with the file it
+// came from. A name that is no file's stem in the folder is missing, with the
+// names the folder has, and each loader throws its own error for it.
+export type Imported =
+  | {
+      readonly kind: 'found';
+      readonly file: string;
+      readonly declared: unknown;
+    }
+  | {
+      readonly kind: 'missing';
+      readonly folder: string;
+      readonly known: readonly string[];
+    };
+
+export async function importDeclared(
+  srcDir: string,
+  folder: string,
+  name: string,
+): Promise<Imported> {
+  const directory = join(srcDir, folder);
+  const missing = async (): Promise<Imported> => ({
+    kind: 'missing',
+    folder: directory,
+    known: (await declaredFiles(srcDir, folder)).map((each) => each.name),
+  });
+  if (basename(name) !== name) return missing();
+  const file = join(directory, `${name}.ts`);
+  try {
+    return { kind: 'found', file, declared: await defaultExport(file) };
+  } catch (error) {
+    if (isNotFound(error, file)) return missing();
+    throw error;
+  }
+}
+
 // A file that throws while Node loads it (a syntax error, a throw at the top
 // level) is a problem of that file, so a command that loads every file names
 // each one that fails. The cause keeps the error and its stack.

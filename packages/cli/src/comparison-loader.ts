@@ -1,4 +1,4 @@
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 
 import type { QueryType } from '@zukhruf/retrieval';
 import { z } from 'zod';
@@ -6,9 +6,8 @@ import { z } from 'zod';
 import type { Comparison, Evaluation } from './declarations.ts';
 import {
   declaredFiles,
-  defaultExport,
   findOwners,
-  isNotFound,
+  importDeclared,
   schemaProblems,
 } from './declared-files.ts';
 import { DeclarationError, UnknownComparisonError } from './errors.ts';
@@ -45,25 +44,24 @@ export class ComparisonLoader {
   }
 
   async load(name: string): Promise<LoadedComparison> {
-    const folder = join(this.#srcDir, 'comparisons');
-    if (basename(name) !== name)
-      throw new UnknownComparisonError(folder, name, await this.list());
-    const file = join(folder, `${name}.ts`);
-    let declared: unknown;
-    try {
-      declared = await defaultExport(file);
-    } catch (error) {
-      if (isNotFound(error, file))
-        throw new UnknownComparisonError(folder, name, await this.list());
-      throw error;
-    }
+    const imported = await importDeclared(this.#srcDir, 'comparisons', name);
+    if (imported.kind === 'missing')
+      throw new UnknownComparisonError(imported.folder, name, imported.known);
+    const { file, declared } = imported;
     const parsed = comparison.safeParse(declared);
     const problems = schemaProblems(parsed.error?.issues ?? []);
-    // plan and dag look a name up in both folders.
+    // plan and dag look a name up in the three folders.
     const evaluations = await this.#evaluations.list();
     if (evaluations.includes(name))
       problems.push(
         `the file's name: is the name of an evaluation too, ${join(this.#srcDir, 'evaluations', `${name}.ts`)}`,
+      );
+    const decision = (await declaredFiles(this.#srcDir, 'decisions')).find(
+      (each) => each.name === name,
+    );
+    if (decision !== undefined)
+      problems.push(
+        `the file's name: is the name of a decision too, ${decision.file}`,
       );
     if (!parsed.success) throw new DeclarationError(file, problems);
 

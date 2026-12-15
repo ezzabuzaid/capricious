@@ -15,10 +15,12 @@ import {
   type LoadedComparison,
 } from './comparison-loader.ts';
 import { type ResolvedConfig, loadConfig } from './config.ts';
+import { DecisionLoader, type LoadedDecision } from './decision-loader.ts';
 import {
   DeclarationError,
   PaidStageError,
   UnknownComparisonError,
+  UnknownDecisionError,
   UnknownEvaluationError,
   UnknownNameError,
   UnknownStageError,
@@ -27,21 +29,29 @@ import {
   EvaluationLoader,
   type LoadedEvaluation,
 } from './evaluation-loader.ts';
+import { type HeldOut, findHeldOut } from './held-out.ts';
 import {
   type LoadCollection,
   loadEachCollectionOnce,
 } from './load-collection.ts';
-import { CollectionJudgePaths, Paths } from './paths.ts';
+import { CollectionJudgePaths, DecisionPaths, Paths } from './paths.ts';
 import { pickSplit } from './splits.ts';
 import {
+  type ConfirmationRecord,
   type Declared,
   type JudgeEstimate,
   type JudgeStage,
   Stages,
+  confirmedLine,
+  confirmedRecord,
   estimateJudging,
   estimateLine,
+  evaluationSplits,
   filledCollection,
+  findConfirmed,
   groupCollectionJudges,
+  readConfirmation,
+  splitRuns,
   stageNames,
 } from './stages.ts';
 import { operandLabel } from './system-ref.ts';
@@ -55,7 +65,7 @@ export async function list({
   readonly root: string;
   readonly json: boolean;
 }): Promise<void> {
-  const { evaluations, comparisons, failed } = await loadAll(
+  const { evaluations, comparisons, decisions, failed } = await loadAll(
     await loadConfig(root),
   );
   const evaluationRows = evaluations.map(
@@ -78,10 +88,24 @@ export async function list({
       ),
     }),
   );
+  const decisionRows = decisions.map(
+    ({ name, evaluation, decision }: LoadedDecision) => ({
+      name,
+      evaluation: evaluation.name,
+      selection: decision.selection,
+      heldOut: decision.confirm.splits,
+      baseline: decision.confirm.baseline,
+      change: decision.confirm.change ?? null,
+    }),
+  );
   if (json)
     console.log(
       JSON.stringify(
-        { evaluations: evaluationRows, comparisons: comparisonRows },
+        {
+          evaluations: evaluationRows,
+          comparisons: comparisonRows,
+          decisions: decisionRows,
+        },
         null,
         2,
       ),
@@ -94,6 +118,10 @@ export async function list({
     for (const row of comparisonRows)
       console.log(
         `${row.name}  evaluation ${row.evaluation}  split ${row.split}  ${row.design}  systems ${row.systems.join(', ')}`,
+      );
+    for (const row of decisionRows)
+      console.log(
+        `${row.name}  evaluation ${row.evaluation}  selection ${row.selection}  held out ${row.heldOut.join(', ')}  baseline ${row.baseline}  ${row.change === null ? 'no change yet' : `change ${row.change}`}`,
       );
   }
   if (failed !== undefined) throw failed;
@@ -110,10 +138,9 @@ export async function plan({
 }): Promise<void> {
   const config = await loadConfig(root);
   const declared = await loadEvery(config);
-  const selection =
-    name === undefined
-      ? {}
-      : { targets: lastStages(named(config, declared, name)) };
+  const each = name === undefined ? undefined : named(config, declared, name);
+  const targets =
+    each === undefined ? undefined : lastStageNames(declared, each);
   // The stage keys parse no collection; the estimates of held judges parse
   // each of theirs once.
   const loadCollection = loadEachCollectionOnce();
@@ -122,15 +149,31 @@ export async function plan({
     workers: 1,
     loadCollection,
   });
-  const planned = await pipeline.plan(selection);
+  const [first, ...rest] = targets ?? [];
+  // A decision whose every held-out split is confirmed has no stage left.
+  const planned: readonly PlanStep[] =
+    targets === undefined
+      ? (await pipeline.plan({})).steps
+      : first === undefined
+        ? []
+        : (await pipeline.plan({ targets: [first, ...rest] })).steps;
   // The engine plans a stage that fails when it runs as stale; the plan
   // shows it blocked, with the error it fails with.
   const estimates = await estimateHeldJudges(config, declared, {
-    steps: planned.steps,
+    steps: planned,
     pipeline,
     loadCollection,
   });
-  const steps = planned.steps.map((step) => {
+  const confirmed =
+    each === undefined
+      ? declared.confirmed.all()
+      : each.kind === 'decision'
+        ? declared.confirmed.by(each.loaded)
+        : [];
+  const confirmedSteps = confirmed.map(
+    ({ stage, place }) => ({ action: 'confirmed', stage, place }) as const,
+  );
+  const steps = planned.map((step) => {
     const error = blocked.get(step.stage);
     if (error !== undefined)
       return {
@@ -144,17 +187,18 @@ export async function plan({
   });
   console.log(
     json
-      ? JSON.stringify({ steps }, null, 2)
-      : steps
-          .map((step) => {
+      ? JSON.stringify({ steps: [...steps, ...confirmedSteps] }, null, 2)
+      : [
+          ...steps.map((step) => {
             if (step.action === 'blocked')
               return `${step.stage}: blocked (${step.trigger}): ${step.reason}`;
             const line = `${new Plan([step])}`;
             return 'estimate' in step
               ? `${line}; ${estimateLine(step.estimate)}`
               : line;
-          })
-          .join('\n'),
+          }),
+          ...confirmed.map(confirmedLine),
+        ].join('\n'),
   );
 }
 
@@ -162,7 +206,7 @@ export async function plan({
 // would send, from its pool of runs that are up to date, counted for free.
 async function estimateHeldJudges(
   { outDir }: ResolvedConfig,
-  { evaluations }: Declared,
+  declared: Declared,
   {
     steps,
     pipeline,
@@ -174,7 +218,7 @@ async function estimateHeldJudges(
   },
 ): Promise<Map<string, JudgeEstimate>> {
   const estimates = new Map<string, JudgeEstimate>();
-  for (const collectionJudge of groupCollectionJudges(evaluations)) {
+  for (const collectionJudge of groupCollectionJudges(splitRuns(declared))) {
     const { collection, split, judge } = collectionJudge;
     const held = (
       ['judge', 'judge-check'] as const satisfies readonly JudgeStage[]
@@ -250,14 +294,17 @@ export async function qrels({
   readonly evaluation: string;
   readonly split: string | undefined;
 }): Promise<void> {
-  const { srcDir, outDir } = await loadConfig(root);
-  const loaded = await new EvaluationLoader({ srcDir }).load(evaluation);
+  const config = await loadConfig(root);
+  const declared = await loadEvery(config);
+  const loaded = evaluationNamed(config, declared, evaluation);
   const picked = pickSplit(loaded.evaluation.collection.splits, split);
   if (picked.kind === 'refused') throw picked.error;
+  const problems = heldOutProblems(declared.heldOut, loaded, picked.split);
+  if (problems.length > 0) throw new DeclarationError(loaded.file, problems);
   const collection = await filledCollection(
     loaded,
     picked.split,
-    Paths.from(outDir, loaded, picked.split),
+    Paths.from(config.outDir, loaded, picked.split),
     loadEachCollectionOnce(),
   );
   process.stdout.write(new JsonQrels().stringify(collection.qrels));
@@ -268,7 +315,8 @@ export type Command =
       readonly command: 'run' | 'judge' | 'judge-check' | 'score';
       readonly evaluation: string;
     }
-  | { readonly command: 'compare' | 'report'; readonly comparison: string };
+  | { readonly command: 'compare' | 'report'; readonly comparison: string }
+  | { readonly command: 'confirm'; readonly decision: string };
 
 export async function run(
   given: Command & {
@@ -310,42 +358,66 @@ function commandTargets(
         );
       return [stageNames[command](comparison)];
     }
+    case 'confirm':
+      return lastStageNames(declared, {
+        kind: 'decision',
+        loaded: decisionNamed(config, declared, given.decision),
+      });
     case 'run':
-    case 'judge':
-    case 'judge-check':
     case 'score': {
       const { command, evaluation } = given;
-      const {
-        collection,
-        judge,
-        evaluation: declaredEvaluation,
-      } = evaluationNamed(config, declared, evaluation);
-      // Each split of the evaluation's collection.
-      return declaredEvaluation.collection.splits.flatMap((split) => {
-        switch (command) {
-          case 'run':
-            return Object.keys(declaredEvaluation.systems).map((system) =>
-              stageNames.run(collection.name, split, system),
-            );
-          // The stage of the split and the evaluation's judge, which pools
-          // the runs of every evaluation that declares both.
-          case 'judge':
-            return [stageNames.judge(collection.name, split, judge.name)];
-          // The check, then its agreement with the people's grades: a
-          // collection that no one graded has none.
-          case 'judge-check':
-            return [
-              stageNames['judge-check'](collection.name, split, judge.name),
-              ...(declaredEvaluation.collection.kind === 'judged'
-                ? [stageNames.agreement(collection.name, split, judge.name)]
-                : []),
-            ];
-          case 'score':
-            return [stageNames.score(evaluation, split)];
-        }
-      });
+      const loaded = evaluationNamed(config, declared, evaluation);
+      // Each split of the evaluation's collection that no decision holds
+      // out.
+      return evaluationSplits(loaded, declared.heldOut).flatMap((split) =>
+        command === 'run'
+          ? Object.keys(loaded.evaluation.systems).map((system) =>
+              stageNames.run(loaded.collection.name, split, system),
+            )
+          : [stageNames.score(evaluation, split)],
+      );
+    }
+    case 'judge':
+    case 'judge-check': {
+      const { command, evaluation } = given;
+      evaluationNamed(config, declared, evaluation);
+      // The stages of each split and the evaluation's judge, which pool the
+      // runs of every evaluation that declares both; of a held-out split,
+      // the runs of the decision's baseline and change.
+      return groupCollectionJudges(splitRuns(declared))
+        .filter((collectionJudge) =>
+          collectionJudge.evaluations.some(({ name }) => name === evaluation),
+        )
+        .flatMap(
+          ({ collection, split, judge, declared: { collection: loader } }) =>
+            command === 'judge'
+              ? [stageNames.judge(collection.name, split, judge.name)]
+              : // The check, then its agreement with the people's grades: a
+                // collection that no one graded has none.
+                [
+                  stageNames['judge-check'](collection.name, split, judge.name),
+                  ...(loader.kind === 'judged'
+                    ? [stageNames.agreement(collection.name, split, judge.name)]
+                    : []),
+                ],
+        );
     }
   }
+}
+
+function decisionNamed(
+  { srcDir }: ResolvedConfig,
+  { decisions }: Declared,
+  decision: string,
+): LoadedDecision {
+  const loaded = decisions.find(({ name }) => name === decision);
+  if (loaded === undefined)
+    throw new UnknownDecisionError(
+      join(srcDir, 'decisions'),
+      decision,
+      decisions.map(({ name }) => name),
+    );
+  return loaded;
 }
 
 function evaluationNamed(
@@ -365,7 +437,8 @@ function evaluationNamed(
 
 type Named =
   | { readonly kind: 'evaluation'; readonly loaded: LoadedEvaluation }
-  | { readonly kind: 'comparison'; readonly loaded: LoadedComparison };
+  | { readonly kind: 'comparison'; readonly loaded: LoadedComparison }
+  | { readonly kind: 'decision'; readonly loaded: LoadedDecision };
 
 function named(
   { srcDir }: ResolvedConfig,
@@ -375,32 +448,48 @@ function named(
   const comparison = declared.comparisons.find((each) => each.name === name);
   if (comparison !== undefined)
     return { kind: 'comparison', loaded: comparison };
+  const decision = declared.decisions.find((each) => each.name === name);
+  if (decision !== undefined) return { kind: 'decision', loaded: decision };
   const evaluation = declared.evaluations.find((each) => each.name === name);
   if (evaluation !== undefined)
     return { kind: 'evaluation', loaded: evaluation };
   throw new UnknownNameError(srcDir, name, [
     ...declared.evaluations.map((each) => each.name),
     ...declared.comparisons.map((each) => each.name),
+    ...declared.decisions.map((each) => each.name),
   ]);
 }
 
-// An evaluation's last stages are the score stages of its splits.
-function lastStages({ kind, loaded }: Named): readonly [string, ...string[]] {
-  if (kind === 'comparison') return [stageNames.report(loaded.name)];
-  const [split, ...more] = loaded.evaluation.collection.splits;
-  return [
-    stageNames.score(loaded.name, split),
-    ...more.map((each) => stageNames.score(loaded.name, each)),
-  ];
+// An evaluation's last stages are the score stages of the splits that no
+// decision holds out, which loadAll leaves one or more; a decision's are the
+// confirm stages of its held-out splits that no record confirmed, none when
+// each is confirmed.
+function lastStageNames(
+  { heldOut, confirmed }: Declared,
+  each: Named,
+): string[] {
+  switch (each.kind) {
+    case 'comparison':
+      return [stageNames.report(each.loaded.name)];
+    case 'decision':
+      return each.loaded.decision.confirm.splits
+        .filter((split) => confirmed.of(each.loaded, split) === undefined)
+        .map((split) => stageNames.confirm(each.loaded.name, split));
+    case 'evaluation':
+      return evaluationSplits(each.loaded, heldOut).map((split) =>
+        stageNames.score(each.loaded.name, split),
+      );
+  }
 }
 
 // The name's stages, with the evaluations that share its judge stages: those
-// pool their runs too.
-function declaredBy({ evaluations }: Declared, each: Named): Declared {
+// pool their runs too. The decisions of the evaluations' collections stay,
+// as their held-out splits are no evaluation's.
+function declaredBy(declared: Declared, each: Named): Declared {
   const evaluation =
-    each.kind === 'comparison' ? each.loaded.evaluation : each.loaded;
+    each.kind === 'evaluation' ? each.loaded : each.loaded.evaluation;
   const sharing = new Set(
-    groupCollectionJudges(evaluations)
+    groupCollectionJudges(splitRuns(declared))
       .filter((collectionJudge) =>
         collectionJudge.evaluations.some(
           ({ name }) => name === evaluation.name,
@@ -408,9 +497,22 @@ function declaredBy({ evaluations }: Declared, each: Named): Declared {
       )
       .flatMap((collectionJudge) => collectionJudge.evaluations),
   );
+  const evaluations = declared.evaluations.filter(
+    (loaded) =>
+      loaded === evaluation ||
+      [...sharing].some(({ name }) => name === loaded.name),
+  );
+  const collections = new Set(
+    evaluations.map(({ collection }) => collection.name),
+  );
   return {
-    evaluations: sharing.size === 0 ? [evaluation] : [...sharing],
+    evaluations,
     comparisons: each.kind === 'comparison' ? [each.loaded] : [],
+    decisions: declared.decisions.filter(({ evaluation: { collection } }) =>
+      collections.has(collection.name),
+    ),
+    heldOut: declared.heldOut,
+    confirmed: declared.confirmed,
   };
 }
 
@@ -473,45 +575,113 @@ function eventLine(event: RunEvent): string {
 async function loadAll({
   srcDir,
 }: ResolvedConfig): Promise<
-  Declared & { readonly failed: AggregateError | undefined }
+  Omit<Declared, 'confirmed'> & { readonly failed: AggregateError | undefined }
 > {
   const evaluations = await loadEach(new EvaluationLoader({ srcDir }));
-  const comparisons = await loadEach(new ComparisonLoader({ srcDir }));
-  const counts = [
-    ...(evaluations.failed.length > 0
-      ? [`${evaluations.failed.length} of ${evaluations.names} evaluations`]
-      : []),
-    ...(comparisons.failed.length > 0
-      ? [`${comparisons.failed.length} of ${comparisons.names} comparisons`]
-      : []),
-  ];
+  const loadedDecisions = await loadEach(new DecisionLoader({ srcDir }));
+  const loadedComparisons = await loadEach(new ComparisonLoader({ srcDir }));
+  const everyHeldOut = await findHeldOut(
+    loadedDecisions.loaded,
+    [
+      ...evaluations.loaded,
+      ...loadedComparisons.loaded.map(({ evaluation }) => evaluation),
+    ].map(({ evaluation }) => evaluation.collection),
+  );
+  const decisions = heldOutApart(loadedDecisions, (decision) =>
+    everyHeldOut
+      .by(
+        decision.evaluation.evaluation.collection,
+        decision.decision.selection,
+      )
+      .map(
+        (holder) =>
+          `selection: ${decision.decision.selection} is held out by decision ${holder.name}, ${holder.file}: a change is picked on a split that no decision holds out`,
+      ),
+  );
+  const heldOut = everyHeldOut.only(decisions.loaded);
+  const comparisons = heldOutApart(loadedComparisons, (comparison) =>
+    heldOutProblems(heldOut, comparison.evaluation, comparison.split),
+  );
+  const parts = [
+    ['evaluations', evaluations],
+    ['comparisons', comparisons],
+    ['decisions', decisions],
+  ] as const;
+  const counts = parts.flatMap(([noun, { failed, names }]) =>
+    failed.length > 0 ? [`${failed.length} of ${names} ${noun}`] : [],
+  );
   return {
     evaluations: evaluations.loaded,
     comparisons: comparisons.loaded,
+    decisions: decisions.loaded,
+    heldOut,
     failed:
       counts.length === 0
         ? undefined
         : new AggregateError(
-            [...evaluations.failed, ...comparisons.failed],
+            parts.flatMap(([, { failed }]) => failed),
             `${counts.join(' and ')} do not load`,
           ),
   };
 }
 
+// The problem of a declaration that reads a held-out split: the comparison of
+// one, or the qrels of one, which hold its grades.
+function heldOutProblems(
+  heldOut: HeldOut,
+  { evaluation }: LoadedEvaluation,
+  split: string,
+): string[] {
+  return heldOut
+    .by(evaluation.collection, split)
+    .map(
+      (holder) =>
+        `split: ${split} is held out by decision ${holder.name}, ${holder.file}: only its confirm reads the split's scores`,
+    );
+}
+
+// A held-out split is no evaluation's and no comparison's: each declaration
+// that reads one fails with a DeclarationError of its file that names the
+// decision.
+function heldOutApart<Loaded extends { readonly file: string }>(
+  loaded: Loading<Loaded>,
+  problemsOf: (each: Loaded) => string[],
+): Loading<Loaded> {
+  const kept: Loaded[] = [];
+  const failed = [...loaded.failed];
+  for (const each of loaded.loaded) {
+    const problems = problemsOf(each);
+    if (problems.length === 0) kept.push(each);
+    else failed.push(new DeclarationError(each.file, problems));
+  }
+  return { names: loaded.names, loaded: kept, failed };
+}
+
+type Loading<Loaded> = {
+  readonly names: number;
+  readonly loaded: Loaded[];
+  readonly failed: DeclarationError[];
+};
+
+// Each command that builds stages reads the records of the decisions, so that
+// a confirmed split has no stage in any of them.
 async function loadEvery(config: ResolvedConfig): Promise<Declared> {
   const { failed, ...declared } = await loadAll(config);
   if (failed !== undefined) throw failed;
-  return declared;
+  return {
+    ...declared,
+    confirmed: await findConfirmed(
+      config.root,
+      declared.decisions,
+      declared.heldOut,
+    ),
+  };
 }
 
 async function loadEach<Loaded>(loader: {
   list(): Promise<string[]>;
   load(name: string): Promise<Loaded>;
-}): Promise<{
-  readonly names: number;
-  readonly loaded: Loaded[];
-  readonly failed: DeclarationError[];
-}> {
+}): Promise<Loading<Loaded>> {
   const names = await loader.list();
   const loaded: Loaded[] = [];
   const failed: DeclarationError[] = [];
@@ -545,6 +715,11 @@ export async function repro({
   const declared = await loadEvery(config);
   const paid = paidStages(declared).get(stage);
   if (paid !== undefined) throw new PaidStageError(stage, paid);
+  const confirmed = declared.confirmed.named(stage);
+  if (confirmed !== undefined) {
+    console.log(confirmedLine(confirmed));
+    return;
+  }
   const { pipeline } = await buildPipeline(config, declared, {
     concurrency,
     workers,
@@ -561,14 +736,11 @@ export async function repro({
 
 // Each judge and judge-check stage, with the command that runs it: any
 // evaluation of its collection and judge names it.
-function paidStages({
-  evaluations,
-}: Declared): Map<
-  string,
-  { readonly command: JudgeStage; readonly evaluation: string }
-> {
+function paidStages(
+  declared: Declared,
+): Map<string, { readonly command: JudgeStage; readonly evaluation: string }> {
   return new Map(
-    groupCollectionJudges(evaluations).flatMap(
+    groupCollectionJudges(splitRuns(declared)).flatMap(
       ({ collection, split, judge, evaluations: [first] }) =>
         (['judge', 'judge-check'] as const satisfies readonly JudgeStage[]).map(
           (command) =>
@@ -579,4 +751,116 @@ function paidStages({
         ),
     ),
   );
+}
+
+// The confirm stages of each held-out split of a decision that no record
+// confirmed, then the record of each split, read back: the record of a
+// confirmed split, from git when it is not on disk, is printed and counts
+// too, and nothing runs for it. Each confirm stage is the target, so the
+// engine holds a judge stage upstream, as for repro: confirm never sends a
+// paid batch.
+export async function confirm({
+  root,
+  decision,
+  concurrency,
+  workers,
+  signal,
+}: {
+  readonly root: string;
+  readonly decision: string;
+  readonly concurrency: number;
+  readonly workers: number;
+  readonly signal: AbortSignal;
+}): Promise<'ship' | 'dont-ship'> {
+  const config = await loadConfig(root);
+  const declared = await loadEvery(config);
+  const loaded = decisionNamed(config, declared, decision);
+  for (const each of declared.confirmed.by(loaded))
+    console.log(confirmedLine(each));
+  const [first, ...rest] = commandTargets(config, declared, {
+    command: 'confirm',
+    decision,
+  });
+  if (first !== undefined) {
+    const { pipeline } = await buildPipeline(config, declared, {
+      concurrency,
+      workers,
+      loadCollection: loadEachCollectionOnce(),
+    });
+    for await (const event of pipeline.run({
+      targets: [first, ...rest],
+      signal,
+    }))
+      console.log(eventLine(event));
+  }
+  const paths = DecisionPaths.from(config.outDir, loaded);
+  const records: ConfirmationRecord[] = [];
+  for (const split of loaded.decision.confirm.splits) {
+    const confirmed = declared.confirmed.of(loaded, split);
+    const record =
+      confirmed === undefined
+        ? await readConfirmation(paths.record(split))
+        : confirmedRecord(confirmed);
+    printConfirmation(record);
+    records.push(record);
+  }
+  return records.every((record) => record.decision === 'ship')
+    ? 'ship'
+    : 'dont-ship';
+}
+
+// Each measure's status, its means and the one-sided bounds that give it, as
+// the record holds them: evals has no notation of a bound, and the status is
+// evals', never read again here.
+function printConfirmation({
+  confirmation,
+  baseline,
+  change,
+  decision,
+  measures,
+}: ConfirmationRecord): void {
+  console.log(
+    `${confirmation.split}: ${decision}, ${change} against ${baseline}`,
+  );
+  const value = (each: number) => each.toFixed(4);
+  const level = (each: number) => `${Number((each * 100).toFixed(2))}%`;
+  const bound = (
+    test: string,
+    each: { readonly level: number; readonly threshold: number } & (
+      { readonly low: number } | { readonly high: number }
+    ),
+  ) => {
+    const [side, edge] =
+      'low' in each ? ['low', each.low] : ['high', each.high];
+    return `${test} ${side} ${value(edge)} at ${level(each.level)} against ${value(each.threshold)}`;
+  };
+  for (const outcome of measures) {
+    const line = `  ${outcome.role} ${outcome.measure}: ${outcome.status}`;
+    if (outcome.status === 'untested') {
+      console.log(line);
+      continue;
+    }
+    const means = `${value(outcome.baseline)} to ${value(outcome.change)}, difference ${value(outcome.difference)}`;
+    switch (outcome.role) {
+      case 'success':
+        console.log(
+          `${line}, ${means}, ${bound('superiority', outcome.superiority)}, ${bound('deterioration', outcome.deterioration)}`,
+        );
+        break;
+      case 'guardrail':
+        console.log(
+          `${line}, ${means}, ${bound('non-inferiority', outcome.nonInferiority)}, ${bound('deterioration', outcome.deterioration)}`,
+        );
+        break;
+      case 'secondary':
+        console.log(
+          `${line}, ${means}, interval [${value(outcome.interval.low)}, ${value(outcome.interval.high)}] at ${level(outcome.interval.level)}`,
+        );
+        break;
+    }
+  }
+  if (confirmation.foreknowledge.length > 0)
+    console.log(
+      `  scored before this confirmation: ${confirmation.foreknowledge.join(', ')}`,
+    );
 }

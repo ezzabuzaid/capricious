@@ -1,7 +1,7 @@
 {
   "name": "@capricious/cli",
   "version": "0.1.0",
-  "description": "Loads the evaluations and comparisons that a root declares in the collections/, systems/, judges/, evaluations/ and comparisons/ of its srcDir, and checks the shape of each file.",
+  "description": "Loads the evaluations, comparisons and decisions that a root declares in the collections/, systems/, judges/, evaluations/, comparisons/ and decisions/ of its srcDir, and checks the shape of each file.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -49,6 +49,7 @@
     "@zukhruf/retrieval": "^0.8.538",
     "@zukhruf/statistics": "^0.8.538",
     "ai": "^7.1.5",
+    "canonicalize": "5.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

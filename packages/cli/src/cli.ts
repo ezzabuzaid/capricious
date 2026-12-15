@@ -15,17 +15,21 @@ import { ExitError } from '@zukhruf/process';
 import { GradesOffJudgeError, JudgmentsFileError } from '@capricious/assessor';
 import { RunError } from '@capricious/run';
 
-import { dag, list, plan, qrels, repro, run } from './commands.ts';
+import { confirm, dag, list, plan, qrels, repro, run } from './commands.ts';
 import {
+  ChangeNotSetError,
   DeclarationError,
   MissingSpeedRecordError,
   NoJudgeCheckError,
   OverBudgetError,
   PaidStageError,
+  RecordFileError,
   RunFileError,
+  SpentSplitError,
   TestCollectionError,
   UngradedTopicsError,
   UnknownComparisonError,
+  UnknownDecisionError,
   UnknownEvaluationError,
   UnknownNameError,
   UnknownSplitError,
@@ -38,24 +42,34 @@ import './startup.ts';
 const usage = `Usage: capricious <command> [name] [options]
 
 Commands:
-  list                 every evaluation and comparison under the root
-  plan [name]          the stages an evaluation or a comparison needs, or
+  list                 every evaluation, comparison and decision under the
+                       root
+  plan [name]          the stages an evaluation, a comparison or a decision
+                       needs, or
                        every stage, in order, and why each will run or
                        what blocks it; a stale judge stage with its pairs
                        and their estimated cost
   dag [name]           a Mermaid graph of the same stages and their files
   run <evaluation>     run the systems on each split of the collection
+                       that no decision holds out
   judge <evaluation>   grade the new holes in one paid batch: the holes of
                        the evaluation's collection by its judge, pooled
-                       from every evaluation that declares both
+                       from every evaluation that declares both, and of a
+                       held-out split, from a decision's baseline and
+                       change
   judge-check <evaluation>
                        grade the pairs people graded of the same pool, but
                        those a check holds with the same request, in one
                        paid batch, then the agreement of the judge with
                        them
-  score <evaluation>   score the runs of each split
+  score <evaluation>   score the runs of each split that no decision holds
+                       out
   compare <comparison> compare the scores as the comparison's design says
   report <comparison>  render the comparison's report page
+  confirm <decision>   confirm the decision's change against its baseline
+                       once on each held-out split, under its rule; exit 0
+                       when every split ships, 3 when one does not; never
+                       a judge stage, which sends a paid batch
   repro <stage>        bring one stage that plan names up to date: its
                        stale upstream stages, then it; never a judge or
                        judge-check stage, which sends a paid batch
@@ -67,13 +81,14 @@ Options:
                        srcDir and outDir are relative to it (default: .)
   --concurrency <n>    retrievals of one system at once on each worker:
                        run, judge, judge-check, score, compare, report,
-                       repro (default: 1)
+                       confirm, repro (default: 1)
   --workers <n>        worker threads that answer one system's queries,
                        each building its own system: run, judge,
-                       judge-check, score, compare, report, repro
+                       judge-check, score, compare, report, confirm, repro
                        (default: 1)
   --env-file <file>    load the provider's key from a file: plan, run,
-                       judge, judge-check, score, compare, report, repro
+                       judge, judge-check, score, compare, report,
+                       confirm, repro
   --split <split>      the split of the collection: qrels, needed when the
                        collection has more than one
   --json               print JSON: list, plan
@@ -254,6 +269,36 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
         }),
       );
     }
+    case 'confirm': {
+      const { values, positionals } = parseArgs({
+        args,
+        options: {
+          root,
+          concurrency,
+          workers,
+          'env-file': { type: 'string' },
+          help,
+        },
+        strict: true,
+        allowPositionals: true,
+      });
+      if (values.help) return console.log(usage);
+      const decision = oneName(command, positionals, 'decision');
+      if (values['env-file'] !== undefined)
+        process.loadEnvFile(values['env-file']);
+      const decided = await interruptible((signal) =>
+        confirm({
+          decision,
+          root: resolve(values.root),
+          concurrency: count('--concurrency', values.concurrency),
+          workers: count('--workers', values.workers),
+          signal,
+        }),
+      );
+      // Not an error: the command did its work, and its answer is no.
+      if (decided === 'dont-ship') process.exitCode = 3;
+      return;
+    }
     case 'repro': {
       const { values, positionals } = parseArgs({
         args,
@@ -294,7 +339,7 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
 function oneName(
   command: string,
   positionals: readonly string[],
-  noun: 'evaluation' | 'comparison' | 'stage',
+  noun: 'evaluation' | 'comparison' | 'decision' | 'stage',
 ): string {
   const [name, ...extra] = positionals;
   if (name === undefined || extra.length > 0)
@@ -311,7 +356,7 @@ function optionalName(
   const [name, ...extra] = positionals;
   if (extra.length > 0)
     throw new UsageError(
-      `${command}: give one evaluation or comparison, or none, as in capricious ${command} [name]`,
+      `${command}: give one evaluation, comparison or decision, or none, as in capricious ${command} [name]`,
     );
   return name;
 }
@@ -325,16 +370,16 @@ function count(option: string, given: string): number {
   return value;
 }
 
-async function interruptible(
-  work: (signal: AbortSignal) => Promise<void>,
-): Promise<void> {
+async function interruptible<T>(
+  work: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
   const controller = new AbortController();
   const interrupt = () =>
     controller.abort(new Interrupted('interrupted by SIGINT'));
   // once: a second Ctrl-C ends the process, as Node does with no listener.
   process.once('SIGINT', interrupt);
   try {
-    await work(controller.signal);
+    return await work(controller.signal);
   } finally {
     process.off('SIGINT', interrupt);
   }
@@ -392,15 +437,19 @@ function userErrorLine(error: Error): string | undefined {
     error instanceof DeclarationError ||
     error instanceof UnknownEvaluationError ||
     error instanceof UnknownComparisonError ||
+    error instanceof UnknownDecisionError ||
     error instanceof UnknownNameError ||
     error instanceof UnknownSplitError ||
     error instanceof UnknownStageError ||
     error instanceof PaidStageError ||
+    error instanceof ChangeNotSetError ||
+    error instanceof SpentSplitError ||
     error instanceof UnknownPriceError ||
     error instanceof OverBudgetError ||
     error instanceof UnresolvedOperandError ||
     error instanceof MissingSpeedRecordError ||
     error instanceof RunFileError ||
+    error instanceof RecordFileError ||
     error instanceof JudgmentsFileError ||
     error instanceof TestCollectionError ||
     error instanceof UngradedTopicsError ||

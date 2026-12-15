@@ -1,5 +1,3 @@
-import { basename, join } from 'node:path';
-
 import type { TokenCounter } from '@zukhruf/batch';
 import type { Scorer } from '@zukhruf/evals';
 import type { Ranking } from '@zukhruf/evals/ranking';
@@ -12,9 +10,8 @@ import type { Evaluation, Judge, System } from './declarations.ts';
 import {
   type DeclaredFile,
   declaredFiles,
-  defaultExport,
   findOwners,
-  isNotFound,
+  importDeclared,
   schemaProblems,
 } from './declared-files.ts';
 import { DeclarationError, UnknownEvaluationError } from './errors.ts';
@@ -46,18 +43,10 @@ export class EvaluationLoader {
   }
 
   async load(name: string): Promise<LoadedEvaluation> {
-    const folder = join(this.#srcDir, 'evaluations');
-    if (basename(name) !== name)
-      throw new UnknownEvaluationError(folder, name, await this.list());
-    const file = join(folder, `${name}.ts`);
-    let declared: unknown;
-    try {
-      declared = await defaultExport(file);
-    } catch (error) {
-      if (isNotFound(error, file))
-        throw new UnknownEvaluationError(folder, name, await this.list());
-      throw error;
-    }
+    const imported = await importDeclared(this.#srcDir, 'evaluations', name);
+    if (imported.kind === 'missing')
+      throw new UnknownEvaluationError(imported.folder, name, imported.known);
+    const { file, declared } = imported;
     const parsed = evaluation.safeParse(declared);
     const problems = schemaProblems(parsed.error?.issues ?? []);
     const owners = {

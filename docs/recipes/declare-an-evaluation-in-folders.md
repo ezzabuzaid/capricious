@@ -307,11 +307,13 @@ Each output is under the outDir, in a folder of the declarations that it depends
 | Speed record of a run    | a split of a collection and a system | `runs/<collection>/<split>/<system>.json`                                                        |
 | Judgments                | a split of a collection and a judge  | `judgments/<collection>/<split>/<judge>/<id>.json`                                               |
 | Judge check              | a split of a collection and a judge  | `judge-checks/<collection>/<split>/<judge>/<id>.json`                                            |
+| Agreement                | a split of a collection and a judge  | `agreements/<collection>/<split>/<judge>.json`                                                   |
 | Scores                   | a split of an evaluation             | `scores/<evaluation>/<split>/<system>.txt`                                                       |
 | Scores of a past version | a split of an evaluation             | `scores/<evaluation>/<split>/<system>@<first 12 characters of the git blob>.txt`                 |
 | Coverage                 | a split of an evaluation             | `scores/<evaluation>/<split>/unjudged/<system>.txt`, and `<system>@<blob>.txt` of a past version |
 | Verdicts                 | a comparison                         | `verdicts/<comparison>.json`                                                                     |
 | Report page              | a comparison                         | `reports/<comparison>.html`                                                                      |
+| Decision record          | a held-out split of a decision       | `decisions/<decision>/<split>.json`                                                              |
 
 So two evaluations of one collection and one judge read one folder of judgments for each split, and one judge stage of the split grades the pool of both: a grade belongs to a (query, document) pair, not to an evaluation (`CollectionJudgePaths.from`, `paths.ts:23-51`; [Run a declared evaluation](./run-a-declared-evaluation.md#the-stages-and-the-lock)). An evaluation with another judge of the same collection has its own folder. Each split has its own folder beside the others', since the engine refuses an output inside another stage's output ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)). The filled qrels are no output: the judge and score stages compute them in memory ([Export an evaluation's filled qrels](./export-filled-qrels.md)).
 

@@ -8,11 +8,12 @@ import { DeclarationError } from './errors.ts';
 // What capricious.config.ts at the root default-exports. Each folder is
 // absolute or relative to the root.
 export type Config = {
-  // Holds collections/, systems/, judges/, evaluations/ and comparisons/;
-  // default ./src.
+  // Holds collections/, systems/, judges/, evaluations/, comparisons/ and
+  // decisions/; default ./src.
   readonly srcDir?: string;
-  // Holds runs/, scores/, judgments/, judge-checks/, verdicts/ and reports/;
-  // default ./output, as Astro's outDir defaults to ./dist.
+  // Holds runs/, scores/, judgments/, judge-checks/, agreements/, verdicts/,
+  // reports/ and decisions/; default ./output, as Astro's outDir defaults to
+  // ./dist.
   readonly outDir?: string;
 };
 

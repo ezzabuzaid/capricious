@@ -15,7 +15,7 @@ import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 
 import { ModelPrices } from '@zukhruf/batch';
-import { JsonQrelsLayout, TrecRes } from '@zukhruf/evals/ranking';
+import { JsonDecision, JsonQrelsLayout, TrecRes } from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { Command, ExitError } from '@zukhruf/process';
@@ -1695,3 +1695,1111 @@ export default async function words(collection) {
         assert.equal(keys, 'corpus,ignoreIdenticalIds,queries');
     }),
 );
+
+// tiny as a collection of eight one-word queries, split dev (q1 to q3) and
+// test (q4 to q8), with words and reverse, which ranks last the document that
+// holds the query's word, so its S@1 is 0. The decision pick holds test out,
+// with the confirm given as TypeScript source.
+async function declareDecision(folder: string, confirm: string) {
+  const words = [
+    'apple',
+    'banana',
+    'cherry',
+    'damson',
+    'elder',
+    'fig',
+    'grape',
+    'hazel',
+  ];
+  const lines = (line: (word: string, at: number) => string) =>
+    `${words.map((word, at) => line(word, at + 1)).join('\n')}\n`;
+  const qrels = (queries: readonly number[]) =>
+    `query-id\tcorpus-id\tscore\n${queries.map((at) => `q${at}\td${at}\t1\n`).join('')}`;
+  const declared: Record<string, string> = {
+    'data/corpus.jsonl': lines(
+      (word, at) => `{"_id":"d${at}","title":"","text":"${word} pie"}`,
+    ),
+    'data/queries.jsonl': lines(
+      (word, at) => `{"_id":"q${at}","text":"${word}"}`,
+    ),
+    'data/qrels/dev.tsv': qrels([1, 2, 3]),
+    'data/qrels/test.tsv': qrels([4, 5, 6, 7, 8]),
+    'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
+import { BeirLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+import { CollectionLoader } from '@capricious/cli/collection';
+
+export default new CollectionLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  (split) => new BeirLayout({ split }),
+  { relevance: 'graded' },
+  { ignoreIdenticalIds: false, splits: ['dev', 'test'] },
+);
+`,
+    'src/systems/reverse.ts': `export default async function reverse(collection) {
+  return {
+    retrieve: async (query) => ({
+      passages: [...collection.corpus]
+        .map(([id, doc]) => ({
+          passage: { id, source: id, content: doc.text },
+          score: doc.text.includes(query) ? 1 : 2,
+        }))
+        .toSorted((a, b) => b.score - a.score),
+      failures: new Map(),
+    }),
+  };
+}
+`,
+    'src/evaluations/tiny-eval.ts': `import { HitRate, NormalizedDcg, ReciprocalRank } from '@zukhruf/evals/ranking';
+import tiny from '../collections/tiny.ts';
+import judge from '../judges/judge.ts';
+import words from '../systems/words.ts';
+import reverse from '../systems/reverse.ts';
+
+export default {
+  collection: tiny,
+  systems: { words, reverse },
+  depth: 3,
+  pool: { depth: 3 },
+  judge,
+  measures: { 'nDCG@10': new NormalizedDcg({ k: 10 }), MRR: new ReciprocalRank(), 'S@1': new HitRate({ k: 1 }) },
+};
+`,
+    'src/decisions/pick.ts': decision(confirm),
+  };
+  for (const [path, text] of Object.entries(declared)) {
+    await mkdir(join(folder, path, '..'), { recursive: true });
+    await writeFile(join(folder, path), text);
+  }
+  await rm(join(folder, 'data/qrels.json'));
+  return join(folder, 'src/decisions/pick.ts');
+}
+
+function decision(
+  confirm: string,
+  resampled = '{ resamples: 200, seed: 1 }',
+): string {
+  return `import evaluation from '../evaluations/tiny-eval.ts';
+
+export default {
+  evaluation,
+  selection: 'dev',
+  confirm: ${confirm},
+  test: ${resampled},
+};
+`;
+}
+
+const unset = `{ splits: ['test'], baseline: 'reverse', rule: { success: ['nDCG@10'], guardrails: [], secondaries: ['MRR'] } }`;
+
+// The confirm of words against reverse, or of reverse against words.
+function confirmSource(baseline: string, change: string): string {
+  return `{ splits: ['test'], baseline: '${baseline}', change: '${change}', rule: { success: ['nDCG@10'], guardrails: [], secondaries: ['MRR'] } }`;
+}
+
+void test('run of an evaluation runs no stage of a split that a decision holds out', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareDecision(folder.path, confirmSource('reverse', 'words'));
+
+  // Act
+  const result = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(
+    result.lines.filter((line) => /^\w+:\S+: /.test(line)).toSorted(),
+    [
+      'run:tiny@dev/reverse: done',
+      'run:tiny@dev/reverse: running',
+      'run:tiny@dev/words: done',
+      'run:tiny@dev/words: running',
+    ],
+  );
+});
+
+void test('a comparison of a split that a decision holds out is refused, and the problem names the decision', async () => {
+  // Arrange
+  await using folder = await root();
+  const pick = await declareDecision(
+    folder.path,
+    confirmSource('reverse', 'words'),
+  );
+  const file = await declareComparison(
+    folder.path,
+    'words-vs-reverse',
+    `import evaluation from '../evaluations/tiny-eval.ts';
+
+export default {
+  evaluation,
+  design: { kind: 'many-to-one', baseline: 'reverse', changes: ['words'], primary: 'nDCG@10', secondaries: [] },
+  test: { resamples: 100, seed: 1 },
+  split: 'test',
+};
+`,
+  );
+
+  // Act
+  const result = await capricious('list', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    `${file} has 1 problem:\n- split: test is held out by decision pick, ${pick}: only its confirm reads the split's scores\ncapricious: 1 of 1 comparisons do not load\n`,
+  );
+});
+
+void test('plan holds every stage of a held-out split while the change is not set, and names the leader on the selection split', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareDecision(folder.path, unset);
+  const scored = await capricious('score', 'tiny-eval', '--root', folder.path);
+  assert.equal(scored.code, 0, scored.stderr);
+
+  // Act
+  const result = await capricious('plan', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(result.lines.filter(Boolean), [
+    'confirm:pick@test: blocked (manual): confirm.change is not set; on dev the leader on nDCG@10 is words',
+  ]);
+});
+
+void test.each<{
+  readonly name: string;
+  readonly baseline: string;
+  readonly change: string;
+  readonly code: number;
+  readonly decided: 'ship' | 'dont-ship';
+}>(
+  [
+    {
+      name: 'ships',
+      baseline: 'reverse',
+      change: 'words',
+      code: 0,
+      decided: 'ship',
+    },
+    {
+      name: 'does not ship',
+      baseline: 'words',
+      change: 'reverse',
+      code: 3,
+      decided: 'dont-ship',
+    },
+  ],
+  ({ name, baseline, change, code, decided }) =>
+    test(`confirm of a change that ${name} writes the record of the held-out split and exits ${code}`, async () => {
+      // Arrange
+      await using folder = await root();
+      await declareDecision(folder.path, confirmSource(baseline, change));
+
+      // Act
+      const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+      // Assert
+      assert.equal(result.code, code, result.stderr);
+      assert.ok(
+        result.lines.includes(
+          `test: ${decided}, ${change} against ${baseline}`,
+        ),
+        result.stdout,
+      );
+      const record = await readFile(
+        join(folder.path, 'output/decisions/pick/test.json'),
+        'utf8',
+      );
+      assert.equal(new JsonDecision().parse(record).decision, decided);
+      assert.deepEqual(
+        z
+          .object({
+            confirmation: z.object({
+              collection: z.string(),
+              split: z.string(),
+              commit: z.null(),
+              foreknowledge: z.array(z.string()),
+            }),
+          })
+          .parse(JSON.parse(record)).confirmation,
+        { collection: 'tiny', split: 'test', commit: null, foreknowledge: [] },
+      );
+      const { queries } = z
+        .object({
+          confirmation: z.object({
+            queries: z.array(z.string().regex(/^[\da-f]{16}$/)),
+          }),
+        })
+        .parse(JSON.parse(record)).confirmation;
+      assert.equal(new Set(queries).size, 5);
+    }),
+);
+
+// The declaration that the tests of a spent split confirm and commit first.
+const committedConfirm = `{ splits: ['test'], baseline: 'reverse', change: 'words', rule: { success: ['nDCG@10'], guardrails: [{ measure: 'MRR', margin: { absolute: 0.1 } }], secondaries: ['S@1'] } }`;
+
+// A root whose decision pick confirmed committedConfirm on test, committed.
+async function committedPick(folder: string): Promise<string> {
+  const pick = await declareDecision(folder, committedConfirm);
+  const first = await capricious('confirm', 'pick', '--root', folder);
+  assert.equal(first.code, 0, first.stderr);
+  await git(folder, 'add', '.');
+  await git(folder, 'commit', '--quiet', '--message', 'confirm pick');
+  return pick;
+}
+
+const spentAtCommit =
+  /^capricious: The stage "confirm:pick@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test at [\da-f]{12}; add a new held-out split\n$/;
+
+// The line of a held-out split that the committed record of its declaration
+// confirmed.
+const confirmedAtCommit =
+  /^confirm:pick@test: confirmed at [\da-f]{12} \(output\/decisions\/pick\/test\.json\)$/;
+
+void test.each<{ readonly name: string; readonly source: string }>(
+  [
+    {
+      name: 'another margin',
+      source: decision(
+        committedConfirm.replace('absolute: 0.1', 'absolute: 0.2'),
+      ),
+    },
+    {
+      name: 'another success measure',
+      source: decision(
+        `{ splits: ['test'], baseline: 'reverse', change: 'words', rule: { success: ['S@1'], guardrails: [{ measure: 'MRR', margin: { absolute: 0.1 } }], secondaries: ['nDCG@10'] } }`,
+      ),
+    },
+    {
+      name: 'another baseline and change',
+      source: decision(
+        committedConfirm.replace(
+          "baseline: 'reverse', change: 'words'",
+          "baseline: 'words', change: 'reverse'",
+        ),
+      ),
+    },
+    {
+      name: 'another seed',
+      source: decision(committedConfirm, '{ resamples: 200, seed: 2 }'),
+    },
+  ],
+  ({ name, source }) =>
+    test(`confirm of a decision with ${name} after git holds its record refuses in one line, and writes nothing`, async () => {
+      // Arrange
+      await using folder = await root();
+      const pick = await committedPick(folder.path);
+      const path = join(folder.path, 'output/decisions/pick/test.json');
+      const committed = await readFile(path, 'utf8');
+      await writeFile(pick, source);
+
+      // Act
+      const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+      // Assert
+      assert.equal(result.code, 1, result.stdout);
+      assert.match(result.stderr, spentAtCommit);
+      assert.equal(await readFile(path, 'utf8'), committed);
+    }),
+);
+
+void test.each<{ readonly name: string; readonly source: string }>(
+  [
+    {
+      name: 'a comment',
+      source: `// Confirmed once, on #8014.\n${decision(committedConfirm)}`,
+    },
+    {
+      name: 'a reflow',
+      source: `import evaluation from '../evaluations/tiny-eval.ts';
+
+export default {
+  test: { seed: 1, resamples: 200 },
+  confirm: {
+    rule: {
+      secondaries: ['S@1'],
+      guardrails: [
+        {
+          margin: { absolute: 0.1 },
+          measure: 'MRR',
+        },
+      ],
+      success: ['nDCG@10'],
+    },
+    change: 'words',
+    baseline: 'reverse',
+    splits: ['test'],
+  },
+  selection: 'dev',
+  evaluation,
+};
+`,
+    },
+  ],
+  ({ name, source }) =>
+    test(`confirm of a decision whose file gained ${name} after git holds its record prints the record, and exits 0`, async () => {
+      // Arrange
+      await using folder = await root();
+      const pick = await committedPick(folder.path);
+      const path = join(folder.path, 'output/decisions/pick/test.json');
+      const committed = await readFile(path, 'utf8');
+      await writeFile(pick, source);
+
+      // Act
+      const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+      // Assert
+      assert.equal(result.code, 0, result.stderr);
+      assert.match(result.lines[0] ?? '', confirmedAtCommit);
+      assert.equal(await readFile(path, 'utf8'), committed);
+    }),
+);
+
+void test('confirm of a renamed decision with another declaration refuses the split that git holds a record of', async () => {
+  // Arrange
+  await using folder = await root();
+  const pick = await committedPick(folder.path);
+  await rm(pick);
+  await writeFile(
+    join(folder.path, 'src/decisions/pick-again.ts'),
+    decision(committedConfirm, '{ resamples: 200, seed: 2 }'),
+  );
+
+  // Act
+  const result = await capricious(
+    'confirm',
+    'pick-again',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.match(
+    result.stderr,
+    /^capricious: The stage "confirm:pick-again@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test at [\da-f]{12}; add a new held-out split\n$/,
+  );
+  await assert.rejects(
+    readFile(join(folder.path, 'output/decisions/pick-again/test.json')),
+    { code: 'ENOENT' },
+  );
+});
+
+void test('confirm of a second decision on a held-out split that a record on disk confirmed refuses, and names the file', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareDecision(folder.path, confirmSource('reverse', 'words'));
+  const first = await capricious('confirm', 'pick', '--root', folder.path);
+  assert.equal(first.code, 0, first.stderr);
+  await writeFile(
+    join(folder.path, 'src/decisions/other.ts'),
+    decision(confirmSource('words', 'reverse')),
+  );
+
+  // Act
+  const result = await capricious('confirm', 'other', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.match(
+    result.stderr,
+    /^capricious: The stage "confirm:other@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.json; add a new held-out split\n$/,
+  );
+  await assert.rejects(
+    readFile(join(folder.path, 'output/decisions/other/test.json')),
+    { code: 'ENOENT' },
+  );
+});
+
+void test.each<{
+  readonly name: string;
+  readonly edit: (folder: string) => Promise<void>;
+  readonly ran: readonly string[];
+}>(
+  [
+    {
+      name: 'an edited change system',
+      // reverse now ranks as words does: the same system key, another run.
+      edit: (folder) =>
+        writeFile(
+          join(folder, 'src/systems/reverse.ts'),
+          (files['src/systems/words.ts'] ?? '').replace(
+            'function words',
+            'function reverse',
+          ),
+        ),
+      ran: [],
+    },
+    {
+      // Other data: the split's key differs, so its stages run, and the
+      // confirm stage finds the record of its own declaration and queries.
+      name: 'another grade in the qrels',
+      edit: (folder) =>
+        writeFile(
+          join(folder, 'data/qrels/test.tsv'),
+          'query-id\tcorpus-id\tscore\nq4\td4\t2\nq5\td5\t1\nq6\td6\t1\nq7\td7\t1\nq8\td8\t1\n',
+        ),
+      ran: [
+        'confirm:pick@test: running',
+        'run:tiny@test/reverse: running',
+        'run:tiny@test/words: running',
+      ],
+    },
+  ],
+  ({ name, edit, ran }) =>
+    test(`confirm after ${name} prints the committed record, writes nothing, and exits as the record decided`, async () => {
+      // Arrange
+      await using folder = await root();
+      await declareDecision(folder.path, confirmSource('words', 'reverse'));
+      const first = await capricious('confirm', 'pick', '--root', folder.path);
+      assert.equal(first.code, 3, first.stderr);
+      await git(folder.path, 'add', '.');
+      await git(folder.path, 'commit', '--quiet', '--message', 'confirm pick');
+      const path = join(folder.path, 'output/decisions/pick/test.json');
+      const recorded = await readFile(path, 'utf8');
+      await edit(folder.path);
+
+      // Act
+      const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+      // Assert
+      assert.equal(result.code, 3, result.stderr);
+      assert.ok(
+        result.lines.some((line) => confirmedAtCommit.test(line)),
+        result.stdout,
+      );
+      assert.ok(
+        result.lines.includes('test: dont-ship, reverse against words'),
+        result.stdout,
+      );
+      assert.deepEqual(
+        result.lines.filter((line) => line.endsWith(': running')).toSorted(),
+        ran,
+      );
+      assert.equal(await readFile(path, 'utf8'), recorded);
+    }),
+);
+
+void test('confirm of a renamed held-out split of the same queries refuses, and names the record', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareDecision(folder.path, confirmSource('reverse', 'words'));
+  const first = await capricious('confirm', 'pick', '--root', folder.path);
+  assert.equal(first.code, 0, first.stderr);
+  const collection = join(folder.path, 'src/collections/tiny.ts');
+  await writeFile(
+    collection,
+    (await readFile(collection, 'utf8')).replace("'test'", "'holdout'"),
+  );
+  await writeFile(
+    join(folder.path, 'data/qrels/holdout.tsv'),
+    await readFile(join(folder.path, 'data/qrels/test.tsv'), 'utf8'),
+  );
+  await writeFile(
+    join(folder.path, 'src/decisions/pick.ts'),
+    decision(confirmSource('reverse', 'words').replace("'test'", "'holdout'")),
+  );
+
+  // Act
+  const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.match(
+    result.stderr,
+    /^capricious: The stage "confirm:pick@holdout" failed: split 'holdout' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.json; add a new held-out split\n$/,
+  );
+});
+
+void test('confirm of a decision with another declaration under another outDir refuses the record of the first outDir', async () => {
+  // Arrange
+  await using folder = await root();
+  const pick = await declareDecision(
+    folder.path,
+    confirmSource('reverse', 'words'),
+  );
+  const first = await capricious('confirm', 'pick', '--root', folder.path);
+  assert.equal(first.code, 0, first.stderr);
+  await writeFile(
+    join(folder.path, 'capricious.config.ts'),
+    "export default { outDir: 'out2' };\n",
+  );
+  await writeFile(
+    pick,
+    decision(confirmSource('reverse', 'words'), '{ resamples: 200, seed: 2 }'),
+  );
+
+  // Act
+  const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.match(
+    result.stderr,
+    /^capricious: The stage "confirm:pick@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.json; add a new held-out split\n$/,
+  );
+  await assert.rejects(
+    readFile(join(folder.path, 'out2/decisions/pick/test.json')),
+    { code: 'ENOENT' },
+  );
+});
+
+void test('confirm of a record that a reset left only in the reflog refuses another declaration', async () => {
+  // Arrange
+  await using folder = await root();
+  const pick = await declareDecision(folder.path, committedConfirm);
+  await git(folder.path, 'add', '.');
+  await git(folder.path, 'commit', '--quiet', '--message', 'declare pick');
+  const first = await capricious('confirm', 'pick', '--root', folder.path);
+  assert.equal(first.code, 0, first.stderr);
+  await git(folder.path, 'add', '.');
+  await git(folder.path, 'commit', '--quiet', '--message', 'confirm pick');
+  await git(folder.path, 'reset', '--quiet', '--hard', 'HEAD~1');
+  await rm(join(folder.path, 'output'), { recursive: true, force: true });
+  await writeFile(
+    pick,
+    decision(committedConfirm.replace('absolute: 0.1', 'absolute: 0.2')),
+  );
+
+  // Act
+  const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.match(result.stderr, spentAtCommit);
+});
+
+void test('a held-out split added with new documents to a committed decision confirms, and the confirmed split stays confirmed', async () => {
+  // Arrange
+  await using folder = await root();
+  const pick = await committedPick(folder.path);
+  const record = join(folder.path, 'output/decisions/pick/test.json');
+  const recorded = await readFile(record, 'utf8');
+  const append = async (path: string, text: string) =>
+    writeFile(
+      join(folder.path, path),
+      `${await readFile(join(folder.path, path), 'utf8')}${text}`,
+    );
+  await append(
+    'data/corpus.jsonl',
+    '{"_id":"d9","title":"","text":"kiwi pie"}\n{"_id":"d10","title":"","text":"lime pie"}\n',
+  );
+  await append(
+    'data/queries.jsonl',
+    '{"_id":"q9","text":"kiwi"}\n{"_id":"q10","text":"lime"}\n',
+  );
+  await writeFile(
+    join(folder.path, 'data/qrels/fresh.tsv'),
+    'query-id\tcorpus-id\tscore\nq9\td9\t1\nq10\td10\t1\n',
+  );
+  const collection = join(folder.path, 'src/collections/tiny.ts');
+  await writeFile(
+    collection,
+    (await readFile(collection, 'utf8')).replace(
+      "splits: ['dev', 'test']",
+      "splits: ['dev', 'test', 'fresh']",
+    ),
+  );
+  await writeFile(
+    pick,
+    decision(
+      committedConfirm.replace("splits: ['test']", "splits: ['test', 'fresh']"),
+    ),
+  );
+
+  // Act
+  const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(
+    result.lines.some((line) => confirmedAtCommit.test(line)),
+    result.stdout,
+  );
+  assert.ok(result.lines.includes('confirm:pick@fresh: done'), result.stdout);
+  assert.equal(await readFile(record, 'utf8'), recorded);
+  assert.ok(
+    result.lines.includes('test: ship, words against reverse'),
+    result.stdout,
+  );
+  assert.ok(
+    result.lines.includes('fresh: ship, words against reverse'),
+    result.stdout,
+  );
+});
+
+void test.each<{
+  readonly name: string;
+  readonly source: string;
+  readonly code: number;
+}>(
+  [
+    {
+      name: 'the same declaration',
+      source: decision(committedConfirm),
+      code: 0,
+    },
+    {
+      name: 'another seed',
+      source: decision(committedConfirm, '{ resamples: 200, seed: 2 }'),
+      code: 1,
+    },
+  ],
+  ({ name, source, code }) =>
+    test(`confirm with ${name} on an orphan branch reads the record that another branch committed, and exits ${code}`, async () => {
+      // Arrange
+      await using folder = await root();
+      const pick = await committedPick(folder.path);
+      await git(folder.path, 'checkout', '--quiet', '--orphan', 'fresh');
+      await rm(join(folder.path, 'output'), { recursive: true, force: true });
+      await writeFile(pick, source);
+
+      // Act
+      const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+      // Assert
+      assert.equal(result.code, code, result.stdout + result.stderr);
+      if (code === 0) {
+        assert.match(result.lines[0] ?? '', confirmedAtCommit);
+        assert.ok(
+          result.lines.includes('test: ship, words against reverse'),
+          result.stdout,
+        );
+      } else assert.match(result.stderr, spentAtCommit);
+      await assert.rejects(
+        readFile(join(folder.path, 'output/decisions/pick/test.json')),
+        { code: 'ENOENT' },
+      );
+    }),
+);
+
+void test('confirm of a second root of the same repository over the same data is refused by the record that the first root committed', async () => {
+  // Arrange
+  await using folder = await repository('apps/a', 'apps/b');
+  const first = join(folder.path, 'apps/a');
+  const second = join(folder.path, 'apps/b');
+  await committedPick(first);
+  const other = await declareDecision(
+    second,
+    confirmSource('words', 'reverse'),
+  );
+  await rm(other);
+  await writeFile(
+    join(second, 'src/decisions/other.ts'),
+    decision(confirmSource('words', 'reverse')),
+  );
+
+  // Act
+  const result = await capricious('confirm', 'other', '--root', second);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.match(
+    result.stderr,
+    /^capricious: The stage "confirm:other@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test at [\da-f]{12}; add a new held-out split\n$/,
+  );
+});
+
+void test('plan of a decision whose split git holds a record of prints the split as confirmed, and no other stage', async () => {
+  // Arrange
+  await using folder = await root();
+  await committedPick(folder.path);
+
+  // Act
+  const result = await capricious('plan', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.lines.filter(Boolean).length, 1, result.stdout);
+  assert.match(result.lines[0] ?? '', confirmedAtCommit);
+});
+
+// A repository whose roots sit at the given folders, each with the files of
+// the tests' root, and node_modules at its top.
+async function repository(...roots: readonly string[]) {
+  const folder = await new TemporaryFiles().directory('past-version-', {
+    files: Object.fromEntries(
+      roots.flatMap((each) =>
+        Object.entries(files).map(([path, text]) => [`${each}/${path}`, text]),
+      ),
+    ),
+  });
+  await symlink(nodeModules, join(folder.path, 'node_modules'), 'junction');
+  await git(folder.path, 'init', '--quiet');
+  return folder;
+}
+
+void test('confirm of a second root of the same repository over other data with the same names confirms its own queries', async () => {
+  // Arrange
+  await using folder = await repository('apps/a', 'apps/b');
+  const second = join(folder.path, 'apps/b');
+  await committedPick(join(folder.path, 'apps/a'));
+  await declareDecision(second, committedConfirm);
+  // b's test holds r4 to r8: other queries of other data.
+  const queries = join(second, 'data/queries.jsonl');
+  await writeFile(
+    queries,
+    (await readFile(queries, 'utf8')).replaceAll(/"q([4-8])"/g, '"r$1"'),
+  );
+  await writeFile(
+    join(second, 'data/qrels/test.tsv'),
+    `query-id\tcorpus-id\tscore\n${[4, 5, 6, 7, 8].map((at) => `r${at}\td${at}\t1\n`).join('')}`,
+  );
+
+  // Act
+  const result = await capricious('confirm', 'pick', '--root', second);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(result.lines.includes('confirm:pick@test: done'), result.stdout);
+  assert.equal(
+    new JsonDecision().parse(
+      await readFile(join(second, 'output/decisions/pick/test.json'), 'utf8'),
+    ).decision,
+    'ship',
+  );
+});
+
+void test('plan of a decision whose record is under a dot outDir prints the split as confirmed', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareDecision(folder.path, committedConfirm);
+  await writeFile(
+    join(folder.path, 'capricious.config.ts'),
+    "export default { outDir: '.out' };\n",
+  );
+  const first = await capricious('confirm', 'pick', '--root', folder.path);
+  assert.equal(first.code, 0, first.stderr);
+
+  // Act
+  const result = await capricious('plan', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(result.lines.filter(Boolean), [
+    'confirm:pick@test: confirmed in .out/decisions/pick/test.json',
+  ]);
+});
+
+void test('plan of a decision whose record git holds under a root of a non-ASCII name prints the split as confirmed at its commit', async () => {
+  // Arrange
+  await using folder = await repository('apps/évals');
+  const first = join(folder.path, 'apps/évals');
+  await committedPick(first);
+  await rm(join(first, 'output'), { recursive: true, force: true });
+
+  // Act
+  const result = await capricious('plan', 'pick', '--root', first);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.lines.filter(Boolean).length, 1, result.stdout);
+  assert.match(
+    result.lines[0] ?? '',
+    /^confirm:pick@test: confirmed at [\da-f]{12} \(apps\/évals\/output\/decisions\/pick\/test\.json\)$/,
+  );
+});
+
+// A root whose committed record of pick holds a key of confirmation that
+// this version does not know.
+async function committedPickWithExtraKey(folder: string): Promise<void> {
+  await declareDecision(folder, committedConfirm);
+  const first = await capricious('confirm', 'pick', '--root', folder);
+  assert.equal(first.code, 0, first.stderr);
+  const path = join(folder, 'output/decisions/pick/test.json');
+  const record = z
+    .looseObject({ confirmation: z.looseObject({}) })
+    .parse(JSON.parse(await readFile(path, 'utf8')));
+  await writeFile(
+    path,
+    `${JSON.stringify({ ...record, confirmation: { ...record.confirmation, later: true } }, null, 2)}\n`,
+  );
+  await git(folder, 'add', '.');
+  await git(folder, 'commit', '--quiet', '--message', 'confirm pick');
+}
+
+void test('plan of a decision reads a committed record with a key it does not know as final', async () => {
+  // Arrange
+  await using folder = await root();
+  await committedPickWithExtraKey(folder.path);
+
+  // Act
+  const result = await capricious('plan', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.lines.filter(Boolean).length, 1, result.stdout);
+  assert.match(result.lines[0] ?? '', confirmedAtCommit);
+});
+
+void test('run of an evaluation reads a committed record with a key it does not know, and runs no stage of the confirmed split', async () => {
+  // Arrange
+  await using folder = await root();
+  await committedPickWithExtraKey(folder.path);
+
+  // Act
+  const result = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(
+    result.lines.every((line) => !line.includes('@test')),
+    result.stdout,
+  );
+});
+
+void test('confirm of a committed record with a key it does not know fails, and names the commit and the path', async () => {
+  // Arrange
+  await using folder = await root();
+  await committedPickWithExtraKey(folder.path);
+
+  // Act
+  const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.match(
+    result.stderr,
+    /^capricious: [\da-f]{40}:output\/decisions\/pick\/test\.json: /,
+  );
+});
+
+void test('run and plan of a root outside git with a decision whose change is set read the records on disk', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('past-version-', {
+    files,
+  });
+  await symlink(nodeModules, join(folder.path, 'node_modules'), 'junction');
+  await declareDecision(folder.path, committedConfirm);
+
+  // Act
+  const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+  const planned = await capricious('plan', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(ran.code, 0, ran.stderr);
+  assert.equal(planned.code, 0, planned.stderr);
+  assert.ok(
+    planned.lines.includes(
+      'confirm:pick@test: run (manual): never run, upstream "run:tiny@test/words", upstream "run:tiny@test/reverse"',
+    ),
+    planned.stdout,
+  );
+});
+
+void test('confirm after the data changed restores the record that only git holds, byte for byte, and exits as it decided', async () => {
+  // Arrange
+  await using folder = await root();
+  await committedPick(folder.path);
+  const path = join(folder.path, 'output/decisions/pick/test.json');
+  const committed = await readFile(path, 'utf8');
+  await rm(join(folder.path, 'output'), { recursive: true, force: true });
+  const corpus = join(folder.path, 'data/corpus.jsonl');
+  await writeFile(
+    corpus,
+    `${await readFile(corpus, 'utf8')}{"_id":"d9","title":"","text":"kiwi pie"}\n`,
+  );
+
+  // Act
+  const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(
+    result.lines.some((line) => confirmedAtCommit.test(line)),
+    result.stdout,
+  );
+  assert.ok(
+    result.lines.includes('test: ship, words against reverse'),
+    result.stdout,
+  );
+  assert.equal(await readFile(path, 'utf8'), committed);
+});
+
+void test('repro of the confirm stage of a confirmed split prints the confirmed line', async () => {
+  // Arrange
+  await using folder = await root();
+  await committedPick(folder.path);
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'confirm:pick@test',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.lines.filter(Boolean).length, 1, result.stdout);
+  assert.match(result.lines[0] ?? '', confirmedAtCommit);
+});
+
+void test('dag of a decision whose split is confirmed draws no stage of the split', async () => {
+  // Arrange
+  await using folder = await root();
+  await committedPick(folder.path);
+
+  // Act
+  const result = await capricious('dag', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(result.stdout.includes('@dev'), result.stdout);
+  assert.ok(!result.stdout.includes('@test'), result.stdout);
+});
+
+void test('plan --json of a decision whose split is confirmed gives the place of its record', async () => {
+  // Arrange
+  await using folder = await root();
+  await committedPick(folder.path);
+
+  // Act
+  const result = await capricious(
+    'plan',
+    'pick',
+    '--json',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  const { steps } = z
+    .object({ steps: z.array(z.unknown()) })
+    .parse(JSON.parse(result.stdout));
+  assert.equal(steps.length, 1, result.stdout);
+  const step = z
+    .strictObject({
+      action: z.literal('confirmed'),
+      stage: z.literal('confirm:pick@test'),
+      place: z.strictObject({
+        kind: z.literal('commit'),
+        commit: z.string().regex(/^[\da-f]{40}$/),
+        path: z.literal('output/decisions/pick/test.json'),
+      }),
+    })
+    .safeParse(steps[0]);
+  assert.ok(step.success, result.stdout);
+});
+
+void test('judge of an evaluation judges no split that a record confirmed', async () => {
+  // Arrange
+  await using folder = await root();
+  await committedPick(folder.path);
+  await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
+
+  // Act
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(
+    result.lines.filter((line) => line.startsWith('judge:')),
+    ['judge:tiny@dev/judge: running', 'judge:tiny@dev/judge: done'],
+  );
+});
+
+void test('an evaluation over a copy of the collection file runs and scores no held-out split, and a comparison of one is refused', async () => {
+  // Arrange
+  await using folder = await root();
+  const pick = await declareDecision(
+    folder.path,
+    confirmSource('reverse', 'words'),
+  );
+  await writeFile(
+    join(folder.path, 'src/collections/tiny2.ts'),
+    await readFile(join(folder.path, 'src/collections/tiny.ts'), 'utf8'),
+  );
+  await writeFile(
+    join(folder.path, 'src/evaluations/peek.ts'),
+    (
+      await readFile(join(folder.path, 'src/evaluations/tiny-eval.ts'), 'utf8')
+    ).replace("'../collections/tiny.ts'", "'../collections/tiny2.ts'"),
+  );
+
+  // Act
+  const scored = await capricious('score', 'peek', '--root', folder.path);
+  const file = await declareComparison(
+    folder.path,
+    'peek-at-test',
+    `import evaluation from '../evaluations/peek.ts';
+
+export default {
+  evaluation,
+  design: { kind: 'many-to-one', baseline: 'reverse', changes: ['words'], primary: 'nDCG@10', secondaries: [] },
+  test: { resamples: 100, seed: 1 },
+  split: 'test',
+};
+`,
+  );
+  const compared = await capricious('list', '--root', folder.path);
+
+  // Assert
+  assert.equal(scored.code, 0, scored.stderr);
+  assert.deepEqual(
+    scored.lines.filter((line) => /^score:/.test(line)),
+    ['score:peek@dev: running', 'score:peek@dev: done'],
+  );
+  assert.equal(compared.code, 1, compared.stdout);
+  assert.equal(
+    compared.stderr,
+    `${file} has 1 problem:\n- split: test is held out by decision pick, ${pick}: only its confirm reads the split's scores\ncapricious: 1 of 1 comparisons do not load\n`,
+  );
+});
+
+void test('qrels of a held-out split is refused, as a comparison of it is', async () => {
+  // Arrange
+  await using folder = await root();
+  const pick = await declareDecision(
+    folder.path,
+    confirmSource('reverse', 'words'),
+  );
+
+  // Act
+  const result = await capricious(
+    'qrels',
+    'tiny-eval',
+    '--split',
+    'test',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.stdout, '');
+  assert.equal(
+    result.stderr,
+    `capricious: ${join(folder.path, 'src/evaluations/tiny-eval.ts')} has 1 problem:\n- split: test is held out by decision pick, ${pick}: only its confirm reads the split's scores\n`,
+  );
+});
+
+void test('confirm whose rule fails on the held-out scores writes no record', async () => {
+  // Arrange
+  await using folder = await root();
+  // reverse ranks no relevant document first, so its mean S@1 is 0, and a
+  // share of 0 is no margin.
+  const pick = await declareDecision(
+    folder.path,
+    `{ splits: ['test'], baseline: 'reverse', change: 'words', rule: { success: [], guardrails: [{ measure: 'S@1', margin: { relative: 0.1 } }], secondaries: [] } }`,
+  );
+
+  // Act
+  const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.match(
+    result.stderr,
+    new RegExp(
+      `^capricious: The stage "confirm:pick@test" failed: ${RegExp.escape(pick)} has 1 problem:\\n- confirm\\.rule: The relative margin of S@1 `,
+      'm',
+    ),
+  );
+  await assert.rejects(
+    readFile(join(folder.path, 'output/decisions/pick/test.json')),
+    { code: 'ENOENT' },
+  );
+});

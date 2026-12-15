@@ -45,13 +45,27 @@ export class UnknownComparisonError extends Error {
   }
 }
 
+export class UnknownDecisionError extends Error {
+  readonly decision: string;
+  readonly known: readonly string[];
+
+  constructor(folder: string, decision: string, known: readonly string[]) {
+    super(
+      `${folder} has no decision "${decision}"; it has: ${known.length === 0 ? 'none' : known.join(', ')}`,
+    );
+    this.name = 'UnknownDecisionError';
+    this.decision = decision;
+    this.known = known;
+  }
+}
+
 export class UnknownNameError extends Error {
   readonly declaration: string;
   readonly known: readonly string[];
 
   constructor(srcDir: string, name: string, known: readonly string[]) {
     super(
-      `${srcDir} has no evaluation and no comparison "${name}"; it has: ${known.length === 0 ? 'none' : known.join(', ')}`,
+      `${srcDir} has no evaluation, no comparison and no decision "${name}"; it has: ${known.length === 0 ? 'none' : known.join(', ')}`,
     );
     this.name = 'UnknownNameError';
     this.declaration = name;
@@ -142,6 +156,23 @@ export class RunFileError extends Error {
   }
 }
 
+// A decision's record that this version cannot read in full, by the path the
+// CLI shows or as <commit>:<path> for a record that git holds. Only a printed
+// record is read in full, so the split stays final.
+export class RecordFileError extends Error {
+  readonly file: string;
+
+  constructor(
+    file: string,
+    problem: string,
+    options: { readonly cause: Error },
+  ) {
+    super(`${file}: ${problem}`, options);
+    this.name = 'RecordFileError';
+    this.file = file;
+  }
+}
+
 // A past operand whose revision has no run file of its system.
 export type UnresolvedOperand = {
   readonly label: string;
@@ -223,6 +254,63 @@ export class UnknownStageError extends Error {
     super(`no stage is named "${stage}"; capricious plan prints every stage`);
     this.name = 'UnknownStageError';
     this.stage = stage;
+  }
+}
+
+// A held-out split of a decision whose change is not set yet: no stage runs a
+// system on the split before the change is picked on the selection split, so
+// the error names the leader there, or how to score it.
+export class ChangeNotSetError extends Error {
+  readonly decision: string;
+
+  constructor(
+    decision: string,
+    selection: string,
+    leader:
+      | {
+          readonly kind: 'scored';
+          readonly measure: string;
+          readonly system: string;
+        }
+      | { readonly kind: 'unscored'; readonly evaluation: string },
+  ) {
+    super(
+      leader.kind === 'scored'
+        ? `confirm.change is not set; on ${selection} the leader on ${leader.measure} is ${leader.system}`
+        : `confirm.change is not set; ${selection} has no scores yet: capricious score ${leader.evaluation} scores it`,
+    );
+    this.name = 'ChangeNotSetError';
+    this.decision = decision;
+  }
+}
+
+// A held-out split some of whose queries the record of another declaration
+// confirmed: a held-out query confirms one change once, so a new rule or a
+// new change needs a new held-out split (ADR 0007). The record names its own
+// collection and split, which can differ from this one's; where names the
+// commit that holds it, or its file.
+export class SpentSplitError extends Error {
+  readonly collection: string;
+  readonly split: string;
+  readonly decision: string;
+
+  constructor(
+    collection: string,
+    split: string,
+    confirmed: {
+      readonly decision: string;
+      readonly collection: string;
+      readonly split: string;
+      readonly where: string;
+    },
+  ) {
+    super(
+      `split '${split}' of ${collection} is spent: decision ${confirmed.decision} confirmed ${confirmed.collection}@${confirmed.split} ${confirmed.where}; add a new held-out split`,
+    );
+    this.name = 'SpentSplitError';
+    this.collection = collection;
+    this.split = split;
+    this.decision = confirmed.decision;
   }
 }
 

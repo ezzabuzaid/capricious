@@ -1,0 +1,239 @@
+# Recipe: Confirm a decision
+
+**Use case.** You explore systems on one split and pick the change that leads. Its lead there is chosen, not measured: the split you picked it on cannot also confirm it. So you state, before any score of a held-out split exists, which change you will confirm against which baseline and by what rule: the change must win on nDCG@10, and MRR is reported. capricious then runs the two systems on the held-out split once, decides `ship` or `dont-ship`, and keeps that record as final: it prints it again and runs nothing more on the split, and it refuses a confirmation of the split's queries under another declaration, by this decision or any other ([ADR 0007](../adr/0007-a-decision-confirms-one-change-once-on-a-held-out-split.md)).
+
+**What you need.** A root whose collection declares two splits or more ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)), an evaluation of it, and git: a held-out split is spent by a record, committed or on disk. How to write the files of a root is in [Declare an evaluation in folders](./declare-an-evaluation-in-folders.md).
+
+## The steps
+
+1. Write one file in the srcDir's `decisions/`. It imports its evaluation and declares the selection split, the held-out splits, the baseline, the rule and the test, and no change yet. From then on, no evaluation runs the held-out splits and no comparison compares them.
+2. Run `npx capricious score <evaluation> --root <root>`. It scores the splits that no decision holds out; the selection split is one of them.
+3. Run `npx capricious plan <decision> --root <root>`. While the change is not set, the confirm stage of each held-out split is blocked, and names the leader on the selection split.
+4. Set `confirm.change` to the system you picked. When the judge grades the pool, run `npx capricious judge <evaluation> --root <root>` now: the record is final, and a later grade changes nothing in it. Then run `npx capricious confirm <decision> --root <root>`. It runs the baseline and the change on each held-out split, decides, and writes `<outDir>/decisions/<decision>/<split>.json`. It exits 0 when every split ships and 3 when one does not.
+5. Commit the record with the decision file. The split is confirmed: `confirm` prints its record from then on, and another declaration, of this decision or of any other on a split that shares a query, is refused.
+
+## The program
+
+The root is a scratch folder of eight one-word queries, `q1` to `q8`, each with one relevant document, `d1` to `d8` (`apple pie`, `banana pie`, …). The collection reads them with `BeirLayout`, whose `qrels/dev.tsv` grades `q1` to `q3` and whose `qrels/test.tsv` grades `q4` to `q8`. Three free systems rank every document: `exact` ranks first the document that holds the query's word, `by-id` ranks the documents by id whatever the query, and `reverse` ranks last the document that holds the query's word. The judge is a stub that no stage calls.
+
+```ts title="src/collections/fruit.ts"
+import { fileURLToPath } from 'node:url';
+
+import { BeirLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+
+import { CollectionLoader } from '@capricious/cli/collection';
+
+export default new CollectionLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  (split) => new BeirLayout({ split }),
+  { relevance: 'binary', relevanceLevel: 1 },
+  { ignoreIdenticalIds: false, splits: ['dev', 'test'] },
+);
+```
+
+```ts title="src/evaluations/fruit-eval.ts"
+import { NormalizedDcg, ReciprocalRank } from '@zukhruf/evals/ranking';
+
+import fruit from '../collections/fruit.ts';
+import umbrela from '../judges/umbrela.ts';
+import byId from '../systems/by-id.ts';
+import exact from '../systems/exact.ts';
+import reverse from '../systems/reverse.ts';
+
+export default {
+  collection: fruit,
+  systems: { 'by-id': byId, exact, reverse },
+  depth: 8,
+  pool: { depth: 8 },
+  judge: umbrela,
+  measures: {
+    'nDCG@10': new NormalizedDcg({ k: 10 }),
+    MRR: new ReciprocalRank(),
+  },
+};
+```
+
+The decision picks on `dev` and holds `test` out. `by-id` is the baseline, and the change is not set yet:
+
+```ts title="src/decisions/pick.ts"
+import type { Decision } from '@capricious/cli';
+
+import evaluation from '../evaluations/fruit-eval.ts';
+
+export default {
+  evaluation,
+  selection: 'dev',
+  confirm: {
+    splits: ['test'],
+    baseline: 'by-id',
+    rule: { success: ['nDCG@10'], guardrails: [], secondaries: ['MRR'] },
+  },
+  test: { resamples: 1000, seed: 42 },
+} satisfies Decision<typeof evaluation>;
+```
+
+The outputs below are of the source bin, run on 2026-12-15 in the root, with `npx capricious` standing for `node --conditions=@capricious/source packages/cli/src/cli.ts` of this repo. The root is a git repository with no commit yet.
+
+```text
+$ npx capricious list --root .
+fruit-eval  collection fruit  splits dev, test  judge umbrela  systems by-id, exact, reverse
+pick  evaluation fruit-eval  selection dev  held out test  baseline by-id  no change yet
+
+$ npx capricious plan pick --root .
+confirm:pick@test: blocked (manual): confirm.change is not set; dev has no scores yet: capricious score fruit-eval scores it
+```
+
+`score` runs and scores `dev` only:
+
+```text
+$ npx capricious score fruit-eval --root .
+run:fruit@dev/by-id: running
+…
+score:fruit-eval@dev: running
+┌─────────┬─────────┬────────┐
+│ (index) │ nDCG@10 │ MRR    │
+├─────────┼─────────┼────────┤
+│ by-id   │ 0.7103  │ 0.6111 │
+│ exact   │ 1       │ 1      │
+│ reverse │ 0.3155  │ 0.125  │
+└─────────┴─────────┴────────┘
+…
+score:fruit-eval@dev: done
+
+$ npx capricious plan pick --root .
+confirm:pick@test: blocked (manual): confirm.change is not set; on dev the leader on nDCG@10 is exact
+```
+
+With `change: 'exact'` set in `src/decisions/pick.ts`, the held-out split gets its stages, the two systems only:
+
+```text
+$ npx capricious plan pick --root .
+run:fruit@test/by-id: run (automatic): never run
+run:fruit@test/exact: run (automatic): never run
+judge:fruit@test/umbrela: hold (manual): stale: never run, upstream "run:fruit@test/by-id", upstream "run:fruit@test/exact"; pairs unknown until the runs run
+confirm:pick@test: run (manual): never run, upstream "run:fruit@test/by-id", upstream "run:fruit@test/exact"
+
+$ npx capricious confirm pick --root .; echo "exit $?"
+run:fruit@test/by-id: running
+by-id: indexed in 0 ms
+output/runs/fruit/test/by-id.txt: 5 queries
+output/runs/fruit/test/by-id.json: 5 query times
+run:fruit@test/by-id: done
+run:fruit@test/exact: running
+exact: indexed in 0 ms
+output/runs/fruit/test/exact.txt: 5 queries
+output/runs/fruit/test/exact.json: 5 query times
+run:fruit@test/exact: done
+confirm:pick@test: running
+by-id: unjudged@8 0.875 > 0: the top holds pairs no one graded; they count as not relevant in this confirmation; capricious judge fruit-eval grades them before confirm
+exact: unjudged@8 0.875 > 0: the top holds pairs no one graded; they count as not relevant in this confirmation; capricious judge fruit-eval grades them before confirm
+output/decisions/pick/test.json
+confirm:pick@test: done
+test: ship, exact against by-id
+  success nDCG@10: won, 0.3645 to 1.0000, difference 0.6355, superiority low 0.6017 at 95% against 0.0000, deterioration high 0.6657 at 95% against 0.0000
+  secondary MRR: reported, 0.1769 to 1.0000, difference 0.8231, interval [0.7814, 0.8595] at 95%
+  scored before this confirmation: dev
+exit 0
+```
+
+The record holds the `JsonDecision` of `@zukhruf/evals` and capricious's `confirmation` key:
+
+```json title="output/decisions/pick/test.json (its confirmation key)"
+"confirmation": {
+  "collection": "fruit",
+  "split": "test",
+  "snapshot": {
+    "snapshot": "h1:iofzMTQoXzE1RYpurvgldqGCUjoFqyRbPigynqc5YGA=",
+    "layout": { "format": "beir", "split": "test" }
+  },
+  "declaration": "sha256:e4c7b0f573e7f8d4b008e237883e69d710ae6ca366c5ced76ed522899e487a1d",
+  "queries": [
+    "0cb0d2c127d192f2",
+    "220e1c1cfdb3f41d",
+    "31144846f4369749",
+    "809e7ad5fcc62a1f",
+    "b0a090f783d19232"
+  ],
+  "commit": null,
+  "foreknowledge": ["dev"]
+}
+```
+
+After `git add -A && git commit -m 'pick confirms exact on test'`, `test` is confirmed: `confirm` prints the committed record and runs nothing. Another rule, `success: ['nDCG@10', 'MRR']` with no secondary measure, is refused, and the record stays as committed. So is a second decision, `src/decisions/other.ts`, that holds out `test` with `change: 'reverse'`. With the rule as committed, an edit of `src/systems/exact.ts` that ranks the other documents by id, highest first, changes nothing: the bin prints the committed record again:
+
+```text
+$ npx capricious confirm pick --root .; echo "exit $?"
+confirm:pick@test: confirmed at 83464ab04ff7 (output/decisions/pick/test.json)
+test: ship, exact against by-id
+  success nDCG@10: won, 0.3645 to 1.0000, difference 0.6355, superiority low 0.6017 at 95% against 0.0000, deterioration high 0.6657 at 95% against 0.0000
+  secondary MRR: reported, 0.1769 to 1.0000, difference 0.8231, interval [0.7814, 0.8595] at 95%
+  scored before this confirmation: dev
+exit 0
+
+$ npx capricious confirm pick --root .; echo "exit $?"
+run:fruit@test/by-id: up to date
+run:fruit@test/exact: up to date
+confirm:pick@test: running
+capricious: The stage "confirm:pick@test" failed: split 'test' of fruit is spent: decision pick confirmed fruit@test at 83464ab04ff7; add a new held-out split
+exit 1
+
+$ git status --short
+ M src/decisions/pick.ts
+
+$ npx capricious confirm other --root .; echo "exit $?"
+run:fruit@test/by-id: up to date
+run:fruit@test/reverse: running
+reverse: indexed in 0 ms
+output/runs/fruit/test/reverse.txt: 5 queries
+output/runs/fruit/test/reverse.json: 5 query times
+run:fruit@test/reverse: done
+confirm:other@test: running
+capricious: The stage "confirm:other@test" failed: split 'test' of fruit is spent: decision pick confirmed fruit@test at 83464ab04ff7; add a new held-out split
+exit 1
+
+$ npx capricious confirm pick --root .; echo "exit $?"
+confirm:pick@test: confirmed at 83464ab04ff7 (output/decisions/pick/test.json)
+test: ship, exact against by-id
+  success nDCG@10: won, 0.3645 to 1.0000, difference 0.6355, superiority low 0.6017 at 95% against 0.0000, deterioration high 0.6657 at 95% against 0.0000
+  secondary MRR: reported, 0.1769 to 1.0000, difference 0.8231, interval [0.7814, 0.8595] at 95%
+  scored before this confirmation: dev
+exit 0
+```
+
+On a second root of the same files, `change: 'reverse'` does not ship, and the bin exits 3:
+
+```text
+$ npx capricious confirm pick --root .; echo "exit $?"
+…
+confirm:pick@test: done
+test: dont-ship, reverse against by-id
+  success nDCG@10: lost, 0.3645 to 0.3155, difference -0.0490, superiority low -0.0782 at 95% against 0.0000, deterioration high -0.0198 at 95% against 0.0000
+  secondary MRR: reported, 0.1769 to 0.1250, difference -0.0519, interval [-0.0900, -0.0155] at 95%
+exit 3
+```
+
+## What the output shows
+
+- **Nothing ran on `test` before the change was set.** `list`, `plan` and `score` touch `dev` only; the decision's only stage was its blocked confirm stage, which named the leader on `dev` by the rule's first success measure.
+- **`test` ran the two systems of the decision only**: `by-id` and `exact`, not `reverse`. Their runs are the split's runs, `runs/fruit/test/`, and the confirm stage scored them in memory: no scores file of `test` exists.
+- **`exact` won on nDCG@10**: its superiority test reads the 5% quantile of the bootstrap differences, 0.6017, above 0 at 1 − 0.05 / 1, one success measure. MRR is reported and never decides. The rule, the tests and the statuses are `@zukhruf/evals`' (`decideRuns`, evals ADR 0020); capricious prints them as the record holds them.
+- **`reverse` lost on nDCG@10**: its deterioration test's 95% quantile of change − baseline, −0.0198, lies below 0, so the decision is `dont-ship` and the bin exits 3.
+- **The record names what it knew**: `foreknowledge` lists `dev`, scored before this confirmation; `commit` is null before the first commit of the root, and holds `HEAD` after it.
+- **The commit confirmed `test` for good.** The bin reads every record of every decision of the repository: each commit of `git log --all --reflog -z -- ':(top,glob)**/decisions/*/*.json'`, then each such file on disk under the repository's top, dot folders included. The committed record has the declaration of `pick` on `test` and the split's key, so the split has no stage left: `confirm` prints the record, from git when it is not on disk, and the edited `exact` ran nothing. The edited rule is another declaration, so its confirm stage is built, and it refuses before it scores: the committed record's queries meet `test`'s. The second decision, `other`, is refused by the same record: the queries are the data's, not a decision's. Its run stage of `reverse` ran first, upstream of the refusal; no score of it was made.
+
+## Things to know
+
+- **Commit the record.** A record on disk confirms the split too, but only git keeps it: a deleted record that git never held spends nothing, and neither does a root that ignores `decisions/`. A renamed or deleted decision's records stay in git's history, and a commit that a reset or an amend dropped stays in the reflog until gc; the bin reads them on any branch, an orphan one too, and from any root of the repository. So a new name, a new split name, a new outDir or a second root over the same data does not unspend its queries. A root outside git reads the records on disk under it only: `run`, `plan`, `dag`, `repro` and `qrels` work there, but `confirm` does not, as its record holds the commit: `git rev-parse` fails, and the bin prints its first line with exit 1.
+- **The declaration is what the file declares, not its bytes**: the record holds the SHA-256 of the canonical JSON (RFC 8785) of the evaluation, the collection, the selection split, the one held-out split, the baseline, the change, the rule and the test. A comment or a reflow of the file is the same declaration, and `confirm` prints the record; so does a held-out split added beside it, which confirms on its own, new corpus documents and all. Another margin, measure, baseline, change or seed is another declaration, refused. A new rule or a new change needs a new held-out split, of queries that no record holds.
+- **A confirmation is final.** Once a record of the split's declaration and key exists (the key is the data's snapshot and the split's layout), the split has no stage: no run, judge or confirm stage, in `plan`, `confirm`, `run`, `dag` or `repro`. An edited change system or another judge changes nothing in the record, whose `commit` names the code it ran with. More grades or new corpus documents change the key, so the split's stages run again; the confirm stage then finds the record of its own declaration and queries, prints it, and writes no new one: when only git holds it, it restores the committed record, byte for byte. Those reruns of the two run stages cost what a run costs, and score nothing. The bin does not warn that the data changed: the record stands. `plan --json` gives each confirmed split as `{ "action": "confirmed", "stage", "place" }`, its place the commit's full hash and the path from the repository's top, or the path of a file on disk.
+- **`confirm` never sends a paid batch.** Its targets are the confirm stages, so the engine holds a stale judge stage of the split, as for `repro`. `capricious judge <evaluation>` grades the pool of a held-out split that is not confirmed yet, from the decision's baseline and change: run it before `confirm`. A hole counts as not relevant in the confirmation, and the bin warns with the coverage.
+- **A held-out split is the data's.** It is held out by its snapshot key, the collection's snapshot and the split's layout, so an evaluation over a copy of the collection file runs and scores no held-out split. A comparison of `test`, and `capricious qrels <evaluation> --split test`, are refused with a `DeclarationError` that names the decision, and so is a decision whose selection split another decision holds out. Two decisions may declare one held-out split, but the first confirmation spends its queries: the second is refused. A second root of the repository over other data, with other queries, confirms its own split, even with the same names. A deliberate copy of the held-out data (an alias split over a copy of its qrels file, its queries under new ids, a copy with one byte changed) is outside what the guard sees; keep such data outside the repository, as offers-evals does.
+- **A relative margin needs a baseline mean above 0** on the held-out split: otherwise `decideRuns` refuses it, and the confirmation fails with a `DeclarationError` of the decision file at `confirm.rule`, and writes nothing.
+
+| Exit | When                                                                    |
+| ---- | ----------------------------------------------------------------------- |
+| 0    | every held-out split of the decision ships                              |
+| 1    | a declared file, a stage or the pipeline failed: a spent split, for one |
+| 2    | the command line is wrong                                               |
+| 3    | a held-out split does not ship: its record's decision is `dont-ship`    |

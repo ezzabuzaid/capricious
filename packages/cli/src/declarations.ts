@@ -3,7 +3,7 @@ import type {
   ProviderOptions,
   TokenCounter,
 } from '@zukhruf/batch';
-import type { Scorer } from '@zukhruf/evals';
+import type { DecisionRule, Scorer } from '@zukhruf/evals';
 import type {
   AllPairsDesign,
   ManyToOneDesign,
@@ -138,3 +138,52 @@ export type Comparison<E extends Compared = Evaluation<QueryType>> = {
   readonly design: ManyToOne<E> | AllPairs<E>;
   readonly test: { readonly resamples: number; readonly seed: number };
 } & SplitField<E>;
+
+// The baseline and the change it confirms, two systems of the evaluation: a
+// change that is the baseline is no change. The change is set once it is
+// picked on the selection split; until then no held-out stage runs (ADR
+// 0007). Of an evaluation whose systems are not literal, any two names, which
+// the loader checks.
+type Confirmed<E extends Compared> =
+  string extends SystemOf<E>
+    ? { readonly baseline: string; readonly change?: string }
+    : {
+        [Baseline in SystemOf<E>]: {
+          readonly baseline: Baseline;
+          readonly change?: Exclude<SystemOf<E>, Baseline>;
+        };
+      }[SystemOf<E>];
+
+// The held-out splits, one or more, and the rule stated before any of them is
+// scored: evals' DecisionRule, whose type refuses a rule with no success
+// measure and no guardrail.
+type Confirmation<E extends Compared, HeldOut extends string> = {
+  readonly splits: readonly [HeldOut, ...HeldOut[]];
+  readonly rule: DecisionRule<MeasureOf<E>>;
+} & Confirmed<E>;
+
+// The selection split is any split of the collection, and the held-out splits
+// are the others: a split that a change is picked on confirms nothing. A
+// collection of one split holds none out, so it has no decision.
+type Selected<E extends Compared> =
+  string extends SplitOf<E>
+    ? {
+        readonly selection: string;
+        readonly confirm: Confirmation<E, string>;
+      }
+    : {
+        [Selection in SplitOf<E>]: {
+          readonly selection: Selection;
+          readonly confirm: Confirmation<E, Exclude<SplitOf<E>, Selection>>;
+        };
+      }[SplitOf<E>];
+
+// A confirmatory comparison declared before its held-out scores exist: the
+// systems are explored and the change is picked on the selection split, then
+// the change is confirmed against the baseline once on each held-out split,
+// under the rule (ADR 0007). The test's resamples and seed are evals'
+// DeclaredDecision's.
+export type Decision<E extends Compared = Evaluation<QueryType>> = {
+  readonly evaluation: E;
+  readonly test: { readonly resamples: number; readonly seed: number };
+} & Selected<E>;
