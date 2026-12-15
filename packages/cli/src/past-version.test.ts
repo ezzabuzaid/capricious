@@ -283,6 +283,7 @@ void test('plan shows the stages of a comparison whose revision lacks the run fi
     'run:tiny@test/new-system: run (automatic)',
     'judge:tiny@test/judge: hold (manual)',
     'judge-check:tiny@test/judge: hold (manual)',
+    'agreement:tiny@test/judge: blocked (automatic)',
     'score:tiny-eval@test: run (automatic)',
     'compare:new-system-vs-head: blocked (automatic)',
     'report:new-system-vs-head: blocked (automatic)',
@@ -291,6 +292,7 @@ void test('plan shows the stages of a comparison whose revision lacks the run fi
   assert.deepEqual(
     result.lines.filter((line) => line.includes(': blocked (')),
     [
+      `agreement:tiny@test/judge: blocked (automatic): no judge-check yet, ${relative(process.cwd(), join(folder.path, 'output/judge-checks/tiny/test/judge'))} does not exist: run capricious judge-check tiny-eval`,
       `compare:new-system-vs-head: blocked (automatic): ${reason}`,
       `report:new-system-vs-head: blocked (automatic): ${reason}`,
     ],
@@ -697,6 +699,93 @@ void test('judge after the model of the judge changed grades every judged pair a
     second.stderr,
     /: 6 judged pairs are holes again, as their query, their passage, or the judge's model, settings, prompt or grades changed since they were graded, the first query q1 and document d\d; capricious judge tiny-eval grades them\n/,
   );
+});
+
+void test('judge-check grades the pairs that people graded, then writes the agreement of the judge with them and prints it', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
+
+  // Act
+  const result = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(
+    result.lines.includes('agreement:tiny@test/judge: done'),
+    result.stdout,
+  );
+  // People graded d1 2, d2 2 and d3 1, and the fake judge answers 2 for each:
+  // against a judge of one grade, kappa and alpha are 0.
+  assert.ok(
+    result.lines.includes(
+      '3 pairs: quadratic kappa 0.0000, ordinal alpha 0.0000; kappa at relevance level 1 none, 2 0.0000, 3 none',
+    ),
+    result.stdout,
+  );
+  const agreement = z
+    .object({ kind: z.literal('graded'), pairs: z.number() })
+    .parse(
+      JSON.parse(
+        await readFile(
+          join(folder.path, 'output/agreements/tiny/test/judge.json'),
+          'utf8',
+        ),
+      ),
+    );
+  assert.equal(agreement.pairs, 3);
+});
+
+void test('judge-check of a pool that holds no pair that people graded checks nothing, and writes an agreement of kind no-pairs', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
+  // words ranks the document of the query's word first, and the pool takes
+  // only that one; people graded another document of each query.
+  await writeFile(
+    join(folder.path, 'data/qrels.json'),
+    '{"q1":{"d2":2},"q2":{"d3":2},"q3":{"d1":1}}\n',
+  );
+  await writeFile(
+    join(folder.path, 'src/evaluations/tiny-eval.ts'),
+    files['src/evaluations/tiny-eval.ts']!.replace(
+      'pool: { depth: 3 }',
+      'pool: { depth: 1 }',
+    ),
+  );
+
+  // Act
+  const result = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(result.lines.includes('0 pairs to grade'), result.stdout);
+  assert.ok(
+    result.lines.includes('agreement:tiny@test/judge: done'),
+    result.stdout,
+  );
+  assert.deepEqual(
+    JSON.parse(
+      await readFile(
+        join(folder.path, 'output/agreements/tiny/test/judge.json'),
+        'utf8',
+      ),
+    ),
+    { kind: 'no-pairs' },
+  );
+  await assert.rejects(readFile(join(folder.path, 'provider.log')), {
+    code: 'ENOENT',
+  });
 });
 
 // A host's own rubric on 0 to 2.

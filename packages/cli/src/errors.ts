@@ -112,6 +112,20 @@ export class UngradedTopicsError extends Error {
   }
 }
 
+// The agreement of a judge that no judge-check ran for yet: the check's
+// folder, which judge-check makes before it grades, does not exist.
+export class NoJudgeCheckError extends Error {
+  readonly evaluation: string;
+
+  constructor(folder: string, evaluation: string) {
+    super(
+      `no judge-check yet, ${folder} does not exist: run capricious judge-check ${evaluation}`,
+    );
+    this.name = 'NoJudgeCheckError';
+    this.evaluation = evaluation;
+  }
+}
+
 // A run file that TrecRun refuses: the refusal names the line, this
 // error names the file, by the path the CLI shows or as <revision>:<path> for
 // a past operand's file.

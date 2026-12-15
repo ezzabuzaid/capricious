@@ -301,7 +301,7 @@ test("a graded collection whose people gave a grade that its judge cannot give i
 
   // Assert
   assert.throws(fill, {
-    name: 'RangeError',
+    name: 'GradesOffJudgeError',
     message:
       'A graded collection\'s people grade on its judge\'s grades, 0, 1, 2: the grade of "d1" for query "q1" is 3',
   });

@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { appendFile, readFile, readdir, stat, symlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import {
+  appendFile,
+  mkdir,
+  readFile,
+  readdir,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { join, relative } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 
@@ -17,7 +25,12 @@ import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { z } from 'zod';
 
-import { type Graded, JudgmentsFile, UmbrelaJudge } from '@capricious/assessor';
+import {
+  type Graded,
+  type JudgeModel,
+  JudgmentsFile,
+  UmbrelaJudge,
+} from '@capricious/assessor';
 
 import { CollectionLoader } from './collection-loader.ts';
 
@@ -623,17 +636,29 @@ void test("an edit of one system's file after a run makes only that system's run
   ]);
 });
 
-// A check file of the tiny collection whose grades carry the requests that
-// the declared judge sends now: UmbrelaJudge on the model "none", which the
-// file records with no settings.
-async function writeCurrentCheck(folder: string): Promise<void> {
+// A check file of the tiny collection, id.json, that grades each pair that
+// people graded with grade(document). Its grades carry the requests of
+// UmbrelaJudge on the model "none" with the given settings: with none, the
+// requests that the declared judge sends now.
+async function writeCheck(
+  folder: string,
+  {
+    id = 'check',
+    grade = () => 2,
+    settings = {},
+  }: {
+    readonly id?: string;
+    readonly grade?: (document: string) => number;
+    readonly settings?: JudgeModel['settings'];
+  } = {},
+): Promise<void> {
   const { collection } = await new CollectionLoader(
     new DirFileSystem(join(folder, 'data')),
     () => new JsonQrelsLayout(),
     { relevance: 'graded' },
     { ignoreIdenticalIds: false, splits: ['test'] },
   ).load('test');
-  const judge = { model: 'none', settings: {} };
+  const judge = { model: 'none', settings };
   const pairs = [...collection.qrels.queries].flatMap((query) =>
     [...collection.qrels.case(query).expected.keys()].map((document) => ({
       query,
@@ -648,15 +673,15 @@ async function writeCurrentCheck(folder: string): Promise<void> {
   ))
     qrels
       .getOrInsertComputed(query, () => new Map())
-      .set(document, { grade: 2, request });
+      .set(document, { grade: grade(document), request });
   await new JudgmentsFile(
-    join(folder, 'output/judge-checks/tiny/test/judge/check.json'),
+    join(folder, `output/judge-checks/tiny/test/judge/${id}.json`),
   ).write({
-    id: 'check',
+    id,
     judge: { ...judge, prompt: new UmbrelaJudge().prompt },
     qrels,
     failed: [],
-    usage: { calls: 3, inputTokens: 0, outputTokens: 0, cost: 0 },
+    usage: { calls: pairs.length, inputTokens: 0, outputTokens: 0, cost: 0 },
   });
 }
 
@@ -674,7 +699,7 @@ void test('plan of a judge check whose every graded pair a check holds with the 
   await using folder = await root(declarations('src'));
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
   assert.equal(ran.code, 0, ran.stderr);
-  await writeCurrentCheck(folder.path);
+  await writeCheck(folder.path);
 
   const result = await capricious('plan', '--root', folder.path);
 
@@ -707,7 +732,7 @@ export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}
       });
       const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
       assert.equal(ran.code, 0, ran.stderr);
-      await writeCurrentCheck(folder.path);
+      await writeCheck(folder.path);
 
       const result = await capricious('plan', '--root', folder.path);
 
@@ -715,6 +740,419 @@ export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}
       assert.equal(checkPairs(result.stdout), '3 pairs');
     }),
 );
+
+// The agreement file of tiny's check, as the agreement stage writes it.
+async function readAgreement(folder: string): Promise<unknown> {
+  return JSON.parse(
+    await readFile(
+      join(folder, 'output/agreements/tiny/test/judge.json'),
+      'utf8',
+    ),
+  );
+}
+
+// People grade tiny's d1 2, d2 2 and d3 1 (q1, q2 and q3); this check grades
+// d1 2, d2 1 and d3 1.
+const gradedCheck = (document: string) => (document === 'd1' ? 2 : 1);
+
+// The agreement of tiny's people with gradedCheck: rows are the people's
+// grade, columns the judge's, both 0 to 3. Kappa and alpha are the values of
+// scikit-learn and krippendorff for people [2, 2, 1] and judge [2, 1, 1]; at
+// levels 1 and 3 both sides give one class, so kappa has no value.
+const gradedAgreement = {
+  kind: 'graded',
+  pairs: 3,
+  matrix: {
+    human: [0, 1, 2, 3],
+    judge: [0, 1, 2, 3],
+    counts: [
+      [0, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 1, 1, 0],
+      [0, 0, 0, 0],
+    ],
+  },
+  kappa: {
+    quadratic: 0.3999999999999999,
+    atRelevanceLevel: { 1: null, 2: 0.3999999999999999, 3: null },
+  },
+  alpha: 0.4444444444444444,
+  ranking: { systems: ['words', 'reverse'], tooFew: true },
+};
+
+void test('the agreement of a check with people who gave more than one grade holds the matrix, the quadratic kappa, the kappa at each relevance level and the ordinal alpha, and no tau of fewer than 5 systems', async () => {
+  // Arrange
+  await using folder = await root(declarations('src'));
+  await writeCheck(folder.path, { grade: gradedCheck });
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'agreement:tiny@test/judge',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(await readAgreement(folder.path), gradedAgreement);
+  const lines = result.stdout.split('\n');
+  assert.ok(
+    lines.includes(
+      '3 pairs: quadratic kappa 0.4000, ordinal alpha 0.4444; kappa at relevance level 1 none, 2 0.4000, 3 none',
+    ),
+    result.stdout,
+  );
+  assert.ok(
+    lines.includes('ranking: 2 systems, fewer than 5: no tau'),
+    result.stdout,
+  );
+});
+
+void test('the agreement of a check with people who gave every pair one grade holds the share of the pairs that the judge gave each grade or more, and no kappa', async () => {
+  // Arrange
+  await using folder = await root({
+    ...declarations('src'),
+    'data/qrels.json': '{"q1":{"d1":1},"q2":{"d2":1},"q3":{"d3":1}}\n',
+  });
+  await writeCheck(folder.path, {
+    grade: (document) => ({ d1: 3, d2: 1 })[document] ?? 0,
+  });
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'agreement:tiny@test/judge',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(await readAgreement(folder.path), {
+    kind: 'one-class',
+    pairs: 3,
+    humanGrade: 1,
+    judgeGrades: { 0: 1, 1: 1, 2: 0, 3: 1 },
+    recallAt: { 1: 2 / 3, 2: 1 / 3, 3: 1 / 3 },
+    ranking: { systems: ['words', 'reverse'], tooFew: true },
+  });
+  assert.ok(
+    result.stdout
+      .split('\n')
+      .includes(
+        '3 pairs, people graded each 1: the judge graded 0 1, 1 1, 2 0, 3 1; 1 or more 66.7%, 2 or more 33.3%, 3 or more 33.3%',
+      ),
+    result.stdout,
+  );
+});
+
+void test('the agreement of a binary collection holds the kappa of the people with the judge at each relevance level, and names the level of the collection', async () => {
+  // Arrange
+  await using folder = await root({
+    ...declarations('src'),
+    'data/qrels.json': '{"q1":{"d1":1},"q2":{"d2":1},"q3":{"d3":0}}\n',
+    'src/collections/tiny.ts': declarations('src')[
+      'src/collections/tiny.ts'
+    ]!.replace(
+      "{ relevance: 'graded' }",
+      "{ relevance: 'binary', relevanceLevel: 2 }",
+    ),
+  });
+  await writeCheck(folder.path, { grade: gradedCheck });
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'agreement:tiny@test/judge',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  // People [1, 1, 0] and the judge [2, 1, 1]: at level 1 the judge says
+  // relevant to all three, at 2 to d1 alone, at 3 to none.
+  assert.deepEqual(await readAgreement(folder.path), {
+    kind: 'binary',
+    pairs: 3,
+    relevanceLevel: 2,
+    matrix: {
+      human: [0, 1],
+      judge: [0, 1, 2, 3],
+      counts: [
+        [0, 1, 0, 0],
+        [0, 1, 1, 0],
+      ],
+    },
+    kappa: { atRelevanceLevel: { 1: 0, 2: 0.3999999999999999, 3: 0 } },
+    ranking: { systems: ['words', 'reverse'], tooFew: true },
+  });
+});
+
+void test('the agreement counts only the grades of a check that the judge would send as the same request now, not those of a check with other settings', async () => {
+  // Arrange
+  await using folder = await root(declarations('src'));
+  await writeCheck(folder.path, {
+    id: 'shorter',
+    grade: () => 0,
+    settings: { maxOutputTokens: 5 },
+  });
+  await writeCheck(folder.path, { id: 'current', grade: gradedCheck });
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'agreement:tiny@test/judge',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(await readAgreement(folder.path), gradedAgreement);
+  assert.ok(
+    result.stdout
+      .split('\n')
+      .includes(
+        '2 checks: 3 of their grades are of pairs that people graded, with the request the judge sends now',
+      ),
+    result.stdout,
+  );
+});
+
+void test('the agreement of checks that hold no grade with the request the judge sends now is of kind no-pairs, printed in one line, and the stage succeeds', async () => {
+  // Arrange
+  await using folder = await root(declarations('src'));
+  await writeCheck(folder.path, { settings: { maxOutputTokens: 5 } });
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'agreement:tiny@test/judge',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(await readAgreement(folder.path), { kind: 'no-pairs' });
+  assert.ok(
+    result.stdout
+      .split('\n')
+      .includes(
+        'no pair: no check holds a grade of a pair that people graded with the request the judge sends now',
+      ),
+    result.stdout,
+  );
+});
+
+void test("the agreement of a graded collection whose people gave a grade the judge cannot give is refused in one line that names the query, the document, the grade and the judge's grades", async () => {
+  // Arrange
+  await using folder = await root({
+    ...declarations('src'),
+    'data/qrels.json': '{"q1":{"d1":2},"q2":{"d2":2},"q3":{"d3":3}}\n',
+    'src/judges/judge.ts': `import { RubricJudge } from '@capricious/assessor';
+
+export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}?', grades: [0, 1, 2] }), provider: { provider: 'none', doStartBatch() {} }, model: 'none' };
+`,
+  });
+  await writeCheck(folder.path);
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'agreement:tiny@test/judge',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    `capricious: The stage "agreement:tiny@test/judge" failed: A graded collection's people grade on its judge's grades, 0, 1, 2: the grade of "d3" for query "q3" is 3\n`,
+  );
+});
+
+void test('the agreement of 5 systems holds, for each measure, the tau of their mean scores under the people grades and under the judge grades of the same pairs', async () => {
+  // Arrange
+  const files = declarations('src');
+  await using folder = await root({
+    ...files,
+    'src/evaluations/tiny-eval.ts': files[
+      'src/evaluations/tiny-eval.ts'
+    ]!.replace(
+      'systems: { words, reverse }',
+      "systems: { words, reverse, 'words-2': words, 'reverse-2': reverse, 'words-3': words }",
+    ).replace(
+      "measures: { 'nDCG@10': new NormalizedDcg({ k: 10 }) }",
+      "measures: { 'nDCG@10': new NormalizedDcg({ k: 10 }), 'nDCG@1': new NormalizedDcg({ k: 1 }) }",
+    ),
+  });
+  await writeCheck(folder.path, { grade: gradedCheck });
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'agreement:tiny@test/judge',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  const { ranking } = z
+    .object({
+      ranking: z.object({
+        systems: z.array(z.string()),
+        measures: z.array(
+          z.object({ measure: z.string(), tau: z.number(), p: z.number() }),
+        ),
+      }),
+    })
+    .parse(await readAgreement(folder.path));
+  assert.deepEqual(ranking.systems, [
+    'words',
+    'reverse',
+    'words-2',
+    'reverse-2',
+    'words-3',
+  ]);
+  // Each system ranks the one graded document of each query first (words) or
+  // last (reverse), under either grades: the two rankings agree.
+  assert.deepEqual(
+    ranking.measures.map(({ measure, tau }) => ({ measure, tau })),
+    [
+      { measure: 'nDCG@10', tau: 1 },
+      { measure: 'nDCG@1', tau: 1 },
+    ],
+  );
+});
+
+void test('the agreement is up to date when no check changed, and stale when a check file is added', async () => {
+  // Arrange
+  await using folder = await root(declarations('src'));
+  await writeCheck(folder.path, { grade: gradedCheck });
+  const first = await capricious(
+    'repro',
+    'agreement:tiny@test/judge',
+    '--root',
+    folder.path,
+  );
+  assert.equal(first.code, 0, first.stderr);
+
+  // Act
+  const again = await capricious(
+    'repro',
+    'agreement:tiny@test/judge',
+    '--root',
+    folder.path,
+  );
+  await writeCheck(folder.path, {
+    id: 'shorter',
+    settings: { maxOutputTokens: 5 },
+  });
+  const planned = await capricious('plan', '--root', folder.path);
+
+  // Assert
+  assert.equal(again.code, 0, again.stderr);
+  assert.deepEqual(eventLines(again.stdout), [
+    'agreement:tiny@test/judge: up to date',
+  ]);
+  assert.equal(planned.code, 0, planned.stderr);
+  const step = planned.stdout
+    .split('\n')
+    .find((line) => line.startsWith('agreement:tiny@test/judge: '));
+  assert.match(
+    step ?? planned.stdout,
+    /^agreement:tiny@test\/judge: run \(automatic\): /,
+  );
+});
+
+// plan's line of the agreement stage of tiny's check.
+function agreementStep(stdout: string): string | undefined {
+  return stdout
+    .split('\n')
+    .find((line) => line.startsWith('agreement:tiny@test/judge: '));
+}
+
+void test('plan shows the agreement of a judge that no check ran for as blocked, with the judge-check command, and repro of it is refused with the same line', async () => {
+  // Arrange
+  await using folder = await root(declarations('src'));
+  const checks = relative(
+    process.cwd(),
+    join(folder.path, 'output/judge-checks/tiny/test/judge'),
+  );
+  const reason = `no judge-check yet, ${checks} does not exist: run capricious judge-check tiny-eval`;
+
+  // Act
+  const planned = await capricious('plan', '--root', folder.path);
+  const reproduced = await capricious(
+    'repro',
+    'agreement:tiny@test/judge',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(planned.code, 0, planned.stderr);
+  assert.equal(
+    agreementStep(planned.stdout),
+    `agreement:tiny@test/judge: blocked (automatic): ${reason}`,
+  );
+  assert.equal(reproduced.code, 1, reproduced.stdout);
+  assert.equal(
+    reproduced.stderr,
+    `capricious: The stage "agreement:tiny@test/judge" failed: ${reason}\n`,
+  );
+});
+
+void test('plan shows the agreement of a judge that a check ran for as a stage to run, also when the check folder holds no file', async () => {
+  // Arrange
+  await using folder = await root(declarations('src'));
+  await mkdir(join(folder.path, 'output/judge-checks/tiny/test/judge'), {
+    recursive: true,
+  });
+
+  // Act
+  const planned = await capricious('plan', '--root', folder.path);
+
+  // Assert
+  assert.equal(planned.code, 0, planned.stderr);
+  assert.match(
+    agreementStep(planned.stdout) ?? planned.stdout,
+    /^agreement:tiny@test\/judge: run \(automatic\): /,
+  );
+});
+
+void test("the agreement is stale when the collection's files change, as the people's grades it compares with may have", async () => {
+  // Arrange
+  await using folder = await root(declarations('src'));
+  await writeCheck(folder.path, { grade: gradedCheck });
+  const first = await capricious(
+    'repro',
+    'agreement:tiny@test/judge',
+    '--root',
+    folder.path,
+  );
+  assert.equal(first.code, 0, first.stderr);
+  // The same grades in other bytes: a new snapshot of the collection.
+  await writeFile(
+    join(folder.path, 'data/qrels.json'),
+    '{ "q1": { "d1": 2 }, "q2": { "d2": 2 }, "q3": { "d3": 1 } }\n',
+  );
+
+  // Act
+  const planned = await capricious('plan', '--root', folder.path);
+
+  // Assert
+  assert.equal(planned.code, 0, planned.stderr);
+  assert.match(
+    agreementStep(planned.stdout) ?? planned.stdout,
+    /^agreement:tiny@test\/judge: run \(automatic\): .*definition/,
+  );
+});
 
 // tiny as one collection of two splits, as BEIR keeps a folder: the corpus
 // and the queries are shared, and qrels/<split>.tsv judges q1 and q2 in dev

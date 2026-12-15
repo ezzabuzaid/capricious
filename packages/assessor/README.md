@@ -14,12 +14,13 @@ The recipe [Judge the pool](./docs/recipes/judge-the-pool.md) grades the holes o
 
 ## Errors
 
-| Error                | When                                                                                                                                                                                                                                                                                              |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RangeError`         | `new RubricJudge(…)` got a template without `{query}` or `{passage}`, or grades that are empty, repeated, negative, not whole numbers or not least first; `HoleFilling.fill` got a graded collection whose people gave a grade that its judge cannot give. Its one line names each problem.       |
-| `JudgmentsFileError` | `JudgmentsFile.read` got a file that is not a judgments file, such as one of the earlier format, whose grades keep no request. Its one line names the file and the first problem.                                                                                                                 |
-| a failed pair        | The provider failed the request, or the model's reply does not fit the `{ score }` output, such as a score that is not one of the judge's grades. It is no error: `Grades.failed` lists the pair with its reason, and the pair stays a hole for the next round.                                   |
-| a changed pair       | The collection or the judge sends a judged pair as another request than its grade's, or the judge cannot give its grade now: a text, the model, its settings, the prompt or the grades changed. It is no error: `Filled.changed` lists the pair, and the pair is a hole again for the next round. |
+| Error                 | When                                                                                                                                                                                                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RangeError`          | `new RubricJudge(…)` got a template without `{query}` or `{passage}`, or grades that are empty, repeated, negative, not whole numbers or not least first. Its one line names each problem.                                                                                                        |
+| `GradesOffJudgeError` | `HoleFilling.fill` got a graded collection whose people gave a grade that its judge cannot give (`gradesOffJudge`). Its one line names the judge's grades and each pair, and `problems` lists them.                                                                                               |
+| `JudgmentsFileError`  | `JudgmentsFile.read` got a file that is not a judgments file, such as one of the earlier format, whose grades keep no request. Its one line names the file and the first problem.                                                                                                                 |
+| a failed pair         | The provider failed the request, or the model's reply does not fit the `{ score }` output, such as a score that is not one of the judge's grades. It is no error: `Grades.failed` lists the pair with its reason, and the pair stays a hole for the next round.                                   |
+| a changed pair        | The collection or the judge sends a judged pair as another request than its grade's, or the judge cannot give its grade now: a text, the model, its settings, the prompt or the grades changed. It is no error: `Filled.changed` lists the pair, and the pair is a hole again for the next round. |
 
 ## What the package does not do
 
@@ -90,7 +91,12 @@ export class JudgmentsFile {
 export type GradeScale =
   | { readonly relevance: 'binary'; readonly relevanceLevel: number } // a grade of the judge above its least
   | { readonly relevance: 'graded' };
+export function gradeOnScale(grade: number, scale: GradeScale): number; // a judge's grade: 1 or 0 at relevanceLevel binary, as given graded
 export function gradesOffScale(qrels: Qrels, scale: GradeScale): string[]; // 0 or 1 binary, 0 or more graded
+export function gradesOffJudge(
+  qrels: Qrels,
+  grades: readonly number[],
+): string[]; // a graded collection's grades the judge cannot give
 
 // Any judge's judgments fill: a grade that is not one of G is a changed pair.
 export class HoleFilling<G extends number> {

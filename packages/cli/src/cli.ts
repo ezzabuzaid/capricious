@@ -12,13 +12,14 @@ import {
 } from '@zukhruf/incremental';
 import { ExitError } from '@zukhruf/process';
 
-import { JudgmentsFileError } from '@capricious/assessor';
+import { GradesOffJudgeError, JudgmentsFileError } from '@capricious/assessor';
 import { RunError } from '@capricious/run';
 
 import { dag, list, plan, qrels, repro, run } from './commands.ts';
 import {
   DeclarationError,
   MissingSpeedRecordError,
+  NoJudgeCheckError,
   OverBudgetError,
   PaidStageError,
   RunFileError,
@@ -50,7 +51,8 @@ Commands:
   judge-check <evaluation>
                        grade the pairs people graded of the same pool, but
                        those a check holds with the same request, in one
-                       paid batch, to compare the judge with them
+                       paid batch, then the agreement of the judge with
+                       them
   score <evaluation>   score the runs of each split
   compare <comparison> compare the scores as the comparison's design says
   report <comparison>  render the comparison's report page
@@ -402,6 +404,8 @@ function userErrorLine(error: Error): string | undefined {
     error instanceof JudgmentsFileError ||
     error instanceof TestCollectionError ||
     error instanceof UngradedTopicsError ||
+    error instanceof NoJudgeCheckError ||
+    error instanceof GradesOffJudgeError ||
     error instanceof RunError ||
     error instanceof MissingOutputError ||
     error instanceof LockFileError ||

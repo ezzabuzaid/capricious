@@ -11,7 +11,12 @@ export type {
   Prompt,
 } from './judging/rubric-judge.ts';
 export { UmbrelaJudge } from './umbrela/umbrela-judge.ts';
-export { gradesOffScale } from './filling/grade-scale.ts';
+export {
+  gradeOnScale,
+  gradesOffJudge,
+  gradesOffScale,
+} from './filling/grade-scale.ts';
+export { GradesOffJudgeError } from './filling/grades-off-judge-error.ts';
 export type { GradeScale } from './filling/grade-scale.ts';
 export { HoleFilling } from './filling/hole-filling.ts';
 export type {

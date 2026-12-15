@@ -12,7 +12,12 @@ import type {
   JudgedQuery,
   RubricJudge,
 } from '../judging/rubric-judge.ts';
-import type { GradeScale } from './grade-scale.ts';
+import {
+  type GradeScale,
+  gradeOnScale,
+  gradesOffJudge,
+} from './grade-scale.ts';
+import { GradesOffJudgeError } from './grades-off-judge-error.ts';
 
 // A judged pair whose query is not one of the collection's queries, or whose
 // document is not in its corpus. It is not part of the evaluation, as a
@@ -117,11 +122,11 @@ export class HoleFilling<G extends number> {
         collection.qrels.case(query).expected,
       ]),
     );
-    if (scale.relevance === 'graded') this.#refuseOffJudge(human);
+    if (scale.relevance === 'graded') this.#refuseOffJudge(collection.qrels);
     const { grades, outside, changed } = this.#fill(
       collection,
       human,
-      (grade) => onScale(grade, scale),
+      (grade) => gradeOnScale(grade, scale),
       judgments,
     );
     return { qrels: new Qrels(grades), outside, changed };
@@ -177,28 +182,9 @@ export class HoleFilling<G extends number> {
     return { grades: qrels, outside, changed };
   }
 
-  #refuseOffJudge(human: Grades<number>): void {
+  #refuseOffJudge(qrels: Qrels): void {
     const { grades } = this.#judge;
-    const problems = human
-      .entries()
-      .flatMap(([query, documents]) =>
-        documents
-          .entries()
-          .filter(([, grade]) => !grades.some((given) => given === grade))
-          .map(
-            ([document, grade]) =>
-              `the grade of "${document}" for query "${query}" is ${grade}`,
-          ),
-      )
-      .toArray();
-    if (problems.length > 0)
-      throw new RangeError(
-        `A graded collection's people grade on its judge's grades, ${grades.join(', ')}: ${problems.join('; ')}`,
-      );
+    const problems = gradesOffJudge(qrels, grades);
+    if (problems.length > 0) throw new GradesOffJudgeError(grades, problems);
   }
-}
-
-function onScale(grade: number, scale: GradeScale): number {
-  if (scale.relevance === 'graded') return grade;
-  return grade >= scale.relevanceLevel ? 1 : 0;
 }

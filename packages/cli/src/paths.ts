@@ -19,6 +19,8 @@ export type CollectionJudgePaths = {
   // output.
   readonly judgeChecks: string;
   readonly pendingCheckBatch: string;
+  // Not under judgeChecks, for the same reason.
+  readonly agreement: string;
 };
 
 export const CollectionJudgePaths = {
@@ -56,6 +58,13 @@ export const CollectionJudgePaths = {
       pendingBatch: join(judgments, 'pending.batch.json'),
       judgeChecks,
       pendingCheckBatch: join(judgeChecks, 'pending.batch.json'),
+      agreement: join(
+        outDir,
+        'agreements',
+        collection.name,
+        split,
+        `${judge.name}.json`,
+      ),
     };
   },
 };

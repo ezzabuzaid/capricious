@@ -8,6 +8,13 @@ export type GradeScale =
   | { readonly relevance: 'binary'; readonly relevanceLevel: number }
   | { readonly relevance: 'graded' };
 
+// A judge's grade on the scale: of a binary collection 1 at relevanceLevel
+// or more, else 0, as trec_eval's -l reads a grade; of a graded one as given.
+export function gradeOnScale(grade: number, scale: GradeScale): number {
+  if (scale.relevance === 'graded') return grade;
+  return grade >= scale.relevanceLevel ? 1 : 0;
+}
+
 // One problem for each grade of the qrels that is not on the scale: 0 or 1 in
 // a binary collection, 0 or more in a graded one. The collection names no
 // judge: HoleFilling refuses a graded collection's grade that its judge
@@ -23,6 +30,23 @@ export function gradesOffScale(qrels: Qrels, scale: GradeScale): string[] {
       if (!onScale(grade))
         problems.push(
           `the grade of "${document}" for query "${query}" is ${scaleText} collection, not ${grade}`,
+        );
+  return problems;
+}
+
+// One problem for each grade of a graded collection's qrels that the judge
+// cannot give: its people grade on the judge's grades, so one qrels holds one
+// scale. A binary collection's 0 and 1 are not the judge's grades.
+export function gradesOffJudge(
+  qrels: Qrels,
+  grades: readonly number[],
+): string[] {
+  const problems: string[] = [];
+  for (const query of qrels.queries)
+    for (const [document, grade] of qrels.case(query).expected)
+      if (!grades.includes(grade))
+        problems.push(
+          `the grade of "${document}" for query "${query}" is ${grade}`,
         );
   return problems;
 }

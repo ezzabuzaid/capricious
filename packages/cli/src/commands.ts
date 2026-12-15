@@ -330,8 +330,16 @@ function commandTargets(
           // The stage of the split and the evaluation's judge, which pools
           // the runs of every evaluation that declares both.
           case 'judge':
+            return [stageNames.judge(collection.name, split, judge.name)];
+          // The check, then its agreement with the people's grades: a
+          // collection that no one graded has none.
           case 'judge-check':
-            return [stageNames[command](collection.name, split, judge.name)];
+            return [
+              stageNames['judge-check'](collection.name, split, judge.name),
+              ...(declaredEvaluation.collection.kind === 'judged'
+                ? [stageNames.agreement(collection.name, split, judge.name)]
+                : []),
+            ];
           case 'score':
             return [stageNames.score(evaluation, split)];
         }

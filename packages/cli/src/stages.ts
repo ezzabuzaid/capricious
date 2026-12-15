@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { glob, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import {
+  glob,
+  mkdir,
+  readFile,
+  readdir,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -52,17 +59,33 @@ import { z } from 'zod';
 import {
   type Filled,
   type FilledTopics,
+  type GradeScale,
+  GradesOffJudgeError,
   HoleFilling,
   type JudgeModel,
   type Judgments,
   JudgmentsFile,
   type Prompt,
+  gradeOnScale,
+  gradesOffJudge,
 } from '@capricious/assessor';
 import { ReportPage } from '@capricious/report';
 import { Runner, type TimedRun } from '@capricious/run';
 
+import {
+  type Agreement,
+  type CheckedPair,
+  type RankedMeans,
+  agreementLines,
+  humanAgreement,
+  measureTaus,
+  rankingFloor,
+} from './agreement.ts';
 import { CallScopedRunner, collectCalls } from './call-scope.ts';
-import type { LoadedCollection } from './collection-loader.ts';
+import type {
+  CollectionLoader,
+  LoadedCollection,
+} from './collection-loader.ts';
 import type { LoadedComparison } from './comparison-loader.ts';
 import type { ResolvedConfig } from './config.ts';
 import type { Comparison, Evaluation, Judge, System } from './declarations.ts';
@@ -70,6 +93,7 @@ import type { DeclaredFile } from './declared-files.ts';
 import {
   DeclarationError,
   MissingSpeedRecordError,
+  NoJudgeCheckError,
   OverBudgetError,
   RunFileError,
   UngradedTopicsError,
@@ -131,6 +155,9 @@ export const stageNames = {
     `judge:${collection}@${split}/${judge}`,
   'judge-check': (collection: string, split: string, judge: string) =>
     `judge-check:${collection}@${split}/${judge}`,
+  // The agreement of a judge check with the people's grades is the check's.
+  agreement: (collection: string, split: string, judge: string) =>
+    `agreement:${collection}@${split}/${judge}`,
   score: (evaluation: string, split: string) => `score:${evaluation}@${split}`,
   compare: (comparison: string) => `compare:${comparison}`,
   report: (comparison: string) => `report:${comparison}`,
@@ -307,6 +334,7 @@ export const Stages = {
       }
     >();
     const stages: Stage[] = [];
+    const blocked = new Map<string, Error>();
     const collectionJudges = groupCollectionJudges(evaluations);
     for (const loaded of evaluations)
       for (const split of loaded.evaluation.collection.splits) {
@@ -367,15 +395,27 @@ export const Stages = {
         const [collectionJudge] = collectionJudges.filter(
           (each) => each.evaluations[0] === loaded && each.split === split,
         );
-        if (collectionJudge !== undefined)
+        if (collectionJudge !== undefined) {
+          const judgePaths = CollectionJudgePaths.from(outDir, collectionJudge);
           stages.push(
             ...judgeStages(collectionJudge, {
-              paths: CollectionJudgePaths.from(outDir, collectionJudge),
+              paths: judgePaths,
               collectionKey,
               under,
               loadCollection,
             }),
           );
+          // The agreement of a judge that no check ran for fails when it
+          // runs; plan shows it blocked, with the command that checks.
+          if (
+            evaluation.collection.kind === 'judged' &&
+            !(await judgeChecked(judgePaths.judgeChecks))
+          )
+            blocked.set(
+              stageNames.agreement(collection.name, split, loaded.judge.name),
+              new NoJudgeCheckError(shown(judgePaths.judgeChecks), name),
+            );
+        }
 
         const scoring = {
           judgments: {
@@ -408,7 +448,6 @@ export const Stages = {
       }
 
     const pastScores = new Set<string>();
-    const blocked = new Map<string, Error>();
     for (const loaded of comparisons) {
       const { name, comparison, evaluation, split } = loaded;
       const paths = ComparisonPaths.from(outDir, loaded);
@@ -558,7 +597,8 @@ export const Stages = {
 };
 
 // One judge stage and one judge-check stage of a split and a judge: each
-// pools the runs on the split of every evaluation that declares both.
+// pools the runs on the split of every evaluation that declares both. A
+// collection that people graded adds the agreement stage of the check.
 function judgeStages(
   collectionJudge: CollectionJudge,
   {
@@ -578,11 +618,8 @@ function judgeStages(
   const runFiles = collectionJudge.pooledSystems.map((system) =>
     under(paths.run(system)),
   );
-  // No scale: a hole is a pair with no grade, whatever a grade's value, so a
-  // change of scale stales score, not the paid judge. No budget: it changes
-  // no grade.
-  const definition = {
-    pool: collectionJudge.poolDepth,
+  // What makes the judge send a pair as another request.
+  const request = {
     model: declared.model,
     // JSON already (the loader checks it); the parse gives it JSON's type.
     providerOptions: z.json().parse(declared.providerOptions ?? null),
@@ -590,11 +627,16 @@ function judgeStages(
     prompt: declared.prompt.prompt,
     collection: collectionKey,
   };
+  // No scale: a hole is a pair with no grade, whatever a grade's value, so a
+  // change of scale stales score, not the paid judge. No budget: it changes
+  // no grade.
+  const definition = { pool: collectionJudge.poolDepth, ...request };
   const code = [
     stagesModule,
     pathToFileURL(judgeFile.file),
     pathToFileURL(collection.file),
   ] as const;
+  const loader = collectionJudge.declared.collection;
   return [
     {
       name: stageNames.judge(collection.name, split, judgeFile.name),
@@ -621,7 +663,220 @@ function judgeStages(
           signal,
         }),
     },
+    ...(loader.kind === 'judged'
+      ? [
+          agreementStage(collectionJudge, loader, {
+            paths,
+            request,
+            code,
+            under,
+            loadCollection,
+          }),
+        ]
+      : []),
   ];
+}
+
+// The agreement of the check's grades with the people's. Only the grades
+// that the judge would give now count, so the stage reads the judge's
+// request. The ranking reads the runs and the measures of the evaluations
+// only when they pool enough systems for a tau.
+function agreementStage(
+  collectionJudge: CollectionJudge,
+  loader: CollectionLoader<QueryType>,
+  {
+    paths,
+    request,
+    code,
+    under,
+    loadCollection,
+  }: {
+    readonly paths: CollectionJudgePaths;
+    readonly request: { readonly [key: string]: JsonValue };
+    readonly code: readonly [URL, ...URL[]];
+    readonly under: (path: string) => string;
+    readonly loadCollection: LoadCollection;
+  },
+): Stage {
+  const {
+    collection,
+    split,
+    judge: judgeFile,
+    pooledSystems,
+  } = collectionJudge;
+  const checks = under(paths.judgeChecks);
+  const ranked = pooledSystems.length >= rankingFloor;
+  const measures = rankedMeasures(collectionJudge);
+  return {
+    name: stageNames.agreement(collection.name, split, judgeFile.name),
+    trigger: 'automatic',
+    inputs: [
+      { glob: `${checks}/*.json`, exclude: [`${checks}/*.batch.json`] },
+      ...(ranked
+        ? pooledSystems.map((system) => under(paths.run(system)))
+        : []),
+    ],
+    outputs: [under(paths.agreement)],
+    definition: {
+      ...request,
+      scale: loader.scale,
+      systems: pooledSystems,
+      measures: ranked ? Object.keys(measures) : null,
+    },
+    code: ranked
+      ? [
+          ...code,
+          ...collectionJudge.evaluations.map(({ file }) => pathToFileURL(file)),
+        ]
+      : code,
+    run: () =>
+      agree(collectionJudge, loader, paths, { measures, loadCollection }),
+  };
+}
+
+// The measures of the evaluations that pool the split and the judge, by name:
+// of two that declare one name, the first's.
+function rankedMeasures(
+  collectionJudge: CollectionJudge,
+): Readonly<Record<string, Scorer<Ranking>>> {
+  return Object.fromEntries(
+    collectionJudge.evaluations
+      .toReversed()
+      .flatMap(({ evaluation }) => Object.entries(evaluation.measures)),
+  );
+}
+
+export async function agree(
+  collectionJudge: CollectionJudge,
+  loader: CollectionLoader<QueryType>,
+  paths: CollectionJudgePaths,
+  {
+    measures,
+    loadCollection,
+  }: {
+    readonly measures: Readonly<Record<string, Scorer<Ranking>>>;
+    readonly loadCollection: LoadCollection;
+  },
+): Promise<void> {
+  const { split, pooledSystems, evaluations } = collectionJudge;
+  if (!(await judgeChecked(paths.judgeChecks)))
+    throw new NoJudgeCheckError(shown(paths.judgeChecks), evaluations[0].name);
+  const declared = collectionJudge.declared.judge;
+  const { grades } = declared.prompt;
+  const { scale, collection } = await loadCollection(loader, split);
+  if (scale.relevance === 'graded') {
+    const offJudge = gradesOffJudge(collection.qrels, grades);
+    if (offJudge.length > 0) throw new GradesOffJudgeError(grades, offJudge);
+  }
+  const { sources, judgments } = await readJudgments(paths.judgeChecks);
+  const checked = checkedGrades(judgments, grades);
+  const { qrels, corpus } = collection;
+  // The checked pairs that people graded: a check pools no other.
+  const peopleGraded = [...checked].flatMap(([query, documents]) =>
+    qrels.queries.has(query)
+      ? [...documents.keys()]
+          .filter(
+            (document) =>
+              qrels.case(query).expected.has(document) && corpus.has(document),
+          )
+          .map((document) => ({ query, document }))
+      : [],
+  );
+  const pairs = declared.prompt
+    .prompts(collection, peopleGraded, judgeModel(declared))
+    .flatMap(({ query, document, request }) => {
+      const human = qrels.case(query).expected.get(document);
+      const [first, second] =
+        checked.get(query)?.get(document)?.get(request) ?? [];
+      if (human === undefined || first === undefined) return [];
+      // One grade for each pair, as one judge for each hole (HoleFilling).
+      if (second !== undefined)
+        throw new TypeError(
+          `The pair of query ${query} and document ${document} is checked with the request the judge sends now by both checks ${first.check} and ${second.check} of ${shown(paths.judgeChecks)}; each pair takes the grade of one check`,
+        );
+      return [{ query, document, human, judge: first.grade }];
+    });
+  const [firstPair, ...morePairs] = pairs;
+  const agreement: Agreement =
+    firstPair === undefined
+      ? { kind: 'no-pairs' }
+      : {
+          ...humanAgreement([firstPair, ...morePairs], scale, grades),
+          ranking:
+            pooledSystems.length < rankingFloor
+              ? { systems: pooledSystems, tooFew: true }
+              : {
+                  systems: pooledSystems,
+                  measures: measureTaus(
+                    pooledSystems,
+                    Object.keys(measures),
+                    rankedMeans(collection, pairs, {
+                      scale,
+                      measures,
+                      runs: await readRuns(pooledSystems, paths),
+                    }),
+                  ),
+                },
+        };
+  await mkdir(dirname(paths.agreement), { recursive: true });
+  await writeFile(paths.agreement, `${JSON.stringify(agreement, null, 2)}\n`);
+  console.log(
+    `${sources.length} checks: ${pairs.length} of their grades are of pairs that people graded, with the request the judge sends now`,
+  );
+  for (const line of agreementLines(agreement)) console.log(line);
+  console.log(shown(paths.agreement));
+}
+
+// Whether a judge-check ran: it makes its folder before it grades, so a
+// check that pooled no pair that people graded leaves the folder empty.
+async function judgeChecked(folder: string): Promise<boolean> {
+  try {
+    await readdir(folder);
+    return true;
+  } catch (error) {
+    if (Error.isError(error) && 'code' in error && error.code === 'ENOENT')
+      return false;
+    throw error;
+  }
+}
+
+// Each system's mean score under the people's grades of the checked pairs and
+// under the judge's grades of the same pairs, put on the collection's scale
+// as the filled qrels put them.
+function rankedMeans(
+  collection: TestCollection<QueryType>,
+  pairs: readonly CheckedPair[],
+  {
+    scale,
+    measures,
+    runs,
+  }: {
+    readonly scale: GradeScale;
+    readonly measures: Readonly<Record<string, Scorer<Ranking>>>;
+    readonly runs: readonly Run[];
+  },
+): RankedMeans {
+  const qrels = (grade: (pair: CheckedPair) => number): Grades => {
+    const grades = new Map<string, Map<string, number>>();
+    for (const pair of pairs)
+      grades
+        .getOrInsertComputed(pair.query, () => new Map())
+        .set(pair.document, grade(pair));
+    return grades;
+  };
+  const means = (grades: Grades) => {
+    const evaluator = new RelevanceEvaluator(
+      gradedCollection(collection, grades),
+      measures,
+    );
+    return new Map(
+      runs.map((run) => [run.name, evaluator.evaluate(run).meanScores]),
+    );
+  };
+  return {
+    human: means(qrels((pair) => pair.human)),
+    judge: means(qrels((pair) => gradeOnScale(pair.judge, scale))),
+  };
 }
 
 // Each past operand resolves to the blob of its run file at its revision,
@@ -1024,7 +1279,7 @@ async function readSending(
     loadCollection,
   );
   const pool = await poolRuns(collectionJudge, paths, topics);
-  const checked = checkedRequests(
+  const checked = checkedGrades(
     (await readJudgments(paths.judgeChecks)).judgments,
     declared.prompt.grades,
   );
@@ -1042,24 +1297,34 @@ async function readSending(
   };
 }
 
-// The requests that a check holds a grade of, by query and document. A grade
-// is checked while the judge would send its pair as the same request and can
-// give the grade still, as HoleFilling keeps a judge's grade: the request
-// holds the rendered prompt and not the grades. A failed pair is no grade,
-// so it is sent again.
-function checkedRequests(
+// The grades that the checks hold, by query, document and request, each with
+// the id of its check. A grade is checked while the judge would send its pair
+// as the same request and can give the grade still, as HoleFilling keeps a
+// judge's grade: the request holds the rendered prompt and not the grades. A
+// failed pair is no grade, so it is sent again.
+function checkedGrades(
   checks: readonly Judgments<number>[],
   grades: readonly number[],
-): ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>> {
-  const checked = new Map<string, Map<string, Set<string>>>();
+): ReadonlyMap<
+  string,
+  ReadonlyMap<
+    string,
+    ReadonlyMap<string, readonly { grade: number; check: string }[]>
+  >
+> {
+  const checked = new Map<
+    string,
+    Map<string, Map<string, { grade: number; check: string }[]>>
+  >();
   for (const check of checks)
     for (const [query, documents] of check.qrels)
       for (const [document, { grade, request }] of documents)
         if (grades.includes(grade))
           checked
             .getOrInsertComputed(query, () => new Map())
-            .getOrInsertComputed(document, () => new Set())
-            .add(request);
+            .getOrInsertComputed(document, () => new Map())
+            .getOrInsertComputed(request, () => [])
+            .push({ grade, check: check.id });
   return checked;
 }
 
