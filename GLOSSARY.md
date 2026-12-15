@@ -86,6 +86,10 @@ What a root's optional `capricious.config.ts` default-exports (`Config`, `packag
 **Run**:
 What a retrieval system returned for every query of a test collection: for each query, the documents that its passages come from (each passage's `source`), each once, in the order of their first passages (MaxP), each scored by its place: the document in place `i` of `n` (from 0) scores `n - i`, so the run keeps the system's order, its ties too (`Run` of `@zukhruf/evals/ranking`, which `Runner` of `packages/run/src/runner.ts` builds). The run has the system's name.
 
+**Retry**:
+One more ask of a query after a transient failure, by `Runner.answer` of `@capricious/run`: at most 2 for each query, the wait before retry `n` (from 0) a random time from 0 to `min(60 s, 10 s · 2^n)` on the runner's clock, which an abort stops (ADR 0008). A transient failure is an answer with `failures`, a thrown `RetrieverUnavailableError`, a thrown `APICallError` whose `isRetryable` is true, or a thrown `RetryError` whose AI SDK retries ran out; any other failure, and any failure after the abort, fails at once. The outcome counts its retries in `retries`. The AI SDK's own retries of each model call run under it.
+_Avoid_: Rerun (a stage run again), attempt (the first ask is an attempt and no retry)
+
 **Run file**:
 A run in TREC's run format: one line for each document, `query Q0 document rank score name` (`new TrecRun().stringify(run)` and `new TrecRun().parse(text, { name })` of `@zukhruf/evals/ranking`, the caller naming the run; a run that answered no query is a file with no line). It orders each query's documents as trec_eval does, by score from the highest, ties by the greater document id, and a read drops the rank, as trec_eval reads a run. The score column is the place score of the run, so trec_eval's order is the system's (#8129).
 

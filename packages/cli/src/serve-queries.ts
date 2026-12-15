@@ -72,7 +72,7 @@ export async function serveQueries(
       system(topics, scope, snapshot),
     );
     const buildMs = performance.now() - started;
-    const runner = new Runner({ depth, concurrency: 1 });
+    const runner = new Runner({ depth, concurrency: 1, clock: globalThis });
     answering.answer = (query) => {
       const task = collectCalls(() => {
         const topic = topics.queries.get(query);

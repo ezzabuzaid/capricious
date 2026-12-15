@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
 
+import type { Clock } from '@zukhruf/async';
 import { JsonQrels, TestCollection, TrecRun } from '@zukhruf/evals/ranking';
-import type { Passage, RankedPassage, ScoredPassage } from '@zukhruf/retrieval';
+import { test } from '@zukhruf/parameterized-test';
+import {
+  type Passage,
+  type RankedPassage,
+  RetrieverUnavailableError,
+  type ScoredPassage,
+} from '@zukhruf/retrieval';
+import { APICallError, LoadAPIKeyError, RetryError } from 'ai';
 
 import { Runner } from './index.ts';
 
@@ -22,6 +29,286 @@ function passage(id: string, source: string): Passage {
   return { id, source, text: id, metadata: {} };
 }
 
+// A clock whose every timer fires at once and moves the time by its ms, so a
+// back-off takes no real time; it keeps the ms of each wait.
+function instantClock(): Clock & { readonly waits: readonly number[] } {
+  const waits: number[] = [];
+  let now = 0;
+  return {
+    waits,
+    setTimeout(callback, ms) {
+      waits.push(ms);
+      now += ms;
+      queueMicrotask(callback);
+      return waits.length;
+    },
+    clearTimeout() {},
+    performance: { now: () => now },
+  };
+}
+
+function apiCallError(statusCode: number): APICallError {
+  return new APICallError({
+    message: `HTTP ${statusCode}`,
+    url: 'https://models.example/v1',
+    requestBodyValues: {},
+    statusCode,
+  });
+}
+
+// A retriever that throws or answers with each of `attempts` in turn, and
+// counts its calls.
+function flaky(
+  attempts: readonly (Error | ReadonlyMap<string, RetrieverUnavailableError>)[],
+) {
+  const retriever = {
+    calls: 0,
+    retrieve: async () => {
+      const attempt = attempts[retriever.calls++];
+      if (attempt === undefined)
+        return {
+          passages: [{ passage: passage('d1#1', 'd1') }],
+          failures: new Map(),
+        };
+      if (Error.isError(attempt)) throw attempt;
+      return { passages: [], failures: attempt };
+    },
+  };
+  return retriever;
+}
+
+void test.each<{
+  readonly kind: string;
+  readonly failure: () =>
+    Error | ReadonlyMap<string, RetrieverUnavailableError>;
+}>(
+  [
+    {
+      kind: 'a thrown RetrieverUnavailableError',
+      failure: () => new RetrieverUnavailableError('503'),
+    },
+    {
+      kind: 'a thrown retryable APICallError (429)',
+      failure: () => apiCallError(429),
+    },
+    {
+      kind: "the AI SDK's RetryError once its retries ran out",
+      failure: () =>
+        new RetryError({
+          message: 'Failed after 3 attempts',
+          reason: 'maxRetriesExceeded',
+          errors: [apiCallError(503)],
+        }),
+    },
+    {
+      kind: 'an answer whose failures name an unavailable retriever',
+      failure: () =>
+        new Map([['dense', new RetrieverUnavailableError('timeout')]]),
+    },
+  ],
+  ({ kind, failure }) =>
+    test(`${kind} twice, then an answer: one outcome of the answer with 2 retries, after a wait of at most 10 s and one of at most 20 s`, async () => {
+      const clock = instantClock();
+      const retriever = flaky([failure(), failure()]);
+
+      const outcome = await new Runner({
+        depth: 10,
+        concurrency: 1,
+        clock,
+      }).answer(collection(), retriever, ['q1', 'the query']);
+
+      assert.deepEqual(
+        { ...outcome, latencyMs: 0 },
+        {
+          query: 'q1',
+          latencyMs: 0,
+          retries: 2,
+          documents: [{ id: 'd1', score: 1 }],
+        },
+      );
+      assert.equal(retriever.calls, 3);
+      assert.equal(clock.waits.length, 2);
+      const [first = -1, second = -1] = clock.waits;
+      assert.ok(first >= 0 && first <= 10_000, `first wait ${first}`);
+      assert.ok(second >= 0 && second <= 20_000, `second wait ${second}`);
+    }),
+);
+
+test('a third thrown transient failure fails the run with that error, after 3 retrieves', async () => {
+  const last = apiCallError(503);
+  const retriever = flaky([apiCallError(429), apiCallError(502), last]);
+
+  await assert.rejects(
+    new Runner({ depth: 10, concurrency: 1, clock: instantClock() }).run(
+      collection(),
+      new Map([['flaky', retriever]]),
+    ),
+    (error) => error === last,
+  );
+  assert.equal(retriever.calls, 3);
+});
+
+test('a third answer with failures is the failed outcome of that answer, with 2 retries, and the run a RunError', async () => {
+  const failures = (message: string) =>
+    new Map([['dense', new RetrieverUnavailableError(message)]]);
+  const runner = new Runner({
+    depth: 10,
+    concurrency: 1,
+    clock: instantClock(),
+  });
+
+  const outcome = await runner.answer(
+    collection(),
+    flaky([failures('first'), failures('second'), failures('third')]),
+    ['q1', 'the query'],
+  );
+
+  assert.deepEqual(
+    { ...outcome, latencyMs: 0 },
+    { query: 'q1', latencyMs: 0, retries: 2, failure: 'dense: third' },
+  );
+  await assert.rejects(
+    runner.run(
+      collection(),
+      new Map([
+        [
+          'flaky',
+          flaky([failures('first'), failures('second'), failures('third')]),
+        ],
+      ]),
+    ),
+    {
+      name: 'RunError',
+      message: 'flaky failed on 1 queries:\n- q1: dense: third',
+    },
+  );
+});
+
+void test.each<{ readonly kind: string; readonly failure: () => Error }>(
+  [
+    {
+      kind: 'a non-retryable APICallError (400)',
+      failure: () => apiCallError(400),
+    },
+    {
+      kind: 'a LoadAPIKeyError',
+      failure: () =>
+        new LoadAPIKeyError({ message: 'OPENAI_API_KEY is not set' }),
+    },
+    {
+      kind: "the AI SDK's RetryError whose last error was not retryable",
+      failure: () =>
+        new RetryError({
+          message: 'Failed after 2 attempts with non-retryable error',
+          reason: 'errorNotRetryable',
+          errors: [apiCallError(429), apiCallError(400)],
+        }),
+    },
+    {
+      kind: 'any other error',
+      failure: () => new TypeError('a bug in the system'),
+    },
+  ],
+  ({ kind, failure }) =>
+    test(`${kind} fails the query at once, with no wait`, async () => {
+      const clock = instantClock();
+      const error = failure();
+      const retriever = flaky([error]);
+
+      await assert.rejects(
+        new Runner({ depth: 10, concurrency: 1, clock }).answer(
+          collection(),
+          retriever,
+          ['q1', 'the query'],
+        ),
+        (thrown) => thrown === error,
+      );
+      assert.equal(retriever.calls, 1);
+      assert.deepEqual(clock.waits, []);
+    }),
+);
+
+test('a passage from a document the corpus does not hold fails the query at once, with no wait', async () => {
+  const clock = instantClock();
+  const retriever = {
+    calls: 0,
+    retrieve: async () => {
+      retriever.calls++;
+      return {
+        passages: [{ passage: passage('x#1', 'x') }],
+        failures: new Map(),
+      };
+    },
+  };
+
+  const outcome = await new Runner({ depth: 10, concurrency: 1, clock }).answer(
+    collection(),
+    retriever,
+    ['q1', 'the query'],
+  );
+
+  assert.equal(outcome.retries, 0);
+  assert.ok('failure' in outcome);
+  assert.equal(retriever.calls, 1);
+  assert.deepEqual(clock.waits, []);
+});
+
+test('a transient failure after the signal aborted fails the query at once, with no wait', async () => {
+  const clock = instantClock();
+  const controller = new AbortController();
+  const error = apiCallError(503);
+  const retriever = {
+    calls: 0,
+    retrieve: async () => {
+      retriever.calls++;
+      controller.abort(new Error('stopped'));
+      throw error;
+    },
+  };
+
+  await assert.rejects(
+    new Runner({ depth: 10, concurrency: 1, clock }).answer(
+      collection(),
+      retriever,
+      ['q1', 'the query'],
+      { signal: controller.signal },
+    ),
+    (thrown) => thrown === error,
+  );
+  assert.equal(retriever.calls, 1);
+  assert.deepEqual(clock.waits, []);
+});
+
+test('an abort during the wait before a retry stops the wait at once and rejects with the reason', async () => {
+  const waiting = Promise.withResolvers<void>();
+  const cleared: unknown[] = [];
+  // A clock whose timer never fires: only the abort ends the wait.
+  const clock: Clock = {
+    setTimeout: () => {
+      waiting.resolve();
+      return 'timer';
+    },
+    clearTimeout: (timer) => cleared.push(timer),
+    performance: { now: () => 0 },
+  };
+  const controller = new AbortController();
+  const reason = new Error('stopped');
+  const retriever = flaky([apiCallError(429)]);
+
+  const answering = new Runner({ depth: 10, concurrency: 1, clock }).answer(
+    collection(),
+    retriever,
+    ['q1', 'the query'],
+    { signal: controller.signal },
+  );
+  await waiting.promise;
+  controller.abort(reason);
+
+  await assert.rejects(answering, (thrown) => thrown === reason);
+  assert.equal(retriever.calls, 1);
+  assert.deepEqual(cleared, ['timer']);
+});
+
 test('a scored answer with tied scores keeps its order in the run file, each document scored by its place from the last', async () => {
   // d2 before d3 under one score: trec_eval would put the greater id, d3, first.
   const passages: ScoredPassage[] = [
@@ -33,10 +320,11 @@ test('a scored answer with tied scores keeps its order in the run file, each doc
     retrieve: async () => ({ passages, failures: new Map() }),
   };
 
-  const [timed] = await new Runner({ depth: 10, concurrency: 1 }).run(
-    collection(),
-    new Map([['scored', scored]]),
-  );
+  const [timed] = await new Runner({
+    depth: 10,
+    concurrency: 1,
+    clock: globalThis,
+  }).run(collection(), new Map([['scored', scored]]));
 
   assert.ok(timed);
   assert.equal(
@@ -55,10 +343,11 @@ test('an answer of order only keeps its order in the run file, each document sco
     retrieve: async () => ({ passages, failures: new Map() }),
   };
 
-  const [timed] = await new Runner({ depth: 10, concurrency: 1 }).run(
-    collection(),
-    new Map([['ranked', ranked]]),
-  );
+  const [timed] = await new Runner({
+    depth: 10,
+    concurrency: 1,
+    clock: globalThis,
+  }).run(collection(), new Map([['ranked', ranked]]));
 
   assert.ok(timed);
   assert.equal(
@@ -78,10 +367,11 @@ test('a document takes the place of the first passage of its source, and its lat
     retrieve: async () => ({ passages, failures: new Map() }),
   };
 
-  const [timed] = await new Runner({ depth: 10, concurrency: 1 }).run(
-    collection(),
-    new Map([['ranked', ranked]]),
-  );
+  const [timed] = await new Runner({
+    depth: 10,
+    concurrency: 1,
+    clock: globalThis,
+  }).run(collection(), new Map([['ranked', ranked]]));
 
   assert.ok(timed);
   assert.equal(

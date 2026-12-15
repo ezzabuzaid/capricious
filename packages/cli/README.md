@@ -139,6 +139,7 @@ export class UnknownSplitError extends Error {}
 - [ADR 0005](../../docs/adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md): a system gets each query of its collection as the layout read it.
 - [ADR 0006](../../docs/adr/0006-a-collection-declares-its-splits.md): a collection declares its splits.
 - [ADR 0007](../../docs/adr/0007-a-decision-confirms-one-change-once-on-a-held-out-split.md): a decision confirms one change once on a held-out split.
+- [ADR 0008](../../docs/adr/0008-a-run-asks-a-query-again-after-a-transient-failure.md): a run asks a query again after a transient failure.
 
 **Copied code**
 

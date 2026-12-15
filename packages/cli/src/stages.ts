@@ -1224,7 +1224,11 @@ export async function runSystem(
   const { buildMs, buildCalls, runs, calls } =
     workers === 1
       ? await runInThread(
-          new CallScopedRunner({ depth: evaluation.depth, concurrency }),
+          new CallScopedRunner({
+            depth: evaluation.depth,
+            concurrency,
+            clock: globalThis,
+          }),
           [name, system],
           {
             topics,
@@ -1233,7 +1237,11 @@ export async function runSystem(
           },
         )
       : await runOnWorkers(
-          new Runner({ depth: evaluation.depth, concurrency }),
+          new Runner({
+            depth: evaluation.depth,
+            concurrency,
+            clock: globalThis,
+          }),
           { srcDir, evaluation: loaded.name, split, system: name },
           {
             topics,

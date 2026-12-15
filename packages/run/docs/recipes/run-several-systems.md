@@ -7,7 +7,7 @@
 ## The steps
 
 1. Index the collection's corpus yourself, before the run, as TREC and Pyserini build the index before any search: stage 2 assumes the corpus is indexed, and the host owns the index and frees it.
-2. Give the collection and the systems to a `Runner`: a `Map` from each system's name (the run file's tag) to its retriever. `run()` asks every retriever, one system after the other, for the first `depth` passages of each query, at most `concurrency` queries at once, and gives one `TimedRun` for each system: its `Run` of `@zukhruf/evals/ranking`, the ms of each query's retrieve by query id (`latencyMs`) and the wall ms of all its queries (`wallMs`). Give it a `signal` to stop it: an abort rejects with the signal's reason.
+2. Give the collection and the systems to a `Runner`: a `Map` from each system's name (the run file's tag) to its retriever. `run()` asks every retriever, one system after the other, for the first `depth` passages of each query, at most `concurrency` queries at once, and gives one `TimedRun` for each system: its `Run` of `@zukhruf/evals/ranking`, the ms of each query's retrieve by query id (`latencyMs`) and the wall ms of all its queries (`wallMs`). A query that fails transiently (a 429, a 503, a dropped connection) is asked again, at most 2 times, after a wait on the `clock` you give ([ADR 0008](../../../../docs/adr/0008-a-run-asks-a-query-again-after-a-transient-failure.md)). Give it a `signal` to stop it: an abort rejects with the signal's reason.
 3. Write each run with `new TrecRun().stringify(run)`, and read it back with `new TrecRun().parse(text, { name })`, which names the run. The times stay out of the run file: a TREC line has no column for them.
 
 ## The program
@@ -72,6 +72,7 @@ export async function runSystem(
   const runs = await new Runner({
     depth: evaluation.depth,
     concurrency,
+    clock: globalThis,
   }).run(topics, new Map([[name, retriever]]), { signal });
   for (const { run, wallMs, latencyMs } of runs) {
     const path = paths.run(name);
@@ -156,6 +157,7 @@ class Runner {
   constructor(options: {
     readonly depth: number; // the retriever's topK
     readonly concurrency: number; // the most retrievals of a system at once
+    readonly clock: Clock; // of @zukhruf/async: the waits before a retry
   });
   run<Q extends QueryType>(
     topics: Topics<Q>, // each retriever gets each query as it is
@@ -174,7 +176,11 @@ class Runner {
     wallMs: number,
   ): TimedRun; // a failure throws a RunError of that system
 }
-type Outcome = { readonly query: string; readonly latencyMs: number } & (
+type Outcome = {
+  readonly query: string;
+  readonly latencyMs: number; // the ms of its last retrieve
+  readonly retries: number; // how many times the query was asked again
+} & (
   | { readonly failure: string }
   | { readonly documents: readonly ScoredDocument[] }
 );
@@ -196,8 +202,9 @@ class RunError extends Error {
 | the queries                           | `ErrGroup.map` of `@zukhruf/async` calls `retriever.retrieve(text, { topK: depth, signal })` for each query, at most `concurrency` at once, reduces each answer to its outcome as its query ends (a failure, or its documents' ids and scores, so no passage is held until the system ends), and gives the outcomes in the collection's query order                                                                                                                                                                                                                                                                                    |
 | a result line                         | `{ id: passage.source, score }`: the document a passage comes from, and a score from its place; the first passage of each source in the answer gives its document its place, and later passages of that source are dropped (MaxP); the document in place `i` of the query's `n` documents (from 0) scores `n - i`, integers that fall from the first place, and no passage score is read; a query with no passage is not in the run, as a TREC run file cannot hold it, and a system with no passage for any query is the run that answered no query, an empty run file that scores 0 on every judged query (`@zukhruf/evals` 0.8.514) |
 | the times                             | `performance.now()` before and after each `retriever.retrieve`, so a query's time is the system's alone and not the runner's reduction of its answer; every query of the collection has one, a query with no passage too. `wallMs` spans `ErrGroup.map` of the system: the queries per second are its queries over it, at its `concurrency`                                                                                                                                                                                                                                                                                            |
-| a failed query                        | a result with `failures` fails the query with each failure's name and message; the other queries still run, and `run()` throws one `RunError` that lists each system's failed queries. A passage whose source the corpus does not hold fails its query too: a system that indexes chunks gives each chunk the id of its document as its source. A retrieval that throws is a bug: it stops the run and aborts the retrievals in flight                                                                                                                                                                                                 |
-| an abort                              | an abort of the `signal` starts no further query and gives each retrieval in flight the abort through its `signal`; `run()` rejects with the signal's reason once they have settled, and gives no run of any system                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| a retry                               | a result with `failures`, a thrown `RetrieverUnavailableError`, a thrown `APICallError` whose `isRetryable` is true, or a thrown `RetryError` whose `reason` is `maxRetriesExceeded` asks the query again, at most 2 times, after a wait from 0 to `min(60 s, 10 s · 2^n)` before retry `n` (`Backoff` and `delay` of `@zukhruf/async`, full jitter, on the `clock`); the outcome's `retries` counts them, and its `latencyMs` times the last retrieve. Nothing else is retried, and nothing once the signal aborted (ADR 0008)                                                                                                        |
+| a failed query                        | a result with `failures` after its retries fails the query with each failure's name and message; the other queries still run, and `run()` throws one `RunError` that lists each system's failed queries. A passage whose source the corpus does not hold fails its query at once: a system that indexes chunks gives each chunk the id of its document as its source. Any other thrown error, or a transient one after its retries, stops the run and aborts the retrievals in flight                                                                                                                                                  |
+| an abort                              | an abort of the `signal` starts no further query, gives each retrieval in flight the abort through its `signal`, and stops each wait before a retry; `run()` rejects with the signal's reason once they have settled, and gives no run of any system                                                                                                                                                                                                                                                                                                                                                                                   |
 | `new TrecRun().stringify(run)`        | `TrecRun` of `@zukhruf/evals/ranking`: each query's documents in trec_eval's order, the score from the highest, then the greater id; `rank` counts from 1; no two documents of a query share a score, so that order is the system's                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `new TrecRun().parse(text, { name })` | splits each line on any white space, keeps the score, drops the rank, as trec_eval reads a run; the caller names the run, as ranx's `Run.from_file(path, name=...)` does; a line whose run tag is another name and a document listed twice for a query are each a `RangeError`; text with no line is the run of that name that answered no query                                                                                                                                                                                                                                                                                       |
 
