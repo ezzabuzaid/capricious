@@ -98,7 +98,7 @@ export default async function sqliteBm25(
 
 `apps/scifact/src/systems/sqlite-bm25-unicode61.ts` is the same file with `tokenize: 'unicode61'`. `Fts5Indexer` is in `src/indexing/`, a folder that the bin does not read: a declared file can import any module.
 
-**A system returns passages whose source is a document id of the collection's corpus.** A run file ranks documents, so each passage's `source` becomes a line of the run file: the first passage of each source in the answer gives its document its place, the document in place i of n scores n - i, and later passages of that source are dropped (MaxP, Dai and Callan, SIGIR 2019). `Runner` fails a query when its answer holds a source that the corpus does not hold (`packages/run/src/runner.ts:112-124`). The reason of the failed query reads:
+**A system returns passages whose source is a document id of the collection's corpus.** A run file ranks documents, so each passage's `source` becomes a line of the run file: the first passage of each source in the answer gives its document its place, the document in place i of n scores n - i, and later passages of that source are dropped (MaxP, Dai and Callan, SIGIR 2019). `Runner` fails a query when its answer holds a source that the corpus does not hold (`reduce` in `packages/run/src/runner.ts`). The reason of the failed query reads:
 
 ```text
 <n> of <m> passages come from documents the corpus does not hold, the first "<source>": a run ranks documents of the corpus, so give each passage the id of its document as its source
