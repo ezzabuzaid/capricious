@@ -12,5 +12,8 @@ import {
 await prePush([
   new MergeUpstream(),
   new NewestRelease({ scope: '@zukhruf' }),
-  new Build({ env: { NODE_ENV: 'production' } }),
+  new Build({
+    targets: ['build', 'api-report'],
+    env: { NODE_ENV: 'production' },
+  }),
 ]);
