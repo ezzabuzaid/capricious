@@ -12,7 +12,8 @@
 4. Write the judge file in `judges/`.
 5. Write the evaluation file in `evaluations/`. It imports the collection, the systems and the judge.
 6. Write one file for each comparison in `comparisons/`. Each one imports its evaluation.
-7. Run `npx capricious list --root <root>`. It loads and checks every evaluation and comparison.
+7. To confirm a change on a held-out split, write a file in `decisions/` ([Confirm a decision](./confirm-a-decision.md)).
+8. Run `npx capricious list --root <root>`. It loads and checks every evaluation, comparison and decision.
 
 ## The program
 
@@ -319,7 +320,7 @@ So two evaluations of one collection and one judge read one folder of judgments 
 
 ## Things to know
 
-- **The bin reads only the `*.ts` files directly in each folder.** It reads `evaluations/` and `comparisons/` to find the declarations, and `collections/`, `systems/` and `judges/` to find the file that declares each piece, by identity (`declared-files.ts:11-22`, `declared-files.ts:49-69`). Other folders of the srcDir, such as SciFact's `indexing/`, are plain modules.
+- **The bin reads only the `*.ts` files directly in each folder.** It reads `evaluations/`, `comparisons/` and `decisions/` to find the declarations, and `collections/`, `systems/` and `judges/` to find the file that declares each piece, by identity (`declared-files.ts:11-22`, `declared-files.ts:49-69`). Other folders of the srcDir, such as SciFact's `indexing/`, are plain modules.
 - **A file holds data and instances only.** A system file holds one function. The behaviour stays in the public pieces, which a script can also call: `Runner`, `DepthPool`, `RelevanceEvaluator` and `compareRuns` of `@zukhruf/evals/ranking`, the judge, `HoleFilling` and `ReportPage` ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
 - **One evaluation serves many comparisons.** A third system adds one run file. A new question about the scores is a new comparison file, with its own baseline.
-- **Run the stages with the bin.** `plan`, `run`, `score`, `compare`, `report` and `repro <stage>` are in [Run a declared evaluation](./run-a-declared-evaluation.md) and [Compare declared evaluations](./compare-declared-evaluations.md). `judge` and `judge-check` send paid calls, and no other command runs them. `plan` shows each stale judge stage with its pairs and their estimated cost when the judge has a counter and the runs are up to date, and only counts: the count calls are free.
+- **Run the stages with the bin.** `plan`, `run`, `score`, `compare`, `report` and `repro <stage>` are in [Run a declared evaluation](./run-a-declared-evaluation.md) and [Compare declared evaluations](./compare-declared-evaluations.md), and `confirm <decision>` is in [Confirm a decision](./confirm-a-decision.md). `judge` and `judge-check` send paid calls, and no other command runs them. `plan` shows each stale judge stage with its pairs and their estimated cost when the judge has a counter and the runs are up to date, and only counts: the count calls are free.

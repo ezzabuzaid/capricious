@@ -25,7 +25,7 @@ The recipe [Load a test collection](./docs/recipes/load-a-test-collection.md) gi
 
 ## Load the declarations in a script
 
-`EvaluationLoader` and `ComparisonLoader` load one declared file by its name, and check it by its shape, as the bin does. A script then calls the public pieces itself ([Load declared evaluations](../../docs/recipes/load-declared-evaluations.md)).
+`EvaluationLoader`, `ComparisonLoader` and `DecisionLoader` load one declared file by its name, and check it by its shape, as the bin does. A script then calls the public pieces itself ([Load declared evaluations](../../docs/recipes/load-declared-evaluations.md)).
 
 ## Errors
 
