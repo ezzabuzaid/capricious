@@ -1,6 +1,5 @@
 import type { TokenCounter } from '@zukhruf/batch';
-import type { Scorer } from '@zukhruf/evals';
-import type { Ranking } from '@zukhruf/evals/ranking';
+import type { Measure } from '@zukhruf/evals/ranking';
 import type { QueryType } from '@zukhruf/retrieval';
 import { z } from 'zod';
 
@@ -12,6 +11,7 @@ import {
   declaredFiles,
   findOwners,
   importDeclared,
+  repeated,
   schemaProblems,
 } from './declared-files.ts';
 import { DeclarationError, UnknownEvaluationError } from './errors.ts';
@@ -84,6 +84,24 @@ const runName = /^(?!\.{1,2}$)[\w.-]+$/;
 // A scores file holds trec_eval -q lines, "measure query value" split on
 // white space, so a measure is one field; it names no file, so "@" is fine.
 const measureName = /^\S+$/;
+
+function measureNameProblem(name: string): string | undefined {
+  // trec_eval prints the run's name as its measure runid (m_runid.c,
+  // "runid all <run>"), ir_measures' parse_trec_measure skips runid as
+  // "not really a measure", and TrecRes.parse takes that line for the run.
+  if (name === 'runid')
+    return 'is the line of a trec_eval -q file that names the run, not a measure';
+  if (!measureName.test(name))
+    return 'names a measure of a trec_eval -q line: not empty, no white space';
+  return undefined;
+}
+
+// The name of a declared measure, or undefined when it has none: members'
+// check names that problem.
+function declaredName(measure: unknown): string | undefined {
+  const name: unknown = Reflect.get(Object(measure), 'name');
+  return typeof name === 'string' ? name : undefined;
+}
 
 // Not by class: a declared file and this package can resolve two copies of a
 // package, whose classes differ.
@@ -158,8 +176,7 @@ const splitName = z
   );
 
 const splits = z.tuple([splitName], splitName).superRefine((names, context) => {
-  const repeated = names.filter((name, at) => names.indexOf(name) !== at);
-  for (const name of new Set(repeated))
+  for (const name of repeated(names))
     context.addIssue({ code: 'custom', message: `names ${name} twice` });
 });
 
@@ -285,23 +302,36 @@ const evaluation: z.ZodType<Evaluation<QueryType>> = z
     pool: z.strictObject({ depth: z.int().min(1) }),
     judge,
     budget: z.number().positive().optional(),
-    measures: record(
-      (name) => {
-        // trec_eval prints the run's name as its measure runid (m_runid.c,
-        // "runid all <run>"), ir_measures' parse_trec_measure skips runid as
-        // "not really a measure", and TrecRes.parse takes that line for the
-        // run.
-        if (name === 'runid')
-          return 'is the line of a trec_eval -q file that names the run, not a measure';
-        if (!measureName.test(name))
-          return 'names a measure of a trec_eval -q line: not empty, no white space';
-        return undefined;
-      },
-      members<Scorer<Ranking>>('a Scorer', {
-        score: 'function',
-        higherIsBetter: 'boolean',
+    measures: z
+      .array(
+        members<Measure>('a Measure', {
+          name: 'string',
+          score: 'function',
+          higherIsBetter: 'boolean',
+        }).superRefine((measure, context) => {
+          const name = declaredName(measure);
+          if (name === undefined) return;
+          const problem = measureNameProblem(name);
+          if (problem !== undefined)
+            context.addIssue({
+              code: 'custom',
+              path: ['name'],
+              message: problem,
+            });
+        }),
+      )
+      // A measure's checks above are continuable, so a measure with no name
+      // reaches this one too.
+      .superRefine((measures, context) => {
+        const names = measures.flatMap(
+          (measure) => declaredName(measure) ?? [],
+        );
+        for (const name of repeated(names))
+          context.addIssue({
+            code: 'custom',
+            message: `names ${name} twice: each measure keys its own lines of a scores file`,
+          });
       }),
-    ),
   })
   .refine(({ depth, pool }) => pool.depth <= depth, {
     path: ['pool', 'depth'],

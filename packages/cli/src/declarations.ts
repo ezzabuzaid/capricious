@@ -3,11 +3,11 @@ import type {
   ProviderOptions,
   TokenCounter,
 } from '@zukhruf/batch';
-import type { DecisionRule, Scorer } from '@zukhruf/evals';
+import type { DecisionRule } from '@zukhruf/evals';
 import type {
   AllPairsDesign,
   ManyToOneDesign,
-  Ranking,
+  Measure,
   Topics,
 } from '@zukhruf/evals/ranking';
 import type {
@@ -76,7 +76,9 @@ export type Evaluation<Q extends QueryType = string> = {
   // Documents each system returns per query.
   readonly depth: number;
   readonly pool: { readonly depth: number };
-  readonly measures: Readonly<Record<string, Scorer<Ranking>>>;
+  // Each measure names itself (ir_measures' name, such as nDCG@10), and
+  // that name keys its lines in a scores file and names it in a comparison.
+  readonly measures: readonly Measure[];
 } & Judging;
 
 // What a comparison reads of its evaluation, whatever the evaluation's query:
@@ -89,7 +91,7 @@ type Compared = Pick<Evaluation, 'measures'> & {
 };
 
 type SystemOf<E extends Compared> = keyof E['systems'] & string;
-type MeasureOf<E extends Compared> = keyof E['measures'] & string;
+type MeasureOf<E extends Compared> = E['measures'][number]['name'];
 type SplitOf<E extends Compared> = E['collection']['splits'][number];
 
 // The split of the evaluation's collection whose scores a comparison

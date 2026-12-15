@@ -155,6 +155,8 @@ jq -c '.verdicts[] | (.primary, .secondaries[]) | {name: .verdict.name, result, 
 {"name":"R@100","result":"inconclusive","difference":{"low":-0.05899999999999994,"high":-0.013888888888888729,"observed":-0.035111111111111204},"p":0.0023997600239976003,"adjusted":1,"improvements":2,"regressions":16,"ties":282}
 ```
 
+Since 2026-12-15 each measure names itself ([ADR 0002](../../../../docs/adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)): the scores and verdicts above name `RR` where they name `MRR`, and `Unjudged@10` where they name `unjudged@10`, with the same scores; each verdict's bootstrap is seeded by its measure's name, so the `RR` verdict's interval and p move ([Compare the runs of a comparison](../../../cli/docs/recipes/compare-the-runs-of-a-comparison.md#the-program)).
+
 On the human qrels the verdict was nDCG@10 -0.0289 [-0.0472, -0.0112], p 0.0006. Filling the holes raises both systems' scores and keeps the verdict: unicode61 is worse than porter on nDCG@10, beyond chance. MRR and R@100 are inconclusive although their raw p is below 0.05: the primary measure is worse, so the gate stays closed and their adjusted p is 1 (rule (c), evals ADR 0013). On DeepSeek's grades nDCG@10 is -0.0304 [-0.0498, -0.0116], p 0.0016: the same verdict. Every top-10 result of both runs now has a grade: `unjudged@10` falls from 0.91 to 0. On Haiku's grades it fell to 0.0047, and the 14 holes left in each run's top 10 were pairs that Haiku refused to grade.
 
 ## The API

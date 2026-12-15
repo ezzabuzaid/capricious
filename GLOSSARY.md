@@ -27,7 +27,7 @@ The documents that a retrieval system searches, each one by its id, with a title
 A question of the test collection, by its id: its text, or a record of the host's that the layout's `QueryFormat` reads from its row, such as a `QueryBundle` of `@zukhruf/retrieval` with keywords beside the question. A system's retriever gets it as read, and the judge reads its information need, the text or the record's `query` (ADR 0005). The collection keeps only the queries that its qrels grade, as BEIR and MTEB evaluate them (the layouts of `@zukhruf/evals/ranking`, since 149fb2a).
 
 **Qrels**:
-The grades of the test collection: for each query, the grade of each document that someone graded (query → document → grade, ranx's qrels map). A document that the qrels do not grade counts as not relevant in nDCG@10, MRR and R@100. SciFact's qrels are made by people and are binary: people graded a pair only when they found the document relevant (`packages/assessor/docs/recipes/fill-the-holes.md`).
+The grades of the test collection: for each query, the grade of each document that someone graded (query → document → grade, ranx's qrels map). A document that the qrels do not grade counts as not relevant in nDCG@10, RR and R@100. SciFact's qrels are made by people and are binary: people graded a pair only when they found the document relevant (`packages/assessor/docs/recipes/fill-the-holes.md`).
 _Avoid_: Labels (the papers' word for the grades of a person or of a judge)
 
 **Grade**:
@@ -143,19 +143,22 @@ The human qrels with the holes that a judge graded, each judge grade on the coll
 ### Scoring and comparing
 
 **Measure**:
-A number that a run gets on one query from the qrels. The score stage gives each run the mean of each measure over the judged queries (`RelevanceEvaluator` of `@zukhruf/evals/ranking`, in `score` of `packages/cli/src/stages.ts`).
+A number that a run gets on one query from the qrels. The score stage gives each run the mean of each measure over the judged queries (`RelevanceEvaluator` of `@zukhruf/evals/ranking`, in `score` of `packages/cli/src/stages.ts`). An evaluation lists its measures, `measures: [new NormalizedDcg({ k: 10 }), new ReciprocalRank()]`, and each one names itself as ir_measures prints it (`Measure` of `@zukhruf/evals/ranking`, its ranking ADR 0020): `nDCG@10`, `RR`, `Success(rel=2)@5`. That name keys the measure's lines in a scores file, and a comparison or a decision names the measure by it, typed by the names of the evaluation's measures. When every measure's name is a literal type, as each measure of `@zukhruf/evals` gives, a name that no measure gives, such as `MRR` or `S@5`, does not compile; one measure whose name is typed `string` widens the check to any string, and the loader then refuses the name at load (`design.primary: MRR is not a measure of the evaluation`). A host's own measure implements `Measure<'OffTopic@10'>`, or declares `readonly name = 'OffTopic@10' as const`, with a name in the same grammar and no white space. An evaluation with two measures of one name is refused (`measures: names nDCG@10 twice`).
+_Avoid_: a name given by hand to a scorer (`'MRR': new ReciprocalRank()`, before 2026-12-15)
 
 **nDCG@10**:
 Normalized discounted cumulative gain of the first 10 documents (`NormalizedDcg({ k: 10 })` of `@zukhruf/evals`). It is the primary measure of SciFact.
 
-**MRR**:
-Mean reciprocal rank: 1 divided by the rank of the first relevant document (`ReciprocalRank` of `@zukhruf/evals`).
+**RR**:
+Reciprocal rank: 1 divided by the rank of the first relevant document (`new ReciprocalRank()` of `@zukhruf/evals/ranking`), ir_measures' and trec_eval's `RR` (`recip_rank`); its mean over the queries is the mean reciprocal rank.
+_Avoid_: MRR (the name of its mean, which ir_measures does not print)
 
 **R@100**:
-Recall of the first 100 documents: the share of the query's relevant documents that the run returns in its first 100 (`Recall(new RankedMatches({ k: 100 }))` of `@zukhruf/evals`).
+Recall of the first 100 documents: the share of the query's relevant documents that the run returns in its first 100 (`new RankedRecall({ k: 100 })` of `@zukhruf/evals/ranking`, trec_eval's `recall_100`).
 
-**unjudged@k**:
-The share of a run's first k documents that the qrels do not grade, or grade -1: trec_eval's `unj_k` (`m_unjudged.c`, as `Unjudged` of `@zukhruf/evals` cites). It is a coverage check of the qrels, not a quality measure, and lower is better: its `Scorer` declares `higherIsBetter: false`, so a design that names it compares it in that direction. The score stage runs its own coverage check at the pool depth, `unjudged@<pool.depth>`, and warns of each run above 0. The score stages write each run's value to its coverage file, `scores/<evaluation>/<split>/unjudged/<system>.txt` (`<system>@<blob>.txt` for a past version), and `compare` and the report page show it beside each verdict as `coverage unjudged@<pool depth>`, as trec_eval prints `unj` beside its measures.
+**Unjudged@k**:
+The share of a run's first k documents that the qrels do not grade, or grade -1: trec_eval's `unj_k` (`m_unjudged.c`, as `Unjudged` of `@zukhruf/evals` cites), named `Unjudged@k` by `new Unjudged({ k })` (ir_measures' `Judged@k` counts the other way). It is a coverage check of the qrels, not a quality measure, and lower is better: the measure declares `higherIsBetter: false`, so a design that names it compares it in that direction. The score stage runs its own coverage check at the pool depth, `Unjudged@<pool.depth>`, and warns of each run above 0. The score stages write each run's value to its coverage file, `scores/<evaluation>/<split>/unjudged/<system>.txt` (`<system>@<blob>.txt` for a past version), and `compare` and the report page show it beside each verdict as `coverage Unjudged@<pool depth>`, as trec_eval prints `unj` beside its measures.
+_Avoid_: unjudged@k (its name before 2026-12-15)
 
 **Scores**:
 One run's value of each measure on each judged query: what `trec_eval -q` prints, and what a paired comparison reads (`RunScores` of `@zukhruf/evals/ranking`). `TrecRes` writes them as that text.
@@ -196,4 +199,4 @@ The result of the comparison for one measure: better, worse or inconclusive, wit
 ### Reporting
 
 **Report page**:
-One HTML page of a comparison, the outDir's `reports/<comparison>.html` (`ReportPage`, `packages/report/src/report-page.ts`). For a many-to-one comparison: the verdicts of each change with both runs' means, each query's score in both runs, the queries that moved most, and the query whose removal moves each measure most. For an all-pairs comparison: one `AllPairs` section for each measure, titled "Every pair of <runs>". Under each verdict table (many-to-one and all-pairs), a `run | unjudged@<k>` table shows each compared run's coverage (`covered` in `report-page.ts`, #7865). After the verdicts, the speed of each compared run, one row per run: `Build` (index time), `Latency` (p50, p95 and p99 of the ms of each query), `Cost` (the model calls of the run's queries, their tokens and their price, #8119) and `Throughput` (queries a second at the run's concurrency), from its speed record (`speed` in `report-page.ts`, ADR 0003, #8093).
+One HTML page of a comparison, the outDir's `reports/<comparison>.html` (`ReportPage`, `packages/report/src/report-page.ts`). For a many-to-one comparison: the verdicts of each change with both runs' means, each query's score in both runs, the queries that moved most, and the query whose removal moves each measure most. For an all-pairs comparison: one `AllPairs` section for each measure, titled "Every pair of <runs>". Under each verdict table (many-to-one and all-pairs), a `run | Unjudged@<k>` table shows each compared run's coverage (`covered` in `report-page.ts`, #7865). After the verdicts, the speed of each compared run, one row per run: `Build` (index time), `Latency` (p50, p95 and p99 of the ms of each query), `Cost` (the model calls of the run's queries, their tokens and their price, #8119) and `Throughput` (queries a second at the run's concurrency), from its speed record (`speed` in `report-page.ts`, ADR 0003, #8093).

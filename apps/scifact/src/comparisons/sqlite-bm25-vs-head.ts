@@ -9,7 +9,7 @@ export default {
     baseline: { system: 'sqlite-bm25', at: 'HEAD' },
     changes: ['sqlite-bm25'],
     primary: 'nDCG@10',
-    secondaries: ['MRR', 'R@100'],
+    secondaries: ['RR', 'R@100'],
   },
   test: { resamples: 10_000, seed: 42 },
 } satisfies Comparison<typeof evaluation>;

@@ -5,7 +5,7 @@
 // outside the AI SDK's functions, nor one whose function passes its own
 // telemetry integrations or isEnabled: false.
 import { ModelPrices, UnknownPriceError } from '@zukhruf/batch';
-import type { ModelCall, Usage } from '@zukhruf/evals';
+import type { Usage } from '@zukhruf/evals';
 import {
   type EmbeddingModelUsage,
   type LanguageModelUsage,

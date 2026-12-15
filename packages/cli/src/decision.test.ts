@@ -21,10 +21,7 @@ const evaluation = {
     { ignoreIdenticalIds: false, splits: ['dev', 'test', 'fresh'] },
   ),
   systems: { search: words, windows: words, reverse: words },
-  measures: {
-    'nDCG@10': new NormalizedDcg({ k: 10 }),
-    'nDCG@5': new NormalizedDcg({ k: 5 }),
-  },
+  measures: [new NormalizedDcg({ k: 10 }), new NormalizedDcg({ k: 5 })],
 };
 
 const resampled = { resamples: 1, seed: 1 };

@@ -1,6 +1,6 @@
 # Recipe: Confirm a decision
 
-**Use case.** You explore systems on one split and pick the change that leads. Its lead there is chosen, not measured: the split you picked it on cannot also confirm it. So you state, before any score of a held-out split exists, which change you will confirm against which baseline and by what rule: the change must win on nDCG@10, and MRR is reported. capricious then runs the two systems on the held-out split once, decides `ship` or `dont-ship`, and keeps that record as final: it prints it again and runs nothing more on the split, and it refuses a confirmation of the split's queries under another declaration, by this decision or any other ([ADR 0007](../adr/0007-a-decision-confirms-one-change-once-on-a-held-out-split.md)).
+**Use case.** You explore systems on one split and pick the change that leads. Its lead there is chosen, not measured: the split you picked it on cannot also confirm it. So you state, before any score of a held-out split exists, which change you will confirm against which baseline and by what rule: the change must win on nDCG@10, and RR is reported. capricious then runs the two systems on the held-out split once, decides `ship` or `dont-ship`, and keeps that record as final: it prints it again and runs nothing more on the split, and it refuses a confirmation of the split's queries under another declaration, by this decision or any other ([ADR 0007](../adr/0007-a-decision-confirms-one-change-once-on-a-held-out-split.md)).
 
 **What you need.** A root whose collection declares two splits or more ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)), an evaluation of it, and git: a held-out split is spent by a record, committed or on disk. How to write the files of a root is in [Declare an evaluation in folders](./declare-an-evaluation-in-folders.md).
 
@@ -47,10 +47,7 @@ export default {
   depth: 8,
   pool: { depth: 8 },
   judge: umbrela,
-  measures: {
-    'nDCG@10': new NormalizedDcg({ k: 10 }),
-    MRR: new ReciprocalRank(),
-  },
+  measures: [new NormalizedDcg({ k: 10 }), new ReciprocalRank()],
 };
 ```
 
@@ -67,13 +64,13 @@ export default {
   confirm: {
     splits: ['test'],
     baseline: 'by-id',
-    rule: { success: ['nDCG@10'], guardrails: [], secondaries: ['MRR'] },
+    rule: { success: ['nDCG@10'], guardrails: [], secondaries: ['RR'] },
   },
   test: { resamples: 1000, seed: 42 },
 } satisfies Decision<typeof evaluation>;
 ```
 
-The outputs below are of the source bin, run on 2026-12-15 in the root, with `npx capricious` standing for `node --conditions=@capricious/source packages/cli/src/cli.ts` of this repo. The root is a git repository with no commit yet.
+The outputs below are of the source bin, run on 2026-12-15 in the root, with `npx capricious` standing for `node --conditions=@capricious/source packages/cli/src/cli.ts` of this repo. The root is a git repository with no commit yet. They were run while the evaluation named its measures by hand, `MRR` for `ReciprocalRank`; since each measure names itself ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)), the names, the coverage's `Unjudged@8`, the declaration hash and the `RR` interval of `reverse`, whose bootstrap is seeded by the measure's name, are the ones that `decideRuns` and the declaration hash give for the names of today (2026-12-15); the commit `83464ab04ff7` is of that run.
 
 ```text
 $ npx capricious list --root .
@@ -92,7 +89,7 @@ run:fruit@dev/by-id: running
 …
 score:fruit-eval@dev: running
 ┌─────────┬─────────┬────────┐
-│ (index) │ nDCG@10 │ MRR    │
+│ (index) │ nDCG@10 │ RR     │
 ├─────────┼─────────┼────────┤
 │ by-id   │ 0.7103  │ 0.6111 │
 │ exact   │ 1       │ 1      │
@@ -126,13 +123,13 @@ output/runs/fruit/test/exact.txt: 5 queries
 output/runs/fruit/test/exact.json: 5 query times
 run:fruit@test/exact: done
 confirm:pick@test: running
-by-id: unjudged@8 0.875 > 0: the top holds pairs no one graded; they count as not relevant in this confirmation; capricious judge fruit-eval grades them before confirm
-exact: unjudged@8 0.875 > 0: the top holds pairs no one graded; they count as not relevant in this confirmation; capricious judge fruit-eval grades them before confirm
+by-id: Unjudged@8 0.875 > 0: the top holds pairs no one graded; they count as not relevant in this confirmation; capricious judge fruit-eval grades them before confirm
+exact: Unjudged@8 0.875 > 0: the top holds pairs no one graded; they count as not relevant in this confirmation; capricious judge fruit-eval grades them before confirm
 output/decisions/pick/test.json
 confirm:pick@test: done
 test: ship, exact against by-id
   success nDCG@10: won, 0.3645 to 1.0000, difference 0.6355, superiority low 0.6017 at 95% against 0.0000, deterioration high 0.6657 at 95% against 0.0000
-  secondary MRR: reported, 0.1769 to 1.0000, difference 0.8231, interval [0.7814, 0.8595] at 95%
+  secondary RR: reported, 0.1769 to 1.0000, difference 0.8231, interval [0.7814, 0.8595] at 95%
   scored before this confirmation: dev
 exit 0
 ```
@@ -147,7 +144,7 @@ The record holds the `JsonDecision` of `@zukhruf/evals` and capricious's `confir
     "snapshot": "h1:iofzMTQoXzE1RYpurvgldqGCUjoFqyRbPigynqc5YGA=",
     "layout": { "format": "beir", "split": "test" }
   },
-  "declaration": "sha256:e4c7b0f573e7f8d4b008e237883e69d710ae6ca366c5ced76ed522899e487a1d",
+  "declaration": "sha256:1f4bbb54d1dea3970af7a980d00cd3a3fe6be8bb946f37fbcf29b78544878210",
   "queries": [
     "0cb0d2c127d192f2",
     "220e1c1cfdb3f41d",
@@ -160,14 +157,14 @@ The record holds the `JsonDecision` of `@zukhruf/evals` and capricious's `confir
 }
 ```
 
-After `git add -A && git commit -m 'pick confirms exact on test'`, `test` is confirmed: `confirm` prints the committed record and runs nothing. Another rule, `success: ['nDCG@10', 'MRR']` with no secondary measure, is refused, and the record stays as committed. So is a second decision, `src/decisions/other.ts`, that holds out `test` with `change: 'reverse'`. With the rule as committed, an edit of `src/systems/exact.ts` that ranks the other documents by id, highest first, changes nothing: the bin prints the committed record again:
+After `git add -A && git commit -m 'pick confirms exact on test'`, `test` is confirmed: `confirm` prints the committed record and runs nothing. Another rule, `success: ['nDCG@10', 'RR']` with no secondary measure, is refused, and the record stays as committed. So is a second decision, `src/decisions/other.ts`, that holds out `test` with `change: 'reverse'`. With the rule as committed, an edit of `src/systems/exact.ts` that ranks the other documents by id, highest first, changes nothing: the bin prints the committed record again:
 
 ```text
 $ npx capricious confirm pick --root .; echo "exit $?"
 confirm:pick@test: confirmed at 83464ab04ff7 (output/decisions/pick/test.json)
 test: ship, exact against by-id
   success nDCG@10: won, 0.3645 to 1.0000, difference 0.6355, superiority low 0.6017 at 95% against 0.0000, deterioration high 0.6657 at 95% against 0.0000
-  secondary MRR: reported, 0.1769 to 1.0000, difference 0.8231, interval [0.7814, 0.8595] at 95%
+  secondary RR: reported, 0.1769 to 1.0000, difference 0.8231, interval [0.7814, 0.8595] at 95%
   scored before this confirmation: dev
 exit 0
 
@@ -196,7 +193,7 @@ $ npx capricious confirm pick --root .; echo "exit $?"
 confirm:pick@test: confirmed at 83464ab04ff7 (output/decisions/pick/test.json)
 test: ship, exact against by-id
   success nDCG@10: won, 0.3645 to 1.0000, difference 0.6355, superiority low 0.6017 at 95% against 0.0000, deterioration high 0.6657 at 95% against 0.0000
-  secondary MRR: reported, 0.1769 to 1.0000, difference 0.8231, interval [0.7814, 0.8595] at 95%
+  secondary RR: reported, 0.1769 to 1.0000, difference 0.8231, interval [0.7814, 0.8595] at 95%
   scored before this confirmation: dev
 exit 0
 ```
@@ -209,7 +206,7 @@ $ npx capricious confirm pick --root .; echo "exit $?"
 confirm:pick@test: done
 test: dont-ship, reverse against by-id
   success nDCG@10: lost, 0.3645 to 0.3155, difference -0.0490, superiority low -0.0782 at 95% against 0.0000, deterioration high -0.0198 at 95% against 0.0000
-  secondary MRR: reported, 0.1769 to 0.1250, difference -0.0519, interval [-0.0900, -0.0155] at 95%
+  secondary RR: reported, 0.1769 to 0.1250, difference -0.0519, interval [-0.0936, -0.0186] at 95%
 exit 3
 ```
 
@@ -217,7 +214,7 @@ exit 3
 
 - **Nothing ran on `test` before the change was set.** `list`, `plan` and `score` touch `dev` only; the decision's only stage was its blocked confirm stage, which named the leader on `dev` by the rule's first success measure.
 - **`test` ran the two systems of the decision only**: `by-id` and `exact`, not `reverse`. Their runs are the split's runs, `runs/fruit/test/`, and the confirm stage scored them in memory: no scores file of `test` exists.
-- **`exact` won on nDCG@10**: its superiority test reads the 5% quantile of the bootstrap differences, 0.6017, above 0 at 1 − 0.05 / 1, one success measure. MRR is reported and never decides. The rule, the tests and the statuses are `@zukhruf/evals`' (`decideRuns`, evals ADR 0020); capricious prints them as the record holds them.
+- **`exact` won on nDCG@10**: its superiority test reads the 5% quantile of the bootstrap differences, 0.6017, above 0 at 1 − 0.05 / 1, one success measure. RR is reported and never decides. The rule, the tests and the statuses are `@zukhruf/evals`' (`decideRuns`, evals ADR 0020); capricious prints them as the record holds them.
 - **`reverse` lost on nDCG@10**: its deterioration test's 95% quantile of change − baseline, −0.0198, lies below 0, so the decision is `dont-ship` and the bin exits 3.
 - **The record names what it knew**: `foreknowledge` lists `dev`, scored before this confirmation; `commit` is null before the first commit of the root, and holds `HEAD` after it.
 - **The commit confirmed `test` for good.** The bin reads every record of every decision of the repository: each commit of `git log --all --reflog -z -- ':(top,glob)**/decisions/*/*.json'`, then each such file on disk under the repository's top, dot folders included. The committed record has the declaration of `pick` on `test` and the split's key, so the split has no stage left: `confirm` prints the record, from git when it is not on disk, and the edited `exact` ran nothing. The edited rule is another declaration, so its confirm stage is built, and it refuses before it scores: the committed record's queries meet `test`'s. The second decision, `other`, is refused by the same record: the queries are the data's, not a decision's. Its run stage of `reverse` ran first, upstream of the refusal; no score of it was made.

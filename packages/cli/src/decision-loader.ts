@@ -9,6 +9,7 @@ import {
   declaredFiles,
   findOwners,
   importDeclared,
+  repeated,
   schemaProblems,
 } from './declared-files.ts';
 import { DeclarationError, UnknownDecisionError } from './errors.ts';
@@ -125,8 +126,9 @@ function fitProblems(
       (measure) => ['confirm.rule.secondaries', measure] as const,
     ),
   ];
+  const measureNames = new Set(measures.map(({ name }) => name));
   for (const [path, measure] of named)
-    if (!Object.hasOwn(measures, measure))
+    if (!measureNames.has(measure))
       problems.push(`${path}: ${measure} is not a measure of the evaluation`);
   // evals' RiskAwareDecision refuses it too, but only once the held-out
   // scores exist.
@@ -135,10 +137,6 @@ function fitProblems(
       `confirm.rule: names ${measure} twice: a measure has one role`,
     );
   return problems;
-}
-
-function repeated(names: readonly string[]): Set<string> {
-  return new Set(names.filter((name, at) => names.indexOf(name) !== at));
 }
 
 const name = z.string().min(1);

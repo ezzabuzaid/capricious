@@ -129,10 +129,10 @@ The first lines of `output/runs/scifact/sqlite-bm25.txt` (300 queries, 100 docum
 
 Before #8129 the score column held BM25's scores, so trec_eval put tied documents in the order of their ids, the greater first, and not in the system's order. Against the run files of the runner before #8129, the same two systems on 2026-12-14 (`capricious score`, the same judgments):
 
-| System                  | Queries with tied scores in the top 100 | Tied in the top 10 | Untied queries whose documents or ranks changed | nDCG@10, MRR, R@100 before and after |
-| ----------------------- | --------------------------------------- | ------------------ | ----------------------------------------------- | ------------------------------------ |
-| `sqlite-bm25`           | 13 of 300                               | 0                  | 0                                               | 0.7383, 0.7342, 0.9337: equal        |
-| `sqlite-bm25-unicode61` | 25 of 300                               | 0                  | 0                                               | 0.7080, 0.7006, 0.8986: equal        |
+| System                  | Queries with tied scores in the top 100 | Tied in the top 10 | Untied queries whose documents or ranks changed | nDCG@10, RR, R@100 before and after |
+| ----------------------- | --------------------------------------- | ------------------ | ----------------------------------------------- | ----------------------------------- |
+| `sqlite-bm25`           | 13 of 300                               | 0                  | 0                                               | 0.7383, 0.7342, 0.9337: equal       |
+| `sqlite-bm25-unicode61` | 25 of 300                               | 0                  | 0                                               | 0.7080, 0.7006, 0.8986: equal       |
 
 Each tied query keeps SQLite's order among its tied documents; query 128 of `sqlite-bm25` swaps two documents at ranks 73 and 74. No per-query value of a measure changed.
 

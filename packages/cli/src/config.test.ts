@@ -89,7 +89,7 @@ export default {
   depth: 3,
   pool: { depth: 2 },
   judge,
-  measures: { 'nDCG@10': new NormalizedDcg({ k: 10 }) },
+  measures: [new NormalizedDcg({ k: 10 })],
 };
 `,
     [`${srcDir}/comparisons/words-vs-reverse.ts`]: `import evaluation from '../evaluations/tiny-eval.ts';
@@ -278,8 +278,26 @@ void test.each<Refusal>(
     }),
 );
 
-// tiny-eval with unjudged@10 beside nDCG@10, as SciFact declares it.
-const withUnjudged = `import { NormalizedDcg, Unjudged } from '@zukhruf/evals/ranking';
+// tiny-eval with Unjudged@10 beside nDCG@10, as SciFact declares it.
+const withUnjudged = evaluationWith(
+  '[new NormalizedDcg({ k: 10 }), new Unjudged({ k: 10 })]',
+);
+
+void test('a comparison of an evaluation that declares Unjudged@10 loads when its design does not name it', async () => {
+  await using folder = await root({
+    ...declarations('src'),
+    'src/evaluations/tiny-eval.ts': withUnjudged,
+  });
+
+  const result = await capricious('list', '--root', folder.path);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /words-vs-reverse/);
+});
+
+// tiny-eval with the measures given as TypeScript source.
+function evaluationWith(measures: string): string {
+  return `import { NormalizedDcg, RankedRecall, ReciprocalRank, Unjudged } from '@zukhruf/evals/ranking';
 import tiny from '../collections/tiny.ts';
 import judge from '../judges/judge.ts';
 import words from '../systems/words.ts';
@@ -291,20 +309,131 @@ export default {
   depth: 3,
   pool: { depth: 2 },
   judge,
-  measures: { 'nDCG@10': new NormalizedDcg({ k: 10 }), 'unjudged@10': new Unjudged({ k: 10 }) },
+  measures: ${measures},
 };
 `;
+}
 
-void test('a comparison of an evaluation that declares unjudged@10 loads when its design does not name it', async () => {
+void test.each<{
+  readonly name: string;
+  readonly measures: string;
+  readonly problem: string;
+}>(
+  [
+    {
+      name: 'two measures of one name',
+      measures:
+        '[new NormalizedDcg({ k: 10 }), new ReciprocalRank(), new NormalizedDcg({ k: 10 })]',
+      problem:
+        'measures: names nDCG@10 twice: each measure keys its own lines of a scores file',
+    },
+    {
+      name: 'a measure named runid',
+      measures: `[new NormalizedDcg({ k: 10 }), { name: 'runid', higherIsBetter: true, score: () => 0 }]`,
+      problem:
+        'measures.1.name: is the line of a trec_eval -q file that names the run, not a measure',
+    },
+    {
+      name: 'a measure whose name holds white space',
+      measures: `[new NormalizedDcg({ k: 10 }), { name: 'Off topic@10', higherIsBetter: false, score: () => 0 }]`,
+      problem:
+        'measures.1.name: names a measure of a trec_eval -q line: not empty, no white space',
+    },
+    {
+      name: 'a scorer with no name',
+      measures: `[new NormalizedDcg({ k: 10 }), { higherIsBetter: true, score: () => 0 }]`,
+      problem: 'measures.1: is not a Measure: it has no name string',
+    },
+  ],
+  ({ name, measures, problem }) =>
+    test(`an evaluation with ${name} is refused`, async () => {
+      await using folder = await root({
+        ...declarations('src'),
+        'src/evaluations/tiny-eval.ts': evaluationWith(measures),
+      });
+
+      const result = await capricious('list', '--root', folder.path);
+
+      assert.equal(result.code, 1, result.stdout);
+      assert.ok(
+        result.stderr.split('\n').includes(`- ${problem}`),
+        result.stderr,
+      );
+    }),
+);
+
+// A comparison of tiny-eval, whose only measure is nDCG@10, with its design
+// as TypeScript source and no satisfies, as a file can skip it.
+function comparisonWith(design: string): string {
+  return `import evaluation from '../evaluations/tiny-eval.ts';
+
+export default {
+  evaluation,
+  design: ${design},
+  test: { resamples: 100, seed: 1 },
+};
+`;
+}
+
+void test.each<{ readonly design: string; readonly problem: string }>(
+  [
+    {
+      design: `{ kind: 'many-to-one', baseline: 'words', changes: ['reverse'], primary: 'MRR', secondaries: [] }`,
+      problem: 'design.primary: MRR is not a measure of the evaluation',
+    },
+    {
+      design: `{ kind: 'many-to-one', baseline: 'words', changes: ['reverse'], primary: 'nDCG@10', secondaries: ['RR'] }`,
+      problem: 'design.secondaries: RR is not a measure of the evaluation',
+    },
+    {
+      design: `{ kind: 'all-pairs', systems: ['words', 'reverse'], measures: ['S@5'] }`,
+      problem: 'design.measures: S@5 is not a measure of the evaluation',
+    },
+  ],
+  ({ design, problem }) =>
+    test(`a comparison whose design names a measure that no measure of its evaluation gives itself is refused: ${problem}`, async () => {
+      await using folder = await root({
+        ...declarations('src'),
+        'src/comparisons/words-vs-reverse.ts': comparisonWith(design),
+      });
+
+      const result = await capricious('list', '--root', folder.path);
+
+      assert.equal(result.code, 1, result.stdout);
+      assert.ok(
+        result.stderr.split('\n').includes(`- ${problem}`),
+        result.stderr,
+      );
+    }),
+);
+
+void test("score writes each measure's lines under the name the measure gives itself, and the coverage under Unjudged@<pool depth>", async () => {
   await using folder = await root({
     ...declarations('src'),
-    'src/evaluations/tiny-eval.ts': withUnjudged,
+    'src/evaluations/tiny-eval.ts': evaluationWith(
+      '[new NormalizedDcg({ k: 10 }), new ReciprocalRank(), new RankedRecall({ k: 100 }), new Unjudged({ k: 10 })]',
+    ),
   });
 
-  const result = await capricious('list', '--root', folder.path);
+  const result = await capricious('score', 'tiny-eval', '--root', folder.path);
 
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stdout, /words-vs-reverse/);
+  const scoredMeasures = async (file: string) => {
+    const text = await readFile(
+      join(folder.path, 'output/scores/tiny-eval/test', file),
+      'utf8',
+    );
+    const names = text
+      .split('\n')
+      .filter((line) => line !== '' && !line.startsWith('runid\t'))
+      .map((line) => line.split('\t')[0]);
+    return [...new Set(names)].toSorted();
+  };
+  assert.deepEqual(
+    await scoredMeasures('words.txt'),
+    ['nDCG@10', 'RR', 'R@100', 'Unjudged@10'].toSorted(),
+  );
+  assert.deepEqual(await scoredMeasures('unjudged/words.txt'), ['Unjudged@2']);
 });
 
 type StageCommand = {
@@ -986,8 +1115,8 @@ void test('the agreement of 5 systems holds, for each measure, the tau of their 
       'systems: { words, reverse }',
       "systems: { words, reverse, 'words-2': words, 'reverse-2': reverse, 'words-3': words }",
     ).replace(
-      "measures: { 'nDCG@10': new NormalizedDcg({ k: 10 }) }",
-      "measures: { 'nDCG@10': new NormalizedDcg({ k: 10 }), 'nDCG@1': new NormalizedDcg({ k: 1 }) }",
+      'measures: [new NormalizedDcg({ k: 10 })]',
+      'measures: [new NormalizedDcg({ k: 10 }), new NormalizedDcg({ k: 1 })]',
     ),
   });
   await writeCheck(folder.path, { grade: gradedCheck });
@@ -1438,7 +1567,7 @@ void test.each<{ readonly split: string; readonly queries: number }>(
 
 // Twelve queries with one relevant document each, and three systems: words
 // ranks it first, reverse ranks it last, and near ranks it first on every
-// query but q1, so the comparison holds a verdict of each kind; unjudged@10,
+// query but q1, so the comparison holds a verdict of each kind; Unjudged@10,
 // lower-is-better, counts the two unjudged documents of words' top 3 and the
 // three of reverse's. At 1,000 resamples a permutation p reaches every local
 // level of these families; at 100 it is at least 2 / 101, and Holm over three
@@ -1472,7 +1601,7 @@ export default {
   depth: 3,
   pool: { depth: 2 },
   judge,
-  measures: { 'nDCG@10': new NormalizedDcg({ k: 10 }), 'unjudged@10': new Unjudged({ k: 10 }) },
+  measures: [new NormalizedDcg({ k: 10 }), new Unjudged({ k: 10 })],
 };
 `,
     'src/comparisons/three-systems.ts': `import evaluation from '../evaluations/tiny-eval.ts';
@@ -1554,7 +1683,7 @@ void test('compare of a better verdict on a lower-is-better measure prints the h
   await using folder = await root({
     ...declarations('src'),
     ...twelveQueries(
-      `{ kind: 'many-to-one', baseline: 'reverse', changes: ['words'], primary: 'unjudged@10', secondaries: [] }`,
+      `{ kind: 'many-to-one', baseline: 'reverse', changes: ['words'], primary: 'Unjudged@10', secondaries: [] }`,
     ),
   });
 
@@ -1567,7 +1696,7 @@ void test('compare of a better verdict on a lower-is-better measure prints the h
 
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(simultaneousIntervals(result.stdout), [
-    ['unjudged@10: better (primary)', '(−∞, 0]'],
+    ['Unjudged@10: better (primary)', '(−∞, 0]'],
   ]);
 });
 
@@ -1575,7 +1704,7 @@ void test('compare of closed gates prints each secondary measure the whole line,
   await using folder = await root({
     ...declarations('src'),
     ...twelveQueries(
-      `{ kind: 'many-to-one', baseline: 'words', changes: ['reverse', 'near'], primary: 'nDCG@10', secondaries: ['unjudged@10'] }`,
+      `{ kind: 'many-to-one', baseline: 'words', changes: ['reverse', 'near'], primary: 'nDCG@10', secondaries: ['Unjudged@10'] }`,
     ),
   });
 
@@ -1589,9 +1718,9 @@ void test('compare of closed gates prints each secondary measure the whole line,
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(simultaneousIntervals(result.stdout), [
     ['nDCG@10: worse (primary)', '(−∞, 0]'],
-    ['unjudged@10: inconclusive', '(−∞, ∞)'],
+    ['Unjudged@10: inconclusive', '(−∞, ∞)'],
     ['nDCG@10: inconclusive (primary)', 'holds 0'],
-    ['unjudged@10: inconclusive', '(−∞, ∞)'],
+    ['Unjudged@10: inconclusive', '(−∞, ∞)'],
   ]);
 });
 

@@ -1,7 +1,6 @@
-import { Recall } from '@zukhruf/evals';
 import {
   NormalizedDcg,
-  RankedMatches,
+  RankedRecall,
   ReciprocalRank,
   Unjudged,
 } from '@zukhruf/evals/ranking';
@@ -19,10 +18,10 @@ export default {
   depth: 100,
   pool: { depth: 10 },
   judge: umbrela,
-  measures: {
-    'nDCG@10': new NormalizedDcg({ k: 10 }),
-    MRR: new ReciprocalRank(),
-    'R@100': new Recall(new RankedMatches({ k: 100 })),
-    'unjudged@10': new Unjudged({ k: 10 }),
-  },
+  measures: [
+    new NormalizedDcg({ k: 10 }),
+    new ReciprocalRank(),
+    new RankedRecall({ k: 100 }),
+    new Unjudged({ k: 10 }),
+  ],
 } satisfies Evaluation;

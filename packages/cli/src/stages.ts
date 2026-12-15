@@ -22,7 +22,6 @@ import {
   type AdjustedVerdict,
   type ModelCall,
   RunLog,
-  type Scorer,
   type SimultaneousInterval,
   type TestedVerdict,
   simultaneousNotation,
@@ -36,9 +35,9 @@ import {
   JsonDecision,
   JsonVerdicts,
   type ManyToOneDesign,
+  type Measure,
   Pool,
   Qrels,
-  type Ranking,
   RelevanceEvaluator,
   Run,
   type RunEvaluation,
@@ -565,8 +564,8 @@ export const Stages = {
           exclude: [`${judgments}/*.batch.json`],
         },
         definition: {
-          measures: Object.keys(evaluation.measures),
-          // The depth of each run's coverage, unjudged@<pool depth>.
+          measures: evaluation.measures.map(({ name }) => name),
+          // The depth of each run's coverage, Unjudged@<pool depth>.
           pool: evaluation.pool.depth,
           ...scaleEntry(evaluation.collection),
           ignoreIdenticalIds: evaluation.collection.ignoreIdenticalIds,
@@ -713,12 +712,14 @@ export const Stages = {
           await work(operands);
         };
       const verdicts = under(paths.verdicts);
-      // Both stages compare each measure in its Scorer's direction, which the
+      // Both stages compare each measure in its own direction, which the
       // evaluation's file declares and neither stage's code holds.
+      // A copy of the confirm stage's map (packages/cli/docs/copied-code.md).
       const higherIsBetter = Object.fromEntries(
-        Object.entries(evaluation.evaluation.measures).map(
-          ([measure, scorer]) => [measure, scorer.higherIsBetter],
-        ),
+        evaluation.evaluation.measures.map(({ name, higherIsBetter }) => [
+          name,
+          higherIsBetter,
+        ]),
       );
       // The comparison's file is data, all of it in the definition: its code
       // would make the verdicts stale with each edit of a system.
@@ -906,7 +907,7 @@ function agreementStage(
       ...request,
       scale: loader.scale,
       systems: pooledSystems,
-      measures: ranked ? Object.keys(measures) : null,
+      measures: ranked ? measures.map(({ name }) => name) : null,
     },
     code: ranked
       ? [
@@ -919,16 +920,14 @@ function agreementStage(
   };
 }
 
-// The measures of the evaluations that pool the split and the judge, by name:
-// of two that declare one name, the first's.
-function rankedMeasures(
-  collectionJudge: CollectionJudge,
-): Readonly<Record<string, Scorer<Ranking>>> {
-  return Object.fromEntries(
-    collectionJudge.evaluations
-      .toReversed()
-      .flatMap(({ evaluation }) => Object.entries(evaluation.measures)),
-  );
+// The measures of the evaluations that pool the split and the judge, one of
+// each name: of two that declare one name, the first's.
+function rankedMeasures(collectionJudge: CollectionJudge): readonly Measure[] {
+  const byName = new Map<string, Measure>();
+  for (const { evaluation } of collectionJudge.evaluations)
+    for (const measure of evaluation.measures)
+      if (!byName.has(measure.name)) byName.set(measure.name, measure);
+  return [...byName.values()];
 }
 
 export async function agree(
@@ -939,7 +938,7 @@ export async function agree(
     measures,
     loadCollection,
   }: {
-    readonly measures: Readonly<Record<string, Scorer<Ranking>>>;
+    readonly measures: readonly Measure[];
     readonly loadCollection: LoadCollection;
   },
 ): Promise<void> {
@@ -994,7 +993,7 @@ export async function agree(
                   systems: pooledSystems,
                   measures: measureTaus(
                     pooledSystems,
-                    Object.keys(measures),
+                    measures.map(({ name }) => name),
                     rankedMeans(collection, pairs, {
                       scale,
                       measures,
@@ -1036,7 +1035,7 @@ function rankedMeans(
     runs,
   }: {
     readonly scale: GradeScale;
-    readonly measures: Readonly<Record<string, Scorer<Ranking>>>;
+    readonly measures: readonly Measure[];
     readonly runs: readonly Run[];
   },
 ): RankedMeans {
@@ -1187,15 +1186,11 @@ function operandCoveragePath(paths: Paths, operand: Operand): string {
     : paths.pastCoverage(operand.system, operand.blob);
 }
 
-// The runner's own coverage of a run, unjudged@<pool depth> (trec_eval's
+// The runner's own coverage of a run, Unjudged@<pool depth> (trec_eval's
 // unj): the share of its top that no one graded. No evaluation declares it,
 // and it is written to no scores file: the declared measures are the user's.
-function unjudgedCoverage(depth: number): {
-  readonly measure: string;
-  readonly measures: Readonly<Record<string, Scorer<Ranking>>>;
-} {
-  const measure = `unjudged@${depth}`;
-  return { measure, measures: { [measure]: new Unjudged({ k: depth }) } };
+function unjudgedCoverage(depth: number): Measure {
+  return new Unjudged({ k: depth });
 }
 
 const stagesModule = new URL(import.meta.url);
@@ -1895,15 +1890,12 @@ export async function score(
   // puts beside the verdicts. A warning, not a refusal: the judge can fail a
   // pair for good.
   const coverage = unjudgedCoverage(evaluation.pool.depth);
-  const coverageEvaluator = new RelevanceEvaluator(
-    collection,
-    coverage.measures,
-  );
+  const coverageEvaluator = new RelevanceEvaluator(collection, [coverage]);
   const unjudged = runs.map((run) => coverageEvaluator.evaluate(run));
   for (const scores of unjudged) {
     const path = paths.coverage(scores.run);
     await writeScores(path, scores);
-    console.log(`${shown(path)}: ${coverage.measure}`);
+    console.log(`${shown(path)}: ${coverage.name}`);
   }
   warnUnjudged(unjudged, `run capricious judge ${name}`);
 }
@@ -1975,10 +1967,11 @@ function confirmStage(
         rule: confirm.rule,
         test,
       }),
+      // A copy of the compare stage's map (packages/cli/docs/copied-code.md).
       higherIsBetter: Object.fromEntries(
-        Object.entries(loaded.evaluation.measures).map(([measure, scorer]) => [
-          measure,
-          scorer.higherIsBetter,
+        loaded.evaluation.measures.map(({ name, higherIsBetter }) => [
+          name,
+          higherIsBetter,
         ]),
       ),
     },
@@ -2078,10 +2071,7 @@ export async function confirmSplit(
   const evaluator = new RelevanceEvaluator(collection, measures);
   const scores = runs.map((run) => evaluator.evaluate(run));
   const coverage = unjudgedCoverage(loaded.evaluation.pool.depth);
-  const coverageEvaluator = new RelevanceEvaluator(
-    collection,
-    coverage.measures,
-  );
+  const coverageEvaluator = new RelevanceEvaluator(collection, [coverage]);
   // The record is final, so a later grade changes nothing in it.
   warnUnjudged(
     runs.map((run) => coverageEvaluator.evaluate(run)),
@@ -2585,8 +2575,9 @@ async function changeNotSet(
   const { selection, confirm } = decision;
   const measure =
     confirm.rule.success[0] ?? confirm.rule.guardrails[0]?.measure;
-  const scorer =
-    measure === undefined ? undefined : loaded.evaluation.measures[measure];
+  const scorer = loaded.evaluation.measures.find(
+    ({ name }) => name === measure,
+  );
   if (measure === undefined || scorer === undefined)
     throw new TypeError(
       `The decision ${name} is loaded with no measure of its evaluation in its rule`,
@@ -2651,13 +2642,10 @@ export async function scorePast(
   await writeScores(path, scores);
   console.log(`${shown(path)}: ${scores.scores.size} measures`);
   const coverage = unjudgedCoverage(loaded.evaluation.pool.depth);
-  const unjudged = new RelevanceEvaluator(
-    collection,
-    coverage.measures,
-  ).evaluate(run);
+  const unjudged = new RelevanceEvaluator(collection, [coverage]).evaluate(run);
   const coveragePath = paths.pastCoverage(operand.system, operand.blob);
   await writeScores(coveragePath, unjudged);
-  console.log(`${shown(coveragePath)}: ${coverage.measure}`);
+  console.log(`${shown(coveragePath)}: ${coverage.name}`);
 }
 
 // The verdicts file holds no time and no hash: the same scores give the same
@@ -2675,7 +2663,7 @@ export async function compare(
     })),
   );
   const k = evaluation.evaluation.pool.depth;
-  const { measure } = unjudgedCoverage(k);
+  const { name: measure } = unjudgedCoverage(k);
   const coverage = {
     k,
     unjudged: Object.fromEntries(
@@ -2885,10 +2873,10 @@ function printVerdicts(result: ComparisonResult): void {
     if (warning !== undefined) console.log(`    ${warning}`);
   };
   // Each run's coverage, in the order given, named apart from a measure of
-  // the design: coverage unjudged@10: porter 0.0090, …
+  // the design: coverage Unjudged@10: porter 0.0090, …
   const { k, unjudged } = result.coverage;
   const coverage = (runs: readonly string[]) =>
-    `coverage unjudged@${k}: ${runs.map((run) => `${run} ${(unjudged[run] ?? Number.NaN).toFixed(4)}`).join(', ')}`;
+    `coverage ${unjudgedCoverage(k).name}: ${runs.map((run) => `${run} ${(unjudged[run] ?? Number.NaN).toFixed(4)}`).join(', ')}`;
   if ('verdicts' in result)
     for (const change of result.verdicts) {
       // A deterministic system against its own past version: every query

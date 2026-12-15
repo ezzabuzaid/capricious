@@ -8,6 +8,7 @@ import {
   declaredFiles,
   findOwners,
   importDeclared,
+  repeated,
   schemaProblems,
 } from './declared-files.ts';
 import { DeclarationError, UnknownComparisonError } from './errors.ts';
@@ -111,28 +112,39 @@ function fitProblems(
   { systems, measures }: Evaluation<QueryType>,
 ): string[] {
   const problems: string[] = [];
+  const systemNames = new Set(Object.keys(systems));
+  const measureNames = new Set(measures.map(({ name }) => name));
   const check = (
     path: string,
     names: readonly string[],
-    declared: Readonly<Record<string, unknown>>,
+    declared: ReadonlySet<string>,
     noun: string,
   ) => {
     for (const name of names)
-      if (!Object.hasOwn(declared, name))
+      if (!declared.has(name))
         problems.push(`${path}: ${name} is not a ${noun} of the evaluation`);
   };
   const twice = (path: string, names: readonly string[]) => {
-    const repeated = names.filter((name, at) => names.indexOf(name) !== at);
-    for (const name of new Set(repeated))
+    for (const name of repeated(names))
       problems.push(`${path}: names ${name} twice`);
   };
   if (design.kind === 'many-to-one') {
     const baseline = operandLabel(design.baseline);
     const changes = design.changes.map(operandLabel);
-    check('design.baseline', [systemName(design.baseline)], systems, 'system');
-    check('design.changes', design.changes.map(systemName), systems, 'system');
-    check('design.primary', [design.primary], measures, 'measure');
-    check('design.secondaries', design.secondaries, measures, 'measure');
+    check(
+      'design.baseline',
+      [systemName(design.baseline)],
+      systemNames,
+      'system',
+    );
+    check(
+      'design.changes',
+      design.changes.map(systemName),
+      systemNames,
+      'system',
+    );
+    check('design.primary', [design.primary], measureNames, 'measure');
+    check('design.secondaries', design.secondaries, measureNames, 'measure');
     if (changes.includes(baseline))
       problems.push(
         `design.changes: holds the baseline ${baseline}: a change is compared with the baseline`,
@@ -144,8 +156,13 @@ function fitProblems(
       );
     twice('design.secondaries', design.secondaries);
   } else {
-    check('design.systems', design.systems.map(systemName), systems, 'system');
-    check('design.measures', design.measures, measures, 'measure');
+    check(
+      'design.systems',
+      design.systems.map(systemName),
+      systemNames,
+      'system',
+    );
+    check('design.measures', design.measures, measureNames, 'measure');
     twice('design.systems', design.systems.map(operandLabel));
     twice('design.measures', design.measures);
   }

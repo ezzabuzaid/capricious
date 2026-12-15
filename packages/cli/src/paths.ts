@@ -77,7 +77,7 @@ export type Paths = {
   scores(system: string): string;
   // A past run file, by the hash of its git blob, scored today.
   pastScores(system: string, blob: string): string;
-  // The coverage file: the runner's own unjudged@<pool depth> of a run, which
+  // The coverage file: the runner's own Unjudged@<pool depth> of a run, which
   // is no measure of the evaluation, beside its scores, now and past. Its
   // folder is named after the measure, `unjudged/`, since a `coverage/` folder
   // is what a host's .gitignore hides as test coverage (#8165).

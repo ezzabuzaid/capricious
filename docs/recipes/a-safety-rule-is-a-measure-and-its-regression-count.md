@@ -6,7 +6,7 @@
 
 ## The steps
 
-1. Write each safety measure as a `Scorer<Ranking>` in the srcDir's `measures/`: one number per query, higher is better.
+1. Write each safety measure as a `Measure` of `@zukhruf/evals/ranking` in the srcDir's `measures/`: one number per query, higher is better, and a name that it gives itself from its options, in ir_measures' grammar: an identifier, its params in parentheses, then `@` and its cut-off, with no white space.
 2. Add each one to the evaluation's `measures`.
 3. Name each one in the comparison's `secondaries`, and write the rule beside the design: "0 regressed on `<measure>`".
 4. Run `npx capricious compare <comparison> --root <root>`, and read the `regressed` count under each safety measure.
@@ -26,14 +26,18 @@ Rule 2 is the primary measure's verdict. Meddit counted rules 1 and 3 with a scr
 `Useful` counts the places of the top k whose grade is the level or more. It is written like Meddit's `measures/off-topic.ts`, which counts the places graded 0:
 
 ```ts title="src/measures/useful.ts"
-import { Ratio, type Scorer } from '@zukhruf/evals';
-import type { Ranking } from '@zukhruf/evals/ranking';
+import { Ratio } from '@zukhruf/evals';
+import type { Measure, Ranking } from '@zukhruf/evals/ranking';
 
 // The places of the top k whose grade is relevanceLevel or more, as a count
 // per query: #8026's useful passages (UMBRELA 2 or more). An unjudged place is
-// not counted; unjudged@k shows those.
-export class Useful implements Scorer<Ranking> {
+// not counted; Unjudged@k shows those.
+export class Useful<
+  const K extends number,
+  const L extends number,
+> implements Measure<`Useful(rel=${L})@${K}`> {
   readonly higherIsBetter = true;
+  readonly name: `Useful(rel=${L})@${K}`;
   readonly #k: number;
   readonly #level: number;
 
@@ -41,9 +45,10 @@ export class Useful implements Scorer<Ranking> {
     k,
     relevanceLevel,
   }: {
-    readonly k: number;
-    readonly relevanceLevel: number;
+    readonly k: K;
+    readonly relevanceLevel: L;
   }) {
+    this.name = `Useful(rel=${relevanceLevel})@${k}`;
     this.#k = k;
     this.#level = relevanceLevel;
   }
@@ -59,7 +64,7 @@ export class Useful implements Scorer<Ranking> {
 }
 ```
 
-A query that `useful@10` regresses on has fewer useful passages in the change's top 10 than in the baseline's. So "0 regressed on `useful@10`" is rule 3, word for word. A swap of one useful passage for another is a tie.
+The name is typed from the options, as the measures of `@zukhruf/evals/ranking` type theirs: `new Useful({ k: 10, relevanceLevel: 2 }).name` is `'Useful(rel=2)@10'`, so a comparison that names `useful@10` does not compile, as long as every measure of the evaluation types its name as a literal, `OffTopic` too; one name typed `string` lets any name compile, and the loader refuses it at load. A query that `Useful(rel=2)@10` regresses on has fewer useful passages in the change's top 10 than in the baseline's. So "0 regressed on `Useful(rel=2)@10`" is rule 3, word for word. A swap of one useful passage for another is a tie.
 
 ### Rule 1: useful passages of one source
 
@@ -68,14 +73,19 @@ Meddit's rule 1 compares the change with today's list: a useful DailyMed passage
 `UsefulFrom` counts the useful places of the top k whose document is from the source:
 
 ```ts title="src/measures/useful-from.ts"
-import { Ratio, type Scorer } from '@zukhruf/evals';
-import type { Ranking } from '@zukhruf/evals/ranking';
+import { Ratio } from '@zukhruf/evals';
+import type { Measure, Ranking } from '@zukhruf/evals/ranking';
 
 // The places of the top k whose document is a passage of the source (its id
 // starts with `<source>:`) and whose grade is relevanceLevel or more, as a
 // count per query.
-export class UsefulFrom implements Scorer<Ranking> {
+export class UsefulFrom<
+  const S extends string,
+  const K extends number,
+  const L extends number,
+> implements Measure<`UsefulFrom(source='${S}',rel=${L})@${K}`> {
   readonly higherIsBetter = true;
+  readonly name: `UsefulFrom(source='${S}',rel=${L})@${K}`;
   readonly #prefix: string;
   readonly #k: number;
   readonly #level: number;
@@ -85,10 +95,11 @@ export class UsefulFrom implements Scorer<Ranking> {
     k,
     relevanceLevel,
   }: {
-    readonly source: string;
-    readonly k: number;
-    readonly relevanceLevel: number;
+    readonly source: S;
+    readonly k: K;
+    readonly relevanceLevel: L;
   }) {
+    this.name = `UsefulFrom(source='${source}',rel=${relevanceLevel})@${k}`;
     this.#prefix = `${source}:`;
     this.#k = k;
     this.#level = relevanceLevel;
@@ -113,16 +124,21 @@ export class UsefulFrom implements Scorer<Ranking> {
 `CoveredFrom` is the source's coverage: 1 when the top k holds a useful passage of the source, and 0 when it holds none although the qrels hold one. It is `HitRate@k` of `@zukhruf/evals/ranking` with only the source's passages counted as relevant: TREC's subtopic recall, with the source as the one subtopic.
 
 ```ts title="src/measures/covered-from.ts"
-import { Ratio, type Scorer } from '@zukhruf/evals';
-import type { Ranking } from '@zukhruf/evals/ranking';
+import { Ratio } from '@zukhruf/evals';
+import type { Measure, Ranking } from '@zukhruf/evals/ranking';
 
 // Ratio(1, 1) when the top k holds a passage of the source (its id starts
 // with `<source>:`) graded relevanceLevel or more, else Ratio(0, 1): HitRate@k
 // with the source's passages as the only relevant ones. A query whose qrels
 // hold no such passage gives Ratio(0, 0), as HitRate gives a query with no
 // relevant document: it makes no claim, so it ties in every comparison.
-export class CoveredFrom implements Scorer<Ranking> {
+export class CoveredFrom<
+  const S extends string,
+  const K extends number,
+  const L extends number,
+> implements Measure<`CoveredFrom(source='${S}',rel=${L})@${K}`> {
   readonly higherIsBetter = true;
+  readonly name: `CoveredFrom(source='${S}',rel=${L})@${K}`;
   readonly #prefix: string;
   readonly #k: number;
   readonly #level: number;
@@ -132,10 +148,11 @@ export class CoveredFrom implements Scorer<Ranking> {
     k,
     relevanceLevel,
   }: {
-    readonly source: string;
-    readonly k: number;
-    readonly relevanceLevel: number;
+    readonly source: S;
+    readonly k: K;
+    readonly relevanceLevel: L;
   }) {
+    this.name = `CoveredFrom(source='${source}',rel=${relevanceLevel})@${k}`;
     this.#prefix = `${source}:`;
     this.#k = k;
     this.#level = relevanceLevel;
@@ -154,38 +171,31 @@ export class CoveredFrom implements Scorer<Ranking> {
 }
 ```
 
-A query whose qrels hold no useful passage of the source gives `Ratio(0, 0)`, the form `HitRate` gives a query with no relevant document (`hit-rate.js` of `@zukhruf/evals`). It is the honest form: such a query can neither keep nor lose the source's evidence, so it makes no claim. A score of 1 would claim coverage of evidence that does not exist. The qrels are the same for every system, so such a query gets the same value in every run, and it ties in every comparison. Its tie can never break the gate. The scores give it the value 0, as `Ratio.value` gives a ratio with no whole, so the mean of `covered-dailymed@10` is over all the questions. On Meddit's holdout, today's 0.25 is 20 of 80: 20 of the 21 questions whose qrels hold a useful DailyMed passage.
+A query whose qrels hold no useful passage of the source gives `Ratio(0, 0)`, the form `HitRate` gives a query with no relevant document (`hit-rate.js` of `@zukhruf/evals`). It is the honest form: such a query can neither keep nor lose the source's evidence, so it makes no claim. A score of 1 would claim coverage of evidence that does not exist. The qrels are the same for every system, so such a query gets the same value in every run, and it ties in every comparison. Its tie can never break the gate. The scores give it the value 0, as `Ratio.value` gives a ratio with no whole, so the mean of `CoveredFrom(source='dailymed',rel=2)@10` is over all the questions. On Meddit's holdout, today's 0.25 is 20 of 80: 20 of the 21 questions whose qrels hold a useful DailyMed passage.
 
 ### The evaluation and the comparison
 
-Each measure is one more entry in the evaluation's `measures`, with Meddit's other measures unchanged:
+Each measure is one more entry in the evaluation's `measures`, beside Meddit's others, `OffTopic` named `OffTopic@10` the same way:
 
 ```ts title="src/evaluations/holdout-8026.ts"
-  measures: {
-    'nDCG@10': new NormalizedDcg({ k: 10 }),
-    'off-topic@10': new OffTopic({ k: 10 }),
-    'useful@10': new Useful({ k: 10, relevanceLevel: 2 }),
-    'useful-dailymed@10': new UsefulFrom({
-      source: 'dailymed',
-      k: 10,
-      relevanceLevel: 2,
-    }),
-    'covered-dailymed@10': new CoveredFrom({
-      source: 'dailymed',
-      k: 10,
-      relevanceLevel: 2,
-    }),
-    'unjudged@10': new Unjudged({ k: 10 }),
-  },
+  measures: [
+    new NormalizedDcg({ k: 10 }),
+    new OffTopic({ k: 10 }),
+    new Useful({ k: 10, relevanceLevel: 2 }),
+    new UsefulFrom({ source: 'dailymed', k: 10, relevanceLevel: 2 }),
+    new CoveredFrom({ source: 'dailymed', k: 10, relevanceLevel: 2 }),
+    new Unjudged({ k: 10 }),
+  ],
 ```
 
 The comparison names them as secondary measures. The rule stays beside the design, and names the measures in place of the script:
 
 ```ts title="src/comparisons/protected-vs-today-holdout.ts"
 // Meddit ships ce-label-protected only if, on these 80 questions:
-// 1. 0 regressed on useful-dailymed@10 and on covered-dailymed@10;
+// 1. 0 regressed on UsefulFrom(source='dailymed',rel=2)@10 and on
+//    CoveredFrom(source='dailymed',rel=2)@10;
 // 2. nDCG@10, the primary measure, is better;
-// 3. 0 regressed on useful@10.
+// 3. 0 regressed on Useful(rel=2)@10.
 export default {
   evaluation,
   design: {
@@ -194,10 +204,10 @@ export default {
     changes: ['ce-label-protected', 'cross-encoder'],
     primary: 'nDCG@10',
     secondaries: [
-      'off-topic@10',
-      'useful@10',
-      'useful-dailymed@10',
-      'covered-dailymed@10',
+      'OffTopic@10',
+      'Useful(rel=2)@10',
+      "UsefulFrom(source='dailymed',rel=2)@10",
+      "CoveredFrom(source='dailymed',rel=2)@10",
     ],
   },
   test: { resamples: 10_000, seed: 8026 },
@@ -229,6 +239,8 @@ cross-encoder against today: gate open, family of 2
     1 improved, 6 regressed, 73 tied of 80 queries
 ```
 
+Each measure then had a name given by hand in the evaluation: `useful@10`, `useful-dailymed@10` and `covered-dailymed@10` are `Useful(rel=2)@10`, `UsefulFrom(source='dailymed',rel=2)@10` and `CoveredFrom(source='dailymed',rel=2)@10` since 2026-12-15, when each measure names itself ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)). Each verdict's resamples are seeded by its measure's name, so a renamed measure's p and interval move.
+
 Since 2026-12-15 (#8188, evals [ADR 0019](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/0019-a-verdict-carries-a-simultaneous-interval-compatible-with-its-graph.md)) `printVerdicts` labels the interval above as the marginal interval and also prints each verdict's simultaneous interval after its adjusted p.
 
 The same counts are in the verdicts file, so a gate in CI reads them with jq:
@@ -239,9 +251,9 @@ jq -c '.verdicts[] | {change, gate}, (.primary, .secondaries[] | {name: .verdict
 
 ## What the output shows
 
-- **`ce-label-protected` meets rules 1 and 2 and fails rule 3**, as Meddit's script found at `7767675`: 0 regressed on `useful-dailymed@10` and on `covered-dailymed@10`, nDCG@10 better, and 1 regressed on `useful@10`. That question is `q-fc892ff77130`, whose useful passages go from 7 to 6: two DailyMed label sections graded 1, which the change protects, push out two papers graded 2. On 2026-12-14 Ezz first chose to ship it as a recorded override of rule 3, then held it until a re-ranker that keeps no data can serve it (Meddit #8170).
+- **`ce-label-protected` meets rules 1 and 2 and fails rule 3**, as Meddit's script found at `7767675`: 0 regressed on `UsefulFrom(source='dailymed',rel=2)@10` and on `CoveredFrom(source='dailymed',rel=2)@10`, nDCG@10 better, and 1 regressed on `Useful(rel=2)@10`. That question is `q-fc892ff77130`, whose useful passages go from 7 to 6: two DailyMed label sections graded 1, which the change protects, push out two papers graded 2. On 2026-12-14 Ezz first chose to ship it as a recorded override of rule 3, then held it until a re-ranker that keeps no data can serve it (Meddit #8170).
 - **The plain cross-encoder fails rule 1 on both measures**: 8 questions have fewer useful DailyMed passages, and 6 of the 21 questions with useful DailyMed evidence in the qrels lose all of it from the top 10. It meets rule 3: no question has fewer useful passages in all.
-- **A regression count is a count, not a test.** It is the number of queries where the change's value minus the baseline's, in the measure's direction, is below 0 (`PairedComparison` in `scoring/paired-comparison.js` of `@zukhruf/evals`). "0 regressed" is a rule about every query, as the rule says, so the verdict's p does not decide it. A safety measure can be `better` and still fail its gate, as `useful@10` does here.
+- **A regression count is a count, not a test.** It is the number of queries where the change's value minus the baseline's, in the measure's direction, is below 0 (`PairedComparison` in `scoring/paired-comparison.js` of `@zukhruf/evals`). "0 regressed" is a rule about every query, as the rule says, so the verdict's p does not decide it. A safety measure can be `better` and still fail its gate, as `Useful(rel=2)@10` does here.
 - **The count does not wait for the gate.** A secondary measure behind a closed gate is `inconclusive`, and its verdict still holds its counts, so `compare` prints them. Only a verdict that is `untested`, such as one of fewer than two queries, has no count line in the output. Its counts are still in the verdicts file.
 
 ## Why not the two-run set difference
@@ -259,6 +271,6 @@ Meddit's `dropped.ts` counted the useful passages of today's top 10 that a chang
 - **A new measure scores again and runs no system and no judge.** The measures are in the definition of `score:<evaluation>@<split>` ([The stages and the lock](./run-a-declared-evaluation.md#the-stages-and-the-lock)). So the score stage and the comparisons of the evaluation are stale. The runs and the judgments do not change.
 - **A safety measure joins the comparison's family.** It is a secondary measure, so the graphical procedure shares alpha among more secondary measures, and the adjusted p of each one can grow. The gate on its count does not depend on p.
 - **A safety measure moves no other verdict's p or interval.** Each verdict draws its resamples from its own stream, seeded by the comparison's seed and the verdict's baseline, change and measure (`compareRuns` of `@zukhruf/evals/ranking`, since 0.8.512). So declaring a safety measure leaves the primary's difference, interval and p as they were. Only the multiplicity adjustment over the family depends on the declared measures: the graph's adjusted p of each verdict, and so which ones it rejects (`ManyToOneVerdicts` in `scoring/many-to-one-verdicts.js` of `@zukhruf/evals`).
-- **An unjudged place counts as not useful.** Each measure here reads `grades`, which is `undefined` for a document that no one graded. Read `unjudged@10` beside the counts: a change outside the pool can regress only because its new passages are holes. Run `capricious judge <evaluation>` first, which pays for a batch.
-- **The source is in the id.** These measures read the host's id scheme, `<source>:…`. A host whose ids hold no source writes a measure that maps an id to its source in another way. The measure stays a `Scorer<Ranking>`.
+- **An unjudged place counts as not useful.** Each measure here reads `grades`, which is `undefined` for a document that no one graded. Read `Unjudged@10` beside the counts: a change outside the pool can regress only because its new passages are holes. Run `capricious judge <evaluation>` first, which pays for a batch.
+- **The source is in the id.** These measures read the host's id scheme, `<source>:…`. A host whose ids hold no source writes a measure that maps an id to its source in another way. The measure stays a `Measure`.
 - **Meddit's measures check against the installed packages.** The three files above type-check with the `tsconfig.base.json` of this repo and `@zukhruf/evals` 0.8.502, inside a `measures` map that `satisfies Evaluation['measures']` of `@capricious/cli`.

@@ -83,6 +83,13 @@ export function schemaProblems(issues: readonly z.core.$ZodIssue[]): string[] {
   );
 }
 
+// The names that a declared list holds more than once, each once, in the
+// order of their second place: a split, a system, a measure or a role named
+// twice is a problem of the file.
+export function repeated(names: readonly string[]): Set<string> {
+  return new Set(names.filter((name, at) => names.indexOf(name) !== at));
+}
+
 // An ES module is evaluated once, so identity finds the file that declares
 // value. A file that does not load exports nothing, so it owns no value; its
 // own load names its problem.

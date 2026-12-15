@@ -121,7 +121,7 @@ score:scifact-bm25: up to date
 
 Since 2026-12-15 ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)) the same stages are named `run:<collection>@<split>/<system>` and `score:<evaluation>@<split>`, and their files sit under `<split>/` folders.
 
-Every stage was up to date, so no stage ran, and `score` printed no table. The means are in the `all` line of each scores file (2026-12-12):
+Every stage was up to date, so no stage ran, and `score` printed no table. The means are in the `all` line of each scores file (2026-12-15, the scores that the score stage writes since each measure names itself, [ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md); the values are those of 2026-12-12, under `MRR` and `unjudged@10` then):
 
 ```sh
 awk '$2 == "all"' apps/scifact/output/scores/scifact-bm25/test/sqlite-bm25.txt apps/scifact/output/scores/scifact-bm25/test/sqlite-bm25-unicode61.txt
@@ -130,14 +130,14 @@ awk '$2 == "all"' apps/scifact/output/scores/scifact-bm25/test/sqlite-bm25.txt a
 ```text
 runid	all	sqlite-bm25
 nDCG@10	all	0.7383326747972984
-MRR	all	0.7341823410441979
+RR	all	0.7341823410441979
 R@100	all	0.9336666666666668
-unjudged@10	all	0
+Unjudged@10	all	0
 runid	all	sqlite-bm25-unicode61
 nDCG@10	all	0.707980194952074
-MRR	all	0.7006236739594065
+RR	all	0.7006236739594065
 R@100	all	0.8985555555555556
-unjudged@10	all	0
+Unjudged@10	all	0
 ```
 
 ## What the output shows
@@ -150,7 +150,7 @@ unjudged@10	all	0
 - **`plan` with no name plans every stage of the root**, the comparisons' too. Each stage is `skip` because the lock matches what it used.
 - **The two judge stages are `hold`.** No command except `judge` and `judge-check` runs them. Both are up to date: the lock holds their last runs, judging `13d98323` and judge check `e5708928` of 2026-12-12 (`d31b9ca`), so `plan` estimates nothing for them.
 - **A stale judge stage of SciFact would show no cost.** SciFact's judge, `umbrela-deepseek.ts`, declares no counter, since OpenRouter has no count endpoint. So `plan` would give such a stage's pairs as `<n> pairs, cost unknown: the judge has no counter` (`estimateLine`, `stages.ts:1135-1154`), and SciFact declares no budget, which needs a counter.
-- **`score` ran nothing.** Its stage and the run stages are up to date, so it prints no table and writes no file. `unjudged@10` is 0 for both runs, so a `score` that runs warns for neither ([What the commands print](#what-the-commands-print)).
+- **`score` ran nothing.** Its stage and the run stages are up to date, so it prints no table and writes no file. `Unjudged@10` is 0 for both runs, so a `score` that runs warns for neither ([What the commands print](#what-the-commands-print)).
 
 ## The commands
 
@@ -235,13 +235,13 @@ A stage prints its own lines between `running` and `done`:
 
   The host writes nothing to record its model calls: each thread that builds a system and answers its queries registers the AI SDK's telemetry (`registerTelemetry`, `packages/cli/src/model-calls.ts`), which records each language, embedding, reranking, decision and extraction model call that an AI SDK function makes under the query whose retrieve made it, or under the build. A language call keeps the AI SDK's `responseTimeMs`; the other kinds report no time, so their ms run from the call's start event to its end event. Each call is priced at the standard price of `ModelPrices` of `@zukhruf/batch`; a model that genai-prices has no price for keeps no `cost`, and a reranking, which reports no usage, keeps none either. It cannot see a model call made outside the AI SDK's functions (a provider's own client, a raw `fetch`), nor one whose function is given its own telemetry `integrations` or `isEnabled: false`. A call that fails is not recorded.
 
-- **The score stage** prints a table of each system's mean of each measure, to 4 decimals, then `<scores file>: <n> measures` for each system (`stages.ts:1170-1189`). Then it scores each run's coverage itself, `unjudged@<pool depth>`, writes it to the run's coverage file, `scores/<evaluation>/<split>/unjudged/<system>.txt`, not to its scores file, prints `<coverage file>: unjudged@<pool depth>` for each system, and prints one line on stderr for each run above 0 (`stages.ts:1191-1210`, commits `a49acfe` and #7865). `compare` shows the coverage beside the verdicts ([Compare declared evaluations](./compare-declared-evaluations.md#what-the-output-shows)):
+- **The score stage** prints a table of each system's mean of each measure, to 4 decimals, then `<scores file>: <n> measures` for each system (`stages.ts:1170-1189`). Then it scores each run's coverage itself, `Unjudged@<pool depth>`, writes it to the run's coverage file, `scores/<evaluation>/<split>/unjudged/<system>.txt`, not to its scores file, prints `<coverage file>: Unjudged@<pool depth>` for each system, and prints one line on stderr for each run above 0 (`stages.ts:1191-1210`, commits `a49acfe` and #7865). `compare` shows the coverage beside the verdicts ([Compare declared evaluations](./compare-declared-evaluations.md#what-the-output-shows)):
 
   ```text
-  <system>: unjudged@<pool depth> <mean> > 0: the top holds pairs no one graded; run capricious judge <evaluation>
+  <system>: Unjudged@<pool depth> <mean> > 0: the top holds pairs no one graded; run capricious judge <evaluation>
   ```
 
-  It is a warning, written with `console.warn`: the exit code stays 0, because the judge can fail a pair for good (ADR 0001). The warning does not depend on the measures you declare. SciFact's score warns for neither of its runs: DeepSeek's judging `13d98323` (2026-12-12) graded every hole of the pool, so `unjudged@10` is 0 for both. Before it, the score warned for both, `sqlite-bm25: unjudged@10 0.0047 > 0: …` and `sqlite-bm25-unicode61: unjudged@10 0.0047 > 0: …`, because 14 pairs of each run's top 10 were holes: pairs that Haiku refused to grade, again in judging `8ba84b30` (2026-12-11).
+  It is a warning, written with `console.warn`: the exit code stays 0, because the judge can fail a pair for good (ADR 0001). The warning does not depend on the measures you declare. SciFact's score warns for neither of its runs: DeepSeek's judging `13d98323` (2026-12-12) graded every hole of the pool, so `Unjudged@10` is 0 for both. Before it, the score warned for both, under the coverage's name before 2026-12-15, `sqlite-bm25: unjudged@10 0.0047 > 0: …` and `sqlite-bm25-unicode61: unjudged@10 0.0047 > 0: …`, because 14 pairs of each run's top 10 were holes: pairs that Haiku refused to grade, again in judging `8ba84b30` (2026-12-11).
 
 - **A judge stage** prints the pool, `<pairs> pairs: <judged> judged, <to grade> to grade`; the judge check prints `<graded> graded pairs: <checked> checked with the same request, <to check> to check`. With no pair to grade, it prints `0 pairs to grade`, and sends and writes nothing. Else it sends one batch, writes one judgments file, and prints its path, `judging: <id>`, the count of each of the judge's grades, the share graded at each grade above the least or more, and the calls with their tokens and cost (`stages.ts:900-1044`).
 - **Each stage that fills the qrels** prints one stderr line for each judgments file that holds judged pairs outside the collection (`stages.ts:1517-1524`), and one for each judgments file that holds pairs whose query text, passage text, or judge model, settings or prompt changed since they were graded, or whose grade the judge cannot give now, which are holes again (`stages.ts:1525-1530`).

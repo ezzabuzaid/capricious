@@ -294,7 +294,7 @@ test("the type of a comparison names one of its collection's splits: it needs on
       { ignoreIdenticalIds: false, splits },
     ),
     systems: { words, reverse: words },
-    measures: { 'nDCG@10': new NormalizedDcg({ k: 10 }) },
+    measures: [new NormalizedDcg({ k: 10 })],
   });
   const one = evaluation(['test']);
   const two = evaluation(['dev', 'test']);

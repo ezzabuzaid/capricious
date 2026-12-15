@@ -138,10 +138,9 @@ export default {
 An evaluation file default-exports an `Evaluation` (`declarations.ts:46-65`): the collection, the systems by name, the run depth, the pool depth, the judge, an optional budget and the measures. It imports each piece, so each reference has a type, and "go to definition" works:
 
 ```ts title="apps/scifact/src/evaluations/scifact-bm25.ts"
-import { Recall } from '@zukhruf/evals';
 import {
   NormalizedDcg,
-  RankedMatches,
+  RankedRecall,
   ReciprocalRank,
   Unjudged,
 } from '@zukhruf/evals/ranking';
@@ -159,18 +158,18 @@ export default {
   depth: 100,
   pool: { depth: 10 },
   judge: umbrela,
-  measures: {
-    'nDCG@10': new NormalizedDcg({ k: 10 }),
-    MRR: new ReciprocalRank(),
-    'R@100': new Recall(new RankedMatches({ k: 100 })),
-    'unjudged@10': new Unjudged({ k: 10 }),
-  },
+  measures: [
+    new NormalizedDcg({ k: 10 }),
+    new ReciprocalRank(),
+    new RankedRecall({ k: 100 }),
+    new Unjudged({ k: 10 }),
+  ],
 } satisfies Evaluation;
 ```
 
 - The key of a system is its name. It names the run file and the TREC run (`declarations.ts:59-60`). A renamed system file renames nothing.
 - `depth` is how many documents each system returns for each query. `pool.depth` is how many documents of each run go into the pool. Every evaluation of one collection and one judge shares one pool, at the deepest `pool.depth` among them.
-- The key of a measure names it in the scores file and in the comparisons.
+- Each measure names itself, as ir_measures prints it, from its options: `nDCG@10`, `RR`, `R@100` and `Unjudged@10` here (`Measure` of `@zukhruf/evals/ranking`, its ranking ADR 0020). That name keys its lines in the scores file and names it in the comparisons and the decisions. A measure of your own implements `Measure<'OffTopic@10'>`, a name with no white space.
 - `budget` is optional: the most, in US dollars, that one `judge` or `judge-check` batch may cost at the high bound of its estimate. Only a judge with a `counter` takes one, because the cost of an uncounted batch is not known before it is paid; the type and the loader both refuse a budget beside a judge with no counter. Before each send, the judge stage counts the pairs, and refuses a batch whose high bound is above the budget, in one line, with nothing sent. A judge stage pools every evaluation of its split and judge, so it keeps the lowest budget that one of them declares. SciFact declares none, since its judge has no counter.
 
 ### A comparison
@@ -194,7 +193,7 @@ export default {
     baseline: 'sqlite-bm25',
     changes: ['sqlite-bm25-unicode61'],
     primary: 'nDCG@10',
-    secondaries: ['MRR', 'R@100'],
+    secondaries: ['RR', 'R@100'],
   },
   test: { resamples: 10_000, seed: 42 },
 } satisfies Comparison<typeof evaluation>;
@@ -214,13 +213,13 @@ export default {
     baseline: { system: 'sqlite-bm25', at: 'HEAD' },
     changes: ['sqlite-bm25'],
     primary: 'nDCG@10',
-    secondaries: ['MRR', 'R@100'],
+    secondaries: ['RR', 'R@100'],
   },
   test: { resamples: 10_000, seed: 42 },
 } satisfies Comparison<typeof evaluation>;
 ```
 
-`satisfies Comparison<typeof evaluation>` narrows each system name to a key of the evaluation's `systems`, and each measure name to a key of its `measures` (`declarations.ts:67-68`). So a misspelled name does not compile.
+`satisfies Comparison<typeof evaluation>` narrows each system name to a key of the evaluation's `systems`, and each measure name to the name of one of its `measures` (`MeasureOf` in `declarations.ts`). So a misspelled name does not compile, nor a name that no measure gives itself, such as `MRR` for `RR` or `S@5` for `Success@5`, as long as every measure's name is a literal type: each measure of `@zukhruf/evals` types its name from its options, and a measure of your own implements `Measure<'OffTopic@10'>` or declares `readonly name = 'OffTopic@10' as const`. One measure whose name is typed `string` lets any name compile, and the loader refuses the name at load: `design.primary: MRR is not a measure of the evaluation`.
 
 ### List what the root declares
 
@@ -251,29 +250,30 @@ sqlite-bm25-vs-head  evaluation scifact-bm25  split test  many-to-one  systems s
 
 An evaluation (`evaluation-loader.ts`):
 
-| What                                                                                                       | The problem in the message                                                                                                                                                                                                  | Line            |
-| ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| A collection that no file of `collections/` default-exports                                                | `collection: is not the default export of a file in collections/`                                                                                                                                                           | 223-227         |
-| A collection that two files default-export                                                                 | `collection: is the default export of <file> and <file>`                                                                                                                                                                    | 228-232         |
-| A judge that no file of `judges/` default-exports, such as one written in the evaluation's file            | `judge: is not the default export of a file in judges/`                                                                                                                                                                     | 223-227         |
-| A judge that two files default-export                                                                      | `judge: is the default export of <file> and <file>`                                                                                                                                                                         | 228-232         |
-| A collection split with a character other than letters, digits, `_`, `.` and `-`, or the split `.` or `..` | `collection.splits.<index>: names a stage, a folder and a glob: letters, digits, "_", "." and "-", not "." or ".."`                                                                                                         | 160-167         |
-| A collection split named twice                                                                             | `collection.splits: names <split> twice`                                                                                                                                                                                    | 169-173         |
-| A grade scale other than binary at a whole number, or graded                                               | a problem at `collection.scale`                                                                                                                                                                                             | 149-170         |
+| What                                                                                                       | The problem in the message                                                                                                                                                                                                  | Line             |
+| ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| A collection that no file of `collections/` default-exports                                                | `collection: is not the default export of a file in collections/`                                                                                                                                                           | 223-227          |
+| A collection that two files default-export                                                                 | `collection: is the default export of <file> and <file>`                                                                                                                                                                    | 228-232          |
+| A judge that no file of `judges/` default-exports, such as one written in the evaluation's file            | `judge: is not the default export of a file in judges/`                                                                                                                                                                     | 223-227          |
+| A judge that two files default-export                                                                      | `judge: is the default export of <file> and <file>`                                                                                                                                                                         | 228-232          |
+| A collection split with a character other than letters, digits, `_`, `.` and `-`, or the split `.` or `..` | `collection.splits.<index>: names a stage, a folder and a glob: letters, digits, "_", "." and "-", not "." or ".."`                                                                                                         | 160-167          |
+| A collection split named twice                                                                             | `collection.splits: names <split> twice`                                                                                                                                                                                    | 169-173          |
+| A grade scale other than binary at a whole number, or graded                                               | a problem at `collection.scale`                                                                                                                                                                                             | 149-170          |
 | A binary scale's `relevanceLevel` that is not a grade of the judge above its least                         | `collection.scale.relevanceLevel: is 3, not a grade of the judge above its least: 1, 2`                                                                                                                                     |
-| A system key with a character other than letters, digits, `_`, `.` and `-`, or the key `.` or `..`         | `names a run file and a TREC run: letters, digits, "_", "." and "-"`                                                                                                                                                        | 91, 239-243     |
-| A system that is not a function                                                                            | `is not a system: a function from the collection to a retriever`                                                                                                                                                            | 244-247         |
-| A measure key that is empty or holds white space                                                           | `names a measure of a trec_eval -q line: not empty, no white space`                                                                                                                                                         | 95, 261-262     |
-| The measure key `runid`, whose line `runid all <run>` names the run in a scores file, as in trec_eval -q   | `is the line of a trec_eval -q file that names the run, not a measure`                                                                                                                                                      | 255-260         |
-| A measure with no `score` method or no `higherIsBetter` boolean                                            | `is not a Scorer: it has no score method`, `… it has no higherIsBetter boolean`, or both, joined by `and no`                                                                                                                | 99-122, 265-268 |
-| A judge whose provider has no `provider` string or no `doStartBatch` method                                | `is not a batch API, such as anthropic.experimental_batch(): it has no …`                                                                                                                                                   | 181-184         |
-| A judge's `maxOutputTokens` that is not a whole number of 1 or more                                        | `judge.maxOutputTokens: Too small: expected number to be >=1` (zod's message)                                                                                                                                               | 189             |
-| A judge's counter with no `count` method                                                                   | `judge.counter: is not a token counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: it has no count method`                                                                                                  | 190-193         |
-| A budget that is not a number above 0                                                                      | `budget: Too small: expected number to be >0` (zod's message)                                                                                                                                                               | 252             |
-| A budget beside a judge with no counter                                                                    | `budget: needs a judge with a counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: without one the cost of a batch is not known before it is paid, so the budget cannot be kept`, once the other fields load | 279-292         |
-| A depth or a pool depth that is not a whole number of 1 or more                                            | a problem at `depth` or `pool.depth`                                                                                                                                                                                        | 249-250         |
-| A pool depth more than the depth                                                                           | `pool.depth: is more than depth: a pool takes the top documents of runs that hold depth documents`                                                                                                                          | 271-278         |
-| A key that the type does not have                                                                          | `the default export: Unrecognized key: "<key>"` (zod's message)                                                                                                                                                             | 236-237         |
+| A system key with a character other than letters, digits, `_`, `.` and `-`, or the key `.` or `..`         | `names a run file and a TREC run: letters, digits, "_", "." and "-"`                                                                                                                                                        | 91, 239-243      |
+| A system that is not a function                                                                            | `is not a system: a function from the collection to a retriever`                                                                                                                                                            | 244-247          |
+| A measure whose name is empty or holds white space                                                         | `measures.<index>.name: names a measure of a trec_eval -q line: not empty, no white space`                                                                                                                                  | 85-96, 311-321   |
+| A measure named `runid`, whose line `runid all <run>` names the run in a scores file, as in trec_eval -q   | `measures.<index>.name: is the line of a trec_eval -q file that names the run, not a measure`                                                                                                                               | 87-96, 311-321   |
+| A measure with no `name` string, no `score` method or no `higherIsBetter` boolean                          | `measures.<index>: is not a Measure: it has no name string`, `… it has no score method`, `… it has no higherIsBetter boolean`, or more, joined by `and no`                                                                  | 107-130, 305-311 |
+| Two measures of one name, such as two `new NormalizedDcg({ k: 10 })`                                       | `measures: names nDCG@10 twice: each measure keys its own lines of a scores file`                                                                                                                                           | 324-335          |
+| A judge whose provider has no `provider` string or no `doStartBatch` method                                | `is not a batch API, such as anthropic.experimental_batch(): it has no …`                                                                                                                                                   | 181-184          |
+| A judge's `maxOutputTokens` that is not a whole number of 1 or more                                        | `judge.maxOutputTokens: Too small: expected number to be >=1` (zod's message)                                                                                                                                               | 189              |
+| A judge's counter with no `count` method                                                                   | `judge.counter: is not a token counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: it has no count method`                                                                                                  | 190-193          |
+| A budget that is not a number above 0                                                                      | `budget: Too small: expected number to be >0` (zod's message)                                                                                                                                                               | 252              |
+| A budget beside a judge with no counter                                                                    | `budget: needs a judge with a counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: without one the cost of a batch is not known before it is paid, so the budget cannot be kept`, once the other fields load | 279-292          |
+| A depth or a pool depth that is not a whole number of 1 or more                                            | a problem at `depth` or `pool.depth`                                                                                                                                                                                        | 249-250          |
+| A pool depth more than the depth                                                                           | `pool.depth: is more than depth: a pool takes the top documents of runs that hold depth documents`                                                                                                                          | 271-278          |
+| A key that the type does not have                                                                          | `the default export: Unrecognized key: "<key>"` (zod's message)                                                                                                                                                             | 236-237          |
 
 A system does not have to be in `systems/`. The loader then records the evaluation's own file as its file (`evaluation-loader.ts:74-78`). A judge has to be in `judges/`, as a collection has to be in `collections/`: the name of its file names the folder of its grades, `judgments/<collection>/<split>/<judge>/` (`findOwner`, `evaluation-loader.ts:198-236`, #7862).
 

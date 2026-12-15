@@ -13,6 +13,13 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Changed: the schema, the folder it clashes with, and the checks after (a comparison's design and split; a decision's selection, held-out splits, baseline, change and rule).
 - A fix to one copy is made in both, and the commit names both files. A third declaration that names an evaluation moves the part into one function of `src/declared-files.ts`, designed from the leaders, not from these copies.
 
+**The direction of each measure by its name (source code).**
+
+- Places: the `higherIsBetter` map of the compare and report stages' definition in `Stages.from` of `src/stages.ts`, and the `higherIsBetter` map of the confirm stage's definition in `confirmStage` of `src/stages.ts` (#8014 change 6, 2026-12-15, when the measures became a list). The same knowledge, a measure's direction found by its name, is also in `score()` of `manyToOne` in `packages/report/src/report-page.ts`, which looks up one measure by its name; backlog #7927 counts these places.
+- Same: `Object.fromEntries(measures.map(({ name, higherIsBetter }) => [name, higherIsBetter]))` over the evaluation's measures, so a stage's definition holds each direction and goes stale when one changes.
+- Changed: the evaluation it reads (`evaluation.evaluation` of a loaded comparison, or `loaded.evaluation` of a decision's evaluation) and the definition it goes into.
+- A fix to one copy is made in each, and the commit names `src/stages.ts` and `packages/report/src/report-page.ts`. A third place moves the lookup into one function, designed from the evals `Score` type (#7927), not from these copies.
+
 **A temporary root that runs the bin (test code).**
 
 - Places: `root` and `capricious` in `src/config.test.ts` (#7812) and `root` and `capricious` in `src/past-version.test.ts` (#7762). The tests of a decision (#8014 step D3) run on the second, whose root is a git repository, as a spent split needs one, and add no third copy. The second copy was `rootWith` and `score` in `src/expected-scores.test.ts` (#7760), deleted with the expected scores by #7762.

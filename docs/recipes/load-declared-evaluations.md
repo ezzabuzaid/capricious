@@ -58,9 +58,9 @@ await each(evaluations, (loaded) => {
     console.log(`  system ${system} (${show(file)})`);
   console.log(`  judge ${loaded.judge.name} (${show(loaded.judge.file)})`);
   console.log(`  depth ${depth}, pool depth ${pool.depth}`);
-  for (const [measure, scorer] of Object.entries(measures))
+  for (const measure of measures)
     console.log(
-      `  measure ${measure}: ${scorer.higherIsBetter ? 'higher' : 'lower'} is better`,
+      `  measure ${measure.name}: ${measure.higherIsBetter ? 'higher' : 'lower'} is better`,
     );
 });
 
@@ -86,7 +86,7 @@ Put the file in a folder that resolves these packages, such as a folder with a l
 node --conditions=@capricious/source load-declared.ts apps/scifact
 ```
 
-Output (2026-12-12, a run in the retrieval-eval repo):
+Output (2026-12-15):
 
 ```text
 evaluation scifact-bm25 (src/evaluations/scifact-bm25.ts)
@@ -96,9 +96,9 @@ evaluation scifact-bm25 (src/evaluations/scifact-bm25.ts)
   judge umbrela-deepseek (src/judges/umbrela-deepseek.ts)
   depth 100, pool depth 10
   measure nDCG@10: higher is better
-  measure MRR: higher is better
+  measure RR: higher is better
   measure R@100: higher is better
-  measure unjudged@10: lower is better
+  measure Unjudged@10: lower is better
 comparison porter-vs-unicode61: many-to-one on scifact-bm25, 10000 resamples, seed 42
 comparison sqlite-bm25-unicode61-vs-head: many-to-one on scifact-bm25, 10000 resamples, seed 42
 comparison sqlite-bm25-vs-head: many-to-one on scifact-bm25, 10000 resamples, seed 42
@@ -125,8 +125,8 @@ sqlite-bm25-vs-head  evaluation scifact-bm25  split test  many-to-one  systems s
 - **`list()` gives the names, and imports no file.** A name is the stem of a `*.ts` file directly in `<srcDir>/evaluations` or `<srcDir>/comparisons`, sorted (`packages/cli/src/declared-files.ts:11-22`). So SciFact has one evaluation and three comparisons.
 - **`load(name)` imports the file and checks its default export by its shape.** It imports the file with `import()`, and Node strips the types (`declared-files.ts:27-39`). Then it checks each field. It puts every problem of the file in one `DeclarationError`, with the file and one line for each problem (`packages/cli/src/errors.ts:1-18`). The problems that each loader refuses are in [What the loaders refuse](./declare-an-evaluation-in-folders.md#what-the-loaders-refuse).
 - **A loaded evaluation names each piece by its file** (`LoadedEvaluation`, `packages/cli/src/evaluation-loader.ts:22-31`). `name` and `file` are the evaluation's own. `collection` and `judge` are the name and the file of the one file of `collections/` and of `judges/` that default-exports the evaluation's collection and judge: the loader finds each by identity, and refuses an evaluation whose collection or judge no such file exports, because their names name the folders of the runs and the grades (`findOwner`, `evaluation-loader.ts:198-236`, #7862). `systemFiles` gives the file of `systems/` that default-exports each system. A system that no such file exports gets the evaluation's own file (`evaluation-loader.ts:74-78`).
-- **A measure gives its direction.** The loader checks that each measure has a `score` method and a `higherIsBetter` boolean (`evaluation-loader.ts:267-270`). `Unjudged` declares `higherIsBetter: false`, so `unjudged@10` is lower is better ([GLOSSARY.md](../../GLOSSARY.md)). The compare stage gives each measure's direction to `compareRuns` (`packages/cli/src/stages.ts:1352-1362`).
-- **A loaded comparison holds its loaded evaluation** (`LoadedComparison`, `packages/cli/src/comparison-loader.ts:20-25`). The loader finds the file of `evaluations/` that default-exports the comparison's `evaluation`, by identity, and loads it with an `EvaluationLoader` (`comparison-loader.ts:65-83`). Each problem of that evaluation is a problem of the comparison too, after `evaluation (<name>): `. Then the loader checks that the design names only systems and measures of the evaluation (`comparison-loader.ts:93-137`). A design can name any measure of the evaluation, `unjudged@10` too, and it is compared in its own direction.
+- **A measure gives its name and its direction.** The loader checks that each measure has a `name` string, a `score` method and a `higherIsBetter` boolean, and that no two measures share a name (`evaluation-loader.ts:305-335`). Each measure of `@zukhruf/evals/ranking` names itself as ir_measures prints it, so SciFact's are `nDCG@10`, `RR`, `R@100` and `Unjudged@10`. `Unjudged` declares `higherIsBetter: false`, so `Unjudged@10` is lower is better ([GLOSSARY.md](../../GLOSSARY.md)). The compare stage gives the measures to `compareRuns`, which compares each in its direction (`compare` in `packages/cli/src/stages.ts`).
+- **A loaded comparison holds its loaded evaluation** (`LoadedComparison`, `packages/cli/src/comparison-loader.ts:20-25`). The loader finds the file of `evaluations/` that default-exports the comparison's `evaluation`, by identity, and loads it with an `EvaluationLoader` (`comparison-loader.ts:65-83`). Each problem of that evaluation is a problem of the comparison too, after `evaluation (<name>): `. Then the loader checks that the design names only systems and measures of the evaluation (`comparison-loader.ts:93-137`). A design can name any measure of the evaluation by its name, `Unjudged@10` too, and it is compared in its own direction.
 - **A name with no file is `UnknownEvaluationError`**, or `UnknownComparisonError` for a comparison. Its `known` field lists the names that the folder has (`errors.ts:20-46`). A name with a path in it gives the same error (`evaluation-loader.ts:48-49`, `comparison-loader.ts:44-45`).
 - **`list` of the bin loads every file in the same way** (`packages/cli/src/commands.ts:442-495`). It prints one line for each evaluation and each comparison that loads (`commands.ts:51-96`). When a file does not load, it prints the files that load, then fails with an `AggregateError` of each `DeclarationError`, `<n> of <m> evaluations do not load`. `--json` prints the same rows as JSON.
 

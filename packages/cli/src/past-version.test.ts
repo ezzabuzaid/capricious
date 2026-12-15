@@ -89,7 +89,7 @@ export default {
   depth: 3,
   pool: { depth: 3 },
   judge,
-  measures: { 'nDCG@10': new NormalizedDcg({ k: 10 }), MRR: new ReciprocalRank() },
+  measures: [new NormalizedDcg({ k: 10 }), new ReciprocalRank()],
 };
 `,
 };
@@ -100,7 +100,7 @@ function comparison(baseline: string, changes: string): string {
 
 export default {
   evaluation,
-  design: { kind: 'many-to-one', baseline: ${baseline}, changes: ${changes}, primary: 'nDCG@10', secondaries: ['MRR'] },
+  design: { kind: 'many-to-one', baseline: ${baseline}, changes: ${changes}, primary: 'nDCG@10', secondaries: ['RR'] },
   test: { resamples: 100, seed: 1 },
 };
 `;
@@ -193,7 +193,7 @@ void test('a revision that does not hold the run file is a problem of the compar
   assert.equal(result.code, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `words: unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\ncapricious: The stage "compare:words-vs-first" failed: ${file}: the revision HEAD~1 has no output/runs/tiny/test/words.txt\n`,
+    `words: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\ncapricious: The stage "compare:words-vs-first" failed: ${file}: the revision HEAD~1 has no output/runs/tiny/test/words.txt\n`,
   );
 });
 
@@ -213,7 +213,7 @@ export default {
   depth: 3,
   pool: { depth: 3 },
   judge,
-  measures: { 'nDCG@10': new NormalizedDcg({ k: 10 }), MRR: new ReciprocalRank() },
+  measures: [new NormalizedDcg({ k: 10 }), new ReciprocalRank()],
 };
 `,
   );
@@ -263,7 +263,7 @@ void test('a comparison whose revision lacks the run file fails in one line that
   assert.equal(result.code, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `words: unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\nnew-system: unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\ncapricious: The stage "compare:new-system-vs-head" failed: ${file}: the revision HEAD has no output/runs/tiny/test/new-system.txt\n`,
+    `words: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\nnew-system: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\ncapricious: The stage "compare:new-system-vs-head" failed: ${file}: the revision HEAD has no output/runs/tiny/test/new-system.txt\n`,
   );
 });
 
@@ -488,7 +488,7 @@ void test('a past run file that the TREC reader refuses fails its score in one l
   assert.match(
     result.stderr,
     new RegExp(
-      `^${RegExp.escape('words: unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval')}\\ncapricious: The stage "score:tiny-eval@test:words@[0-9a-f]{12}" failed: HEAD:output/runs/tiny/test/words\\.txt: ${RegExp.escape('Line 1 of the TREC run has 6 fields or more, query iteration document rank score name, not 2: "<<<<<<< HEAD"')}\\n$`,
+      `^${RegExp.escape('words: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval')}\\ncapricious: The stage "score:tiny-eval@test:words@[0-9a-f]{12}" failed: HEAD:output/runs/tiny/test/words\\.txt: ${RegExp.escape('Line 1 of the TREC run has 6 fields or more, query iteration document rank score name, not 2: "<<<<<<< HEAD"')}\\n$`,
     ),
   );
 });
@@ -1698,8 +1698,8 @@ export default async function words(collection) {
 
 // tiny as a collection of eight one-word queries, split dev (q1 to q3) and
 // test (q4 to q8), with words and reverse, which ranks last the document that
-// holds the query's word, so its S@1 is 0. The decision pick holds test out,
-// with the confirm given as TypeScript source.
+// holds the query's word, so its Success@1 is 0. The decision pick holds test
+// out, with the confirm given as TypeScript source.
 async function declareDecision(folder: string, confirm: string) {
   const words = [
     'apple',
@@ -1762,7 +1762,7 @@ export default {
   depth: 3,
   pool: { depth: 3 },
   judge,
-  measures: { 'nDCG@10': new NormalizedDcg({ k: 10 }), MRR: new ReciprocalRank(), 'S@1': new HitRate({ k: 1 }) },
+  measures: [new NormalizedDcg({ k: 10 }), new ReciprocalRank(), new HitRate({ k: 1 })],
 };
 `,
     'src/decisions/pick.ts': decision(confirm),
@@ -1790,12 +1790,50 @@ export default {
 `;
 }
 
-const unset = `{ splits: ['test'], baseline: 'reverse', rule: { success: ['nDCG@10'], guardrails: [], secondaries: ['MRR'] } }`;
+const unset = `{ splits: ['test'], baseline: 'reverse', rule: { success: ['nDCG@10'], guardrails: [], secondaries: ['RR'] } }`;
 
 // The confirm of words against reverse, or of reverse against words.
 function confirmSource(baseline: string, change: string): string {
-  return `{ splits: ['test'], baseline: '${baseline}', change: '${change}', rule: { success: ['nDCG@10'], guardrails: [], secondaries: ['MRR'] } }`;
+  return `{ splits: ['test'], baseline: '${baseline}', change: '${change}', rule: { success: ['nDCG@10'], guardrails: [], secondaries: ['RR'] } }`;
 }
+
+void test.each<{ readonly rule: string; readonly problem: string }>(
+  [
+    {
+      rule: `{ success: ['MRR'], guardrails: [], secondaries: [] }`,
+      problem: 'confirm.rule.success: MRR is not a measure of the evaluation',
+    },
+    {
+      rule: `{ success: [], guardrails: [{ measure: 'S@1', margin: { absolute: 0.1 } }], secondaries: [] }`,
+      problem:
+        'confirm.rule.guardrails: S@1 is not a measure of the evaluation',
+    },
+    {
+      rule: `{ success: ['nDCG@10'], guardrails: [], secondaries: ['unjudged@3'] }`,
+      problem:
+        'confirm.rule.secondaries: unjudged@3 is not a measure of the evaluation',
+    },
+  ],
+  ({ rule, problem }) =>
+    test(`a decision whose rule names a measure that no measure of its evaluation gives itself is refused: ${problem}`, async () => {
+      // Arrange
+      await using folder = await root();
+      await declareDecision(
+        folder.path,
+        `{ splits: ['test'], baseline: 'reverse', rule: ${rule} }`,
+      );
+
+      // Act
+      const result = await capricious('list', '--root', folder.path);
+
+      // Assert
+      assert.equal(result.code, 1, result.stdout);
+      assert.ok(
+        result.stderr.split('\n').includes(`- ${problem}`),
+        result.stderr,
+      );
+    }),
+);
 
 void test('run of an evaluation runs no stage of a split that a decision holds out', async () => {
   // Arrange
@@ -1937,7 +1975,7 @@ void test.each<{
 );
 
 // The declaration that the tests of a spent split confirm and commit first.
-const committedConfirm = `{ splits: ['test'], baseline: 'reverse', change: 'words', rule: { success: ['nDCG@10'], guardrails: [{ measure: 'MRR', margin: { absolute: 0.1 } }], secondaries: ['S@1'] } }`;
+const committedConfirm = `{ splits: ['test'], baseline: 'reverse', change: 'words', rule: { success: ['nDCG@10'], guardrails: [{ measure: 'RR', margin: { absolute: 0.1 } }], secondaries: ['Success@1'] } }`;
 
 // A root whose decision pick confirmed committedConfirm on test, committed.
 async function committedPick(folder: string): Promise<string> {
@@ -1968,7 +2006,7 @@ void test.each<{ readonly name: string; readonly source: string }>(
     {
       name: 'another success measure',
       source: decision(
-        `{ splits: ['test'], baseline: 'reverse', change: 'words', rule: { success: ['S@1'], guardrails: [{ measure: 'MRR', margin: { absolute: 0.1 } }], secondaries: ['nDCG@10'] } }`,
+        `{ splits: ['test'], baseline: 'reverse', change: 'words', rule: { success: ['Success@1'], guardrails: [{ measure: 'RR', margin: { absolute: 0.1 } }], secondaries: ['nDCG@10'] } }`,
       ),
     },
     {
@@ -2018,11 +2056,11 @@ export default {
   test: { seed: 1, resamples: 200 },
   confirm: {
     rule: {
-      secondaries: ['S@1'],
+      secondaries: ['Success@1'],
       guardrails: [
         {
           margin: { absolute: 0.1 },
-          measure: 'MRR',
+          measure: 'RR',
         },
       ],
       success: ['nDCG@10'],
@@ -2779,11 +2817,11 @@ void test('qrels of a held-out split is refused, as a comparison of it is', asyn
 void test('confirm whose rule fails on the held-out scores writes no record', async () => {
   // Arrange
   await using folder = await root();
-  // reverse ranks no relevant document first, so its mean S@1 is 0, and a
-  // share of 0 is no margin.
+  // reverse ranks no relevant document first, so its mean Success@1 is 0, and
+  // a share of 0 is no margin.
   const pick = await declareDecision(
     folder.path,
-    `{ splits: ['test'], baseline: 'reverse', change: 'words', rule: { success: [], guardrails: [{ measure: 'S@1', margin: { relative: 0.1 } }], secondaries: [] } }`,
+    `{ splits: ['test'], baseline: 'reverse', change: 'words', rule: { success: [], guardrails: [{ measure: 'Success@1', margin: { relative: 0.1 } }], secondaries: [] } }`,
   );
 
   // Act
@@ -2794,7 +2832,7 @@ void test('confirm whose rule fails on the held-out scores writes no record', as
   assert.match(
     result.stderr,
     new RegExp(
-      `^capricious: The stage "confirm:pick@test" failed: ${RegExp.escape(pick)} has 1 problem:\\n- confirm\\.rule: The relative margin of S@1 `,
+      `^capricious: The stage "confirm:pick@test" failed: ${RegExp.escape(pick)} has 1 problem:\\n- confirm\\.rule: The relative margin of Success@1 `,
       'm',
     ),
   );

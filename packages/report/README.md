@@ -22,10 +22,13 @@ npm install @capricious/report
 
 ```ts
 export class ReportPage {
+  // measures: the evaluation's measures (Score of @zukhruf/evals; a Measure
+  // of @zukhruf/evals/ranking is one), each looked up by its name, which the
+  // verdicts name, and read for its direction.
   page<Answer, C extends Weighted>(
     logs: readonly TimedLog<Answer, C>[],
     result: ComparisonResult,
-    measures: Readonly<Record<string, { readonly higherIsBetter: boolean }>>,
+    measures: readonly Score[],
   ): Page;
 }
 

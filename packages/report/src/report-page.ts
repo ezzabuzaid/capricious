@@ -1,10 +1,18 @@
 import { RunPair, Table } from '@zukhruf/evals';
-import type { Call, Calls, RunLog, Section, Weighted } from '@zukhruf/evals';
 import type {
-  AllPairsResult,
-  ComparisonResult,
-  Coverage,
-  ManyToOneResult,
+  Call,
+  Calls,
+  Score as Measure,
+  RunLog,
+  Section,
+  Weighted,
+} from '@zukhruf/evals';
+import {
+  type AllPairsResult,
+  type ComparisonResult,
+  type Coverage,
+  type ManyToOneResult,
+  Unjudged,
 } from '@zukhruf/evals/ranking';
 import {
   AllPairs,
@@ -19,8 +27,6 @@ import {
   Throughput,
   Verdicts,
 } from '@zukhruf/evals/report';
-
-type Measures = Readonly<Record<string, { readonly higherIsBetter: boolean }>>;
 
 // A run's log with its speed and cost (@zukhruf/evals ADRs 0016, 0017,
 // 0018): the time of each query's retrieve with the model calls it made, its
@@ -39,7 +45,7 @@ export class ReportPage {
   page<Answer, C extends Weighted>(
     logs: readonly TimedLog<Answer, C>[],
     result: ComparisonResult,
-    measures: Measures,
+    measures: readonly Measure[],
   ): Page {
     const systemLog = (system: string): TimedLog<Answer, C> => {
       const found = logs.find(({ info }) => info.id === system);
@@ -58,14 +64,14 @@ export class ReportPage {
 function manyToOne<Answer, C extends Weighted>(
   result: ManyToOneResult,
   systemLog: (system: string) => TimedLog<Answer, C>,
-  measures: Measures,
+  measures: readonly Measure[],
 ): Page {
   const { design } = result;
   const score = (name: string): Score => {
-    const measure = measures[name];
+    const measure = measures.find((each) => each.name === name);
     if (measure === undefined)
       throw new TypeError(
-        `The page of ${result.comparison} shows ${name}, and no measure is of it; measures: ${Object.keys(measures).join(', ')}`,
+        `The page of ${result.comparison} shows ${name}, and no measure is of it; measures: ${measures.map((each) => each.name).join(', ')}`,
       );
     return { name, higherIsBetter: measure.higherIsBetter };
   };
@@ -131,7 +137,7 @@ function speed<Answer, C extends Weighted>(
   ];
 }
 
-// A verdict section with each of its runs' unjudged@k in a table under its
+// A verdict section with each of its runs' Unjudged@k in a table under its
 // own, as trec_eval prints unj beside the measures and Anserini's tables put
 // J@10 beside nDCG@10. It changes no verdict.
 function covered<Answer, C extends Weighted>(
@@ -158,7 +164,7 @@ function covered<Answer, C extends Weighted>(
     claim: section.claim,
     primitives: [
       ...section.primitives,
-      new Table(['run', `unjudged@${coverage.k}`], rows),
+      new Table(['run', new Unjudged({ k: coverage.k }).name], rows),
     ],
   };
 }
