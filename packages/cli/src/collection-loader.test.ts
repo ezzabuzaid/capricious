@@ -9,6 +9,7 @@ import { test } from '@zukhruf/parameterized-test';
 import { CollectionLoader } from './collection-loader.ts';
 import type { Comparison, System } from './declarations.ts';
 import { TestCollectionError, UnknownSplitError } from './errors.ts';
+import { HumanGrades } from './grades.ts';
 
 function jsonl(rows: readonly unknown[]): string {
   return `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`;
@@ -74,7 +75,7 @@ void test.each(
       const opened = new CollectionLoader(
         new DirFileSystem(folder.path),
         () => new JsonQrelsLayout(),
-        { relevance: 'graded' },
+        new HumanGrades({ relevance: 'graded' }),
         { ignoreIdenticalIds: false, splits: ['test'] },
       ).load('test');
 
@@ -103,7 +104,7 @@ test('load gives the refusal of a file that @zukhruf/evals reads as the problem,
   const opened = new CollectionLoader(
     new DirFileSystem(folder.path),
     () => new JsonQrelsLayout(),
-    { relevance: 'graded' },
+    new HumanGrades({ relevance: 'graded' }),
     { ignoreIdenticalIds: false, splits: ['test'] },
   ).load('test');
 
@@ -126,7 +127,7 @@ test('load gives each document, query and grade of the folder as written', async
   const { collection } = await new CollectionLoader(
     new DirFileSystem(folder.path),
     () => new JsonQrelsLayout(),
-    { relevance: 'graded' },
+    new HumanGrades({ relevance: 'graded' }),
     { ignoreIdenticalIds: false, splits: ['test'] },
   ).load('test');
 
@@ -176,7 +177,7 @@ test('the message of the error names the folder and lists each problem', async (
   const opened = new CollectionLoader(
     new DirFileSystem(folder.path),
     () => new JsonQrelsLayout(),
-    { relevance: 'graded' },
+    new HumanGrades({ relevance: 'graded' }),
     { ignoreIdenticalIds: false, splits: ['test'] },
   ).load('test');
 
@@ -195,7 +196,7 @@ test('two loads of the same folder give the same snapshot', async () => {
   const loader = new CollectionLoader(
     new DirFileSystem(folder.path),
     () => new JsonQrelsLayout(),
-    { relevance: 'graded' },
+    new HumanGrades({ relevance: 'graded' }),
     { ignoreIdenticalIds: false, splits: ['test'] },
   );
 
@@ -215,7 +216,7 @@ test('one changed byte of corpus.jsonl changes the snapshot', async () => {
   const loader = new CollectionLoader(
     new DirFileSystem(folder.path),
     () => new JsonQrelsLayout(),
-    { relevance: 'graded' },
+    new HumanGrades({ relevance: 'graded' }),
     { ignoreIdenticalIds: false, splits: ['test'] },
   );
   const original = await loader.load('test');
@@ -244,13 +245,13 @@ test('a copy of the folder at another path gives the same snapshot', async () =>
   const original = await new CollectionLoader(
     new DirFileSystem(folder.path),
     () => new JsonQrelsLayout(),
-    { relevance: 'graded' },
+    new HumanGrades({ relevance: 'graded' }),
     { ignoreIdenticalIds: false, splits: ['test'] },
   ).load('test');
   const copied = await new CollectionLoader(
     new DirFileSystem(copy.path),
     () => new JsonQrelsLayout(),
-    { relevance: 'graded' },
+    new HumanGrades({ relevance: 'graded' }),
     { ignoreIdenticalIds: false, splits: ['test'] },
   ).load('test');
 
@@ -266,7 +267,7 @@ test('load of a split that the collection does not declare is refused with the s
   const loader = new CollectionLoader(
     new DirFileSystem(folder.path),
     () => new JsonQrelsLayout(),
-    { relevance: 'graded' },
+    new HumanGrades({ relevance: 'graded' }),
     { ignoreIdenticalIds: false, splits: ['dev', 'test'] },
   );
 
@@ -290,7 +291,7 @@ test("the type of a comparison names one of its collection's splits: it needs on
     collection: new CollectionLoader(
       fileSystem,
       () => new JsonQrelsLayout(),
-      { relevance: 'graded' },
+      new HumanGrades({ relevance: 'graded' }),
       { ignoreIdenticalIds: false, splits },
     ),
     systems: { words, reverse: words },

@@ -21,7 +21,6 @@ import type { RubricJudge, Sampling } from '@capricious/assessor';
 
 import type { CollectionLoader } from './collection-loader.ts';
 import type { Splits } from './splits.ts';
-import type { TopicsLoader } from './topics-loader.ts';
 
 // A system gets the collection's topics, its corpus and its queries, and no
 // grade: of a graded collection too, no qrels are on them. What the retriever
@@ -82,10 +81,10 @@ type Scored<Q extends QueryType> = {
 
 // An evaluation whose judge grades the holes of the pool of its runs.
 export type JudgedEvaluation<Q extends QueryType = string> = Scored<Q> & {
-  // A collection that people graded, or one that no one graded yet, pooled
-  // first and then judged: each stage switches on its kind. Each of its
-  // splits is run, judged and scored apart.
-  readonly collection: CollectionLoader<Q> | TopicsLoader<Q>;
+  // A collection that people graded (HumanGrades), or one that no one graded
+  // yet (NoGrades), pooled first and then judged: each stage asks its grades
+  // part. Each of its splits is run, judged and scored apart.
+  readonly collection: CollectionLoader<Q>;
   readonly pool: { readonly depth: number };
 } & Judging;
 
@@ -94,7 +93,7 @@ export type JudgedEvaluation<Q extends QueryType = string> = Scored<Q> & {
 // relevant. The pool exists only to feed a judge, so it has neither (ADR
 // 0011), and a collection that no one graded has nothing to score it on.
 export type UnjudgedEvaluation<Q extends QueryType = string> = Scored<Q> & {
-  readonly collection: CollectionLoader<Q>;
+  readonly collection: CollectionLoader<Q, Splits, 'HumanGrades'>;
   readonly pool?: never;
   readonly judge?: never;
   readonly budget?: never;

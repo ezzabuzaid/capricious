@@ -18,8 +18,14 @@ npx capricious list --root <root>
 A collection file default-exports a `CollectionLoader`. Import it from the subpath `@capricious/cli/collection`, not from `@capricious/cli`: the loaders of the main entry import the declared files, so a collection file that imports them puts code that no stage tracks into every stage that reads the collection.
 
 ```ts
-import { CollectionLoader } from '@capricious/cli/collection';
+import {
+  CollectionLoader,
+  HumanGrades,
+  NoGrades,
+} from '@capricious/cli/collection';
 ```
+
+A `CollectionLoader` composes where the files are (a file system), how each split lays them out (a layout), and what a split holds (its grades part): `new HumanGrades(scale)` of a collection that people graded, or `new NoGrades()` of one that no one graded yet ([ADR 0012](../../docs/adr/0012-a-collection-loader-composes-its-file-system-its-layout-and-its-grades.md)).
 
 The recipe [Load a test collection](./docs/recipes/load-a-test-collection.md) gives the file systems, the layouts, the grade scales and the splits. A collection declares its splits, and each split is run, judged and scored in stages and folders of its own ([ADR 0006](../../docs/adr/0006-a-collection-declares-its-splits.md)).
 
@@ -86,31 +92,35 @@ export class SpentSplitError extends Error {}
 
 // @capricious/cli/collection
 type Splits = readonly [string, ...string[]];
-export class CollectionLoader<Q = string, const T extends Splits = Splits> {
-  readonly kind: 'judged';
+type GradesName = 'HumanGrades' | 'NoGrades';
+export class CollectionLoader<
+  Q = string,
+  const T extends Splits = Splits,
+  G extends GradesName = GradesName,
+> {
   readonly splits: T; // the literal tuple, so a comparison's split type-checks
+  readonly grades: CollectionGrades<G>;
   constructor(
     fileSystem: FileSystem & { readonly root: string },
     layout: (split: T[number]) => Layout<Q>,
-    scale: GradeScale,
+    grades: CollectionGrades<G>, // new HumanGrades(scale) or new NoGrades()
     options: { readonly ignoreIdenticalIds: boolean; readonly splits: T },
   );
   layout(split: T[number]): Layout<Q>;
   snapshot(): Promise<string>; // one for every split
-  load(split: T[number]): Promise<LoadedCollection<Q>>; // { snapshot, scale, collection }
+  peopleGraded(): readonly CollectionLoader<Q, T, 'HumanGrades'>[];
+  // HumanGrades: { snapshot, scale, collection }; NoGrades: { snapshot, topics }
+  load(split: T[number]): Promise<LoadedSplit<Q, G>>;
 }
-// A collection that no one graded yet: no qrels file, no scale.
-export class TopicsLoader<Q = string, const T extends Splits = Splits> {
-  readonly kind: 'topics';
-  readonly splits: T;
-  constructor(
-    fileSystem: FileSystem & { readonly root: string },
-    layout: (split: T[number]) => Layout<Q>,
-    options: { readonly ignoreIdenticalIds: boolean; readonly splits: T },
-  );
-  layout(split: T[number]): Layout<Q>;
-  snapshot(): Promise<string>;
-  load(split: T[number]): Promise<LoadedTopics<Q>>; // { snapshot, topics }
+// People graded the collection: its qrels, checked on the scale.
+export class HumanGrades implements CollectionGrades<'HumanGrades'> {
+  readonly name: 'HumanGrades';
+  readonly scale: GradeScale;
+  constructor(scale: GradeScale);
+}
+// No one graded the collection yet: no qrels file, no scale.
+export class NoGrades implements CollectionGrades<'NoGrades'> {
+  readonly name: 'NoGrades';
 }
 export class TestCollectionError extends Error {}
 export class UnknownSplitError extends Error {}
@@ -142,12 +152,13 @@ export class UnknownSplitError extends Error {}
 - [ADR 0003](../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md): a run's speed is a JSON record beside its TREC run file.
 - [ADR 0004](../../docs/adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md): a run answers its queries on worker threads, each with its own system.
 - [ADR 0005](../../docs/adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md): a system gets each query of its collection as the layout read it.
-- [ADR 0006](../../docs/adr/0006-a-collection-declares-its-splits.md): a collection declares its splits.
+- [ADR 0006](../../docs/adr/0006-a-collection-declares-its-splits.md): a collection declares its splits (superseded in part by ADR 0012).
 - [ADR 0007](../../docs/adr/0007-a-decision-confirms-one-change-once-on-a-held-out-split.md): a decision confirms one change once on a held-out split.
 - [ADR 0008](../../docs/adr/0008-a-run-asks-a-query-again-after-a-transient-failure.md): a run asks a query again after a transient failure.
 - [ADR 0009](../../docs/adr/0009-a-run-resumes-from-a-journal-keyed-by-its-stage-fingerprint.md): a run resumes from a journal keyed by its stage's fingerprint.
 - [ADR 0010](../../docs/adr/0010-plan-check-fails-when-an-automatic-stage-is-stale.md): `plan --check` fails when an automatic stage is stale.
-- [ADR 0011](../../docs/adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md): an evaluation of complete qrels declares no judge.
+- [ADR 0011](../../docs/adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md): an evaluation of complete qrels declares no judge (superseded in part by ADR 0012).
+- [ADR 0012](../../docs/adr/0012-a-collection-loader-composes-its-file-system-its-layout-and-its-grades.md): a collection loader composes its file system, its layout and its grades.
 
 **Copied code**
 

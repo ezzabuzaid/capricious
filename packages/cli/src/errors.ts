@@ -121,9 +121,9 @@ export class UnknownSplitError extends Error {
 }
 brand(UnknownSplitError, 'UnknownSplitError');
 
-// A test collection that CollectionLoader or TopicsLoader refuses, with each
-// problem it found: a missing file, a refusal of a file or of the collection
-// by @zukhruf/evals, a grade off the scale.
+// A test collection that CollectionLoader refuses, with each problem it
+// found: a missing file, a refusal of a file or of the collection by
+// @zukhruf/evals, a grade off the scale of its HumanGrades.
 export class TestCollectionError extends Error {
   readonly problems: readonly string[];
 

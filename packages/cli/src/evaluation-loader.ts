@@ -201,11 +201,32 @@ const splits = z.tuple([splitName], splitName).superRefine((names, context) => {
     context.addIssue({ code: 'custom', message: `names ${name} twice` });
 });
 
-// The splits of each loader are checked. A TopicsLoader declares no scale; a
-// CollectionLoader's scale is checked.
+// The parts that each grades part declares, by its name: a HumanGrades
+// declares its scale, a NoGrades nothing.
+const grades = z.discriminatedUnion(
+  'name',
+  [
+    z.object({ name: z.literal('HumanGrades'), scale }),
+    z.object({ name: z.literal('NoGrades') }),
+  ],
+  {
+    error: ({ input }) => {
+      const name: unknown = Reflect.get(Object(input), 'name');
+      return `is not a grades part: its name is ${JSON.stringify(name)}, not "HumanGrades" or "NoGrades"`;
+    },
+  },
+);
+
+// The splits and the grades part of each loader are checked: by their
+// members, not by class, as the grades part declares its name.
 const collection = members<Evaluation<QueryType>['collection']>(
-  'a CollectionLoader or a TopicsLoader',
-  { load: 'function', kind: 'string', splits: 'object' },
+  'a CollectionLoader',
+  {
+    load: 'function',
+    peopleGraded: 'function',
+    splits: 'object',
+    grades: 'object',
+  },
 ).superRefine((loader, context) => {
   const declaredSplits: unknown = Reflect.get(Object(loader), 'splits');
   if (typeof declaredSplits === 'object' && declaredSplits !== null)
@@ -215,28 +236,12 @@ const collection = members<Evaluation<QueryType>['collection']>(
         path: ['splits', ...issue.path],
         message: issue.message,
       });
-  const kind: unknown = Reflect.get(Object(loader), 'kind');
-  if (kind === 'topics' || typeof kind !== 'string') return;
-  if (kind !== 'judged') {
+  const declaredGrades: unknown = Reflect.get(Object(loader), 'grades');
+  if (typeof declaredGrades !== 'object' || declaredGrades === null) return;
+  for (const issue of grades.safeParse(declaredGrades).error?.issues ?? [])
     context.addIssue({
       code: 'custom',
-      path: ['kind'],
-      message: `is "${kind}", not "judged" (a CollectionLoader) or "topics" (a TopicsLoader)`,
-    });
-    return;
-  }
-  const declared: unknown = Reflect.get(Object(loader), 'scale');
-  if (typeof declared !== 'object' || declared === null) {
-    context.addIssue({
-      code: 'custom',
-      message: 'is not a CollectionLoader: it has no scale object',
-    });
-    return;
-  }
-  for (const issue of scale.safeParse(declared).error?.issues ?? [])
-    context.addIssue({
-      code: 'custom',
-      path: ['scale', ...issue.path],
+      path: ['grades', ...issue.path],
       message: issue.message,
     });
 });
@@ -390,15 +395,14 @@ const evaluation: z.ZodType<Evaluation<QueryType>> = z
   // are declared apart, so only their evaluation can check it.
   .superRefine(
     ({ collection, judge }, context) => {
-      if (judge === undefined || collection.kind === 'topics') return;
-      const { scale } = collection;
-      if (scale.relevance !== 'binary') return;
-      const [, ...levels] = judge.prompt.grades;
-      if (!levels.includes(scale.relevanceLevel))
+      if (judge === undefined) return;
+      for (const { path, message } of collection.grades.judgeProblems(
+        judge.prompt.grades,
+      ))
         context.addIssue({
           code: 'custom',
-          path: ['collection', 'scale', 'relevanceLevel'],
-          message: `is ${scale.relevanceLevel}, not a grade of the judge above its least: ${levels.join(', ')}`,
+          path: ['collection', 'grades', ...path],
+          message,
         });
     },
     {
@@ -432,12 +436,13 @@ const evaluation: z.ZodType<Evaluation<QueryType>> = z
             'budget',
             'is the most that a judge batch may cost, and the evaluation declares no judge',
           );
-        if (collection.kind === 'topics')
+        const [graded] = collection.peopleGraded();
+        if (graded === undefined)
           return refused(
             'collection',
-            'is a TopicsLoader, which holds no grades: an evaluation with no judge scores the qrels of a CollectionLoader; declare a pool and a judge to grade its topics',
+            'has NoGrades, so it holds no grades: an evaluation with no judge scores the qrels of a collection with HumanGrades; declare a pool and a judge to grade its topics',
           );
-        return { ...rest, collection };
+        return { ...rest, collection: graded };
       }
       if (pool === undefined)
         return refused(

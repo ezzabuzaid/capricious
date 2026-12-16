@@ -14,6 +14,7 @@ import { test } from '@zukhruf/parameterized-test';
 
 import { CollectionLoader } from './collection-loader.ts';
 import type { Comparison, System } from './declarations.ts';
+import { HumanGrades } from './grades.ts';
 
 const words: System<never> = () => {
   throw new Error('no system runs in a type test');
@@ -25,7 +26,7 @@ const evaluation = {
   collection: new CollectionLoader(
     new DirFileSystem('collection'),
     () => new JsonQrelsLayout(),
-    { relevance: 'graded' },
+    new HumanGrades({ relevance: 'graded' }),
     { ignoreIdenticalIds: false, splits: ['test'] },
   ),
   systems: { words, reverse: words },

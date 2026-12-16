@@ -33,6 +33,7 @@ import {
 } from '@capricious/assessor';
 
 import { CollectionLoader } from './collection-loader.ts';
+import { HumanGrades } from './grades.ts';
 
 const cli = fileURLToPath(new URL('./cli.ts', import.meta.url));
 const nodeModules = fileURLToPath(
@@ -62,12 +63,12 @@ function declarations(srcDir: string): Record<string, string> {
     [`${srcDir}/collections/tiny.ts`]: `import { fileURLToPath } from 'node:url';
 import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
-import { CollectionLoader } from '@capricious/cli/collection';
+import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
 export default new CollectionLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
   () => new JsonQrelsLayout(),
-  { relevance: 'graded' },
+  new HumanGrades({ relevance: 'graded' }),
   { ignoreIdenticalIds: false, splits: ['test'] },
 );
 `,
@@ -627,18 +628,19 @@ void test.each<{
         'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
 import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
-import { TopicsLoader } from '@capricious/cli/collection';
+import { CollectionLoader, NoGrades } from '@capricious/cli/collection';
 
-export default new TopicsLoader(
+export default new CollectionLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
   () => new JsonQrelsLayout(),
+  new NoGrades(),
   { ignoreIdenticalIds: false, splits: ['test'] },
 );
 `,
         'src/evaluations/tiny-eval.ts': unjudgedEvaluation(''),
       },
       problem:
-        'collection: is a TopicsLoader, which holds no grades: an evaluation with no judge scores the qrels of a CollectionLoader; declare a pool and a judge to grade its topics',
+        'collection: has NoGrades, so it holds no grades: an evaluation with no judge scores the qrels of a collection with HumanGrades; declare a pool and a judge to grade its topics',
     },
   ],
   ({ name, files, problem }) =>
@@ -770,7 +772,7 @@ const recordQueries = {
   'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
 import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
-import { CollectionLoader } from '@capricious/cli/collection';
+import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
 export default new CollectionLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
@@ -784,7 +786,7 @@ export default new CollectionLoader(
       ]),
     },
   }),
-  { relevance: 'graded' },
+  new HumanGrades({ relevance: 'graded' }),
   { ignoreIdenticalIds: false, splits: ['test'] },
 );
 `,
@@ -1107,7 +1109,7 @@ const offlineTiny = `import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
-import { CollectionLoader } from '@capricious/cli/collection';
+import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
 class OfflineLayout extends JsonQrelsLayout {
   async read(fileSystem) {
@@ -1120,7 +1122,7 @@ class OfflineLayout extends JsonQrelsLayout {
 export default new CollectionLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
   () => new OfflineLayout(),
-  { relevance: 'graded' },
+  new HumanGrades({ relevance: 'graded' }),
   { ignoreIdenticalIds: false, splits: ['test'] },
 );
 `;
@@ -1200,7 +1202,7 @@ async function writeCheck(
   const { collection } = await new CollectionLoader(
     new DirFileSystem(join(folder, 'data')),
     () => new JsonQrelsLayout(),
-    { relevance: 'graded' },
+    new HumanGrades({ relevance: 'graded' }),
     { ignoreIdenticalIds: false, splits: ['test'] },
   ).load('test');
   const judge: JudgeModel = {
@@ -1724,12 +1726,12 @@ function twoSplits(splits: string): Record<string, string> {
     'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
 import { BeirLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
-import { CollectionLoader } from '@capricious/cli/collection';
+import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
 export default new CollectionLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
   (split) => new BeirLayout({ split }),
-  { relevance: 'graded' },
+  new HumanGrades({ relevance: 'graded' }),
   { ignoreIdenticalIds: false, splits: ${splits} },
 );
 `,

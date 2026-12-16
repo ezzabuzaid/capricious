@@ -39,7 +39,6 @@ import {
   type ManyToOneDesign,
   type Measure,
   Pool,
-  Qrels,
   RelevanceEvaluator,
   Run,
   type RunEvaluation,
@@ -47,7 +46,6 @@ import {
   type RunScores,
   TestCollection,
   Topics,
-  TopicsWithQrels,
   TrecRes,
   TrecRun,
   Unjudged,
@@ -69,7 +67,6 @@ import canonicalize from 'canonicalize';
 import { z } from 'zod';
 
 import {
-  type Filled,
   type FilledTopics,
   type GradeScale,
   GradesOffJudgeError,
@@ -100,10 +97,7 @@ import {
   rankingFloor,
 } from './agreement.ts';
 import { CallScopedRunner, collectCalls } from './call-scope.ts';
-import type {
-  CollectionLoader,
-  LoadedCollection,
-} from './collection-loader.ts';
+import type { CollectionLoader } from './collection-loader.ts';
 import type { LoadedComparison } from './comparison-loader.ts';
 import type { ResolvedConfig } from './config.ts';
 import type { LoadedDecision } from './decision-loader.ts';
@@ -129,6 +123,7 @@ import type {
   LoadedEvaluation,
 } from './evaluation-loader.ts';
 import { git } from './git.ts';
+import { type FilledSplit, gradedCollection } from './grades.ts';
 import { type HeldOut, splitKey } from './held-out.ts';
 import { type LoadCollection, systemTopics } from './load-collection.ts';
 import { recordModelCalls } from './model-calls.ts';
@@ -146,8 +141,8 @@ import {
   servingModule,
 } from './run-workers.ts';
 import { type Segment, type SpeedRecord, speedRecord } from './speed-record.ts';
+import type { Splits } from './splits.ts';
 import { operandLabel } from './system-ref.ts';
-import type { LoadedTopics } from './topics-loader.ts';
 
 // A comparison's operand: a system as it runs now, or its run file at a git
 // revision, by the hash of the blob that the revision resolved to. The
@@ -439,19 +434,6 @@ export function groupCollectionJudges(
     .toArray();
 }
 
-// A collection that no one graded has no scale: the judge's grades stay as
-// given, so its score stage's definition holds none.
-function scaleEntry(collection: Evaluation<QueryType>['collection']): {
-  readonly [key: string]: JsonValue;
-} {
-  switch (collection.kind) {
-    case 'judged':
-      return { scale: collection.scale };
-    case 'topics':
-      return {};
-  }
-}
-
 // Every stage of a root, and the error of each stage that fails when it
 // runs, which the engine plans as stale.
 export type Stages = {
@@ -593,7 +575,7 @@ export const Stages = {
         // The agreement of a judge that no check ran for fails when it
         // runs; plan shows it blocked, with the command that checks.
         if (
-          evaluation.collection.kind === 'judged' &&
+          evaluation.collection.peopleGraded().length > 0 &&
           !(await judgeChecked(judgePaths.judgeChecks))
         )
           blocked.set(
@@ -611,7 +593,7 @@ export const Stages = {
         definition: {
           measures: evaluation.measures.map(({ name }) => name),
           ...coverageEntry(evaluation),
-          ...scaleEntry(evaluation.collection),
+          ...evaluation.collection.grades.toJSON(),
           ignoreIdenticalIds: evaluation.collection.ignoreIdenticalIds,
           collection: collectionKey,
         },
@@ -882,7 +864,6 @@ function judgeStages(
     pathToFileURL(judgeFile.file),
     pathToFileURL(collection.file),
   ] as const;
-  const loader = collectionJudge.declared.collection;
   return [
     {
       name: stageNames.judge(collection.name, split, judgeFile.name),
@@ -914,17 +895,15 @@ function judgeStages(
           signal,
         }),
     },
-    ...(loader.kind === 'judged'
-      ? [
-          agreementStage(collectionJudge, loader, {
-            paths,
-            request,
-            code,
-            under,
-            loadCollection,
-          }),
-        ]
-      : []),
+    ...collectionJudge.declared.collection.peopleGraded().map((graded) =>
+      agreementStage(collectionJudge, graded, {
+        paths,
+        request,
+        code,
+        under,
+        loadCollection,
+      }),
+    ),
   ];
 }
 
@@ -934,7 +913,7 @@ function judgeStages(
 // only when they pool enough systems for a tau.
 function agreementStage(
   collectionJudge: CollectionJudge,
-  loader: CollectionLoader<QueryType>,
+  loader: CollectionLoader<QueryType, Splits, 'HumanGrades'>,
   {
     paths,
     request,
@@ -970,7 +949,7 @@ function agreementStage(
     outputs: [under(paths.agreement)],
     definition: {
       ...request,
-      scale: loader.scale,
+      ...loader.grades.toJSON(),
       systems: pooledSystems,
       measures: ranked ? measures.map(({ name }) => name) : null,
     },
@@ -997,7 +976,7 @@ function rankedMeasures(collectionJudge: CollectionJudge): readonly Measure[] {
 
 export async function agree(
   collectionJudge: CollectionJudge,
-  loader: CollectionLoader<QueryType>,
+  loader: CollectionLoader<QueryType, Splits, 'HumanGrades'>,
   paths: CollectionJudgePaths,
   {
     measures,
@@ -1652,16 +1631,11 @@ type Pooled = { readonly topics: Topics<QueryType>; readonly pool: Pool };
 // keeps each grade of a TestCollection, and a collection that no one graded
 // has none, so its pool holds no pair to check.
 async function humanGraded(
-  collection: Evaluation<QueryType>['collection'],
+  collection: CollectionLoader<QueryType>,
   split: string,
   loadCollection: LoadCollection,
 ): Promise<Topics<QueryType>> {
-  switch (collection.kind) {
-    case 'judged':
-      return (await loadCollection(collection, split)).collection;
-    case 'topics':
-      return (await loadCollection(collection, split)).topics;
-  }
+  return collection.grades.topics(await loadCollection(collection, split));
 }
 
 // Against the filled qrels, so a pair a judge already graded is no hole
@@ -1671,55 +1645,16 @@ async function poolFilled(
   paths: CollectionJudgePaths,
   loadCollection: LoadCollection,
 ): Promise<Pooled> {
-  const filled = await filling(
+  const { pooled } = await filling(
     collectionJudge.evaluations[0],
     collectionJudge.split,
     paths.judgments,
     loadCollection,
   );
-  switch (filled.kind) {
-    case 'judged': {
-      const { collection } = filled;
-      return {
-        topics: collection,
-        pool: await poolRuns(collectionJudge, paths, collection),
-      };
-    }
-    case 'topics': {
-      // DepthPool keeps the grades of TopicsWithQrels and marks every other
-      // pooled pair a hole. Qrels hold one query or more, so before the first
-      // grade the topics pool alone.
-      const { topics, grades } = filled;
-      const { corpus, queries, ignoreIdenticalIds } = topics;
-      const graded =
-        grades.size === 0
-          ? topics
-          : new TopicsWithQrels({
-              corpus,
-              queries,
-              qrels: new Qrels(grades),
-              ignoreIdenticalIds,
-            });
-      return {
-        topics,
-        pool: await poolRuns(collectionJudge, paths, graded),
-      };
-    }
-  }
-}
-
-// The topics' queries that the grades judge, with the grades as their qrels:
-// trec_eval and BEIR score only the queries that the qrels judge.
-function gradedCollection(
-  { corpus, queries, ignoreIdenticalIds }: Topics<QueryType>,
-  grades: Grades,
-): TestCollection<QueryType> {
-  return new TestCollection({
-    corpus,
-    queries: new Map(queries.entries().filter(([query]) => grades.has(query))),
-    qrels: new Qrels(grades),
-    ignoreIdenticalIds,
-  });
+  return {
+    topics: pooled,
+    pool: await poolRuns(collectionJudge, paths, pooled),
+  };
 }
 
 async function poolRuns(
@@ -3185,21 +3120,6 @@ function printVerdicts(result: ComparisonResult): void {
 
 type Grades = FilledTopics<number>['grades'];
 
-// A graded collection with the filled qrels, or the topics of a collection
-// that no one graded with the judge's grades, none before the first judging.
-type Filling =
-  | {
-      readonly kind: 'judged';
-      readonly collection: TestCollection<QueryType>;
-    }
-  | TopicsFilling;
-
-type TopicsFilling = {
-  readonly kind: 'topics';
-  readonly topics: Topics<QueryType>;
-  readonly grades: Grades;
-};
-
 // The split that score scores: of a collection that no one graded, only the
 // queries that the judge graded; of an evaluation with no judge, the
 // collection's qrels as they are, where a hole counts as not relevant (ADR
@@ -3214,15 +3134,10 @@ export async function filledCollection(
     return (await loadCollection(loaded.evaluation.collection, split))
       .collection;
   const folder = judgmentsFolder(outDir, loaded, split);
-  const filled = await filling(loaded, split, folder, loadCollection);
-  switch (filled.kind) {
-    case 'judged':
-      return filled.collection;
-    case 'topics':
-      if (filled.grades.size === 0)
-        throw new UngradedTopicsError(shown(folder), loaded.name);
-      return gradedCollection(filled.topics, filled.grades);
-  }
+  const { scored } = await filling(loaded, split, folder, loadCollection);
+  if (scored === undefined)
+    throw new UngradedTopicsError(shown(folder), loaded.name);
+  return scored;
 }
 
 async function filling(
@@ -3230,19 +3145,18 @@ async function filling(
   split: string,
   folder: string,
   loadCollection: LoadCollection,
-): Promise<Filling> {
+): Promise<FilledSplit<QueryType>> {
   const { sources, judgments } = await readJudgments(folder);
   const holeFilling = new HoleFilling(
     evaluation.judge.prompt,
     judgeModel(evaluation.judge),
   );
-  const { filled, outside, changed } = await fillDeclared(
+  const filled = evaluation.collection.grades.fill(
     holeFilling,
-    evaluation.collection,
-    split,
-    loadCollection,
+    await loadCollection(evaluation.collection, split),
     judgments,
   );
+  const { outside, changed } = filled;
   // Warnings, not refusals: the other grades of the file are still the
   // collection's, and they were paid for.
   for (const [at, { id }] of judgments.entries()) {
@@ -3282,66 +3196,6 @@ async function readJudgments(folder: string): Promise<{
     sources.map((source) => new JudgmentsFile(source).read()),
   );
   return { sources, judgments };
-}
-
-type FilledBy = Omit<Filled, 'qrels'> & { readonly filled: Filling };
-
-async function fillDeclared(
-  holeFilling: HoleFilling<number>,
-  collection: Evaluation<QueryType>['collection'],
-  split: string,
-  loadCollection: LoadCollection,
-  judgments: readonly Judgments<number>[],
-): Promise<FilledBy> {
-  switch (collection.kind) {
-    case 'judged':
-      return filledQrels(
-        holeFilling,
-        await loadCollection(collection, split),
-        judgments,
-      );
-    case 'topics':
-      return filledTopics(
-        holeFilling,
-        await loadCollection(collection, split),
-        judgments,
-      );
-  }
-}
-
-function filledQrels(
-  holeFilling: HoleFilling<number>,
-  loaded: LoadedCollection<QueryType>,
-  judgments: readonly Judgments<number>[],
-): FilledBy {
-  const { qrels, outside, changed } = holeFilling.fill(loaded, judgments);
-  const { collection } = loaded;
-  return {
-    outside,
-    changed,
-    filled: {
-      kind: 'judged',
-      collection: new TestCollection({
-        corpus: collection.corpus,
-        queries: collection.queries,
-        qrels,
-        ignoreIdenticalIds: collection.ignoreIdenticalIds,
-      }),
-    },
-  };
-}
-
-function filledTopics(
-  holeFilling: HoleFilling<number>,
-  loaded: LoadedTopics<QueryType>,
-  judgments: readonly Judgments<number>[],
-): FilledBy {
-  const { grades, outside, changed } = holeFilling.fill(loaded, judgments);
-  return {
-    outside,
-    changed,
-    filled: { kind: 'topics', topics: loaded.topics, grades },
-  };
 }
 
 // The runs of the systems named, not every file of

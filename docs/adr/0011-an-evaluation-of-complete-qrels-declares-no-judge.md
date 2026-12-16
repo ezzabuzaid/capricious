@@ -1,5 +1,7 @@
 # An evaluation of complete qrels declares no judge
 
+Superseded in part on 2026-12-17 (#8252) for decisions 1 and 2's `TopicsLoader`. A collection that no one graded is a `CollectionLoader` of `NoGrades`; an unjudged evaluation declares a `CollectionLoader<Q, Splits, 'HumanGrades'>`, which the loader gives from `collection.peopleGraded()`, and the loader refuses one of `NoGrades` with `collection: has NoGrades, so it holds no grades: …` ([ADR 0012](./0012-a-collection-loader-composes-its-file-system-its-layout-and-its-grades.md)). The union of a judged and an unjudged evaluation and the rest of these decisions stay true.
+
 Status: Accepted 2026-12-16 (backlog #8014, Tier 2 change 7).
 
 Decision-makers: Ezz, on the change and its design (2026-12-16, through the coordinating session): `Evaluation` becomes a union of a judged evaluation, with its pool and its judge, and one with neither, told apart by its judge, with no judge stage and a score of the collection's own qrels; the implementer session, on the rest from the evidence below.

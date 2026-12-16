@@ -22,12 +22,12 @@ import { fileURLToPath } from 'node:url';
 import { BeirLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
 
-import { CollectionLoader } from '@capricious/cli/collection';
+import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
 export default new CollectionLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
   (split) => new BeirLayout({ split }),
-  { relevance: 'binary', relevanceLevel: 1 },
+  new HumanGrades({ relevance: 'binary', relevanceLevel: 1 }),
   { ignoreIdenticalIds: false, splits: ['dev', 'test'] },
 );
 ```

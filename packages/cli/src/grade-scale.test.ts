@@ -8,6 +8,7 @@ import type { GradeScale } from '@capricious/assessor';
 
 import { CollectionLoader } from './collection-loader.ts';
 import { TestCollectionError } from './errors.ts';
+import { HumanGrades } from './grades.ts';
 
 function collectionFiles(
   qrels: Readonly<Record<string, Readonly<Record<string, number>>>>,
@@ -52,7 +53,7 @@ void test.each(
       const opened = new CollectionLoader(
         new DirFileSystem(folder.path),
         () => new JsonQrelsLayout(),
-        scale,
+        new HumanGrades(scale),
         { ignoreIdenticalIds: false, splits: ['test'] },
       ).load('test');
 
@@ -93,7 +94,7 @@ void test.each(
       const { collection } = await new CollectionLoader(
         new DirFileSystem(folder.path),
         () => new JsonQrelsLayout(),
-        scale,
+        new HumanGrades(scale),
         { ignoreIdenticalIds: false, splits: ['test'] },
       ).load('test');
 

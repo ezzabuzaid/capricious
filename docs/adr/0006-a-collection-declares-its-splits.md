@@ -1,5 +1,7 @@
 # A collection declares its splits
 
+Superseded in part on 2026-12-17 (#8252) for decision 1's two classes. One `CollectionLoader(fileSystem, layout, grades, { ignoreIdenticalIds, splits })` declares every collection, and its grades part, `new HumanGrades(scale)` or `new NoGrades()`, says what each split holds; `TopicsLoader` is deleted ([ADR 0012](./0012-a-collection-loader-composes-its-file-system-its-layout-and-its-grades.md)). The splits, `load(split)`, `snapshot()` and the rest of this decision stay true.
+
 Status: Accepted 2026-12-15 (backlog #8014, plan step D1).
 
 Decision-makers: Ezz, on the shape (the approved plan step D1 of #8014: a split is a dimension of a collection, a breaking change with no path for the old names); the implementer session of D1, on the rest from the evidence below.

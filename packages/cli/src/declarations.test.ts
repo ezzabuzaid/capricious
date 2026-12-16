@@ -6,7 +6,7 @@ import { test } from '@zukhruf/parameterized-test';
 
 import { CollectionLoader } from './collection-loader.ts';
 import type { Evaluation, Judge, System } from './declarations.ts';
-import { TopicsLoader } from './topics-loader.ts';
+import { HumanGrades, NoGrades } from './grades.ts';
 
 const words: System = () => {
   throw new Error('no system runs in a type test');
@@ -18,13 +18,15 @@ void test('the type of an evaluation takes a pool and a judge together or neithe
   const graded = new CollectionLoader(
     fileSystem,
     () => new JsonQrelsLayout(),
-    { relevance: 'graded' },
+    new HumanGrades({ relevance: 'graded' }),
     { ignoreIdenticalIds: false, splits: ['test'] },
   );
-  const topics = new TopicsLoader(fileSystem, () => new JsonQrelsLayout(), {
-    ignoreIdenticalIds: false,
-    splits: ['test'],
-  });
+  const topics = new CollectionLoader(
+    fileSystem,
+    () => new JsonQrelsLayout(),
+    new NoGrades(),
+    { ignoreIdenticalIds: false, splits: ['test'] },
+  );
   const scored = {
     systems: { words },
     depth: 10,
@@ -53,7 +55,7 @@ void test('the type of an evaluation takes a pool and a judge together or neithe
     { ...scored, collection: graded, pool: { depth: 10 } } satisfies Evaluation,
     // @ts-expect-error a budget is of a judge's batch
     { ...scored, collection: graded, budget: 1 } satisfies Evaluation,
-    // @ts-expect-error a TopicsLoader holds no grade to score without a judge
+    // @ts-expect-error a collection of NoGrades holds no grade to score without a judge
     { ...scored, collection: topics } satisfies Evaluation,
   ];
 

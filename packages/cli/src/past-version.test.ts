@@ -30,7 +30,7 @@ import {
 } from '@capricious/assessor';
 
 import { CollectionLoader } from './collection-loader.ts';
-import { TopicsLoader } from './topics-loader.ts';
+import { HumanGrades, NoGrades } from './grades.ts';
 
 const cli = fileURLToPath(new URL('./cli.ts', import.meta.url));
 const nodeModules = fileURLToPath(
@@ -57,12 +57,12 @@ const files: Record<string, string> = {
   'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
 import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
-import { CollectionLoader } from '@capricious/cli/collection';
+import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
 export default new CollectionLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
   () => new JsonQrelsLayout(),
-  { relevance: 'graded' },
+  new HumanGrades({ relevance: 'graded' }),
   { ignoreIdenticalIds: false, splits: ['test'] },
 );
 `,
@@ -495,7 +495,7 @@ void test('a past run is scored with the judgments added after its commit', asyn
   const { collection } = await new CollectionLoader(
     new DirFileSystem(join(folder.path, 'data')),
     () => new JsonQrelsLayout(),
-    { relevance: 'graded' },
+    new HumanGrades({ relevance: 'graded' }),
     { ignoreIdenticalIds: false, splits: ['test'] },
   ).load('test');
   const judge = new UmbrelaJudge();
@@ -1310,7 +1310,7 @@ void test("an evaluation whose binary collection's relevance level is a grade it
   assert.equal(result.code, 1, result.stdout);
   assert.match(
     result.stderr,
-    /\n- collection\.scale\.relevanceLevel: is 3, not a grade of the judge above its least: 1, 2\n/,
+    /\n- collection\.grades\.scale\.relevanceLevel: is 3, not a grade of the judge above its least: 1, 2\n/,
   );
 });
 
@@ -2617,7 +2617,7 @@ void test('SIGINT during a run on workers aborts the retrievals of every worker,
   );
 });
 
-// tiny as a collection that no one graded yet: a TopicsLoader of the same
+// tiny as a collection that no one graded yet: NoGrades of the same
 // corpus and queries, and no qrels file.
 async function topicsRoot() {
   const folder = await root();
@@ -2626,11 +2626,12 @@ async function topicsRoot() {
     `import { fileURLToPath } from 'node:url';
 import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
-import { TopicsLoader } from '@capricious/cli/collection';
+import { CollectionLoader, NoGrades } from '@capricious/cli/collection';
 
-export default new TopicsLoader(
+export default new CollectionLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
   () => new JsonQrelsLayout(),
+  new NoGrades(),
   { ignoreIdenticalIds: false, splits: ['test'] },
 );
 `,
@@ -2695,9 +2696,10 @@ void test('after a judgments file that grades two pairs of q1 in a collection of
   await using folder = await topicsRoot();
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
   assert.equal(ran.code, 0, ran.stderr);
-  const { topics } = await new TopicsLoader(
+  const { topics } = await new CollectionLoader(
     new DirFileSystem(join(folder.path, 'data')),
     () => new JsonQrelsLayout(),
+    new NoGrades(),
     { ignoreIdenticalIds: false, splits: ['test'] },
   ).load('test');
   const judge = new UmbrelaJudge();
@@ -2870,12 +2872,12 @@ async function declareDecision(folder: string, confirm: string) {
     'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
 import { BeirLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
-import { CollectionLoader } from '@capricious/cli/collection';
+import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
 export default new CollectionLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
   (split) => new BeirLayout({ split }),
-  { relevance: 'graded' },
+  new HumanGrades({ relevance: 'graded' }),
   { ignoreIdenticalIds: false, splits: ['dev', 'test'] },
 );
 `,

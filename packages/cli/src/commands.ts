@@ -489,9 +489,11 @@ function commandTargets(
                 // collection that no one graded has none.
                 [
                   stageNames['judge-check'](collection.name, split, judge.name),
-                  ...(loader.kind === 'judged'
-                    ? [stageNames.agreement(collection.name, split, judge.name)]
-                    : []),
+                  ...loader
+                    .peopleGraded()
+                    .map(() =>
+                      stageNames.agreement(collection.name, split, judge.name),
+                    ),
                 ],
         );
     }

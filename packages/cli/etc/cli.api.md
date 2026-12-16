@@ -5,12 +5,18 @@
 ```ts
 
 import type { AllPairsDesign } from '@zukhruf/evals/ranking';
+import { ChangedPair } from '@capricious/assessor';
 import type { DecisionRule } from '@zukhruf/evals';
 import { FileSystem } from '@zukhruf/fs';
 import { GradeScale } from '@capricious/assessor';
+import { HoleFilling } from '@capricious/assessor';
+import type { JsonValue } from '@zukhruf/incremental';
+import { JudgedQuery } from '@capricious/assessor';
+import { Judgments } from '@capricious/assessor';
 import { Layout } from '@zukhruf/evals/ranking';
 import type { ManyToOneDesign } from '@zukhruf/evals/ranking';
 import type { Measure } from '@zukhruf/evals/ranking';
+import { OutsidePair } from '@capricious/assessor';
 import type { Passage } from '@zukhruf/retrieval';
 import type { ProviderBatch } from '@zukhruf/batch';
 import type { ProviderOptions } from '@zukhruf/batch';
@@ -141,7 +147,7 @@ export type Judge = {
 //
 // @public (undocumented)
 export type JudgedEvaluation<Q extends QueryType = string> = Scored<Q> & {
-    readonly collection: CollectionLoader<Q> | TopicsLoader<Q>;
+    readonly collection: CollectionLoader<Q>;
     readonly pool: {
         readonly depth: number;
     };
@@ -210,7 +216,7 @@ export type SystemRef<System extends string = string> = System | {
 
 // @public (undocumented)
 export type UnjudgedEvaluation<Q extends QueryType = string> = Scored<Q> & {
-    readonly collection: CollectionLoader<Q>;
+    readonly collection: CollectionLoader<Q, Splits, 'HumanGrades'>;
     readonly pool?: never;
     readonly judge?: never;
     readonly budget?: never;
@@ -250,9 +256,9 @@ export class UnknownEvaluationError extends Error {
 
 // Warnings were encountered during analysis:
 //
-// src/declarations.ts:88:3 - (ae-forgotten-export) The symbol "CollectionLoader" needs to be exported by the entry point index.d.ts
-// src/declarations.ts:88:3 - (ae-forgotten-export) The symbol "TopicsLoader" needs to be exported by the entry point index.d.ts
-// src/declarations.ts:155:3 - (ae-forgotten-export) The symbol "SystemOf" needs to be exported by the entry point index.d.ts
+// src/declarations.ts:87:3 - (ae-forgotten-export) The symbol "CollectionLoader" needs to be exported by the entry point index.d.ts
+// src/declarations.ts:96:3 - (ae-forgotten-export) The symbol "Splits" needs to be exported by the entry point index.d.ts
+// src/declarations.ts:154:3 - (ae-forgotten-export) The symbol "SystemOf" needs to be exported by the entry point index.d.ts
 // src/evaluation-loader.ts:38:3 - (ae-forgotten-export) The symbol "DeclaredFile" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)

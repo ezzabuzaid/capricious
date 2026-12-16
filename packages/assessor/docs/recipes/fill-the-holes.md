@@ -30,38 +30,23 @@ Level 2 matches SciFact's meaning of relevant: an abstract that holds evidence t
 
 ```ts
 async function filling(
-  { name, evaluation }: LoadedEvaluation,
-  paths: { readonly judgments: string },
+  { name, evaluation }: JudgedLoadedEvaluation,
+  split: string,
+  folder: string,
   loadCollection: LoadCollection,
-): Promise<Filling> {
-  const sources = (
-    await Array.fromAsync(
-      glob(join(paths.judgments, '*.json'), {
-        exclude: [join(paths.judgments, '*.batch.json')],
-      }),
-    )
-  ).toSorted();
-  const judgments = await Promise.all(
-    sources.map((source) => new JudgmentsFile(source).read()),
-  );
-
+): Promise<FilledSplit<QueryType>> {
+  const { sources, judgments } = await readJudgments(folder);
   const holeFilling = new HoleFilling(
     evaluation.judge.prompt,
     judgeModel(evaluation.judge),
   );
-  const declared = evaluation.collection;
-  const { filled, outside, changed } =
-    'scale' in declared
-      ? filledQrels(
-          holeFilling,
-          await loadCollection(declared, split),
-          judgments,
-        )
-      : filledTopics(
-          holeFilling,
-          await loadCollection(declared, split),
-          judgments,
-        );
+  // The grades part of the collection fills its own split.
+  const filled = evaluation.collection.grades.fill(
+    holeFilling,
+    await loadCollection(evaluation.collection, split),
+    judgments,
+  );
+  const { outside, changed } = filled;
   // Warnings, not refusals: the other grades of the file are still the
   // collection's, and they were paid for.
   for (const [at, { id }] of judgments.entries()) {
@@ -81,31 +66,29 @@ async function filling(
   }
   return filled;
 }
+```
 
-function filledQrels(
+`fill` of `HumanGrades` (`packages/cli/src/grades.ts`) puts each judge's grade on the scale and gives the filled collection, which the judge stage pools and the score stage scores:
+
+```ts
+fill<Q extends JudgedQuery>(
   holeFilling: HoleFilling<number>,
-  loaded: LoadedCollection,
+  split: SplitContents<Q>['HumanGrades'],
   judgments: readonly Judgments<number>[],
-): FilledBy {
-  const { qrels, outside, changed } = holeFilling.fill(loaded, judgments);
-  const { collection } = loaded;
-  return {
-    outside,
-    changed,
-    filled: {
-      kind: 'judged',
-      collection: new TestCollection({
-        corpus: collection.corpus,
-        queries: collection.queries,
-        qrels,
-        ignoreIdenticalIds: collection.ignoreIdenticalIds,
-      }),
-    },
-  };
+): FilledSplit<Q> {
+  const { qrels, outside, changed } = holeFilling.fill(split, judgments);
+  const { corpus, queries, ignoreIdenticalIds } = split.collection;
+  const collection = new TestCollection({
+    corpus,
+    queries,
+    qrels,
+    ignoreIdenticalIds,
+  });
+  return { outside, changed, pooled: collection, scored: collection };
 }
 ```
 
-Of a collection that no one graded, a `TopicsLoader`'s, `filledTopics` calls `fill({ topics }, judgments)`, which gives the judge's grades as they are, with no scale, as a map: before the first judging it is empty, which `Qrels` refuses. The score stage scores a `TestCollection` of only the queries that they judge, and refuses topics with no grade yet ([Pool the runs to judge](../../../cli/docs/recipes/pool-the-runs-to-judge.md#pool-first-then-judge)).
+Of a collection that no one graded, one of `NoGrades`, its `fill` calls `fill({ topics }, judgments)`, which gives the judge's grades as they are, with no scale, as a map: before the first judging it is empty, which `Qrels` refuses. The score stage scores a `TestCollection` of only the queries that they judge, and refuses topics with no grade yet ([Pool the runs to judge](../../../cli/docs/recipes/pool-the-runs-to-judge.md#pool-first-then-judge)).
 
 A judgments file written before judges declared their sampling ([ADR 0003](../adr/0003-a-judge-declares-its-sampling-and-each-grade-keeps-its-rationale.md)), whose judge has no `sampling` and whose grades keep no rationale, stops the stage with exit 1 and one line, a `JudgmentsFileError` of `JudgmentsFile.read`: `<file> is not a judgments file: judge.sampling: missing: the file was written before a judge declared its sampling and each grade kept its rationale (ADR 0003 of @capricious/assessor); delete it and judge its pairs again`. Every command that fills the qrels stops so: the score stage (`score`, and `compare` or `report` when they run it), the score of a past version, `confirm`, `qrels` and `judge`; `judge-check` and the agreement stage stop so for a file of the check's folder. `plan` does not stop: the line of a held judge stage says `pairs unknown: <the refusal>` in place of its estimate.
 
