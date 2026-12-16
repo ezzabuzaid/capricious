@@ -778,6 +778,10 @@ export default new CollectionLoader(
     queries: {
       parse: ({ text, target }) => ({ query: text, target }),
       stringify: ({ query, target }) => ({ text: query, target }),
+      features: new Map([
+        ['text', { dtype: 'string' }],
+        ['target', { dtype: 'string' }],
+      ]),
     },
   }),
   { relevance: 'graded' },
