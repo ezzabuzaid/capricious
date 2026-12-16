@@ -1864,6 +1864,26 @@ void test('qrels of a collection of two splits with no --split is refused, and t
   );
 });
 
+// The bin runs from src, and the declaration's @capricious/cli/collection
+// resolves to dist: the error comes from the other copy of the package.
+void test('a collection whose qrels judge a document its corpus lacks is refused in one line by the bin from src, whose declaration loads the dist CollectionLoader', async () => {
+  // Arrange
+  await using folder = await root({
+    ...declarations('src'),
+    'data/qrels.json': '{"q1":{"d1":2,"d9":1},"q2":{"d2":2},"q3":{"d3":1}}\n',
+  });
+
+  // Act
+  const result = await capricious('qrels', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    `capricious: The test collection in ${join(folder.path, 'data')} has 1 problems:\n- The qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks\n`,
+  );
+});
+
 void test('run on 2 workers writes each split a run file of its own queries', async () => {
   await using folder = await root({
     ...declarations('src'),

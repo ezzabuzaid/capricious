@@ -1,3 +1,27 @@
+// Makes instanceof of an error class of this package recognize an error that
+// another copy of the package built: the bin from src beside a declaration
+// whose @capricious/cli/collection resolves to dist (#8552), or two installed
+// versions. The prototype carries Symbol.for('@capricious/cli/<name>'), which
+// every copy shares; the key of a class never changes, a renamed class keeps
+// its old key. A subclass with no Symbol.hasInstance of its own inherits this
+// one and falls back to the prototype chain. Copied from brand of
+// @zukhruf/pool (its ADR 0027, after Temporal's SymbolBasedInstanceOfError);
+// docs/copied-code.md keeps the copy.
+function brand(
+  errorClass: abstract new (...args: never[]) => Error,
+  name: string,
+): void {
+  const marker = Symbol.for(`@capricious/cli/${name}`);
+  Object.defineProperty(errorClass.prototype, marker, { value: true });
+  Object.defineProperty(errorClass, Symbol.hasInstance, {
+    value(this: typeof errorClass, value: unknown): boolean {
+      if (typeof value !== 'object' || value === null) return false;
+      if (this === errorClass) return Reflect.get(value, marker) === true;
+      return Object.prototype.isPrototypeOf.call(this.prototype, value);
+    },
+  });
+}
+
 export class DeclarationError extends Error {
   readonly file: string;
   readonly problems: readonly string[];
@@ -16,6 +40,7 @@ export class DeclarationError extends Error {
     this.problems = problems;
   }
 }
+brand(DeclarationError, 'DeclarationError');
 
 export class UnknownEvaluationError extends Error {
   readonly evaluation: string;
@@ -30,6 +55,7 @@ export class UnknownEvaluationError extends Error {
     this.known = known;
   }
 }
+brand(UnknownEvaluationError, 'UnknownEvaluationError');
 
 export class UnknownComparisonError extends Error {
   readonly comparison: string;
@@ -44,6 +70,7 @@ export class UnknownComparisonError extends Error {
     this.known = known;
   }
 }
+brand(UnknownComparisonError, 'UnknownComparisonError');
 
 export class UnknownDecisionError extends Error {
   readonly decision: string;
@@ -58,6 +85,7 @@ export class UnknownDecisionError extends Error {
     this.known = known;
   }
 }
+brand(UnknownDecisionError, 'UnknownDecisionError');
 
 export class UnknownNameError extends Error {
   readonly declaration: string;
@@ -72,6 +100,7 @@ export class UnknownNameError extends Error {
     this.known = known;
   }
 }
+brand(UnknownNameError, 'UnknownNameError');
 
 // A split that the collection does not declare, or none of a collection that
 // declares more than one.
@@ -90,6 +119,7 @@ export class UnknownSplitError extends Error {
     this.known = known;
   }
 }
+brand(UnknownSplitError, 'UnknownSplitError');
 
 // A test collection that CollectionLoader or TopicsLoader refuses, with each
 // problem it found: a missing file, a refusal of a file or of the collection
@@ -110,6 +140,7 @@ export class TestCollectionError extends Error {
     this.problems = problems;
   }
 }
+brand(TestCollectionError, 'TestCollectionError');
 
 // An evaluation of a collection that no one graded, whose judge has graded
 // none of its pairs yet: trec_eval and BEIR score only the queries that the
@@ -125,6 +156,7 @@ export class UngradedTopicsError extends Error {
     this.evaluation = evaluation;
   }
 }
+brand(UngradedTopicsError, 'UngradedTopicsError');
 
 // The agreement of a judge that no judge-check ran for yet: the check's
 // folder, which judge-check makes before it grades, does not exist.
@@ -139,6 +171,7 @@ export class NoJudgeCheckError extends Error {
     this.evaluation = evaluation;
   }
 }
+brand(NoJudgeCheckError, 'NoJudgeCheckError');
 
 // judge or judge-check of an evaluation with no judge: its score reads its
 // collection's qrels as they are (ADR 0011), so it has nothing to grade.
@@ -151,6 +184,7 @@ export class NoJudgeError extends Error {
     this.evaluation = evaluation;
   }
 }
+brand(NoJudgeError, 'NoJudgeError');
 
 // A run file that TrecRun refuses: the refusal names the line, this
 // error names the file, by the path the CLI shows or as <revision>:<path> for
@@ -167,6 +201,7 @@ export class RunFileError extends Error {
     this.file = file;
   }
 }
+brand(RunFileError, 'RunFileError');
 
 // A decision's record that this version cannot read in full, by the path the
 // CLI shows or as <commit>:<path> for a record that git holds. Only a printed
@@ -184,6 +219,7 @@ export class RecordFileError extends Error {
     this.file = file;
   }
 }
+brand(RecordFileError, 'RecordFileError');
 
 // A past operand whose revision has no run file of its system.
 export type UnresolvedOperand = {
@@ -211,6 +247,7 @@ export class UnresolvedOperandError extends Error {
     this.operands = operands;
   }
 }
+brand(UnresolvedOperandError, 'UnresolvedOperandError');
 
 // Runs with no speed record, which report reads (ADR 0003): a run file made
 // before runs wrote one, or a past revision that did not commit it. Each
@@ -226,6 +263,7 @@ export class MissingSpeedRecordError extends Error {
     this.missing = missing;
   }
 }
+brand(MissingSpeedRecordError, 'MissingSpeedRecordError');
 
 // US dollars as every line of the bin prints them.
 export function usd(amount: number): string {
@@ -257,6 +295,7 @@ export class OverBudgetError extends Error {
     this.budget = budget;
   }
 }
+brand(OverBudgetError, 'OverBudgetError');
 
 // A name that `repro` gets and that no stage of the root has.
 export class UnknownStageError extends Error {
@@ -268,6 +307,7 @@ export class UnknownStageError extends Error {
     this.stage = stage;
   }
 }
+brand(UnknownStageError, 'UnknownStageError');
 
 // A held-out split of a decision whose change is not set yet: no stage runs a
 // system on the split before the change is picked on the selection split, so
@@ -295,6 +335,7 @@ export class ChangeNotSetError extends Error {
     this.decision = decision;
   }
 }
+brand(ChangeNotSetError, 'ChangeNotSetError');
 
 // A held-out split some of whose queries the record of another declaration
 // confirmed: a held-out query confirms one change once, so a new rule or a
@@ -325,6 +366,7 @@ export class SpentSplitError extends Error {
     this.decision = confirmed.decision;
   }
 }
+brand(SpentSplitError, 'SpentSplitError');
 
 // A judge or judge-check stage that `repro` gets: it sends a paid batch, so
 // only its own command runs it.
@@ -348,6 +390,7 @@ export class PaidStageError extends Error {
     this.stage = stage;
   }
 }
+brand(PaidStageError, 'PaidStageError');
 
 // What `plan --check` fails with: automatic stages that the lock does not
 // hold as up to date, and the repro of each last one of them, which brings
@@ -368,3 +411,4 @@ export class StaleStagesError extends Error {
     this.commands = commands;
   }
 }
+brand(StaleStagesError, 'StaleStagesError');
