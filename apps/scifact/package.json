@@ -8,13 +8,13 @@
     "@capricious/cli": "^0.1.0",
     "@huggingface/hub": "2.18.1",
     "@openrouter/ai-sdk-provider": "3.1.0",
-    "@zukhruf/batch": "0.8.566",
-    "@zukhruf/evals": "0.8.566",
-    "@zukhruf/fs": "0.8.566",
-    "@zukhruf/retrieval": "0.8.566",
-    "@zukhruf/schema-drift": "0.8.566",
-    "@zukhruf/sqlite-open": "0.8.566",
-    "@zukhruf/sqlite-transaction": "0.8.566"
+    "@zukhruf/batch": "0.8.567",
+    "@zukhruf/evals": "0.8.567",
+    "@zukhruf/fs": "0.8.567",
+    "@zukhruf/retrieval": "0.8.567",
+    "@zukhruf/schema-drift": "0.8.567",
+    "@zukhruf/sqlite-open": "0.8.567",
+    "@zukhruf/sqlite-transaction": "0.8.567"
   },
   "devDependencies": {
     "@types/node": "26.6.11"
