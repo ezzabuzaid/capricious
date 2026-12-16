@@ -5,12 +5,7 @@
   "projectType": "application",
   "targets": {
     "refresh": {
-      "dependsOn": [
-        {
-          "projects": ["cli"],
-          "target": "build"
-        }
-      ],
+      "dependsOn": ["^build"],
       "cache": false,
       "executor": "nx:run-commands",
       "options": {
