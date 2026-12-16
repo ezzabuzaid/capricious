@@ -27,7 +27,11 @@ export class Fts5Indexer {
 
   async index(collection: Topics): Promise<Fts5Index> {
     const folder = await new TemporaryFiles().directory('fts5-index-');
-    const database = open(join(folder.path, 'passages.sqlite'));
+    // SqliteKeywordIndex loads @zukhruf/retrieval's native scoring into this
+    // connection, so it must allow extensions.
+    const database = open(join(folder.path, 'passages.sqlite'), {
+      allowExtension: true,
+    });
     this.#passages.apply(database, { rows: 'replace' });
     const insert = database.prepare(
       'INSERT INTO passages (id, source, seq, start, "end", text) VALUES (?, ?, 0, 0, ?, ?)',
