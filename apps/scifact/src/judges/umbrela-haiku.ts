@@ -8,9 +8,14 @@ export default {
   prompt: new UmbrelaJudge(),
   provider: anthropic.experimental_batch(),
   model: 'claude-haiku-5-5',
+  // Haiku 5.5 takes no temperature: @ai-sdk/anthropic 4.0.120 lists its
+  // sampling as unsupported and drops a temperature with a warning, and
+  // Anthropic takes no seed.
+  sampling: { kind: 'fixed' },
   providerOptions: { anthropic: { effort: 'low' } },
-  // The reply is { "score": n } after Haiku's adaptive thinking at low
-  // effort; the default would be the model's 128,000.
+  // The reply is { "rationale": "…", "score": n }, after Haiku's adaptive
+  // thinking at low effort where it thinks; the default would be the model's
+  // 128,000.
   maxOutputTokens: 4096,
   counter: new AnthropicTokenCounter(),
 } satisfies Judge;

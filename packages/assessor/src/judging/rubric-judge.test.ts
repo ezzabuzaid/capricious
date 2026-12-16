@@ -19,7 +19,11 @@ import {
 const template =
   'Is the passage directly useful to a prescribing decision?\nQuery: {query}\nPassage: {passage}\nAnswer 0, 1 or 2.';
 
-const judgeModel: JudgeModel = { model: 'a-model', settings: {} };
+const judgeModel: JudgeModel = {
+  model: 'a-model',
+  sampling: { kind: 'temperature', temperature: 0 },
+  settings: {},
+};
 
 function qrelsCollection(
   qrels: Readonly<Record<string, Readonly<Record<string, number>>>>,
@@ -57,7 +61,7 @@ function q1Judgments<G extends number>(
         new Map(
           prompts.map(({ document, request }) => [
             document,
-            { grade: grades[document]!, request },
+            { grade: grades[document]!, request, rationale: 'a rationale' },
           ]),
         ),
       ],
@@ -113,7 +117,7 @@ test("a RubricJudge renders a record query's information need, its query, and no
   );
 });
 
-test("a string query's request is the request that judgments made before record queries keep, and a record of the same need sends it too", () => {
+test("a string query's request is the SHA-256 of the model, its sampling, its settings and the prompt with sorted keys, and a record of the same need sends it too", () => {
   // Arrange
   const judge = new RubricJudge({ template, grades: [0, 1, 2] });
   const corpus = new Map([['d1', { title: 'Aspirin', text: 'lowers fever' }]]);
@@ -133,12 +137,51 @@ test("a string query's request is the request that judgments made before record 
   const [fromText] = judge.prompts(text, pairs, judgeModel);
   const [fromRecord] = judge.prompts(record, pairs, judgeModel);
 
-  // Assert: the request of this pair as 66ecabd, before #8168, sent it.
+  // Assert: the SHA-256 of {"model":"a-model","prompt":…,"sampling":
+  // {"kind":"temperature","temperature":0},"settings":{}}. Before ADR 0003
+  // the request held no sampling and was sha256:35fc1718…53f7.
   assert.equal(
     fromText?.request,
-    'sha256:35fc171864091badea9a902b1378ea464609187400b66a8fe55dc346f46d53f7',
+    'sha256:ed4e393d0fb6b5cedd5dca2966e6ae347689856a7907e4957475cd0201f1c192',
   );
   assert.equal(fromRecord?.request, fromText?.request);
+});
+
+test("a pair's request changes with the kind of the judge's sampling, its temperature and its seed", () => {
+  // Arrange
+  const judge = new RubricJudge({ template, grades: [0, 1, 2] });
+  const collection = qrelsCollection({ q1: { d1: 2 } });
+  const request = (sampling: JudgeModel['sampling']) =>
+    judge.prompts(collection, [{ query: 'q1', document: 'd2' }], {
+      ...judgeModel,
+      sampling,
+    })[0]?.request;
+
+  // Act
+  const requests = [
+    request({ kind: 'fixed' }),
+    request({ kind: 'temperature', temperature: 0 }),
+    request({ kind: 'temperature', temperature: 1 }),
+    request({ kind: 'temperature', temperature: 0, seed: 7 }),
+    request({ kind: 'temperature', temperature: 0, seed: 8 }),
+  ];
+
+  // Assert
+  assert.equal(new Set(requests).size, requests.length);
+  assert.equal(request({ kind: 'fixed' }), requests[0]);
+});
+
+test('a sampling of a fixed kind holds no temperature, and a temperature sampling needs its temperature', () => {
+  // Act
+  const samplings: JudgeModel['sampling'][] = [
+    // @ts-expect-error a model that fixes its own sampling takes no temperature
+    { kind: 'fixed', temperature: 0 },
+    // @ts-expect-error a temperature sampling names its temperature
+    { kind: 'temperature', seed: 7 },
+  ];
+
+  // Assert
+  assert.equal(samplings.length, 2);
 });
 
 test("an UmbrelaJudge is a RubricJudge of UMBRELA's zero-shot Bing template and its 0 to 3", () => {
@@ -213,17 +256,18 @@ test('the type of a RubricJudge on 0 to 2 holds its grades, so a grade of 3 does
   const judge = new RubricJudge({ template, grades: [0, 1, 2] });
   const umbrela = new UmbrelaJudge();
   const request = `sha256:${'0'.repeat(64)}`;
+  const rationale = 'a rationale';
 
   // Act
   const graded: Graded<(typeof judge.grades)[number]>[] = [
-    { grade: 2, request },
+    { grade: 2, request, rationale },
     // @ts-expect-error a judge on 0 to 2 cannot give 3
-    { grade: 3, request },
+    { grade: 3, request, rationale },
   ];
   const umbrelaGraded: Graded<(typeof umbrela.grades)[number]>[] = [
-    { grade: 3, request },
+    { grade: 3, request, rationale },
     // @ts-expect-error UMBRELA grades 0 to 3
-    { grade: 4, request },
+    { grade: 4, request, rationale },
   ];
 
   // Assert

@@ -33,8 +33,8 @@ export type OutsidePair = {
 // A judged pair that the collection and the judge send now as another
 // request than the one its grade answers, or whose grade the judge cannot
 // give now: the query's information need (the string, or a record's query),
-// the passage's text, or the judge's model, settings, prompt or grades
-// changed. It is a hole again.
+// the passage's text, or the judge's model, sampling, settings, prompt or
+// grades changed. It is a hole again.
 export type ChangedPair = {
   readonly judgments: string;
   readonly query: string;

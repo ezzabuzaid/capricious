@@ -15,6 +15,7 @@ import {
   type BatchEstimate,
   BatchMismatchError,
   type BatchOptions,
+  type BatchRequest,
   ProviderBatch,
   UnknownPriceError,
 } from '@zukhruf/batch';
@@ -76,7 +77,9 @@ import {
   type JudgeModel,
   type Judgments,
   JudgmentsFile,
+  JudgmentsFileError,
   type Prompt,
+  type Sampling,
   gradeOnScale,
   gradesOffJudge,
 } from '@capricious/assessor';
@@ -826,7 +829,8 @@ function judgeStages(
   // What makes the judge send a pair as another request.
   const request = {
     model: declared.model,
-    // JSON already (the loader checks it); the parse gives it JSON's type.
+    // JSON already (the loader checks them); the parse gives them JSON's type.
+    sampling: z.json().parse(declared.sampling),
     providerOptions: z.json().parse(declared.providerOptions ?? null),
     maxOutputTokens: declared.maxOutputTokens ?? null,
     prompt: declared.prompt.prompt,
@@ -1691,11 +1695,12 @@ function newBatch(judge: Judge, pendingBatch: string): ProviderBatch {
   });
 }
 
-// The model and the settings that the batch is sent with, as each grade's
-// request and the judgments file hold them.
+// The model, its sampling and the settings that the batch is sent with, as
+// each grade's request and the judgments file hold them.
 function judgeModel(judge: Judge): JudgeModel {
   return {
     model: judge.model,
+    sampling: judge.sampling,
     settings: {
       providerOptions: judge.providerOptions,
       maxOutputTokens: judge.maxOutputTokens,
@@ -1714,10 +1719,27 @@ function batchOptions(
       type: 'text',
       prompt,
       maxOutputTokens: judge.maxOutputTokens,
+      ...callSampling(judge.sampling),
     })),
     output: judge.prompt.output,
     signal,
   };
+}
+
+// A fixed sampling sends no temperature: a model that refuses one, such as
+// claude-haiku-5-5, would drop it with a warning while every request claimed
+// it.
+function callSampling(
+  sampling: Sampling,
+): Pick<BatchRequest, 'temperature' | 'seed'> {
+  switch (sampling.kind) {
+    case 'temperature': {
+      const { temperature, seed } = sampling;
+      return seed === undefined ? { temperature } : { temperature, seed };
+    }
+    case 'fixed':
+      return {};
+  }
 }
 
 async function grade(
@@ -1799,6 +1821,10 @@ async function grade(
 // endpoint; nothing is sent.
 export type JudgeEstimate =
   | { readonly status: 'runs-stale' }
+  // A judgments file of the stage that the judge would refuse to read, such
+  // as one written before judges declared their sampling: the pairs to grade
+  // are known once it is gone.
+  | { readonly status: 'unreadable'; readonly reason: string }
   | {
       readonly status: 'counted';
       readonly pairs: number;
@@ -1821,12 +1847,14 @@ export async function estimateJudging(
   stage: JudgeStage,
   loadCollection: LoadCollection,
 ): Promise<JudgeEstimate> {
-  const sending = await readSending(
-    collectionJudge,
-    paths,
-    stage,
-    loadCollection,
-  );
+  let sending: Sending;
+  try {
+    sending = await readSending(collectionJudge, paths, stage, loadCollection);
+  } catch (error) {
+    if (error instanceof JudgmentsFileError)
+      return { status: 'unreadable', reason: error.message };
+    throw error;
+  }
   const declared = collectionJudge.declared.judge;
   try {
     const estimate = await newBatch(declared, sending.pendingBatch).estimate(
@@ -1855,7 +1883,7 @@ export async function estimateJudging(
 function estimated(
   estimate: BatchEstimate,
   budget: number | undefined,
-): Exclude<JudgeEstimate, { readonly status: 'runs-stale' }> {
+): Exclude<JudgeEstimate, { readonly status: 'runs-stale' | 'unreadable' }> {
   switch (estimate.status) {
     case 'counted':
       return {
@@ -1879,6 +1907,8 @@ export function estimateLine(estimate: JudgeEstimate): string {
   switch (estimate.status) {
     case 'runs-stale':
       return 'pairs unknown until the runs run';
+    case 'unreadable':
+      return `pairs unknown: ${estimate.reason}`;
     case 'counted': {
       const { pairs, inputTokens, cost, budget } = estimate;
       const line = `${pairs} pairs, ${inputTokens} input tokens, ${usd(cost.low)} to ${usd(cost.high)}`;
@@ -3058,7 +3088,7 @@ async function filling(
     const [firstHole] = holes;
     if (firstHole !== undefined)
       console.warn(
-        `${file}: ${holes.length} judged pairs are holes again, as their query, their passage, or the judge's model, settings, prompt or grades changed since they were graded, the first query ${firstHole.query} and document ${firstHole.document}; capricious judge ${name} grades them`,
+        `${file}: ${holes.length} judged pairs are holes again, as their query, their passage, or the judge's model, sampling, settings, prompt or grades changed since they were graded, the first query ${firstHole.query} and document ${firstHole.document}; capricious judge ${name} grades them`,
       );
   }
   return filled;

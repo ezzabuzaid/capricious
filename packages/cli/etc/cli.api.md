@@ -18,6 +18,7 @@ import type { QueryType } from '@zukhruf/retrieval';
 import type { RankedPassage } from '@zukhruf/retrieval';
 import type { Retriever } from '@zukhruf/retrieval';
 import type { RubricJudge } from '@capricious/assessor';
+import type { Sampling } from '@capricious/assessor';
 import { TestCollection } from '@zukhruf/evals/ranking';
 import type { TokenCounter } from '@zukhruf/batch';
 import { Topics } from '@zukhruf/evals/ranking';
@@ -139,6 +140,7 @@ export type Judge = {
     readonly prompt: RubricJudge<number>;
     readonly provider: ConstructorParameters<typeof ProviderBatch>[0]['provider'];
     readonly model: string;
+    readonly sampling: Sampling;
     readonly providerOptions?: ProviderOptions;
     readonly maxOutputTokens?: number;
     readonly counter?: TokenCounter;
@@ -234,9 +236,9 @@ export class UnknownEvaluationError extends Error {
 
 // Warnings were encountered during analysis:
 //
-// src/declarations.ts:73:3 - (ae-forgotten-export) The symbol "CollectionLoader" needs to be exported by the entry point index.d.ts
-// src/declarations.ts:73:3 - (ae-forgotten-export) The symbol "TopicsLoader" needs to be exported by the entry point index.d.ts
-// src/declarations.ts:129:3 - (ae-forgotten-export) The symbol "SystemOf" needs to be exported by the entry point index.d.ts
+// src/declarations.ts:77:3 - (ae-forgotten-export) The symbol "CollectionLoader" needs to be exported by the entry point index.d.ts
+// src/declarations.ts:77:3 - (ae-forgotten-export) The symbol "TopicsLoader" needs to be exported by the entry point index.d.ts
+// src/declarations.ts:133:3 - (ae-forgotten-export) The symbol "SystemOf" needs to be exported by the entry point index.d.ts
 // src/evaluation-loader.ts:25:3 - (ae-forgotten-export) The symbol "DeclaredFile" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)

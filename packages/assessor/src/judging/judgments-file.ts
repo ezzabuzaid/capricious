@@ -33,9 +33,9 @@ export class JudgmentsFile {
                 Object.fromEntries(
                   grades
                     .entries()
-                    .map(([document, { grade, request }]) => [
+                    .map(([document, { grade, request, rationale }]) => [
                       document,
-                      { grade, request },
+                      { grade, request, rationale },
                     ]),
                 ),
               ]),
@@ -87,23 +87,41 @@ const request = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 
 const pair = { query: z.string(), document: z.string(), request };
 
-// Any judge's grade: the file does not name its judge's grades, and a grade
-// that the evaluation's judge cannot give is a hole again (HoleFilling). A
-// file of the format before each grade kept its request holds a bare grade.
-const graded = z.object(
-  { grade: z.int().min(0), request },
+// A file written before a judge declared its sampling and each grade kept its
+// rationale (ADR 0003) has no judge.sampling, the first field that the parse
+// reads of it, so the one line of its refusal names that and the fix: its
+// grades answer requests that no judge sends now, and none has a rationale.
+const before =
+  'missing: the file was written before a judge declared its sampling and each grade kept its rationale (ADR 0003 of @capricious/assessor); delete it and judge its pairs again';
+
+const sampling = z.discriminatedUnion(
+  'kind',
+  [
+    z.strictObject({
+      kind: z.literal('temperature'),
+      temperature: z.number().min(0),
+      seed: z.int().optional(),
+    }),
+    z.strictObject({ kind: z.literal('fixed') }),
+  ],
   {
-    error: ({ code, input }) =>
-      code === 'invalid_type' && typeof input === 'number'
-        ? `the bare grade ${input} of a file written before each grade kept the SHA-256 of its request; migrate the file, or move it out of its folder and judge its pairs again`
-        : undefined,
+    error: ({ input }) => (input === undefined ? before : undefined),
   },
 );
+
+// Any judge's grade: the file does not name its judge's grades, and a grade
+// that the evaluation's judge cannot give is a hole again (HoleFilling).
+const graded = z.object({
+  grade: z.int().min(0),
+  request,
+  rationale: z.string().min(1),
+});
 
 const judgments = z.object({
   id: z.string(),
   judge: z.object({
     model: z.string(),
+    sampling,
     settings: z.record(z.string(), z.json()),
     prompt: z.string(),
   }),

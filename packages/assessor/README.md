@@ -1,6 +1,6 @@
 # @capricious/assessor
 
-This package grades the holes of a pool in place of people, and fills a test collection's qrels with the grades. An assessor is TREC's word, and UMBRELA's, for the one who grades a pair. `RubricJudge` holds a judge's rubric: a template with `{query}` and `{passage}` and the grades it may answer with, asked as a structured `{ score }` output whose score is one of them; it gives the prompts of the pairs and reads the grades of a batch of `@zukhruf/batch`. `UmbrelaJudge` is the `RubricJudge` of UMBRELA's zero-shot Bing prompt (castorini/umbrela at e2c4e412) and its 0 to 3. `JudgmentsFile` keeps one judging's grades as a file, each grade with its request: the SHA-256 of the whole batch request that the judge sent, its model, its settings and the prompt. `HoleFilling` fills the collection's qrels with every judgments file, each grade on the collection's grade scale; a human grade always wins, and a grade fills its hole only while the collection and the judge send its pair as the request it keeps and the judge can give that grade.
+This package grades the holes of a pool in place of people, and fills a test collection's qrels with the grades. An assessor is TREC's word, and UMBRELA's, for the one who grades a pair. `RubricJudge` holds a judge's rubric: a template with `{query}` and `{passage}` and the grades it may answer with, asked as a structured `{ rationale, score }` output whose score is one of them; it gives the prompts of the pairs and reads the grades of a batch of `@zukhruf/batch`, each with the judge's rationale. `UmbrelaJudge` is the `RubricJudge` of UMBRELA's zero-shot Bing prompt (castorini/umbrela at e2c4e412) and its 0 to 3. `JudgmentsFile` keeps one judging's grades as a file, each grade with its rationale and its request: the SHA-256 of the whole batch request that the judge sent, its model, its sampling, its settings and the prompt. The sampling is declared, never the provider's default: a temperature (and a seed) that the batch sends, or `fixed` for a model that refuses a temperature ([ADR 0003](./docs/adr/0003-a-judge-declares-its-sampling-and-each-grade-keeps-its-rationale.md)). `HoleFilling` fills the collection's qrels with every judgments file, each grade on the collection's grade scale; a human grade always wins, and a grade fills its hole only while the collection and the judge send its pair as the request it keeps and the judge can give that grade.
 
 The words in these documents have one meaning each. See the glossary in [GLOSSARY.md](../../GLOSSARY.md).
 
@@ -14,17 +14,17 @@ The recipe [Judge the pool](./docs/recipes/judge-the-pool.md) grades the holes o
 
 ## Errors
 
-| Error                 | When                                                                                                                                                                                                                                                                                              |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RangeError`          | `new RubricJudge(…)` got a template without `{query}` or `{passage}`, or grades that are empty, repeated, negative, not whole numbers or not least first. Its one line names each problem.                                                                                                        |
-| `GradesOffJudgeError` | `HoleFilling.fill` got a graded collection whose people gave a grade that its judge cannot give (`gradesOffJudge`). Its one line names the judge's grades and each pair, and `problems` lists them.                                                                                               |
-| `JudgmentsFileError`  | `JudgmentsFile.read` got a file that is not a judgments file, such as one of the earlier format, whose grades keep no request. Its one line names the file and the first problem.                                                                                                                 |
-| a failed pair         | The provider failed the request, or the model's reply does not fit the `{ score }` output, such as a score that is not one of the judge's grades. It is no error: `Grades.failed` lists the pair with its reason, and the pair stays a hole for the next round.                                   |
-| a changed pair        | The collection or the judge sends a judged pair as another request than its grade's, or the judge cannot give its grade now: a text, the model, its settings, the prompt or the grades changed. It is no error: `Filled.changed` lists the pair, and the pair is a hole again for the next round. |
+| Error                 | When                                                                                                                                                                                                                                                                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RangeError`          | `new RubricJudge(…)` got a template without `{query}` or `{passage}`, or grades that are empty, repeated, negative, not whole numbers or not least first. Its one line names each problem.                                                                                                                                      |
+| `GradesOffJudgeError` | `HoleFilling.fill` got a graded collection whose people gave a grade that its judge cannot give (`gradesOffJudge`). Its one line names the judge's grades and each pair, and `problems` lists them.                                                                                                                             |
+| `JudgmentsFileError`  | `JudgmentsFile.read` got a file that is not a judgments file, such as one written before judges declared their sampling, whose judge has no `sampling` and whose grades keep no rationale. Its one line names the file and the first problem; for that file, `judge.sampling: missing: …; delete it and judge its pairs again`. |
+| a failed pair         | The provider failed the request, or the model's reply does not fit the `{ rationale, score }` output, such as a score that is not one of the judge's grades, or its rationale is blank. It is no error: `Grades.failed` lists the pair with its reason, and the pair stays a hole for the next round.                           |
+| a changed pair        | The collection or the judge sends a judged pair as another request than its grade's, or the judge cannot give its grade now: a text, the model, its sampling, its settings, the prompt or the grades changed. It is no error: `Filled.changed` lists the pair, and the pair is a hole again for the next round.                 |
 
 ## What the package does not do
 
-- **It does not choose the model or the provider.** A `RubricJudge` holds the prompt and the answer only. The caller gives the batch API, the model and its options.
+- **It does not choose the model, its sampling or the provider.** A `RubricJudge` holds the prompt and the answer only. The caller gives the batch API, the model, its sampling and its options, and sends the sampling's temperature and seed with each request.
 - **It does not pool.** The pool is `DepthPool` of `@zukhruf/evals/ranking`. The `capricious` bin of `@capricious/cli` pools the runs inside its judge stages ([Pool the runs to judge](../cli/docs/recipes/pool-the-runs-to-judge.md)).
 - **It writes no filled qrels file.** `HoleFilling.fill` gives them in memory; `new JsonQrels().stringify(filled.qrels)` of `@zukhruf/evals/ranking` gives their text ([ADR 0001](./docs/adr/0001-the-pool-and-the-filled-qrels-are-plain-qrels-json-files.md)).
 
@@ -45,13 +45,14 @@ export class RubricJudge<const G extends number> {
   });
   readonly prompt: string; // "sha256:<hex>" of the template: names the prompt's text
   readonly grades: JudgeGrades<G>;
-  readonly output: Output.Output<{ score: G }>; // score: a literal union of the grades
+  readonly output: Output.Output<{ rationale: string; score: G }>; // rationale first; score: a literal union of the grades
   prompts(
     topics: Topics<JudgedQuery>, // a TestCollection is Topics with its qrels
     pairs: readonly Pair[],
-    model: JudgeModel, // the model the prompts are sent to, and its settings
+    model: JudgeModel, // the model the prompts are sent to, its sampling and its settings
   ): Prompt[];
-  // The prompts that the batch was sent: each grade keeps its request.
+  // The prompts that the batch was sent: each grade keeps its request and
+  // its rationale, trimmed; a blank rationale fails its pair.
   read(
     prompts: readonly Prompt[],
     results: AsyncIterable<BatchResult>,
@@ -63,8 +64,18 @@ export class UmbrelaJudge extends RubricJudge<0 | 1 | 2 | 3> {
   constructor();
 }
 
+// How the model draws its reply. No seed: the provider draws its own.
+export type Sampling =
+  | {
+      readonly kind: 'temperature';
+      readonly temperature: number;
+      readonly seed?: number;
+    }
+  | { readonly kind: 'fixed' }; // a model that refuses a temperature
+
 export type JudgeModel = {
   readonly model: string;
+  readonly sampling: Sampling;
   readonly settings: Readonly<Record<string, unknown>>;
 };
 
@@ -73,11 +84,12 @@ export type Prompt = {
   readonly query: string;
   readonly document: string;
   readonly prompt: string;
-  readonly request: string; // "sha256:<hex>" of the JSON of { model, prompt, settings }, keys sorted
+  readonly request: string; // "sha256:<hex>" of the JSON of { model, prompt, sampling, settings }, keys sorted
 };
 export type Graded<G extends number> = {
   readonly grade: G;
   readonly request: string;
+  readonly rationale: string; // what the reply says before its score
 };
 
 // A file does not name its judge's grades: it reads any whole grade of 0 or
@@ -143,6 +155,7 @@ export type {
 
 - [ADR 0001](./docs/adr/0001-the-pool-and-the-filled-qrels-are-plain-qrels-json-files.md): the pool and the filled qrels are plain qrels JSON files.
 - [ADR 0002](./docs/adr/0002-a-judge-is-a-rubric-a-template-and-its-grades.md): a judge is a rubric, a template and its grades.
+- [ADR 0003](./docs/adr/0003-a-judge-declares-its-sampling-and-each-grade-keeps-its-rationale.md): a judge declares its sampling, and each grade keeps its rationale.
 
 **Copied code**
 

@@ -235,6 +235,26 @@ const judge = z.strictObject({
     { provider: 'string', doStartBatch: 'function' },
   ),
   model: z.string().min(1),
+  // Required: a model's default temperature is the provider's to change, and
+  // a change no request holds would keep every grade (ADR 0003 of
+  // @capricious/assessor).
+  sampling: z.discriminatedUnion(
+    'kind',
+    [
+      z.strictObject({
+        kind: z.literal('temperature'),
+        temperature: z.number().min(0),
+        seed: z.int().optional(),
+      }),
+      z.strictObject({ kind: z.literal('fixed') }),
+    ],
+    {
+      error: ({ input }) =>
+        input === undefined
+          ? "is missing: declare { kind: 'temperature', temperature } for a model that takes one, with a seed where its provider takes one, or { kind: 'fixed' } for a model that refuses a temperature"
+          : undefined,
+    },
+  ),
   providerOptions: z
     .record(z.string(), z.record(z.string(), z.json()))
     .optional(),

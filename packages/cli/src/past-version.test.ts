@@ -12,7 +12,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { devNull } from 'node:os';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 
@@ -23,7 +23,11 @@ import { test } from '@zukhruf/parameterized-test';
 import { Command, ExitError } from '@zukhruf/process';
 import { z } from 'zod';
 
-import { JudgmentsFile, UmbrelaJudge } from '@capricious/assessor';
+import {
+  type JudgeModel,
+  JudgmentsFile,
+  UmbrelaJudge,
+} from '@capricious/assessor';
 
 import { CollectionLoader } from './collection-loader.ts';
 import { TopicsLoader } from './topics-loader.ts';
@@ -64,7 +68,7 @@ export default new CollectionLoader(
 `,
   'src/judges/judge.ts': `import { UmbrelaJudge } from '@capricious/assessor';
 
-export default { prompt: new UmbrelaJudge(), provider: { provider: 'none', doStartBatch() {} }, model: 'none' };
+export default { prompt: new UmbrelaJudge(), provider: { provider: 'none', doStartBatch() {} }, model: 'none', sampling: { kind: 'fixed' } };
 `,
   'src/systems/words.ts': `export default async function words(collection) {
   return {
@@ -376,8 +380,13 @@ void test('a past run is scored with the judgments added after its commit', asyn
     { ignoreIdenticalIds: false, splits: ['test'] },
   ).load('test');
   const judge = new UmbrelaJudge();
-  // The model of the root's judge, which declares no settings.
-  const model = { model: 'none', settings: {} };
+  // The model of the root's judge, which declares a fixed sampling and no
+  // settings.
+  const model: JudgeModel = {
+    model: 'none',
+    sampling: { kind: 'fixed' },
+    settings: {},
+  };
   await new JudgmentsFile(
     join(folder.path, 'output/judgments/tiny/test/judge/later.json'),
   ).write({
@@ -391,7 +400,7 @@ void test('a past run is scored with the judgments added after its commit', asyn
             .prompts(collection, [{ query: 'q1', document: 'd3' }], model)
             .map(({ document, request }) => [
               document,
-              { grade: 3 as const, request },
+              { grade: 3 as const, request, rationale: 'It answers q1.' },
             ]),
         ),
       ],
@@ -549,16 +558,29 @@ void test.each<Refusal>(
     }),
 );
 
-// tiny-eval's judge, its prompt the source given, with Anthropic's batch API
-// id and a fake batch API that writes each batch it starts into provider.log
-// at the root, sends nothing, and answers the request of id i with the score
-// scores[i % scores.length] for 10 input tokens and 1 output token.
-// @zukhruf/batch prices the results from genai-prices' bundled data, and the
-// file fails any fetch in the bin's process, so no test reaches the network.
+// tiny-eval's judge, its prompt and its sampling the sources given, with
+// Anthropic's batch API id and a fake batch API that writes each batch it
+// starts into provider.log at the root and the temperature and seed of each
+// request it starts into sampling.log, sends nothing, and answers the request
+// of id i with the reply replies[i % replies.length] for 10 input tokens and
+// 1 output token. @zukhruf/batch prices the results from genai-prices'
+// bundled data, and the file fails any fetch in the bin's process, so no test
+// reaches the network.
 async function declareJudge(
   folder: string,
   model: string,
-  { prompt, scores }: { readonly prompt: string; readonly scores: number[] },
+  {
+    prompt,
+    sampling,
+    replies,
+  }: {
+    readonly prompt: string;
+    readonly sampling: string;
+    readonly replies: readonly {
+      readonly rationale: string;
+      readonly score: number;
+    }[];
+  },
 ): Promise<string> {
   const file = join(folder, 'src/judges/judge.ts');
   await writeFile(
@@ -571,7 +593,7 @@ globalThis.fetch = async (url) => {
 };
 
 const started = [];
-const scores = ${JSON.stringify(scores)};
+const replies = ${JSON.stringify(replies)};
 
 export default {
   prompt: ${prompt},
@@ -581,6 +603,11 @@ export default {
     supportedUrls: {},
     async doStartBatch({ requests }) {
       appendFileSync(new URL('../../provider.log', import.meta.url), 'batch\\n');
+      for (const { options } of requests)
+        appendFileSync(
+          new URL('../../sampling.log', import.meta.url),
+          \`\${JSON.stringify({ temperature: options.temperature, seed: options.seed })}\\n\`,
+        );
       started.push(...requests);
       return { batchId: 'fake-batch', status: 'completed', warnings: [] };
     },
@@ -594,7 +621,7 @@ export default {
           id,
           status: 'succeeded',
           result: {
-            content: [{ type: 'text', text: JSON.stringify({ score: scores[Number(id) % scores.length] }) }],
+            content: [{ type: 'text', text: JSON.stringify(replies[Number(id) % replies.length]) }],
             finishReason: { unified: 'stop', raw: 'stop' },
             usage: {
               inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
@@ -607,14 +634,20 @@ export default {
     },
   },
   model: ${JSON.stringify(model)},
+  sampling: ${sampling},
 };
 `,
   );
   return file;
 }
 
-// UMBRELA's judge, which the fake answers 2 for each pair.
-const umbrela = { prompt: 'new UmbrelaJudge()', scores: [2] };
+// UMBRELA's judge at a fixed sampling, which the fake answers 2 for each
+// pair.
+const umbrela = {
+  prompt: 'new UmbrelaJudge()',
+  sampling: "{ kind: 'fixed' }",
+  replies: [{ rationale: 'The passage answers the query.', score: 2 }],
+};
 
 void test('judge refuses a model that genai-prices has no price for in one line that names the model and its provider, and asks the provider for no batch', async () => {
   await using folder = await root();
@@ -644,6 +677,77 @@ void test('judge with a priced model asks the provider for its batch', async () 
   );
 });
 
+void test('judge sends the temperature and the seed that its judge declares with each request', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5', {
+    ...umbrela,
+    sampling: "{ kind: 'temperature', temperature: 0, seed: 7 }",
+  });
+
+  // Act
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  // People graded one document of each query: six holes.
+  assert.deepEqual(
+    (await readFile(join(folder.path, 'sampling.log'), 'utf8')).split('\n'),
+    [...Array.from({ length: 6 }, () => '{"temperature":0,"seed":7}'), ''],
+  );
+});
+
+void test('judge of a judge whose sampling is fixed sends no temperature and no seed', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
+
+  // Act
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(
+    (await readFile(join(folder.path, 'sampling.log'), 'utf8')).split('\n'),
+    [...Array.from({ length: 6 }, () => '{}'), ''],
+  );
+});
+
+void test("judge keeps each grade's rationale, trimmed, and fails a reply whose rationale is blank", async () => {
+  // Arrange
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5', {
+    ...umbrela,
+    replies: [
+      { rationale: '  The passage names the dose.\n', score: 2 },
+      { rationale: ' \n ', score: 3 },
+    ],
+  });
+
+  // Act
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  const [path] = await Array.fromAsync(
+    glob(join(folder.path, 'output/judgments/tiny/test/judge/*.json')),
+  );
+  const judgments = await new JudgmentsFile(path!).read();
+  assert.deepEqual(
+    [...judgments.qrels.values()]
+      .flatMap((documents) => [...documents.values()])
+      .map(({ grade, rationale }) => ({ grade, rationale })),
+    Array.from({ length: 3 }, () => ({
+      grade: 2,
+      rationale: 'The passage names the dose.',
+    })),
+  );
+  assert.deepEqual(
+    judgments.failed.map(({ reason }) => reason),
+    Array.from({ length: 3 }, () => 'the reply gives no rationale'),
+  );
+});
+
 void test('judge after one passage of the collection changed grades only the pairs of that passage, and keeps every other grade', async () => {
   // Arrange
   await using folder = await root();
@@ -668,7 +772,7 @@ void test('judge after one passage of the collection changed grades only the pai
   );
   assert.match(
     second.stderr,
-    /: 2 judged pairs are holes again, as their query, their passage, or the judge's model, settings, prompt or grades changed since they were graded, the first query q1 and document d3; capricious judge tiny-eval grades them\n/,
+    /: 2 judged pairs are holes again, as their query, their passage, or the judge's model, sampling, settings, prompt or grades changed since they were graded, the first query q1 and document d3; capricious judge tiny-eval grades them\n/,
   );
   const filled = await capricious('qrels', 'tiny-eval', '--root', folder.path);
   assert.equal(filled.code, 0, filled.stderr);
@@ -699,7 +803,7 @@ void test('judge after the model of the judge changed grades every judged pair a
   );
   assert.match(
     second.stderr,
-    /: 6 judged pairs are holes again, as their query, their passage, or the judge's model, settings, prompt or grades changed since they were graded, the first query q1 and document d\d; capricious judge tiny-eval grades them\n/,
+    /: 6 judged pairs are holes again, as their query, their passage, or the judge's model, sampling, settings, prompt or grades changed since they were graded, the first query q1 and document d\d; capricious judge tiny-eval grades them\n/,
   );
 });
 
@@ -826,7 +930,11 @@ void test('plan --check after the judge, its check and the score ran, with every
 const rubric = {
   prompt:
     "new RubricJudge({ template: 'Query: {query} Passage: {passage} Answer 0, 1 or 2.', grades: [0, 1, 2] })",
-  scores: [0, 1, 2, 3],
+  sampling: "{ kind: 'fixed' }",
+  replies: [0, 1, 2, 3].map((score) => ({
+    rationale: `Grade ${score}.`,
+    score,
+  })),
 };
 
 void test("judge with a RubricJudge on 0 to 2 counts each of its grades, fails a reply of 3, and its judgments fill the graded collection's holes as given", async () => {
@@ -899,24 +1007,31 @@ void test("an evaluation whose binary collection's relevance level is a grade it
   );
 });
 
-void test('a judgments file of the format before each grade kept its request is refused in one line that names the file and its first bare grade', async () => {
-  // Arrange
-  await using folder = await root();
-  const old = join(folder.path, 'output/judgments/tiny/test/judge/old.json');
-  await mkdir(join(folder.path, 'output/judgments/tiny/test/judge'), {
-    recursive: true,
-  });
+// A judgments file as judge wrote it before judges declared their sampling
+// and each grade kept its rationale: q1's d3 graded 3.
+async function writeBeforeSampling(folder: string): Promise<string> {
+  const old = join(folder, 'output/judgments/tiny/test/judge/old.json');
+  await mkdir(dirname(old), { recursive: true });
   await writeFile(
     old,
     JSON.stringify({
       id: 'old',
-      snapshot: 'a snapshot',
       judge: { model: 'none', settings: {}, prompt: 'none' },
-      qrels: { q1: { d3: 3 } },
+      qrels: { q1: { d3: { grade: 3, request: `sha256:${'0'.repeat(64)}` } } },
       failed: [],
       usage: { calls: 1, inputTokens: 0, outputTokens: 0, cost: 0 },
     }),
   );
+  return old;
+}
+
+const beforeSampling =
+  'judge.sampling: missing: the file was written before a judge declared its sampling and each grade kept its rationale (ADR 0003 of @capricious/assessor); delete it and judge its pairs again';
+
+void test('a judgments file written before judges declared their sampling is refused in one line that names the file and the fix', async () => {
+  // Arrange
+  await using folder = await root();
+  const old = await writeBeforeSampling(folder.path);
 
   // Act
   const result = await capricious('qrels', 'tiny-eval', '--root', folder.path);
@@ -925,7 +1040,53 @@ void test('a judgments file of the format before each grade kept its request is 
   assert.equal(result.code, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `capricious: ${relative(process.cwd(), old)} is not a judgments file: qrels.q1.d3: the bare grade 3 of a file written before each grade kept the SHA-256 of its request; migrate the file, or move it out of its folder and judge its pairs again\n`,
+    `capricious: ${relative(process.cwd(), old)} is not a judgments file: ${beforeSampling}\n`,
+  );
+});
+
+void test("plan with a judgments file written before judges declared their sampling plans, and the judge stage's line names the refusal instead of its pairs", async () => {
+  // Arrange
+  await using folder = await root();
+  const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.equal(ran.code, 0, ran.stderr);
+  const old = await writeBeforeSampling(folder.path);
+
+  // Act
+  const result = await capricious('plan', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  const line = result.lines.find((each) =>
+    each.startsWith('judge:tiny@test/judge: '),
+  );
+  assert.ok(
+    line?.endsWith(
+      `; pairs unknown: ${relative(process.cwd(), old)} is not a judgments file: ${beforeSampling}`,
+    ),
+    result.stdout,
+  );
+});
+
+void test('a judge declared without its sampling is refused at judge.sampling', async () => {
+  // Arrange
+  await using folder = await root();
+  await writeFile(
+    join(folder.path, 'src/judges/judge.ts'),
+    files['src/judges/judge.ts']!.replace(", sampling: { kind: 'fixed' }", ''),
+  );
+
+  // Act
+  const result = await capricious('list', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.ok(
+    result.stderr
+      .split('\n')
+      .includes(
+        "- judge.sampling: is missing: declare { kind: 'temperature', temperature } for a model that takes one, with a seed where its provider takes one, or { kind: 'fixed' } for a model that refuses a temperature",
+      ),
+    result.stderr,
   );
 });
 
@@ -2226,8 +2387,13 @@ void test('after a judgments file that grades two pairs of q1 in a collection of
     { ignoreIdenticalIds: false, splits: ['test'] },
   ).load('test');
   const judge = new UmbrelaJudge();
-  // The model of the root's judge, which declares no settings.
-  const model = { model: 'none', settings: {} };
+  // The model of the root's judge, which declares a fixed sampling and no
+  // settings.
+  const model: JudgeModel = {
+    model: 'none',
+    sampling: { kind: 'fixed' },
+    settings: {},
+  };
   // A judge, by hand, grades q1's d1 3 and its d2 0.
   await new JudgmentsFile(
     join(folder.path, 'output/judgments/tiny/test/judge/by-hand.json'),
@@ -2249,7 +2415,11 @@ void test('after a judgments file that grades two pairs of q1 in a collection of
             )
             .map(({ document, request }) => [
               document,
-              { grade: document === 'd1' ? 3 : 0, request },
+              {
+                grade: document === 'd1' ? 3 : 0,
+                request,
+                rationale: 'By hand.',
+              },
             ]),
         ),
       ],

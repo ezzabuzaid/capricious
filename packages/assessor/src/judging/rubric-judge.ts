@@ -16,19 +16,32 @@ export type JudgeGrades<G extends number> = readonly [G, ...G[]];
 // its record { query } too.
 export type JudgedQuery = string | { readonly query: string };
 
-// The model that a judge's prompts are sent to, and the settings it is sent
-// them with, as a judgments file records them.
+// How the model draws its reply (ADR 0003): at a temperature the judge sends,
+// as UMBRELA sends 0, with a seed where the provider takes one; or fixed by a
+// model that refuses a temperature, as a reasoning model does. No seed is a
+// state of its own: the provider draws its own.
+export type Sampling =
+  | {
+      readonly kind: 'temperature';
+      readonly temperature: number;
+      readonly seed?: number;
+    }
+  | { readonly kind: 'fixed' };
+
+// The model that a judge's prompts are sent to, its sampling and the other
+// settings it is sent them with, as a judgments file records them.
 export type JudgeModel = {
   readonly model: string;
+  readonly sampling: Sampling;
   readonly settings: Readonly<Record<string, unknown>>;
 };
 
 // The prompt of one pair as the judge sends it. request is the SHA-256 of the
-// whole batch request, "sha256:<hex>": the model, its settings and the prompt,
-// the judge's template, which its prompt id names, with the query's
-// information need and the passage's text in it. A grade keeps it, so it holds
-// for a collection only while the collection and the judge send the same
-// request for its pair.
+// whole batch request, "sha256:<hex>": the model, its sampling, its settings
+// and the prompt, the judge's template, which its prompt id names, with the
+// query's information need and the passage's text in it. A grade keeps it, so
+// it holds for a collection only while the collection and the judge send the
+// same request for its pair.
 export type Prompt = {
   readonly id: string;
   readonly query: string;
@@ -37,10 +50,12 @@ export type Prompt = {
   readonly request: string;
 };
 
-// A grade and the request of the prompt it answers.
+// A grade, the request of the prompt it answers, and the judge's rationale:
+// what its reply says before the score.
 export type Graded<G extends number> = {
   readonly grade: G;
   readonly request: string;
+  readonly rationale: string;
 };
 
 export type Grades<G extends number> = {
@@ -65,14 +80,19 @@ export type Grades<G extends number> = {
 // A judge's rubric, as UMBRELA's prompt_file, promptfoo's rubricPrompt and
 // DeepEval's G-Eval rubric take one: a template that holds {query} and
 // {passage}, and the grades that it asks the model to answer with, as a
-// structured { score } output whose score is one of them.
+// structured { rationale, score } output whose score is one of them. The
+// rationale comes first, as autoevals asks for its reasons before its choice,
+// so the model writes why before it scores (ADR 0003).
 export class RubricJudge<const G extends number> {
   // "sha256:<hex>" of the template: names the prompt's text.
   readonly prompt: string;
   readonly grades: JudgeGrades<G>;
-  readonly output: Output.Output<{ score: G }>;
+  readonly output: Output.Output<{ rationale: string; score: G }>;
   readonly #template: string;
-  readonly #answer: z.ZodObject<{ score: z.ZodLiteral<G> }>;
+  readonly #answer: z.ZodObject<{
+    rationale: z.ZodString;
+    score: z.ZodLiteral<G>;
+  }>;
 
   constructor({
     template,
@@ -92,7 +112,10 @@ export class RubricJudge<const G extends number> {
     this.prompt = `sha256:${hash('sha256', template, 'hex')}`;
     this.grades = grades;
     this.#template = template;
-    this.#answer = z.object({ score: z.literal(grades) });
+    this.#answer = z.object({
+      rationale: z.string(),
+      score: z.literal(grades),
+    });
     this.output = Output.object({ schema: this.#answer });
   }
 
@@ -102,7 +125,7 @@ export class RubricJudge<const G extends number> {
   prompts(
     topics: Topics<JudgedQuery>,
     pairs: readonly Pair[],
-    { model, settings }: JudgeModel,
+    { model, sampling, settings }: JudgeModel,
   ): Prompt[] {
     return pairs.map(({ query, document }, index) => {
       const asked = topics.queries.get(query);
@@ -119,14 +142,15 @@ export class RubricJudge<const G extends number> {
         query,
         document,
         prompt,
-        request: `sha256:${hash('sha256', canonical({ model, settings, prompt }), 'hex')}`,
+        request: `sha256:${hash('sha256', canonical({ model, sampling, settings, prompt }), 'hex')}`,
       };
     });
   }
 
   // The prompts that the batch was sent, so each grade keeps the request of
   // the prompt that was paid for. A reply whose score is not one of the
-  // grades fails the output, so its pair is failed.
+  // grades fails the output, and a reply whose rationale is blank gives no
+  // why, so its pair is failed.
   async read(
     prompts: readonly Prompt[],
     results: AsyncIterable<BatchResult>,
@@ -162,10 +186,20 @@ export class RubricJudge<const G extends number> {
         });
         continue;
       }
-      const { score } = this.#answer.parse(result.output);
+      const answer = this.#answer.parse(result.output);
+      const rationale = answer.rationale.trim();
+      if (rationale === '') {
+        failed.push({
+          query,
+          document,
+          request,
+          reason: 'the reply gives no rationale',
+        });
+        continue;
+      }
       qrels
         .getOrInsertComputed(query, () => new Map())
-        .set(document, { grade: score, request });
+        .set(document, { grade: answer.score, request, rationale });
     }
     const { inputTokens, outputTokens } = tokens.totals;
     return {
@@ -206,11 +240,7 @@ function gradeProblems(grades: readonly number[]): string[] {
 // JSON as a judgments file writes it, with the keys of each object sorted, so
 // a request hashes the same whatever order a declaration or a file gives the
 // settings in.
-function canonical(request: {
-  readonly model: string;
-  readonly settings: JudgeModel['settings'];
-  readonly prompt: string;
-}): string {
+function canonical(request: JudgeModel & { readonly prompt: string }): string {
   return JSON.stringify(request, (_, value: unknown) =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
       ? Object.fromEntries(

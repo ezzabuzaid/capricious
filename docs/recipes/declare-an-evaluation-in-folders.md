@@ -108,7 +108,7 @@ So a system that indexes chunks gives each chunk the id of its document as its s
 
 ### The judge
 
-A judge file default-exports a `Judge` (`declarations.ts:30-44`): the prompt, a `RubricJudge` of `@capricious/assessor` (UMBRELA's is `new UmbrelaJudge()`; a rubric of your own is `new RubricJudge({ template, grades })`, [Judge with your own rubric](../../packages/assessor/docs/recipes/judge-the-pool.md#judge-with-your-own-rubric)), the batch API of a provider, the model, the model's options, the most output tokens of one reply, and an optional token counter. The judge grades the holes of the pool. The name of its file names the judge, as the name of a collection's file names the collection: the judge's grades of a collection go to `judgments/<collection>/<split>/<judge>/`, so SciFact's are in `apps/scifact/output/judgments/scifact/test/umbrela-deepseek/`. So the judge's file is in `judges/`, and an evaluation that writes its judge inline does not load:
+A judge file default-exports a `Judge` (`declarations.ts:30-44`): the prompt, a `RubricJudge` of `@capricious/assessor` (UMBRELA's is `new UmbrelaJudge()`; a rubric of your own is `new RubricJudge({ template, grades })`, [Judge with your own rubric](../../packages/assessor/docs/recipes/judge-the-pool.md#judge-with-your-own-rubric)), the batch API of a provider, the model, its sampling, the model's options, the most output tokens of one reply, and an optional token counter. The judge grades the holes of the pool. The name of its file names the judge, as the name of a collection's file names the collection: the judge's grades of a collection go to `judgments/<collection>/<split>/<judge>/`, so SciFact's are in `apps/scifact/output/judgments/scifact/test/umbrela-deepseek/`. So the judge's file is in `judges/`, and an evaluation that writes its judge inline does not load:
 
 ```ts title="apps/scifact/src/judges/umbrela-deepseek.ts"
 import { OpenRouterBatch } from '@zukhruf/batch/openrouter';
@@ -122,14 +122,18 @@ export default {
   // the cheapest, failed every batch on 2026-12-12 (#7991).
   provider: new OpenRouterBatch({ provider: { only: ['morph'] } }),
   model: 'deepseek/deepseek-v4.1-flash-1017:batch',
-  // The reply is { "score": n } after its reasoning: in the 277-pair judge
-  // check of 2026-12-12 the reasoning took 203 tokens at the median and 652
-  // at the 95th percentile, and 6 requests spent all of a 1,024-token limit
-  // on it (finish_reason length) and gave no score.
+  // UMBRELA's temperature. Morph takes temperature and seed for this model
+  // (OpenRouter's endpoints list, 2026-12-16); UMBRELA sends no seed.
+  sampling: { kind: 'temperature', temperature: 0 },
+  // The reply is { "rationale": "…", "score": n } after its reasoning: in the
+  // 277-pair judge check of 2026-12-12 the reasoning took 203 tokens at the
+  // median and 652 at the 95th percentile, and 6 requests spent all of a
+  // 1,024-token limit on it (finish_reason length) and gave no score.
   maxOutputTokens: 4096,
 } satisfies Judge;
 ```
 
+- `sampling` is required: `{ kind: 'temperature', temperature, seed? }` for a model that takes a temperature, which the batch sends with each request (UMBRELA sends 0; a seed only where the provider takes one), or `{ kind: 'fixed' }` for a model that refuses a temperature, such as `claude-haiku-5-5` (`apps/scifact/src/judges/umbrela-haiku.ts`), for which nothing is sent. Each grade's request holds it, so a change of it makes every judged pair a hole again ([assessor ADR 0003](../../packages/assessor/docs/adr/0003-a-judge-declares-its-sampling-and-each-grade-keeps-its-rationale.md)). Each grade also keeps the judge's rationale, which the reply writes before its score.
 - `maxOutputTokens` caps each reply, its reasoning included. Without it, the AI SDK asks for the model's maximum output, and the high bound of the estimate assumes that maximum for each pair.
 - `counter` is optional. It counts each request through the provider's own count endpoint, which is free, so `plan` can show what a judge stage would pay before it is paid. `@zukhruf/batch` gives `AnthropicTokenCounter` from `@zukhruf/batch/anthropic` ([its ADR 0010](https://github.com/JanuaryLabs/zukhruf/tree/main/packages/batch/docs/adr/0010-a-batch-estimates-a-send-from-the-providers-own-token-count-and-its-price.md)). Built with no `apiKey`, it reads `ANTHROPIC_API_KEY` when it counts, as the AI SDK's `anthropic` provider does, so the judge file reads no environment variable; the bin loads `--env-file` before it runs a stage. A judge with no counter has a `plan` line that says the cost is unknown. SciFact's judge has none: OpenRouter has no count endpoint.
 
@@ -267,6 +271,7 @@ An evaluation (`evaluation-loader.ts`):
 | A measure with no `name` string, no `score` method or no `higherIsBetter` boolean                          | `measures.<index>: is not a Measure: it has no name string`, `… it has no score method`, `… it has no higherIsBetter boolean`, or more, joined by `and no`                                                                  | 107-130, 305-311 |
 | Two measures of one name, such as two `new NormalizedDcg({ k: 10 })`                                       | `measures: names nDCG@10 twice: each measure keys its own lines of a scores file`                                                                                                                                           | 324-335          |
 | A judge whose provider has no `provider` string or no `doStartBatch` method                                | `is not a batch API, such as anthropic.experimental_batch(): it has no …`                                                                                                                                                   | 181-184          |
+| A judge with no `sampling`                                                                                 | `judge.sampling: is missing: declare { kind: 'temperature', temperature } for a model that takes one, with a seed where its provider takes one, or { kind: 'fixed' } for a model that refuses a temperature`                | 241              |
 | A judge's `maxOutputTokens` that is not a whole number of 1 or more                                        | `judge.maxOutputTokens: Too small: expected number to be >=1` (zod's message)                                                                                                                                               | 189              |
 | A judge's counter with no `count` method                                                                   | `judge.counter: is not a token counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: it has no count method`                                                                                                  | 190-193          |
 | A budget that is not a number above 0                                                                      | `budget: Too small: expected number to be >0` (zod's message)                                                                                                                                                               | 252              |

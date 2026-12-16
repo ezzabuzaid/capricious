@@ -27,3 +27,10 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Changed: the layout's method (`read`, which reads the qrels too, or `readTopics`, which opens no qrels file) and what it gives (`SplitData` or `TopicsData`).
 - A fix to one copy is made in both, and the commit names both files. A third loader of a collection's files moves the mapping of a layout's refusal into one function of this package, designed from the leaders, not from these copies.
 - Since ADR 0006 (2026-12-15) the same two classes also copy the split plumbing: the constructor's `layout` and `splits`, the `layout(split)` method, `snapshot()` of the file system, and the refusal of an undeclared split through `pickSplit` (`src/splits.ts`, shared, not copied). A fix to that plumbing is made in both classes as well; the third loader extracts it with the read.
+
+**The schema of a judge's sampling (source code).**
+
+- Places: `sampling` of the judge schema in `src/evaluation-loader.ts` (the declaration) and `sampling` in `packages/assessor/src/judging/judgments-file.ts` (the judgments file), #8014 change 8 (assessor ADR 0003). The source is the assessor's `Sampling` type, which each schema mirrors.
+- Same: a zod discriminated union on `kind`, `temperature` (a number of 0 or more, an optional whole `seed`) or `fixed` (no other key), each variant strict.
+- Changed: the message of a missing sampling. The loader asks the declaration for one (`judge.sampling: is missing: declare …`); the file reader names a file written before judges declared their sampling and the fix (`judge.sampling: missing: … delete it and judge its pairs again`).
+- A fix to one copy is made in both, and the commit names both files. A third place that parses a sampling moves the schema into `@capricious/assessor` beside its `Sampling` type, designed from the leaders' sampling parameters (OpenAI's `sampling_params`, the AI SDK's call settings), not from these copies.

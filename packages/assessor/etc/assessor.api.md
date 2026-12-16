@@ -34,6 +34,7 @@ export type FilledTopics<G extends number> = Unfilled & {
 export type Graded<G extends number> = {
     readonly grade: G;
     readonly request: string;
+    readonly rationale: string;
 };
 
 // @public (undocumented)
@@ -103,6 +104,7 @@ export type JudgeGrades<G extends number> = readonly [G, ...G[]];
 // @public (undocumented)
 export type JudgeModel = {
     readonly model: string;
+    readonly sampling: Sampling;
     readonly settings: Readonly<Record<string, unknown>>;
 };
 
@@ -159,6 +161,7 @@ export class RubricJudge<const G extends number> {
     readonly grades: JudgeGrades<G>;
     // (undocumented)
     readonly output: Output.Output<{
+        rationale: string;
         score: G;
     }>;
     // (undocumented)
@@ -168,6 +171,15 @@ export class RubricJudge<const G extends number> {
     // (undocumented)
     read(prompts: readonly Prompt[], results: AsyncIterable<BatchResult>): Promise<Grades<G>>;
 }
+
+// @public (undocumented)
+export type Sampling = {
+    readonly kind: 'temperature';
+    readonly temperature: number;
+    readonly seed?: number;
+} | {
+    readonly kind: 'fixed';
+};
 
 // @public (undocumented)
 export class UmbrelaJudge extends RubricJudge<0 | 1 | 2 | 3> {

@@ -73,7 +73,7 @@ export default new CollectionLoader(
 `,
     [`${srcDir}/judges/judge.ts`]: `import { UmbrelaJudge } from '@capricious/assessor';
 
-export default { prompt: new UmbrelaJudge(), provider: { provider: 'none', doStartBatch() {} }, model: 'none' };
+export default { prompt: new UmbrelaJudge(), provider: { provider: 'none', doStartBatch() {} }, model: 'none', sampling: { kind: 'fixed' } };
 `,
     [`${srcDir}/systems/words.ts`]: system('words', '2 : 1'),
     [`${srcDir}/systems/reverse.ts`]: system('reverse', '1 : 2'),
@@ -904,8 +904,8 @@ void test('plan --check --json prints the plan with the check: the stale automat
 
 // A check file of the tiny collection, id.json, that grades each pair that
 // people graded with grade(document). Its grades carry the requests of
-// UmbrelaJudge on the model "none" with the given settings: with none, the
-// requests that the declared judge sends now.
+// UmbrelaJudge on the model "none" at a fixed sampling with the given
+// settings: with none, the requests that the declared judge sends now.
 async function writeCheck(
   folder: string,
   {
@@ -924,7 +924,11 @@ async function writeCheck(
     { relevance: 'graded' },
     { ignoreIdenticalIds: false, splits: ['test'] },
   ).load('test');
-  const judge = { model: 'none', settings };
+  const judge: JudgeModel = {
+    model: 'none',
+    sampling: { kind: 'fixed' },
+    settings,
+  };
   const pairs = [...collection.qrels.queries].flatMap((query) =>
     [...collection.qrels.case(query).expected.keys()].map((document) => ({
       query,
@@ -939,7 +943,11 @@ async function writeCheck(
   ))
     qrels
       .getOrInsertComputed(query, () => new Map())
-      .set(document, { grade: grade(document), request });
+      .set(document, {
+        grade: grade(document),
+        request,
+        rationale: 'The passage answers the query.',
+      });
   await new JudgmentsFile(
     join(folder, `output/judge-checks/tiny/test/judge/${id}.json`),
   ).write({
@@ -979,14 +987,21 @@ void test.each<{ readonly change: string; readonly judge: string }>(
       change: 'model',
       judge: `import { UmbrelaJudge } from '@capricious/assessor';
 
-export default { prompt: new UmbrelaJudge(), provider: { provider: 'none', doStartBatch() {} }, model: 'other' };
+export default { prompt: new UmbrelaJudge(), provider: { provider: 'none', doStartBatch() {} }, model: 'other', sampling: { kind: 'fixed' } };
+`,
+    },
+    {
+      change: 'sampling',
+      judge: `import { UmbrelaJudge } from '@capricious/assessor';
+
+export default { prompt: new UmbrelaJudge(), provider: { provider: 'none', doStartBatch() {} }, model: 'none', sampling: { kind: 'temperature', temperature: 0 } };
 `,
     },
     {
       change: 'prompt',
       judge: `import { RubricJudge } from '@capricious/assessor';
 
-export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}?', grades: [0, 1, 2, 3] }), provider: { provider: 'none', doStartBatch() {} }, model: 'none' };
+export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}?', grades: [0, 1, 2, 3] }), provider: { provider: 'none', doStartBatch() {} }, model: 'none', sampling: { kind: 'fixed' } };
 `,
     },
   ],
@@ -1220,7 +1235,7 @@ void test("the agreement of a graded collection whose people gave a grade the ju
     'data/qrels.json': '{"q1":{"d1":2},"q2":{"d2":2},"q3":{"d3":3}}\n',
     'src/judges/judge.ts': `import { RubricJudge } from '@capricious/assessor';
 
-export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}?', grades: [0, 1, 2] }), provider: { provider: 'none', doStartBatch() {} }, model: 'none' };
+export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}?', grades: [0, 1, 2] }), provider: { provider: 'none', doStartBatch() {} }, model: 'none', sampling: { kind: 'fixed' } };
 `,
   });
   await writeCheck(folder.path);

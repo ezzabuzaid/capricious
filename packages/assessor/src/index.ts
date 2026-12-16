@@ -9,6 +9,7 @@ export type {
   JudgeModel,
   JudgedQuery,
   Prompt,
+  Sampling,
 } from './judging/rubric-judge.ts';
 export { UmbrelaJudge } from './umbrela/umbrela-judge.ts';
 export {

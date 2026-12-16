@@ -16,7 +16,12 @@ import {
   UmbrelaJudge,
 } from '../index.ts';
 
-const judgeModel: JudgeModel = { model: 'a-model', settings: {} };
+const sampling: JudgeModel['sampling'] = {
+  kind: 'temperature',
+  temperature: 0,
+};
+
+const judgeModel: JudgeModel = { model: 'a-model', sampling, settings: {} };
 
 type Loaded = Parameters<HoleFilling<number>['fill']>[0];
 
@@ -62,7 +67,7 @@ function q1Judgments(
         new Map(
           prompts.map(({ document, request }) => [
             document,
-            { grade: grades[document]!, request },
+            { grade: grades[document]!, request, rationale: 'a rationale' },
           ]),
         ),
       ],
@@ -173,6 +178,7 @@ test('grades that answer the prompt of another template are all holes again', ()
               document,
               {
                 grade: grades.get(document)!.grade,
+                rationale: 'a rationale',
                 request: `sha256:${hash(
                   'sha256',
                   JSON.stringify({
@@ -216,6 +222,7 @@ test('a judge that sends its prompts to another model makes every graded pair a 
   // Act
   const filled = new HoleFilling(new UmbrelaJudge(), {
     model: 'another-model',
+    sampling,
     settings: {},
   }).fill(collection, [judgments]);
 
@@ -237,14 +244,39 @@ test('a judge that sends its prompts with other settings makes every graded pair
   );
   const judgments = q1Judgments(
     collection,
-    { model: 'a-model', settings: { maxOutputTokens: 4096 } },
+    { model: 'a-model', sampling, settings: { maxOutputTokens: 4096 } },
     { d2: 3, d3: 1 },
   );
 
   // Act
   const filled = new HoleFilling(new UmbrelaJudge(), {
     model: 'a-model',
+    sampling,
     settings: { maxOutputTokens: 1024 },
+  }).fill(collection, [judgments]);
+
+  // Assert
+  assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
+    q1: { d1: 3 },
+  });
+  assert.deepEqual(
+    filled.changed.map(({ document }) => document),
+    ['d2', 'd3'],
+  );
+});
+
+test('a judge that sends its prompts at another sampling makes every graded pair a hole again', () => {
+  // Arrange
+  const collection = loadedCollection(
+    { q1: { d1: 3 } },
+    { relevance: 'graded' },
+  );
+  const judgments = q1Judgments(collection, judgeModel, { d2: 3, d3: 1 });
+
+  // Act
+  const filled = new HoleFilling(new UmbrelaJudge(), {
+    ...judgeModel,
+    sampling: { kind: 'fixed' },
   }).fill(collection, [judgments]);
 
   // Assert
@@ -270,6 +302,7 @@ test('an unchanged judge keeps every grade of a judgments file it wrote, whateve
       collection,
       {
         model: 'a-model',
+        sampling,
         settings: {
           providerOptions: {
             anthropic: { effort: 'low', thinking: undefined },
@@ -284,6 +317,7 @@ test('an unchanged judge keeps every grade of a judgments file it wrote, whateve
   // Act
   const filled = new HoleFilling(new UmbrelaJudge(), {
     model: 'a-model',
+    sampling,
     settings: {
       maxOutputTokens: 4096,
       providerOptions: { anthropic: { effort: 'low' } },
@@ -337,9 +371,9 @@ test('topics that no one graded take each grade of the judge as given, and leave
         new Map<string, Graded<number>>([
           ...prompts.map(({ document, request }): [string, Graded<number>] => [
             document,
-            { grade: document === 'd1' ? 3 : 0, request },
+            { grade: document === 'd1' ? 3 : 0, request, rationale: 'why' },
           ]),
-          ['d9', { grade: 2, request: 'sha256:elsewhere' }],
+          ['d9', { grade: 2, request: 'sha256:elsewhere', rationale: 'why' }],
         ]),
       ],
     ]),

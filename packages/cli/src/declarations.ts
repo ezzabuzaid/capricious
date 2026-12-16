@@ -17,7 +17,7 @@ import type {
   Retriever,
 } from '@zukhruf/retrieval';
 
-import type { RubricJudge } from '@capricious/assessor';
+import type { RubricJudge, Sampling } from '@capricious/assessor';
 
 import type { CollectionLoader } from './collection-loader.ts';
 import type { Splits } from './splits.ts';
@@ -45,6 +45,10 @@ export type Judge = {
   // prices each result for its provider and model.
   readonly provider: ConstructorParameters<typeof ProviderBatch>[0]['provider'];
   readonly model: string;
+  // How the model draws its reply, which each grade's request holds: the
+  // temperature (and seed) that the batch sends, as UMBRELA sends 0, or fixed
+  // for a model that refuses a temperature, such as Claude with its thinking.
+  readonly sampling: Sampling;
   readonly providerOptions?: ProviderOptions;
   // The most tokens of one reply, thinking included; without it the AI SDK
   // asks for the model's maximum, and an estimate's high cost assumes it.
