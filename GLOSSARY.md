@@ -119,7 +119,7 @@ TREC's pool: for each query, the union of every run's top k documents, in the ru
 A query and one of its documents.
 
 **Hole**:
-A pair of the pool that no one graded. Its grade in the pool is -1; trec_eval reads every negative grade as in the pool but not judged (`Pool` of `@zukhruf/evals/ranking`). A judge grades the holes; a hole that the judge could not grade stays a hole, and the scorer reads it as not relevant. A graded pair whose query text, passage text, or judge model, settings or prompt changed since its grade is a hole again: the judge sends it as another request than the grade's; so is a pair whose grade the judge's grades no longer hold (`changed` of `HoleFilling.fill`).
+A pair of the pool that no one graded. Its grade in the pool is -1; trec_eval reads every negative grade as in the pool but not judged (`Pool` of `@zukhruf/evals/ranking`). A judge grades the holes; a hole that the judge could not grade stays a hole, and the scorer reads it as not relevant. A graded pair whose query text, passage text, or judge model, sampling, settings or prompt changed since its grade is a hole again: the judge sends it as another request than the grade's; so is a pair whose grade the judge's grades no longer hold (`changed` of `HoleFilling.fill`).
 _Avoid_: Unjudged pair (trec_eval's `unj_k` counts every document that the qrels do not grade, also one outside the pool)
 
 **Judge**:

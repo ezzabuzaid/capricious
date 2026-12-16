@@ -1,6 +1,6 @@
 # Code copied from agent-plugin's memory-curator eval
 
-Ezz's agent-plugin repo judges its memory-curator eval with UMBRELA: castorini's zero-shot Bing prompt and its reply parser. This package judges a pool with the same prompt, less its last line, and no parser: since 2026-12-09 the model answers in a fixed shape (AI SDK structured output, `{ score }`, its score one of UMBRELA's 0 to 3), so it copies the prompt only. They are not shared with agent-plugin, since the two repos have no package in common, and the Rule of Three counts two places so far.
+Ezz's agent-plugin repo judges its memory-curator eval with UMBRELA: castorini's zero-shot Bing prompt and its reply parser. This package judges a pool with the same prompt, less its last line, and no parser: since 2026-12-09 the model answers in a fixed shape (AI SDK structured output, `{ rationale, score }`, its rationale first and kept beside the grade, its score one of UMBRELA's 0 to 3), so it copies the prompt only. They are not shared with agent-plugin, since the two repos have no package in common, and the Rule of Three counts two places so far.
 
 Until a third place needs UMBRELA, a fix in one copy is made in the other too, and the commit names both files.
 
