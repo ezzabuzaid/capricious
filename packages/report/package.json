@@ -28,7 +28,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@zukhruf/evals": "^0.8.567"
+    "@zukhruf/evals": "^0.8.569"
   },
   "devDependencies": {
     "@types/node": "26.6.11"
