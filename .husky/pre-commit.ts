@@ -7,14 +7,16 @@
 // package.json, a lockfile that installs react, react-dom or zod twice, a
 // package linked from another checkout (npm link), a package with an install
 // script that allowScripts does not decide, a Dockerfile that installs
-// without the lockfile, a package.json that breaks the lint, and a workflow
-// or action under .github that breaks the lint.
+// without the lockfile, a package.json that breaks the lint, a workflow
+// or action under .github that breaks the lint, and a markdown file that
+// breaks it, such as a doc that cites this repo's code by line.
 import {
   DependencyChecks,
   DockerfileInstallsFromLockfile,
   Format,
   InstallScriptsReviewed,
   LockfileSync,
+  MarkdownChecks,
   NoNumericPins,
   NoOutsideLinks,
   NpmrcPolicy,
@@ -36,4 +38,5 @@ await preCommit([
   new DockerfileInstallsFromLockfile(),
   new DependencyChecks(),
   new WorkflowChecks(),
+  new MarkdownChecks(),
 ]);

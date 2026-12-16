@@ -48,6 +48,7 @@ export default [
   ...zukhruf.configs['env'],
   ...zukhruf.configs['nx-project-json'],
   ...zukhruf.configs['github-actions'],
+  ...zukhruf.configs['markdown'],
   ...manifest.configs.recommended,
   {
     rules: { 'zukhruf/no-of-suffix': 'error' },
