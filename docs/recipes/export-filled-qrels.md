@@ -75,7 +75,7 @@ Both views come from the judgments files in `apps/scifact/output/judgments/scifa
 - A judged pair whose query or document is not in the collection is left out. The command then prints one line on stderr for each judgments file that holds such pairs (`filling`, `packages/cli/src/stages.ts`). stdout stays valid JSON.
 - A grade fills its hole only while the collection and the evaluation's judge send its pair as the request that the grade keeps, the SHA-256 of the judge's model, its sampling, its settings and the prompt that the judge sent. A pair whose query text, passage text, or judge model, sampling, settings or prompt changed since it was graded, or whose grade the judge cannot give now, is a hole again, and the command prints one stderr line for each judgments file that holds such pairs (`filling`, `packages/cli/src/stages.ts`). `capricious judge <evaluation>` grades only those pairs again.
 - A judgments file written before a judge declared its sampling and each grade kept its rationale (ADR 0003 of `@capricious/assessor`) stops the command with exit 1 and one line, a `JudgmentsFileError` of `@capricious/assessor`: `<file> is not a judgments file: judge.sampling: missing: … delete it and judge its pairs again`.
-- Its options are `--root <folder>` (default `.`), `--split <split>` and `-h`, `--help` (the `qrels` case of `main`, `packages/cli/src/cli.ts`).
+- Its options are `--root <folder>` (default `.`), `--split <split>`, `--env-file <file>` and `-h`, `--help` (the `qrels` case of `main`, `packages/cli/src/cli.ts`).
 
 ## The TREC text
 
