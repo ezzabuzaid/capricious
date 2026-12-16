@@ -176,7 +176,7 @@ output/scores/scifact-bm25/test/unjudged/sqlite-bm25-unicode61.txt: Unjudged@10
 
 Since 2026-12-15 ([ADR 0006](../../../../docs/adr/0006-a-collection-declares-its-splits.md)) the same stages are named `run:<collection>@<split>/<system>` and `score:<evaluation>@<split>`, and their files sit under `<split>/` folders.
 
-The means are the `all` lines of the scores files (2026-12-15, the files that the stage writes with the names of today; the values are those of 2026-12-13):
+The means are the `all` lines of the scores files (2026-12-16, on the grades of DeepSeek's judging `cd9ad259`):
 
 ```sh
 awk '$2 == "all"' apps/scifact/output/scores/scifact-bm25/test/sqlite-bm25.txt apps/scifact/output/scores/scifact-bm25/test/sqlite-bm25-unicode61.txt
@@ -184,18 +184,18 @@ awk '$2 == "all"' apps/scifact/output/scores/scifact-bm25/test/sqlite-bm25.txt a
 
 ```text
 runid	all	sqlite-bm25
-nDCG@10	all	0.7383326747972984
-RR	all	0.7341823410441979
-R@100	all	0.9336666666666668
+nDCG@10	all	0.732935940345182
+RR	all	0.7214218792837362
+R@100	all	0.9334999999999999
 Unjudged@10	all	0
 runid	all	sqlite-bm25-unicode61
-nDCG@10	all	0.707980194952074
-RR	all	0.7006236739594065
-R@100	all	0.8985555555555556
+nDCG@10	all	0.7031750450262778
+RR	all	0.6887374578463863
+R@100	all	0.8983888888888888
 Unjudged@10	all	0
 ```
 
-On the filled qrels `Unjudged@10` is 0 for both runs: DeepSeek's judging `13d98323` graded all 3,664 holes of the pool (`d31b9ca`, 2026-12-12), so the stage prints no stderr line. On Haiku's grades it was 0.0047: 14 pairs of each run's top 10 were holes, pairs that Haiku refused to grade, again in judging `8ba84b30` (2026-12-11, `4bb0218`), and the stage printed on stderr, under the coverage's name before 2026-12-15:
+On the filled qrels `Unjudged@10` is 0 for both runs: DeepSeek's judging `cd9ad259` graded all 3,664 holes of the pool (`6d15376`, 2026-12-16), so the stage prints no stderr line. On Haiku's grades it was 0.0047: 14 pairs of each run's top 10 were holes, pairs that Haiku refused to grade, again in judging `8ba84b30` (2026-12-11, `4bb0218`), and the stage printed on stderr, under the coverage's name before 2026-12-15:
 
 ```text
 sqlite-bm25: unjudged@10 0.0047 > 0: the top holds pairs no one graded; run retrieval-eval judge scifact-bm25

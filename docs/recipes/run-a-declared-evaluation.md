@@ -149,7 +149,7 @@ Unjudged@10	all	0
 - **A manual stage is an inverted trapezoid** (`s2`, `s3`). An automatic stage is a rectangle, and a file or a folder is a parallelogram ([`@zukhruf/incremental`'s README](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/incremental/README.md), "Plan before you run").
 - **`dag <name>` draws the name's stages only**, because a graph reads no lock (`dag` in `commands.ts`). It also draws the other evaluations of the same collection and judge, with their run and score stages, because the judge stages pool their runs too (`declaredBy` in `commands.ts`). `dag` with no name draws every stage of the root.
 - **`plan` with no name plans every stage of the root**, the comparisons' too. Each stage is `skip` because the lock matches what it used.
-- **The two judge stages are `hold`.** No command except `judge` and `judge-check` runs them. Both are up to date: the lock holds their last runs, judging `13d98323` and judge check `e5708928` of 2026-12-12 (`d31b9ca`), so `plan` estimates nothing for them.
+- **The two judge stages are `hold`.** No command except `judge` and `judge-check` runs them. Both are up to date: the lock holds their last runs, judging `cd9ad259` and judge check `f95026c0` of 2026-12-16 (`6d15376`), so `plan` estimates nothing for them.
 - **A stale judge stage of SciFact would show no cost.** SciFact's judge, `umbrela-deepseek.ts`, declares no counter, since OpenRouter has no count endpoint. So `plan` would give such a stage's pairs as `<n> pairs, cost unknown: the judge has no counter` (`estimateLine`, `stages.ts:1135-1154`), and SciFact declares no budget, which needs a counter.
 - **`score` ran nothing.** Its stage and the run stages are up to date, so it prints no table and writes no file. `Unjudged@10` is 0 for both runs, so a `score` that runs warns for neither ([What the commands print](#what-the-commands-print)).
 
@@ -497,7 +497,7 @@ judge-check:scifact/umbrela-haiku: hold (manual): stale: never run; 277 pairs, 3
 
 Since 2026-12-15 ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)) the same stages are named `run:<collection>@<split>/<system>` and `score:<evaluation>@<split>`, and their files sit under `<split>/` folders.
 
-At that moment SciFact's judge stage had no hole to grade, so its batch had no request and cost $0. The judge-check stage's 277 pairs were counted with Anthropic's free count call (one call for each pair) and priced with the batch's price list. On 2026-12-12 DeepSeek V4.1 Flash replaced Haiku as SciFact's judge (`d31b9ca`). Its judge has no counter, so a stale stage of it gets the line `<n> pairs, cost unknown: the judge has no counter`. Its judging `13d98323` graded all 3,664 holes and its judge check `e5708928` all 277 pairs, so both stages are up to date.
+At that moment SciFact's judge stage had no hole to grade, so its batch had no request and cost $0. The judge-check stage's 277 pairs were counted with Anthropic's free count call (one call for each pair) and priced with the batch's price list. On 2026-12-12 DeepSeek V4.1 Flash replaced Haiku as SciFact's judge (`d31b9ca`). Its judge has no counter, so a stale stage of it gets the line `<n> pairs, cost unknown: the judge has no counter`. On 2026-12-16, at temperature 0 (`6d15376`), its judging `cd9ad259` graded all 3,664 holes and its judge check `f95026c0` all 277 pairs, so both stages are up to date.
 
 ## A budget stops a judge before it pays
 

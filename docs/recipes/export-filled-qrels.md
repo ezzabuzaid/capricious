@@ -41,7 +41,7 @@ Run it from this repo's root, and send the output to a file:
 npx capricious qrels scifact-bm25 --root apps/scifact > scifact-filled.json
 ```
 
-The file is 79,113 bytes, so this recipe shows two short views of it, made with jq on 2026-12-12. The first view prints the grades of query 3:
+The file is 79,113 bytes, so this recipe shows two short views of it, made with jq on 2026-12-16. The first view prints the grades of query 3:
 
 ```sh
 npx capricious qrels scifact-bm25 --root apps/scifact | jq -c '."3"'
@@ -58,10 +58,10 @@ npx capricious qrels scifact-bm25 --root apps/scifact | jq -c '{queries: length,
 ```
 
 ```text
-{"queries":300,"pairs":4003,"grades":{"0":3538,"1":465}}
+{"queries":300,"pairs":4003,"grades":{"0":3556,"1":447}}
 ```
 
-Both views come from the judgments files in `apps/scifact/output/judgments/scifact/test/umbrela-deepseek/` at the time of the run: DeepSeek's judging `13d98323` graded all 3,664 holes, so the 339 human pairs and the 3,664 judged pairs make 4,003. A new `capricious judge scifact-bm25` adds grades, so the counts change.
+Both views come from the judgments files in `apps/scifact/output/judgments/scifact/test/umbrela-deepseek/` at the time of the run: DeepSeek's judging `cd9ad259` graded all 3,664 holes, so the 339 human pairs and the 3,664 judged pairs make 4,003. A new `capricious judge scifact-bm25` adds grades, so the counts change.
 
 ## What it does
 
