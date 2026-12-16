@@ -252,7 +252,7 @@ export class UnknownEvaluationError extends Error {
 //
 // src/declarations.ts:88:3 - (ae-forgotten-export) The symbol "CollectionLoader" needs to be exported by the entry point index.d.ts
 // src/declarations.ts:88:3 - (ae-forgotten-export) The symbol "TopicsLoader" needs to be exported by the entry point index.d.ts
-// src/declarations.ts:153:3 - (ae-forgotten-export) The symbol "SystemOf" needs to be exported by the entry point index.d.ts
+// src/declarations.ts:155:3 - (ae-forgotten-export) The symbol "SystemOf" needs to be exported by the entry point index.d.ts
 // src/evaluation-loader.ts:38:3 - (ae-forgotten-export) The symbol "DeclaredFile" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
