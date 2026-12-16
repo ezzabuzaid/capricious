@@ -62,7 +62,7 @@ import type {
   Stage,
   StageIdentity,
 } from '@zukhruf/incremental';
-import { Command, type Completed, ExitError } from '@zukhruf/process';
+import { ExitError } from '@zukhruf/process';
 import type { QueryType } from '@zukhruf/retrieval';
 import { APICallError, LoadAPIKeyError } from 'ai';
 import canonicalize from 'canonicalize';
@@ -128,6 +128,7 @@ import type {
   JudgedLoadedEvaluation,
   LoadedEvaluation,
 } from './evaluation-loader.ts';
+import { git } from './git.ts';
 import { type HeldOut, splitKey } from './held-out.ts';
 import { type LoadCollection, systemTopics } from './load-collection.ts';
 import { recordModelCalls } from './model-calls.ts';
@@ -135,6 +136,7 @@ import {
   CollectionJudgePaths,
   ComparisonPaths,
   DecisionPaths,
+  DiffPaths,
   Paths,
 } from './paths.ts';
 import { RunProgress } from './run-journal.ts';
@@ -482,7 +484,7 @@ export const Stages = {
       readonly judging: Judging;
     },
   ): Promise<Stages> {
-    const under = (path: string) => relative(root, path).split(sep).join('/');
+    const under = (path: string) => posixPath(root, path);
     const url = (file: string) => pathToFileURL(file);
     const keys = new Map<
       Evaluation<QueryType>['collection'],
@@ -1216,16 +1218,10 @@ async function resolvePastSpeeds(
   return { blobs, missing };
 }
 
-function git(
-  root: string,
-  args: readonly string[],
-  environment: NodeJS.ProcessEnv = {},
-): Promise<Completed> {
-  return new Command('git', args, {
-    env: { ...process.env, ...environment },
-    clock: globalThis,
-    cwd: root,
-  }).run();
+// A path from a folder with / on every platform, as the lock and git name a
+// file.
+function posixPath(from: string, path: string): string {
+  return relative(from, path).split(sep).join('/');
 }
 
 async function pastRun(
@@ -2582,7 +2578,7 @@ async function recordsOnDisk(folder: string): Promise<FoundRecord[]> {
           ...each,
           place: {
             kind: 'file',
-            path: relative(folder, path).split(sep).join('/'),
+            path: posixPath(folder, path),
           },
           text,
         });
@@ -2938,6 +2934,67 @@ export async function report(
   await mkdir(dirname(paths.report), { recursive: true });
   await writeFile(paths.report, html);
   console.log(shown(paths.report));
+}
+
+// One system of a comparison as it runs now against its run file at a
+// revision that may move, such as HEAD, under the comparison's measures, test
+// and split: on demand, as DVC's metrics diff compares the workspace with HEAD
+// outside dvc.lock. It scores the past run, compares and renders as the
+// stages do, into files that no stage declares (DiffPaths), so the lock
+// records none of it (#8777). The scores of now are the score stage's.
+export async function diffSystem(
+  { root, outDir }: ResolvedConfig,
+  loaded: LoadedComparison,
+  { system, at }: { readonly system: string; readonly at: string },
+  loadCollection: LoadCollection,
+): Promise<void> {
+  const diffed: LoadedComparison = {
+    ...loaded,
+    name: `${loaded.name}/${system}`,
+    comparison: {
+      ...loaded.comparison,
+      design: atRevision(loaded.comparison.design, { system, at }),
+    },
+  };
+  const paths = DiffPaths.from(outDir, loaded, system);
+  const under = (path: string) => posixPath(root, path);
+  const resolution = await resolveOperands(root, diffed, (each) =>
+    under(paths.run(each)),
+  );
+  if (resolution.kind === 'unresolved') throw resolution.error;
+  const { operands } = resolution;
+  for (const operand of operands)
+    if (operand.kind === 'past')
+      await scorePast(
+        root,
+        loaded.evaluation,
+        loaded.split,
+        { outDir, paths },
+        operand,
+        loadCollection,
+      );
+  await compare(diffed, paths, operands);
+  const speeds = await resolvePastSpeeds(root, operands, (each) =>
+    under(paths.speed(each)),
+  );
+  const [missing, ...more] = speeds.missing;
+  if (missing !== undefined)
+    throw new MissingSpeedRecordError(
+      [unrecorded(missing), ...more.map(unrecorded)],
+      loaded.evaluation.name,
+    );
+  await report(root, diffed, paths, operands, speeds.blobs);
+}
+
+// The comparison's design with the system at the revision as its baseline,
+// or as the first of its pair, and the system as it runs now as the other.
+function atRevision(
+  design: Comparison['design'],
+  past: { readonly system: string; readonly at: string },
+): Comparison['design'] {
+  return design.kind === 'many-to-one'
+    ? { ...design, baseline: past, changes: [past.system] }
+    : { ...design, systems: [past, past.system] };
 }
 
 // The speed of a run as the report shows it: the calls in flight at once are

@@ -16,13 +16,23 @@ import { Shutdown } from '@zukhruf/shutdown';
 import { GradesOffJudgeError, JudgmentsFileError } from '@capricious/assessor';
 import { RunError } from '@capricious/run';
 
-import { confirm, dag, list, plan, qrels, repro, run } from './commands.ts';
+import {
+  confirm,
+  dag,
+  diff,
+  list,
+  plan,
+  qrels,
+  repro,
+  run,
+} from './commands.ts';
 import {
   ChangeNotSetError,
   DeclarationError,
   MissingSpeedRecordError,
   NoJudgeCheckError,
   NoJudgeError,
+  NothingToDiffError,
   OverBudgetError,
   PaidStageError,
   PendingRequestsError,
@@ -70,6 +80,10 @@ Commands:
                        out
   compare <comparison> compare the scores as the comparison's design says
   report <comparison>  render the comparison's report page
+  diff <comparison>    compare each system that the comparison names as it
+                       runs now with its run file at a revision, under the
+                       comparison's measures and test; not a stage: the
+                       lock records none of its files
   confirm <decision>   confirm the decision's change against its baseline
                        once on each held-out split, under its rule; exit 0
                        when every split ships, 3 when one does not; never
@@ -87,13 +101,15 @@ Options:
                        srcDir and outDir are relative to it (default: .)
   --concurrency <n>    retrievals of one system at once on each worker:
                        run, judge, judge-check, score, compare, report,
-                       confirm, repro (default: 1)
+                       diff, confirm, repro (default: 1)
   --workers <n>        worker threads that answer one system's queries,
                        each building its own system: run, judge,
-                       judge-check, score, compare, report, confirm, repro
-                       (default: 1)
+                       judge-check, score, compare, report, diff, confirm,
+                       repro (default: 1)
   --env-file <file>    load the variables of a file, such as a provider's
                        key, before the declared files load: every command
+  --at <revision>      diff: the git revision, such as HEAD, a branch or
+                       a sha (default: HEAD)
   --split <split>      the split of the collection: qrels, needed when the
                        collection has more than one
   --json               print JSON: list, plan
@@ -291,6 +307,34 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
         signal: shutdown.signal,
       });
     }
+    case 'diff': {
+      const { values, positionals } = parseArgs({
+        args,
+        options: {
+          root,
+          at: { type: 'string', default: 'HEAD' },
+          concurrency,
+          workers,
+          'env-file': { type: 'string' },
+          help,
+        },
+        strict: true,
+        allowPositionals: true,
+      });
+      if (values.help) return console.log(usage);
+      const comparison = oneName(command, positionals, 'comparison');
+      if (values['env-file'] !== undefined)
+        process.loadEnvFile(values['env-file']);
+      using shutdown = new Shutdown();
+      return await diff({
+        comparison,
+        at: values.at,
+        root: resolve(values.root),
+        concurrency: count('--concurrency', values.concurrency),
+        workers: count('--workers', values.workers),
+        signal: shutdown.signal,
+      });
+    }
     case 'confirm': {
       const { values, positionals } = parseArgs({
         args,
@@ -455,6 +499,7 @@ function userErrorLine(error: Error): string | undefined {
     error instanceof UnknownPriceError ||
     error instanceof OverBudgetError ||
     error instanceof UnresolvedOperandError ||
+    error instanceof NothingToDiffError ||
     error instanceof MissingSpeedRecordError ||
     error instanceof RunFileError ||
     error instanceof RecordFileError ||

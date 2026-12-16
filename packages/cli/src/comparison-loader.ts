@@ -1,9 +1,10 @@
 import { join } from 'node:path';
 
+import { ExitError } from '@zukhruf/process';
 import type { QueryType } from '@zukhruf/retrieval';
 import { z } from 'zod';
 
-import type { Comparison, Evaluation } from './declarations.ts';
+import type { Comparison, Evaluation, SystemRef } from './declarations.ts';
 import {
   declaredFiles,
   findOwners,
@@ -16,6 +17,7 @@ import {
   EvaluationLoader,
   type LoadedEvaluation,
 } from './evaluation-loader.ts';
+import { git } from './git.ts';
 import { pickSplit } from './splits.ts';
 import { operandLabel, systemName } from './system-ref.ts';
 
@@ -86,6 +88,7 @@ export class ComparisonLoader {
       ]);
     }
     problems.push(...fitProblems(parsed.data, evaluation.evaluation));
+    problems.push(...(await movingRevisionProblems(this.#srcDir, parsed.data)));
     const picked = pickSplit(
       evaluation.evaluation.collection.splits,
       parsed.data.split,
@@ -169,9 +172,68 @@ function fitProblems(
   return problems;
 }
 
+// A past operand names a commit that never moves: a sha, full or abbreviated,
+// or a tag, each with a ~ or ^ suffix too. A stage keyed on a revision that
+// moves with each commit (HEAD, @, a branch, a reflog entry) would be stale
+// in the lock that the commit records, so a refresh would need a second
+// commit (#8777); as DVC compares with HEAD by dvc metrics diff, outside
+// dvc.lock, capricious diff compares with one. A name that git does not know
+// is no branch either: the revision is checked when its stages run.
+async function movingRevisionProblems(
+  srcDir: string,
+  { design }: Comparison,
+): Promise<string[]> {
+  const operands: (readonly [string, SystemRef])[] =
+    design.kind === 'many-to-one'
+      ? [
+          ['design.baseline', design.baseline],
+          ...design.changes.map((ref) => ['design.changes', ref] as const),
+        ]
+      : design.systems.map((ref) => ['design.systems', ref] as const);
+  const problems: string[] = [];
+  for (const [path, ref] of operands) {
+    if (typeof ref === 'string') continue;
+    const moving = await movingRef(srcDir, ref.at);
+    if (moving !== undefined)
+      problems.push(
+        `${path}: ${operandLabel(ref)} is at ${moving}, which moves with each commit: name a commit sha or a tag, or compare ${ref.system} as it runs now with ${ref.at} by capricious diff <comparison> --at ${ref.at}, of a comparison that names ${ref.system}`,
+      );
+  }
+  return problems;
+}
+
+// What moves in a revision, or undefined for a fixed one. Its name is what
+// precedes the first ~, ^, : or @{.
+async function movingRef(
+  cwd: string,
+  revision: string,
+): Promise<string | undefined> {
+  if (revision.includes('@{')) return 'a reflog entry';
+  const [base = ''] = revision.split(/[~^:]/, 1);
+  if (base === '' || base === '@' || /^[A-Z_]*HEAD$/.test(base))
+    return base === '' ? revision : base;
+  const resolved = await git(cwd, [
+    'rev-parse',
+    '--verify',
+    '--quiet',
+    '--symbolic-full-name',
+    '--end-of-options',
+    base,
+  ]);
+  if (resolved.exitCode === 1) return undefined;
+  if (resolved.exitCode !== 0) throw new ExitError('git rev-parse', resolved);
+  const ref = resolved.stdout.trim();
+  // A sha resolves to no ref.
+  if (ref === '' || ref.startsWith('refs/tags/')) return undefined;
+  return ref.startsWith('refs/heads/')
+    ? `the branch ${ref.slice('refs/heads/'.length)}`
+    : ref;
+}
+
 const name = z.string().min(1);
 
-// A revision is one argument of git rev-parse.
+// A revision is one argument of git rev-parse; movingRevisionProblems keeps
+// it fixed.
 const systemRef = z.union([
   name,
   z.strictObject({

@@ -309,6 +309,21 @@ export class UnknownStageError extends Error {
 }
 brand(UnknownStageError, 'UnknownStageError');
 
+// A comparison that `diff` gets whose every operand is a past run file: diff
+// compares a system as it runs now with its run file at a revision.
+export class NothingToDiffError extends Error {
+  readonly file: string;
+
+  constructor(file: string) {
+    super(
+      `${file}: names no system as it runs now, so capricious diff has none to compare with a revision`,
+    );
+    this.name = 'NothingToDiffError';
+    this.file = file;
+  }
+}
+brand(NothingToDiffError, 'NothingToDiffError');
+
 // A held-out split of a decision whose change is not set yet: no stage runs a
 // system on the split before the change is picked on the selection split, so
 // the error names the leader there, or how to score it.

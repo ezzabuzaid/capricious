@@ -19,6 +19,7 @@ import { DecisionLoader, type LoadedDecision } from './decision-loader.ts';
 import {
   DeclarationError,
   NoJudgeError,
+  NothingToDiffError,
   PaidStageError,
   PendingRequestsError,
   StaleStagesError,
@@ -49,6 +50,7 @@ import {
   Stages,
   confirmedLine,
   confirmedRecord,
+  diffSystem,
   estimateJudging,
   estimateLine,
   evaluationSplits,
@@ -461,13 +463,9 @@ function commandTargets(
     case 'compare':
     case 'report': {
       const { command, comparison } = given;
-      if (!declared.comparisons.some(({ name }) => name === comparison))
-        throw new UnknownComparisonError(
-          join(config.srcDir, 'comparisons'),
-          comparison,
-          declared.comparisons.map(({ name }) => name),
-        );
-      return [stageNames[command](comparison)];
+      return [
+        stageNames[command](comparisonNamed(config, declared, comparison).name),
+      ];
     }
     case 'confirm':
       return lastStageNames(declared, {
@@ -515,6 +513,21 @@ function commandTargets(
         );
     }
   }
+}
+
+function comparisonNamed(
+  { srcDir }: ResolvedConfig,
+  { comparisons }: Declared,
+  comparison: string,
+): LoadedComparison {
+  const loaded = comparisons.find(({ name }) => name === comparison);
+  if (loaded === undefined)
+    throw new UnknownComparisonError(
+      join(srcDir, 'comparisons'),
+      comparison,
+      comparisons.map(({ name }) => name),
+    );
+  return loaded;
 }
 
 function decisionNamed(
@@ -949,6 +962,52 @@ function paidStages(
         ),
     ),
   );
+}
+
+// Each system of a comparison as it runs now against its run file at a
+// revision, such as HEAD, as `dvc metrics diff` compares the workspace with
+// HEAD: not a stage, since a revision that moves with each commit would make
+// the lock that the commit records stale (#8777). The score stage of the
+// comparison's evaluation runs first, as compare runs it, and a judge stage
+// upstream is held; the rest writes files that no stage declares.
+export async function diff({
+  root,
+  comparison,
+  at,
+  concurrency,
+  workers,
+  signal,
+}: {
+  readonly root: string;
+  readonly comparison: string;
+  readonly at: string;
+  readonly concurrency: number;
+  readonly workers: number;
+  readonly signal: AbortSignal;
+}): Promise<void> {
+  const config = await loadConfig(root);
+  const declared = await loadEvery(config);
+  const loaded = comparisonNamed(config, declared, comparison);
+  const systems = new Set(
+    ComparisonDesign.from(loaded.comparison.design).systems.filter(
+      (ref) => typeof ref === 'string',
+    ),
+  );
+  if (systems.size === 0) throw new NothingToDiffError(loaded.file);
+  const loadCollection = loadEachCollectionOnce();
+  const { pipeline } = await buildPipeline(config, declared, {
+    concurrency,
+    workers,
+    loadCollection,
+    judging: 'no-send',
+  });
+  for await (const event of pipeline.run({
+    targets: [stageNames.score(loaded.evaluation.name, loaded.split)],
+    signal,
+  }))
+    console.log(eventLine(event));
+  for (const system of systems)
+    await diffSystem(config, loaded, { system, at }, loadCollection);
 }
 
 // The confirm stages of each held-out split of a decision that no record

@@ -13,7 +13,7 @@
 
 ## The program
 
-The program is SciFact's three comparison files. Each one asks a question about the scores of `scifact-bm25`. The first compares the two tokenizers. Porter is the baseline, the plain `unicode61` tokenizer is the one change, nDCG@10 is the primary measure, and RR and R@100 are the secondary measures, each named as its measure names itself in the evaluation ([Declare an evaluation in folders](./declare-an-evaluation-in-folders.md#the-evaluation)):
+The program is SciFact's comparison file. It asks a question about the scores of `scifact-bm25`: it compares the two tokenizers. Porter is the baseline, the plain `unicode61` tokenizer is the one change, nDCG@10 is the primary measure, and RR and R@100 are the secondary measures, each named as its measure names itself in the evaluation ([Declare an evaluation in folders](./declare-an-evaluation-in-folders.md#the-evaluation)):
 
 ```ts title="apps/scifact/src/comparisons/porter-vs-unicode61.ts"
 import type { Comparison } from '@capricious/cli';
@@ -33,27 +33,7 @@ export default {
 } satisfies Comparison<typeof evaluation>;
 ```
 
-The second compares a system with its own past version: the run file that git holds at `HEAD`. It finds a change of the run file that is not committed yet:
-
-```ts title="apps/scifact/src/comparisons/sqlite-bm25-unicode61-vs-head.ts"
-import type { Comparison } from '@capricious/cli';
-
-import evaluation from '../evaluations/scifact-bm25.ts';
-
-export default {
-  evaluation,
-  design: {
-    kind: 'many-to-one',
-    baseline: { system: 'sqlite-bm25-unicode61', at: 'HEAD' },
-    changes: ['sqlite-bm25-unicode61'],
-    primary: 'nDCG@10',
-    secondaries: ['RR', 'R@100'],
-  },
-  test: { resamples: 10_000, seed: 42 },
-} satisfies Comparison<typeof evaluation>;
-```
-
-The third, `sqlite-bm25-vs-head.ts`, is the same question for `sqlite-bm25`. It is in [A comparison](./declare-an-evaluation-in-folders.md#a-comparison).
+Until 2026-12-16 SciFact declared two more, `sqlite-bm25-vs-head.ts` and `sqlite-bm25-unicode61-vs-head.ts`, each a system against its own run file at `HEAD`. A stage keyed on `HEAD` is stale in the lock that the next commit records, so a refresh needed two commits (#8777). The question is now a command, [`capricious diff`](#a-comparison-with-the-run-file-at-head), and a declared past version names a commit sha or a tag.
 
 Run the commands from this repo's root, where SciFact lives in `apps/scifact`. Each output below is pasted from a run there, with its date. First the plan of the comparison:
 
@@ -122,21 +102,6 @@ jq -c .coverage apps/scifact/output/verdicts/porter-vs-unicode61.json
 {"k":10,"unjudged":{"sqlite-bm25":0,"sqlite-bm25-unicode61":0}}
 ```
 
-The same view of the comparison with the past version (2026-12-11):
-
-```sh
-jq -c '.verdicts[] | {baseline, change, gate}, (.primary, .secondaries[] | {name: .verdict.name, result, ties: .verdict.ties, tests: .verdict.tests})' apps/scifact/output/verdicts/sqlite-bm25-unicode61-vs-head.json
-```
-
-```text
-{"baseline":"sqlite-bm25-unicode61@HEAD","change":"sqlite-bm25-unicode61","gate":"closed"}
-{"name":"nDCG@10","result":"inconclusive","ties":300,"tests":300}
-{"name":"MRR","result":"inconclusive","ties":300,"tests":300}
-{"name":"R@100","result":"inconclusive","ties":300,"tests":300}
-```
-
-Since 2026-12-15 each measure names itself ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)), so this file names `RR` where it named `MRR`; the results of a run against its own past version do not move.
-
 These views read the files in `apps/scifact/output/verdicts/` at the time of the run. A new judge or a new run changes the scores, and then the verdicts.
 
 ## What the output shows
@@ -145,7 +110,7 @@ These views read the files in `apps/scifact/output/verdicts/` at the time of the
 - **`compare` and `report` run the automatic stages that make their inputs, and never the judge.** `compare` targets `compare:<comparison>` and `report` targets `report:<comparison>` (`commandTargets`, `packages/cli/src/commands.ts`). The judge stage is manual. The engine runs a manual stage only when it is the target, so `plan` shows it as `hold` and `compare` prints no line for it ([`@zukhruf/incremental`'s README](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/incremental/README.md)). When the score stage warns that a run's top holds pairs that no one graded, run `capricious judge <evaluation>` yourself, then `compare` again.
 - **A stage that is up to date does not run.** An up-to-date `compare` prints no verdicts and writes no file. To see the verdicts, read the verdicts file.
 - **The family of the porter comparison has one change, and its gate is closed.** nDCG@10, the primary measure, is worse beyond chance. RR and R@100 have a raw p below 0.05, but their adjusted p is 1, so they are inconclusive: a primary measure that is worse gives no share of alpha to its own secondary measures ([Primary measure](../../GLOSSARY.md), evals [ADR 0013](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/0013-many-changes-are-compared-with-one-baseline-as-one-family-whose-secondary-scores-wait-for-their-primary.md)).
-- **A system against its past version ties on all 300 queries.** The run file did not change since `HEAD`, so each measure is inconclusive. When every query ties on every measure, the `compare` stage prints `<change> against <baseline>: unchanged (<n> of <n> queries tied on every measure)` in place of the verdict lines (`printVerdicts` in `packages/cli/src/stages.ts`).
+- **A system against a past version with the same run file ties on every query**, so each measure is inconclusive. When every query ties on every measure, `compare` and `diff` print `<change> against <baseline>: unchanged (<n> of <n> queries tied on every measure)` in place of the verdict lines (`printVerdicts` in `packages/cli/src/stages.ts`).
 - **Each compared run shows its coverage beside its verdicts:** its `Unjudged@<pool depth>`, the share of its top documents that no one graded (trec_eval's `unj`, the complement of Judged@10). On SciFact it is 0 for both runs: DeepSeek V4.1 Flash, SciFact's judge since 2026-12-12, graded every hole of the pool in judging `cd9ad259` (`6d15376`). It changes no verdict, and `compare` neither warns nor refuses. The scores use the filled qrels, so a hole counts as not relevant, and a run that the judge never pooled, such as a past version or a new system before `judge`, can have many holes. When the value is high, run `capricious judge <evaluation>`, then `compare` again. An evaluation with no judge has no pool, so its coverage is `Unjudged@<depth>` of the whole run, the share that its collection's qrels do not grade, and `capricious judge` refuses it with `capricious: <evaluation> declares no judge` ([ADR 0011](../adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md)). trec_eval prints `unj` in its table of measures, and Anserini's TREC-COVID tables put J@10 beside nDCG@10; neither warns about coverage or holds a verdict back. `compare` prints the coverage as `coverage Unjudged@10: <change> <value>, <baseline> <value>` under each change's verdicts. For all-pairs it prints one line before the families (`printVerdicts` in `stages.ts`).
 
 ## The two designs
@@ -197,10 +162,25 @@ Each measure is compared and shown in the direction that its `Scorer` declares, 
 
 A system in a design is its name, or `{ system, at }`: its run file as the root's git holds it at the revision `at`. Its label is `<system>@<at>`, in the verdicts and on the page ([Past version](../../GLOSSARY.md)).
 
-- **The revision resolves to the run file's git blob when the stages are built** (`resolveOperands`, `packages/cli/src/stages.ts`). A stage `score:<evaluation>@<split>:<system>@<first 12 characters of the blob>` scores that blob with today's judgments and measures (`scorePast`, `packages/cli/src/stages.ts`). So `HEAD` that moves with the same run file keeps the comparison up to date, and a new run file at `HEAD` makes it stale (`packages/cli/src/past-version.test.ts`).
+- **The revision is a commit sha, full or abbreviated, or a tag**, with a `~` or `^` suffix too. The loader refuses a revision that moves with each commit: `HEAD` and the other `*HEAD` names, `@`, a branch, a remote branch or a reflog entry (`@{`), each in one line, `design.baseline: sqlite-bm25@HEAD is at HEAD, which moves with each commit: name a commit sha or a tag, or compare sqlite-bm25 as it runs now with HEAD by capricious diff <comparison> --at HEAD, of a comparison that names sqlite-bm25` (`movingRevisionProblems`, `packages/cli/src/comparison-loader.ts`). A stage keyed on a moving revision is stale in the lock that the next commit records (#8777). A name that git does not know is checked when the stages run, as below.
+- **The revision resolves to the run file's git blob when the stages are built** (`resolveOperands`, `packages/cli/src/stages.ts`). A stage `score:<evaluation>@<split>:<system>@<first 12 characters of the blob>` scores that blob with today's judgments and measures (`scorePast`, `packages/cli/src/stages.ts`). So a tag that moves to a commit with the same run file keeps the comparison up to date, and one that moves to a new run file makes it stale (`packages/cli/src/past-version.test.ts`).
 - **A revision from before [ADR 0006](../adr/0006-a-collection-declares-its-splits.md) does not hold the run file.** The run file moved once, from `runs/<collection>/<system>.txt` to `runs/<collection>/<split>/<system>.txt`, and a past version is read from the new path only, so such a revision is unresolved, as below. Commit the run files at their new paths, and name a revision from then on.
 - **A revision that does not hold the run file blocks only that comparison.** `plan` shows its `compare` and `report` stages as `blocked`, with the reason. The stage fails with `UnresolvedOperandError`, `<file>: the revision <at> has no <path>` (`packages/cli/src/errors.ts`). The other stages run (`past-version.test.ts`).
 - **A revision that holds the run file and not its speed record blocks only the report.** The comparison compares; `plan` shows its `report` stage as `blocked`, and the stage fails with `MissingSpeedRecordError`: `the revision <at> has no <path of the .json>: report reads the speed record of each run, which capricious run <evaluation> writes beside its run file; a past revision needs it committed with its run file` ([ADR 0003](../adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md)).
+
+## A comparison with the run file at HEAD
+
+`capricious diff <comparison> --at <revision>` compares each system that the comparison names as it runs now with its own run file at the revision, `HEAD` when `--at` is not given. It is the question of a change that is not committed yet, asked as `dvc metrics diff` asks it, outside the lock: no stage declares its files, so the lock records none of them, and the revision may move (`diff`, `packages/cli/src/commands.ts`; `diffSystem`, `packages/cli/src/stages.ts`). For SciFact, the two tokenizers against their run files at `HEAD`:
+
+```sh
+npx capricious diff porter-vs-unicode61 --at HEAD --root apps/scifact
+```
+
+- **It uses the comparison's measures, test and split.** For each system, the design is the comparison's own kind: many-to-one with `<system>@<revision>` as the baseline and `<system>` as the one change, under the same primary and secondary measures, or all-pairs of the two under the same measures (`atRevision`, `packages/cli/src/stages.ts`). A past version that the comparison declares is not compared again. A comparison that names no system as it runs now is refused with `NothingToDiffError`.
+- **It runs the score stage of the comparison's evaluation first**, as `compare` does, so the scores of now are up to date. A judge stage upstream is held, and `diff` never sends a paid batch.
+- **It prints the verdicts as `compare` does** (`printVerdicts`), `<system> against <system>@<revision>: …`, and writes the verdicts file and the page of each system under `<outDir>/diffs/<comparison>/`: `verdicts/<system>.json`, `reports/<system>.html`, and the past run's scores in `scores/` (`DiffPaths`, `packages/cli/src/paths.ts`). The folder names are a comparison's, so a root that ignores `scores/`, `verdicts/` and `reports/` in git ignores these too. Each run of `diff` writes them again.
+- **A revision that lacks the run file fails with `UnresolvedOperandError`**, and one that lacks its speed record with `MissingSpeedRecordError` after the verdicts, as the stages do.
+- `packages/cli/src/past-version.test.ts` proves it on a tiny root: `diff` against `HEAD` prints `words against words@HEAD: unchanged (3 of 3 queries tied on every measure)` for the same run file and the gate for a run file that ranks one query apart, and leaves `capricious.lock.json` byte for byte as it was.
 
 ## The verdicts file
 
@@ -236,4 +216,4 @@ Each stage is stale when its inputs, its definition or its code change (the comp
 - **One evaluation serves many comparisons.** A new question about the same scores is a new file in `comparisons/`, and it runs no system and no judge again.
 - **A comparison's name and an evaluation's name are one namespace.** `plan` and `dag` find a name in either folder. The loader refuses a comparison with the name of an evaluation ([What the loaders refuse](./declare-an-evaluation-in-folders.md#what-the-loaders-refuse)).
 - **A script can call the same pieces.** Load the comparison with `ComparisonLoader` ([Load declared evaluations](./load-declared-evaluations.md)), then call `compareRuns` of `@zukhruf/evals/ranking` and `ReportPage` ([Compare the runs of a comparison](../../packages/cli/docs/recipes/compare-the-runs-of-a-comparison.md), [Render the report page of a comparison](../../packages/report/docs/recipes/render-a-report-page.md)).
-- **`judge` and `judge-check` send paid calls**, and no other command runs them.
+- **`judge` and `judge-check` send paid calls**, and no other command sends one: `repro` runs a judge stage only when it would send 0 requests, in no-send mode (#8387).

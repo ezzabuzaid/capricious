@@ -147,6 +147,31 @@ export const ComparisonPaths = {
   },
 };
 
+// The files of capricious diff, which compares one system of a comparison as
+// it runs now with its run file at a revision: no stage declares them, so the
+// lock records none (#8777). Its past scores, verdicts and page sit in folders
+// named as a comparison's are, which a root's git ignores as it ignores those.
+// It reads the runs and scores of now where the stages wrote them.
+export const DiffPaths = {
+  from(
+    outDir: string,
+    { name, evaluation, split }: LoadedComparison,
+    system: string,
+  ): ComparisonPaths {
+    const diff = join(outDir, 'diffs', name);
+    const scores = join(diff, 'scores');
+    return {
+      ...Paths.from(outDir, evaluation, split),
+      pastScores: (each, blob) =>
+        join(scores, `${each}@${blob.slice(0, 12)}.txt`),
+      pastCoverage: (each, blob) =>
+        join(scores, 'unjudged', `${each}@${blob.slice(0, 12)}.txt`),
+      verdicts: join(diff, 'verdicts', `${system}.json`),
+      report: join(diff, 'reports', `${system}.html`),
+    };
+  },
+};
+
 // The record of each held-out split that a decision confirmed: one file for
 // each split, which the root commits, so git keeps the split spent (ADR 0007).
 export type DecisionPaths = {

@@ -228,9 +228,9 @@ export default {
 } satisfies Comparison<typeof evaluation>;
 ```
 
-A system in a design is a `SystemRef` (`packages/cli/src/declarations.ts`): its name, or `{ system, at }`, its past version. A past version is the system's run file as the root's git holds it at the revision `at`, scored with today's judgments and measures. Its label is `<system>@<at>`. SciFact compares each system with itself at `HEAD`:
+A system in a design is a `SystemRef` (`packages/cli/src/declarations.ts`): its name, or `{ system, at }`, its past version. A past version is the system's run file as the root's git holds it at the revision `at`, a commit sha or a tag, scored with today's judgments and measures. Its label is `<system>@<at>`. A comparison of a system with its last release names the release's tag:
 
-```ts title="apps/scifact/src/comparisons/sqlite-bm25-vs-head.ts"
+```ts title="comparisons/sqlite-bm25-vs-v1.ts"
 import type { Comparison } from '@capricious/cli';
 
 import evaluation from '../evaluations/scifact-bm25.ts';
@@ -239,7 +239,7 @@ export default {
   evaluation,
   design: {
     kind: 'many-to-one',
-    baseline: { system: 'sqlite-bm25', at: 'HEAD' },
+    baseline: { system: 'sqlite-bm25', at: 'v1' },
     changes: ['sqlite-bm25'],
     primary: 'nDCG@10',
     secondaries: ['RR', 'R@100'],
@@ -247,6 +247,8 @@ export default {
   test: { resamples: 10_000, seed: 42 },
 } satisfies Comparison<typeof evaluation>;
 ```
+
+A revision that moves with each commit, such as `HEAD` or a branch, is refused: `capricious diff <comparison> --at HEAD` compares each system with its run file at `HEAD`, outside the lock ([A comparison with the run file at HEAD](./compare-declared-evaluations.md#a-comparison-with-the-run-file-at-head)). Until 2026-12-16 SciFact declared `sqlite-bm25-vs-head.ts` and `sqlite-bm25-unicode61-vs-head.ts` at `HEAD` (#8777).
 
 `satisfies Comparison<typeof evaluation>` narrows each system name to a key of the evaluation's `systems`, and each measure name to the name of one of its `measures` (`MeasureOf` in `declarations.ts`). So a misspelled name does not compile, nor a name that no measure gives itself, such as `MRR` for `RR` or `S@5` for `Success@5`, as long as every measure's name is a literal type: each measure of `@zukhruf/evals` types its name from its options, and a measure of your own implements `Measure<'OffTopic@10'>` or declares `readonly name = 'OffTopic@10' as const`. One measure whose name is typed `string` lets any name compile, and the loader refuses the name at load: `design.primary: MRR is not a measure of the evaluation`.
 
@@ -267,10 +269,12 @@ sqlite-bm25-unicode61-vs-head  evaluation scifact-bm25  split test  many-to-one 
 sqlite-bm25-vs-head  evaluation scifact-bm25  split test  many-to-one  systems sqlite-bm25@HEAD, sqlite-bm25
 ```
 
+Since 2026-12-16 (#8777) the two `-vs-head` comparisons are gone, and `list` prints the evaluation and `porter-vs-unicode61`.
+
 ## What the output shows
 
 - One line for each evaluation: its name, its collection, its splits, its judge, or `no judge`, and its systems; `--json` gives the judge of an evaluation with no judge as `null`. The name of an evaluation is the name of its file in `evaluations/`. The name of the collection is the name of its file in `collections/`, and the name of the judge is the name of its file in `judges/`.
-- One line for each comparison: its name, its evaluation, its design and its systems by label. A past version shows as `sqlite-bm25@HEAD`.
+- One line for each comparison: its name, its evaluation, its design and its systems by label. A past version shows as its label, such as `sqlite-bm25@v1`.
 - `list` loads and checks each file, and runs no stage (`list`, `packages/cli/src/commands.ts`). When a file does not load, `list` prints the files that load, then fails with each problem. `--json` prints the same rows as JSON.
 
 ## What the loaders refuse
@@ -313,22 +317,23 @@ A system does not have to be in `systems/`. The loader then records the evaluati
 
 A comparison (`comparison-loader.ts`):
 
-| What                                                                                     | The problem in the message                                                                                               | Line                  |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------- |
-| A comparison with the name of an evaluation                                              | `the file's name: is the name of an evaluation too, <file>`                                                              | 57-62                 |
-| An evaluation that no file of `evaluations/` default-exports                             | `evaluation: is not the default export of a file in <srcDir>/evaluations`                                                | 65-73                 |
-| An evaluation that does not load                                                         | each of its problems, after `evaluation (<name>): `                                                                      | 74-83                 |
-| A design that names an unknown system                                                    | `design.baseline: <name> is not a system of the evaluation`, and the same for `design.changes` and `design.systems`      | 104-106, 116-117, 131 |
-| A design that names an unknown measure                                                   | `design.primary: <name> is not a measure of the evaluation`, and the same for `design.secondaries` and `design.measures` | 104-106, 118-119, 132 |
-| The baseline among the changes                                                           | `design.changes: holds the baseline <label>: a change is compared with the baseline`                                     | 120-123               |
-| The primary measure among the secondary measures                                         | `design.secondaries: holds the primary measure <name>`                                                                   | 125-128               |
-| A system or a measure named twice                                                        | `design.changes: names <name> twice`, and the same for the other lists                                                   | 108-112               |
-| A revision with white space, or empty                                                    | `is a git revision: not empty, no space`                                                                                 | 146                   |
-| Resamples that are not a whole number of 1 or more, or a seed that is not a whole number | a problem at `test.resamples` or `test.seed`                                                                             | 170                   |
-| No split, of a collection that has more than one                                         | `split: no split is named, and the collection has 2: dev, test`                                                          | 90-95                 |
-| A split that the collection does not declare                                             | `split: the collection has no split "<split>"; it has: <splits>`                                                         | 90-95                 |
+| What                                                                                     | The problem in the message                                                                                               | Line                     |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------ |
+| A comparison with the name of an evaluation                                              | `the file's name: is the name of an evaluation too, <file>`                                                              | 57-62                    |
+| An evaluation that no file of `evaluations/` default-exports                             | `evaluation: is not the default export of a file in <srcDir>/evaluations`                                                | 65-73                    |
+| An evaluation that does not load                                                         | each of its problems, after `evaluation (<name>): `                                                                      | 74-83                    |
+| A design that names an unknown system                                                    | `design.baseline: <name> is not a system of the evaluation`, and the same for `design.changes` and `design.systems`      | 104-106, 116-117, 131    |
+| A design that names an unknown measure                                                   | `design.primary: <name> is not a measure of the evaluation`, and the same for `design.secondaries` and `design.measures` | 104-106, 118-119, 132    |
+| The baseline among the changes                                                           | `design.changes: holds the baseline <label>: a change is compared with the baseline`                                     | 120-123                  |
+| The primary measure among the secondary measures                                         | `design.secondaries: holds the primary measure <name>`                                                                   | 125-128                  |
+| A system or a measure named twice                                                        | `design.changes: names <name> twice`, and the same for the other lists                                                   | 108-112                  |
+| A revision with white space, or empty                                                    | `is a git revision: not empty, no space`                                                                                 | 146                      |
+| A revision that moves with each commit: `HEAD`, `@`, a branch, a reflog entry            | `design.baseline: <label> is at <what moves>, which moves with each commit: name a commit sha or a tag, or compare …`    | `movingRevisionProblems` |
+| Resamples that are not a whole number of 1 or more, or a seed that is not a whole number | a problem at `test.resamples` or `test.seed`                                                                             | 170                      |
+| No split, of a collection that has more than one                                         | `split: no split is named, and the collection has 2: dev, test`                                                          | 90-95                    |
+| A split that the collection does not declare                                             | `split: the collection has no split "<split>"; it has: <splits>`                                                         | 90-95                    |
 
-The loaders compare systems by label. So `sqlite-bm25@HEAD` as the baseline and `sqlite-bm25` as the change are two systems, and SciFact's `sqlite-bm25-vs-head` loads.
+The loaders compare systems by label. So `sqlite-bm25@v1` as the baseline and `sqlite-bm25` as the change are two systems, and such a comparison loads.
 
 A file that throws while Node loads it, such as a file with a syntax error, is a problem of that file: `does not load: <the first line of the error>` (`defaultExport`, `packages/cli/src/declared-files.ts`). A name with no file stops the command with `UnknownEvaluationError` or `UnknownComparisonError`, whose message lists the names that the folder has (`packages/cli/src/errors.ts`).
 

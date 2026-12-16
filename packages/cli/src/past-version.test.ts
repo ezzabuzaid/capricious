@@ -125,7 +125,8 @@ async function root() {
 }
 
 // Neither the user's nor the system's git config: no hook and no signing.
-async function git(folder: string, ...args: string[]): Promise<void> {
+// Gives what git prints.
+async function git(folder: string, ...args: string[]): Promise<string> {
   const run = await new Command('git', args, {
     env: {
       PATH: process.env.PATH,
@@ -140,6 +141,7 @@ async function git(folder: string, ...args: string[]): Promise<void> {
     cwd: folder,
   }).run();
   if (run.exitCode !== 0) throw new ExitError(`git ${args[0]}`, run);
+  return run.stdout;
 }
 
 // The CLI as the bin runs it, in its own process, so its exit code is its own.
@@ -182,11 +184,12 @@ function d1LastForQ1(run: string): string {
 void test('a revision that does not hold the run file is a problem of the comparison that names the revision and the path', async () => {
   await using folder = await root();
   await git(folder.path, 'commit', '--quiet', '--allow-empty', '-m', 'empty');
+  await git(folder.path, 'tag', 'first');
   await commitRun(folder.path);
   const file = await declareComparison(
     folder.path,
     'words-vs-first',
-    comparison(`{ system: 'words', at: 'HEAD~1' }`, `['words']`),
+    comparison(`{ system: 'words', at: 'first' }`, `['words']`),
   );
 
   const result = await capricious(
@@ -199,12 +202,13 @@ void test('a revision that does not hold the run file is a problem of the compar
   assert.equal(result.code, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `words: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\ncapricious: The stage "compare:words-vs-first" failed: ${file}: the revision HEAD~1 has no output/runs/tiny/test/words.txt\n`,
+    `words: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\ncapricious: The stage "compare:words-vs-first" failed: ${file}: the revision first has no output/runs/tiny/test/words.txt\n`,
   );
 });
 
 // tiny-eval with a second system, new-system, and a comparison of it with its
-// own run file at HEAD, committed before any run of it.
+// own run file at the tag v1, committed before any run of it. The tag is the
+// caller's to make.
 async function declareNewSystem(folder: string): Promise<string> {
   await writeFile(
     join(folder, 'src/evaluations/tiny-eval.ts'),
@@ -225,8 +229,8 @@ export default {
   );
   const file = await declareComparison(
     folder,
-    'new-system-vs-head',
-    comparison(`{ system: 'new-system', at: 'HEAD' }`, `['new-system']`),
+    'new-system-vs-v1',
+    comparison(`{ system: 'new-system', at: 'v1' }`, `['new-system']`),
   );
   await git(folder, 'add', 'src');
   await git(folder, 'commit', '--quiet', '--message', 'new-system');
@@ -236,6 +240,7 @@ export default {
 void test('a run of an evaluation succeeds while a comparison names a revision that lacks its run file', async () => {
   await using folder = await root();
   await declareNewSystem(folder.path);
+  await git(folder.path, 'tag', 'v1');
 
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
 
@@ -258,10 +263,11 @@ void test('a run of an evaluation succeeds while a comparison names a revision t
 void test('a comparison whose revision lacks the run file fails in one line that names the comparison file, the revision and the path', async () => {
   await using folder = await root();
   const file = await declareNewSystem(folder.path);
+  await git(folder.path, 'tag', 'v1');
 
   const result = await capricious(
     'compare',
-    'new-system-vs-head',
+    'new-system-vs-v1',
     '--root',
     folder.path,
   );
@@ -269,13 +275,14 @@ void test('a comparison whose revision lacks the run file fails in one line that
   assert.equal(result.code, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `words: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\nnew-system: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\ncapricious: The stage "compare:new-system-vs-head" failed: ${file}: the revision HEAD has no output/runs/tiny/test/new-system.txt\n`,
+    `words: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\nnew-system: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\ncapricious: The stage "compare:new-system-vs-v1" failed: ${file}: the revision v1 has no output/runs/tiny/test/new-system.txt\n`,
   );
 });
 
 void test('plan shows the stages of a comparison whose revision lacks the run file as blocked, and every other stage as it plans it', async () => {
   await using folder = await root();
   const file = await declareNewSystem(folder.path);
+  await git(folder.path, 'tag', 'v1');
 
   const result = await capricious('plan', '--root', folder.path);
 
@@ -291,16 +298,16 @@ void test('plan shows the stages of a comparison whose revision lacks the run fi
     'judge-check:tiny@test/judge: hold (manual)',
     'agreement:tiny@test/judge: blocked (automatic)',
     'score:tiny-eval@test: run (automatic)',
-    'compare:new-system-vs-head: blocked (automatic)',
-    'report:new-system-vs-head: blocked (automatic)',
+    'compare:new-system-vs-v1: blocked (automatic)',
+    'report:new-system-vs-v1: blocked (automatic)',
   ]);
-  const reason = `${file}: the revision HEAD has no output/runs/tiny/test/new-system.txt`;
+  const reason = `${file}: the revision v1 has no output/runs/tiny/test/new-system.txt`;
   assert.deepEqual(
     result.lines.filter((line) => line.includes(': blocked (')),
     [
       `agreement:tiny@test/judge: blocked (automatic): no judge-check yet, ${relative(process.cwd(), join(folder.path, 'output/judge-checks/tiny/test/judge'))} does not exist: run capricious judge-check tiny-eval`,
-      `compare:new-system-vs-head: blocked (automatic): ${reason}`,
-      `report:new-system-vs-head: blocked (automatic): ${reason}`,
+      `compare:new-system-vs-v1: blocked (automatic): ${reason}`,
+      `report:new-system-vs-v1: blocked (automatic): ${reason}`,
     ],
   );
 });
@@ -309,62 +316,174 @@ void test('a comparison whose revision gains the run file compares it', async ()
   await using folder = await root();
   await declareNewSystem(folder.path);
   const compare = () =>
-    capricious('compare', 'new-system-vs-head', '--root', folder.path);
+    capricious('compare', 'new-system-vs-v1', '--root', folder.path);
   const blocked = await compare();
   assert.equal(blocked.code, 1, blocked.stdout);
 
   await commitRun(folder.path);
+  await git(folder.path, 'tag', 'v1');
   const result = await compare();
 
   assert.equal(result.code, 0, result.stderr);
   assert.ok(
     result.lines.includes(
-      'new-system against new-system@HEAD: unchanged (3 of 3 queries tied on every measure)',
+      'new-system against new-system@v1: unchanged (3 of 3 queries tied on every measure)',
     ),
     result.stdout,
   );
 });
 
+// A fixed revision of HEAD, as a comparison names it: a tag that it makes, or
+// a sha.
+type Pin = (folder: string) => Promise<string>;
+
+const tagged: Pin = async (folder) => {
+  await git(folder, 'tag', 'v1');
+  return 'v1';
+};
+const fullSha: Pin = async (folder) =>
+  (await git(folder, 'rev-parse', 'HEAD')).trim();
+const abbreviatedSha: Pin = async (folder) =>
+  (await fullSha(folder)).slice(0, 7);
+
 type Version = {
   readonly name: string;
   readonly committed: (run: string) => string;
-  readonly line: RegExp;
+  // The line of the verdicts after "words against words@<revision>: ".
+  readonly verdict: string;
 };
 
-void test.each<Version>(
+const sameRun: Version = {
+  name: 'the same run file prints unchanged',
+  committed: (run) => run,
+  verdict: 'unchanged (3 of 3 queries tied on every measure)',
+};
+const rankedApart: Version = {
+  name: 'a run file that ranks one query apart prints the gate',
+  committed: d1LastForQ1,
+  verdict: 'gate closed, family of 1',
+};
+
+void test.each<Version & { readonly revision: string; readonly pin: Pin }>(
   [
-    {
-      name: 'the same run file prints unchanged',
-      committed: (run) => run,
-      line: /^words against words@HEAD: unchanged \(3 of 3 queries tied on every measure\)$/,
-    },
-    {
-      name: 'a run file that ranks one query apart prints the gate',
-      committed: d1LastForQ1,
-      line: /^words against words@HEAD: gate closed, family of 1$/,
-    },
+    { ...sameRun, revision: 'a tag', pin: tagged },
+    { ...rankedApart, revision: 'a tag', pin: tagged },
+    { ...sameRun, revision: 'a sha', pin: fullSha },
+    { ...rankedApart, revision: 'an abbreviated sha', pin: abbreviatedSha },
   ],
-  ({ name, committed, line }) =>
-    test(`a system compared with its version at HEAD: ${name}`, async () => {
+  ({ name, committed, verdict, revision, pin }) =>
+    test(`a system compared with its version at ${revision}: ${name}`, async () => {
       await using folder = await root();
       await commitRun(folder.path, committed);
+      const at = await pin(folder.path);
       await declareComparison(
         folder.path,
-        'words-vs-head',
-        comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+        'words-vs-past',
+        comparison(`{ system: 'words', at: '${at}' }`, `['words']`),
       );
 
       const result = await capricious(
         'compare',
-        'words-vs-head',
+        'words-vs-past',
         '--root',
         folder.path,
       );
 
       assert.equal(result.code, 0, result.stderr);
       assert.ok(
-        result.lines.some((each) => line.test(each)),
+        result.lines.includes(`words against words@${at}: ${verdict}`),
         result.stdout,
+      );
+    }),
+);
+
+type Moving = {
+  readonly name: string;
+  readonly at: string;
+  // What the refusal says moves.
+  readonly moves: string;
+};
+
+void test.each<Moving>(
+  [
+    { name: 'HEAD', at: 'HEAD', moves: 'HEAD' },
+    { name: 'a revision relative to HEAD', at: 'HEAD~1', moves: 'HEAD' },
+    { name: 'a revision relative to @', at: '@^', moves: '@' },
+    { name: 'a branch', at: 'feature', moves: 'the branch feature' },
+    { name: 'a reflog entry of a tag', at: 'v1@{0}', moves: 'a reflog entry' },
+  ],
+  ({ name, at, moves }) =>
+    test(`a comparison with a past version at ${name} is refused in one line that names the operand, a sha or a tag, and diff`, async () => {
+      await using folder = await root();
+      await commitRun(folder.path);
+      await git(folder.path, 'branch', 'feature');
+      await git(folder.path, 'tag', 'v1');
+      const file = await declareComparison(
+        folder.path,
+        'words-vs-past',
+        comparison(`{ system: 'words', at: '${at}' }`, `['words']`),
+      );
+
+      const result = await capricious(
+        'compare',
+        'words-vs-past',
+        '--root',
+        folder.path,
+      );
+
+      assert.equal(result.code, 1, result.stdout);
+      assert.equal(
+        result.stderr,
+        `${file} has 1 problem:\n- design.baseline: words@${at} is at ${moves}, which moves with each commit: name a commit sha or a tag, or compare words as it runs now with ${at} by capricious diff <comparison> --at ${at}, of a comparison that names words\ncapricious: 1 of 1 comparisons do not load\n`,
+      );
+    }),
+);
+
+void test.each<Version>(
+  [sameRun, rankedApart],
+  ({ name, committed, verdict }) =>
+    test(`diff compares a system as it runs now with its run file at HEAD and leaves the lock as it was: ${name}`, async () => {
+      await using folder = await root();
+      await commitRun(folder.path, committed);
+      await git(folder.path, 'tag', 'v1');
+      await declareComparison(
+        folder.path,
+        'words-vs-v1',
+        comparison(`{ system: 'words', at: 'v1' }`, `['words']`),
+      );
+      const scored = await capricious(
+        'score',
+        'tiny-eval',
+        '--root',
+        folder.path,
+      );
+      assert.equal(scored.code, 0, scored.stderr);
+      const lock = join(folder.path, 'capricious.lock.json');
+      // As text: a failing deepEqual of two Buffers diffs them byte by byte,
+      // which runs Node out of memory on a lock.
+      const before = await readFile(lock, 'utf8');
+
+      const result = await capricious(
+        'diff',
+        'words-vs-v1',
+        '--at',
+        'HEAD',
+        '--root',
+        folder.path,
+      );
+
+      assert.equal(result.code, 0, result.stderr);
+      assert.ok(
+        result.lines.includes(`words against words@HEAD: ${verdict}`),
+        result.stdout,
+      );
+      assert.equal(await readFile(lock, 'utf8'), before);
+      assert.match(
+        await readFile(
+          join(folder.path, 'output/diffs/words-vs-v1/reports/words.html'),
+          'utf8',
+        ),
+        /words@HEAD/,
       );
     }),
 );
@@ -408,15 +527,16 @@ void test('a past run is scored with the judgments added after its commit', asyn
     failed: [],
     usage: { calls: 1, inputTokens: 0, outputTokens: 0, cost: 0 },
   });
+  await git(folder.path, 'tag', 'v1');
   await declareComparison(
     folder.path,
-    'words-vs-head',
-    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+    'words-vs-v1',
+    comparison(`{ system: 'words', at: 'v1' }`, `['words']`),
   );
 
   const result = await capricious(
     'compare',
-    'words-vs-head',
+    'words-vs-v1',
     '--root',
     folder.path,
   );
@@ -438,34 +558,37 @@ void test('a past run is scored with the judgments added after its commit', asyn
   assert.equal(await nDcgOfQ1(past), today);
 });
 
-void test('a comparison with HEAD stays up to date when HEAD moves with the same run file, and is stale when HEAD holds another run file', async () => {
+void test('a comparison with a tag stays up to date when the tag moves to a commit with the same run file, and is stale when it moves to another run file', async () => {
   await using folder = await root();
   await commitRun(folder.path);
+  await git(folder.path, 'tag', 'v1');
   await declareComparison(
     folder.path,
-    'words-vs-head',
-    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+    'words-vs-v1',
+    comparison(`{ system: 'words', at: 'v1' }`, `['words']`),
   );
   const compare = () =>
-    capricious('compare', 'words-vs-head', '--root', folder.path);
+    capricious('compare', 'words-vs-v1', '--root', folder.path);
   const first = await compare();
   assert.equal(first.code, 0, first.stderr);
 
   await git(folder.path, 'commit', '--quiet', '--allow-empty', '-m', 'next');
+  await git(folder.path, 'tag', '--force', 'v1');
   const moved = await compare();
   await commitRun(folder.path, d1LastForQ1);
+  await git(folder.path, 'tag', '--force', 'v1');
   const changed = await compare();
 
   assert.equal(moved.code, 0, moved.stderr);
   assert.ok(
     moved.lines.some((line) =>
-      line.startsWith('compare:words-vs-head: up to date'),
+      line.startsWith('compare:words-vs-v1: up to date'),
     ),
     moved.stdout,
   );
   assert.equal(changed.code, 0, changed.stderr);
   assert.ok(
-    changed.lines.includes('compare:words-vs-head: done'),
+    changed.lines.includes('compare:words-vs-v1: done'),
     changed.stdout,
   );
 });
@@ -482,15 +605,16 @@ void test('a past run file that the TREC reader refuses fails its score in one l
     path,
     (await readFile(path, 'utf8')).replace(/^<<<<<<< HEAD\n/, ''),
   );
+  await git(folder.path, 'tag', 'v1');
   await declareComparison(
     folder.path,
-    'words-vs-head',
-    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+    'words-vs-v1',
+    comparison(`{ system: 'words', at: 'v1' }`, `['words']`),
   );
 
   const result = await capricious(
     'compare',
-    'words-vs-head',
+    'words-vs-v1',
     '--root',
     folder.path,
   );
@@ -499,7 +623,7 @@ void test('a past run file that the TREC reader refuses fails its score in one l
   assert.match(
     result.stderr,
     new RegExp(
-      `^${RegExp.escape('words: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval')}\\ncapricious: The stage "score:tiny-eval@test:words@[0-9a-f]{12}" failed: HEAD:output/runs/tiny/test/words\\.txt: ${RegExp.escape('Line 1 of the TREC run has 6 fields or more, query iteration document rank score name, not 2: "<<<<<<< HEAD"')}\\n$`,
+      `^${RegExp.escape('words: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval')}\\ncapricious: The stage "score:tiny-eval@test:words@[0-9a-f]{12}" failed: v1:output/runs/tiny/test/words\\.txt: ${RegExp.escape('Line 1 of the TREC run has 6 fields or more, query iteration document rank score name, not 2: "<<<<<<< HEAD"')}\\n$`,
     ),
   );
 });
@@ -515,22 +639,22 @@ void test.each<Refusal>(
   [
     {
       name: 'a past version of a system the evaluation lacks',
-      baseline: `{ system: 'other', at: 'HEAD' }`,
+      baseline: `{ system: 'other', at: 'v1' }`,
       changes: `['words']`,
       problem: 'design.baseline: other is not a system of the evaluation',
     },
     {
       name: 'a change that is the baseline by label',
-      baseline: `{ system: 'words', at: 'HEAD' }`,
-      changes: `[{ system: 'words', at: 'HEAD' }]`,
+      baseline: `{ system: 'words', at: 'v1' }`,
+      changes: `[{ system: 'words', at: 'v1' }]`,
       problem:
-        'design.changes: holds the baseline words@HEAD: a change is compared with the baseline',
+        'design.changes: holds the baseline words@v1: a change is compared with the baseline',
     },
     {
       name: 'a label named twice',
       baseline: `'words'`,
-      changes: `[{ system: 'words', at: 'HEAD' }, { system: 'words', at: 'HEAD' }]`,
-      problem: 'design.changes: names words@HEAD twice',
+      changes: `[{ system: 'words', at: 'v1' }, { system: 'words', at: 'v1' }]`,
+      problem: 'design.changes: names words@v1 twice',
     },
     {
       name: 'a revision with a space',
@@ -1358,13 +1482,14 @@ void test('run writes the run file in the system order and beside it the speed r
 void test('a new speed record stales the report and not the scores', async () => {
   await using folder = await root();
   await commitRun(folder.path);
+  await git(folder.path, 'tag', 'v1');
   await declareComparison(
     folder.path,
-    'words-vs-head',
-    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+    'words-vs-v1',
+    comparison(`{ system: 'words', at: 'v1' }`, `['words']`),
   );
   const report = () =>
-    capricious('report', 'words-vs-head', '--root', folder.path);
+    capricious('report', 'words-vs-v1', '--root', folder.path);
   const first = await report();
   assert.equal(first.code, 0, first.stderr);
   const path = join(folder.path, 'output/runs/tiny/test/words.json');
@@ -1383,28 +1508,29 @@ void test('a new speed record stales the report and not the scores', async () =>
     ),
     second.stdout,
   );
-  assert.ok(second.lines.includes('report:words-vs-head: done'), second.stdout);
+  assert.ok(second.lines.includes('report:words-vs-v1: done'), second.stdout);
 });
 
 void test('the report shows the build, the latency, the cost and the throughput of each run beside its verdicts', async () => {
   await using folder = await root();
   await commitRun(folder.path);
+  await git(folder.path, 'tag', 'v1');
   await declareComparison(
     folder.path,
-    'words-vs-head',
-    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+    'words-vs-v1',
+    comparison(`{ system: 'words', at: 'v1' }`, `['words']`),
   );
 
   const result = await capricious(
     'report',
-    'words-vs-head',
+    'words-vs-v1',
     '--root',
     folder.path,
   );
 
   assert.equal(result.code, 0, result.stderr);
   const html = await readFile(
-    join(folder.path, 'output/reports/words-vs-head.html'),
+    join(folder.path, 'output/reports/words-vs-v1.html'),
     'utf8',
   );
   const sections = [...html.matchAll(/<section[^>]* id="([^"]+)"/g)].map(
@@ -1428,27 +1554,25 @@ void test('a revision with the run file and no speed record blocks the report wi
   assert.equal(ran.code, 0, ran.stderr);
   await git(folder.path, 'add', 'output/runs/tiny/test/words.txt');
   await git(folder.path, 'commit', '--quiet', '--message', 'run file only');
+  await git(folder.path, 'tag', 'v1');
   await declareComparison(
     folder.path,
-    'words-vs-head',
-    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+    'words-vs-v1',
+    comparison(`{ system: 'words', at: 'v1' }`, `['words']`),
   );
 
   const result = await capricious(
     'report',
-    'words-vs-head',
+    'words-vs-v1',
     '--root',
     folder.path,
   );
 
   assert.equal(result.code, 1, result.stdout);
-  assert.ok(
-    result.lines.includes('compare:words-vs-head: done'),
-    result.stdout,
-  );
+  assert.ok(result.lines.includes('compare:words-vs-v1: done'), result.stdout);
   assert.ok(
     result.stderr.endsWith(
-      'capricious: The stage "report:words-vs-head" failed: the revision HEAD has no output/runs/tiny/test/words.json: report reads the speed record of each run, which capricious run tiny-eval writes beside its run file; a past revision needs it committed with its run file\n',
+      'capricious: The stage "report:words-vs-v1" failed: the revision v1 has no output/runs/tiny/test/words.json: report reads the speed record of each run, which capricious run tiny-eval writes beside its run file; a past revision needs it committed with its run file\n',
     ),
     result.stderr,
   );
@@ -1632,22 +1756,23 @@ void test("the report's cost shows the model calls of each run's queries and the
   await using folder = await root();
   await writeFile(join(folder.path, 'src/systems/words.ts'), aiWords);
   await commitRun(folder.path);
+  await git(folder.path, 'tag', 'v1');
   await declareComparison(
     folder.path,
-    'words-vs-head',
-    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+    'words-vs-v1',
+    comparison(`{ system: 'words', at: 'v1' }`, `['words']`),
   );
 
   const result = await capricious(
     'report',
-    'words-vs-head',
+    'words-vs-v1',
     '--root',
     folder.path,
   );
 
   assert.equal(result.code, 0, result.stderr);
   const html = await readFile(
-    join(folder.path, 'output/reports/words-vs-head.html'),
+    join(folder.path, 'output/reports/words-vs-v1.html'),
     'utf8',
   );
   const cost = /<section[^>]* id="cost"[^>]*>([\s\S]*?)<\/section>/.exec(html);
@@ -1678,15 +1803,16 @@ void test('a past speed record of the format before it held model calls reads as
   await writeFile(path, JSON.stringify({ ...older, build: olderBuild }));
   await git(folder.path, 'add', 'output/runs');
   await git(folder.path, 'commit', '--quiet', '--message', 'older record');
+  await git(folder.path, 'tag', 'v1');
   await declareComparison(
     folder.path,
-    'words-vs-head',
-    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+    'words-vs-v1',
+    comparison(`{ system: 'words', at: 'v1' }`, `['words']`),
   );
 
   const result = await capricious(
     'report',
-    'words-vs-head',
+    'words-vs-v1',
     '--root',
     folder.path,
   );
@@ -1695,7 +1821,7 @@ void test('a past speed record of the format before it held model calls reads as
   assert.ok(
     (
       await readFile(
-        join(folder.path, 'output/reports/words-vs-head.html'),
+        join(folder.path, 'output/reports/words-vs-v1.html'),
         'utf8',
       )
     ).includes('made no model call'),
@@ -2265,10 +2391,11 @@ void test('the report of a resumed run shows the build and the wall time of each
     dyingWords('process.exit(1)'),
   );
   await commitRun(folder.path);
+  await git(folder.path, 'tag', 'v1');
   await declareComparison(
     folder.path,
-    'words-vs-head',
-    comparison(`{ system: 'words', at: 'HEAD' }`, `['words']`),
+    'words-vs-v1',
+    comparison(`{ system: 'words', at: 'v1' }`, `['words']`),
   );
   // A missing output makes the run stage run again.
   await rm(join(folder.path, 'output/runs/tiny/test/words.txt'));
@@ -2279,14 +2406,14 @@ void test('the report of a resumed run shows the build and the wall time of each
 
   const result = await capricious(
     'report',
-    'words-vs-head',
+    'words-vs-v1',
     '--root',
     folder.path,
   );
 
   assert.equal(result.code, 0, result.stderr);
   const html = await readFile(
-    join(folder.path, 'output/reports/words-vs-head.html'),
+    join(folder.path, 'output/reports/words-vs-v1.html'),
     'utf8',
   );
   const section = (id: string) =>
@@ -2304,7 +2431,7 @@ void test('the report of a resumed run shows the build and the wall time of each
     section('resumed'),
   );
   assert.ok(section('resumed').includes('1 of 2'), section('resumed'));
-  assert.ok(section('build').includes('words@HEAD'), section('build'));
+  assert.ok(section('build').includes('words@v1'), section('build'));
   assert.ok(!section('build').includes('>words<'), section('build'));
 });
 

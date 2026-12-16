@@ -124,6 +124,8 @@ sqlite-bm25-unicode61-vs-head  evaluation scifact-bm25  split test  many-to-one 
 sqlite-bm25-vs-head  evaluation scifact-bm25  split test  many-to-one  systems sqlite-bm25@HEAD, sqlite-bm25
 ```
 
+Since 2026-12-16 (#8777) SciFact declares no `-vs-head` comparison: a past version names a commit sha or a tag, and `capricious diff` compares a system with its run file at `HEAD` ([A comparison with the run file at HEAD](./compare-declared-evaluations.md#a-comparison-with-the-run-file-at-head)). Both outputs above lose their two `-vs-head` lines, and SciFact has one comparison.
+
 ## What the output shows
 
 - **`list()` gives the names, and imports no file.** A name is the stem of a `*.ts` file directly in `<srcDir>/evaluations` or `<srcDir>/comparisons`, sorted (`declaredFiles`, `packages/cli/src/declared-files.ts`). So SciFact has one evaluation and three comparisons.

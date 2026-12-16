@@ -130,8 +130,10 @@ type SplitField<E extends Compared> =
       : { readonly split: SplitOf<E> };
 
 // A system as it runs now, by its name, or its run file as the root's git
-// holds it at a revision (a commit, a branch, a tag, HEAD), scored with
-// today's judgments and measures. Its label is <system>@<at>.
+// holds it at a fixed revision (a commit sha or a tag), scored with today's
+// judgments and measures. Its label is <system>@<at>. A revision that moves
+// with each commit (HEAD, a branch) is refused: capricious diff compares with
+// one, outside the lock (#8777).
 export type SystemRef<System extends string = string> =
   System | { readonly system: System; readonly at: string };
 

@@ -184,7 +184,7 @@ _Avoid_: unjudged@k (its name before 2026-12-15)
 One run's value of each measure on each judged query: what `trec_eval -q` prints, and what a paired comparison reads (`RunScores` of `@zukhruf/evals/ranking`). `TrecRes` writes them as that text.
 
 **Past version**:
-A system's run file as the root's git holds it at a revision, named in a comparison as `{ system, at }` and labelled `<system>@<at>` in the verdicts and the report (`SystemRef`, `packages/cli/src/declarations.ts`). The revision resolves to the file's git blob when the stages are built, and the stage `score:<evaluation>@<split>:<system>@<blob 12>` scores that blob with today's judgments and measures, so a past version and the system now are judged by one answer key (ADR 0002, #7762). A system compared with its own past version is `unchanged` when every query ties on every measure.
+A system's run file as the root's git holds it at a revision, named in a comparison as `{ system, at }`, where `at` is a commit sha or a tag: a revision that moves, such as `HEAD` or a branch, is refused at load, and `capricious diff <comparison> --at <revision>` compares with it outside the lock (#8777) and labelled `<system>@<at>` in the verdicts and the report (`SystemRef`, `packages/cli/src/declarations.ts`). The revision resolves to the file's git blob when the stages are built, and the stage `score:<evaluation>@<split>:<system>@<blob 12>` scores that blob with today's judgments and measures, so a past version and the system now are judged by one answer key (ADR 0002, #7762). A system compared with its own past version is `unchanged` when every query ties on every measure.
 _Avoid_: Expected scores (#7760's hand-written means, removed by #7762)
 
 **Baseline**:
