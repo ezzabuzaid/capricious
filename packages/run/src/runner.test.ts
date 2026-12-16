@@ -6,6 +6,7 @@ import { test } from '@zukhruf/parameterized-test';
 import {
   type Passage,
   type RankedPassage,
+  type RetrieveOptions,
   RetrieverUnavailableError,
   type ScoredPassage,
 } from '@zukhruf/retrieval';
@@ -309,6 +310,66 @@ test('an abort during the wait before a retry stops the wait at once and rejects
   assert.deepEqual(cleared, ['timer']);
 });
 
+test("an abort while queries remain starts no further retrieve, gives the retrieval in flight the abort, and rejects with the signal's reason once it settles", async () => {
+  const topics = new TestCollection({
+    ignoreIdenticalIds: false,
+    corpus: new Map([['d1', { title: '', text: 'd1' }]]),
+    queries: new Map([
+      ['q1', 'first'],
+      ['q2', 'second'],
+      ['q3', 'third'],
+    ]),
+    qrels: new JsonQrels().parse('{"q1":{"d1":1},"q2":{"d1":1},"q3":{"d1":1}}'),
+  });
+  const asked = Promise.withResolvers<void>();
+  const events: string[] = [];
+  // A retrieval that settles only once its signal aborts, a step later, with
+  // the answer it already had: the reason comes from the runner, not from it.
+  const slow = {
+    retrieve: async (query: string, options?: RetrieveOptions) => {
+      events.push(`retrieve ${query}`);
+      asked.resolve();
+      const signal = options?.signal;
+      if (signal === undefined) throw new Error('the retrieval got no signal');
+      signal.throwIfAborted();
+      await new Promise<void>((resolve) => {
+        signal.addEventListener('abort', () => {
+          events.push(`abort ${query}`);
+          setTimeout(() => {
+            events.push(`settled ${query}`);
+            resolve();
+          }, 0);
+        });
+      });
+      return {
+        passages: [{ passage: passage('d1#1', 'd1') }],
+        failures: new Map(),
+      };
+    },
+  };
+  const controller = new AbortController();
+  const reason = new Error('stopped');
+
+  const running = new Runner({
+    depth: 10,
+    concurrency: 1,
+    clock: instantClock(),
+  }).run(topics, new Map([['slow', slow]]), { signal: controller.signal });
+  await asked.promise;
+  controller.abort(reason);
+
+  await assert.rejects(running, (thrown) => {
+    events.push('rejected');
+    return thrown === reason;
+  });
+  assert.deepEqual(events, [
+    'retrieve first',
+    'abort first',
+    'settled first',
+    'rejected',
+  ]);
+});
+
 test('a scored answer with tied scores keeps its order in the run file, each document scored by its place from the last', async () => {
   // d2 before d3 under one score: trec_eval would put the greater id, d3, first.
   const passages: ScoredPassage[] = [
@@ -377,5 +438,43 @@ test('a document takes the place of the first passage of its source, and its lat
   assert.equal(
     new TrecRun().stringify(timed.run),
     'q1 Q0 d2 1 3 ranked\nq1 Q0 d1 2 2 ranked\nq1 Q0 d3 3 1 ranked\n',
+  );
+});
+
+test('a query whose answer has no passages has no line in the run file, and the other queries keep theirs', async () => {
+  const topics = new TestCollection({
+    ignoreIdenticalIds: false,
+    corpus: new Map(
+      ['d1', 'd2', 'd3'].map((id) => [id, { title: '', text: id }]),
+    ),
+    queries: new Map([
+      ['q1', 'first'],
+      ['q2', 'second'],
+      ['q3', 'third'],
+    ]),
+    qrels: new JsonQrels().parse('{"q1":{"d1":1},"q2":{"d2":1},"q3":{"d3":1}}'),
+  });
+  const answers = new Map<string, RankedPassage[]>([
+    ['first', [{ passage: passage('d1#1', 'd1') }]],
+    ['second', []],
+    ['third', [{ passage: passage('d3#1', 'd3') }]],
+  ]);
+  const sparse = {
+    retrieve: async (query: string) => ({
+      passages: answers.get(query) ?? [],
+      failures: new Map(),
+    }),
+  };
+
+  const [timed] = await new Runner({
+    depth: 10,
+    concurrency: 1,
+    clock: globalThis,
+  }).run(topics, new Map([['sparse', sparse]]));
+
+  assert.ok(timed);
+  assert.equal(
+    new TrecRun().stringify(timed.run),
+    'q1 Q0 d1 1 1 sparse\nq3 Q0 d3 1 1 sparse\n',
   );
 });
