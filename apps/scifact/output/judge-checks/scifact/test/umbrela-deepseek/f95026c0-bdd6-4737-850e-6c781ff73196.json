@@ -1,0 +1,1920 @@
+{
+  "id": "f95026c0-bdd6-4737-850e-6c781ff73196",
+  "judge": {
+    "model": "deepseek/deepseek-v4.1-flash-1017:batch",
+    "sampling": {
+      "kind": "temperature",
+      "temperature": 0
+    },
+    "settings": {
+      "maxOutputTokens": 4096
+    },
+    "prompt": "sha256:b79b0657c2ef2633857f835c6a9371092b73662afcd2c344aa828e5c4a44a6ea"
+  },
+  "qrels": {
+    "3": {
+      "14717500": {
+        "grade": 1,
+        "request": "sha256:f39f0f256b8df418c337f841dfebff10b736fec6e78115d7757b18c11abd069b",
+        "rationale": "The passage discusses rare variants and their relationship to common variants in GWAS, which is topically related to the query. However, it does not mention the 1,000 Genomes Project or address how that project enables mapping of genetic sequence variation, so it does not answer the query."
+      }
+    },
+    "5": {
+      "13734012": {
+        "grade": 3,
+        "request": "sha256:55c80c087d4a07c674b8029fbc54209731bed69201336859dd6f8eccd458c8c3",
+        "rationale": "The passage is directly dedicated to estimating the prevalence of abnormal PrP positivity in the UK and reports 493 per million, which is approximately 1 in 2000. It provides the exact supporting answer to the query."
+      }
+    },
+    "36": {
+      "11705328": {
+        "grade": 1,
+        "request": "sha256:7b858fb834e2ddfc88435ead3ef20038c4ec72730c8b9f56e0e65d9801e40720",
+        "rationale": "The passage discusses folic acid supplementation and serum homocysteine levels, so it is related to homocysteine regulation. However, it does not mention vitamin B12 deficiency or whether B12 deficiency increases homocysteine levels, so it does not answer the query."
+      }
+    },
+    "42": {
+      "18174210": {
+        "grade": 3,
+        "request": "sha256:f3612debe946ed94f47d230f4c28b104181f487c135e56cc40dc4c75c2d35cdd",
+        "rationale": "The passage is directly dedicated to the relationship between increased microerythrocyte/erythrocyte count in homozygous alpha(+)-thalassemia and severe malarial anemia. It provides a clear, evidence-based conclusion that the increased erythrocyte count and microcytosis contribute to protection against severe malarial anemia, which directly addresses—and contradicts—the query’s claim of increased vulnerability. The content is highly relevant and appears trustworthy as a scientific study summary."
+      }
+    },
+    "48": {
+      "13734012": {
+        "grade": 2,
+        "request": "sha256:83d044fe3c2c7c96d0c8ac89605353160f568d5fdfda827f2c817069cf5e09c4",
+        "rationale": "The passage is directly about the prevalence of asymptomatic vCJD infection/carrier status in the UK and provides a prevalence estimate (493 per million), which is relevant to the query. However, it does not state or confirm the specific figure of 1,000 people, so it does not contain the exact answer. It is therefore related and provides some useful information, but not a precise answer to the query."
+      }
+    },
+    "49": {
+      "5953485": {
+        "grade": 3,
+        "request": "sha256:f9aa6628c812e1e0519915ea95dd5a37e72a50843fecbfd142744c666fd2d012",
+        "rationale": "The passage directly states that ADAR1 forms a complex with Dicer via direct protein-protein interaction and increases the maximum rate of pre-miRNA cleavage by Dicer, which exactly matches the query. It is dedicated to this topic and provides the answer clearly."
+      }
+    },
+    "50": {
+      "12580014": {
+        "grade": 3,
+        "request": "sha256:10b54452e48daf834d45bb66ae71912fecaab17cdb47cee85870ad1d33f503df",
+        "rationale": "The passage directly states that Aire is inducibly expressed in human and mouse tumor keratinocytes and discusses its role in skin tumorigenesis, closely matching and answering the query."
+      }
+    },
+    "51": {
+      "45638119": {
+        "grade": 1,
+        "request": "sha256:ed27de5060c4bc9d28076a72969aaacdec7bdd60a566c65815c2bf3f26b5f13c",
+        "rationale": "The passage is directly about ALDH1 expression and breast cancer outcomes, but it states that ALDH1 expression correlated with poor prognosis, which contradicts the query's claim of better outcomes. Thus it is related to the topic but does not support or answer the query as stated."
+      }
+    },
+    "53": {
+      "45638119": {
+        "grade": 3,
+        "request": "sha256:86f6ccda5c7736a6f11c88a8e39a4a9686b5cdbc0c79806d7772ee11c93a87b0",
+        "rationale": "The passage directly and explicitly states that ALDH1 expression detected by immunostaining correlated with poor prognosis in a series of 577 breast carcinomas, which exactly answers the query. Although it includes additional background on mammary stem cells, the key claim is clearly present and central."
+      }
+    },
+    "54": {
+      "49556906": {
+        "grade": 2,
+        "request": "sha256:3a397424862fbd13480a80b8f86c1edc54f082ecb57a1131069acafa0f4abdcf",
+        "rationale": "The passage is directly about AMPK and lung fibrosis and provides evidence that AMPK activation reduces or reverses fibrosis, which contradicts the query’s claim that AMPK activation increases inflammation-related fibrosis. However, it does not specifically address inflammation-related fibrosis, so it is highly related but not an exact match to the query’s precise framing."
+      }
+    },
+    "56": {
+      "4709641": {
+        "grade": 3,
+        "request": "sha256:02e0defef19eb3c8ed4e581fd5583b8ca121bbd1bc9d183f59d0779570a4e91f",
+        "rationale": "The passage is directly dedicated to the query and explicitly reports that ApoE4-expressing human iPSC-derived neurons show increased amyloid-β production, higher tau phosphorylation, and GABAergic neuron degeneration. It closely matches the query’s core claims, with only minor nuance about the relationship between tau phosphorylation and Aβ production."
+      }
+    },
+    "57": {
+      "4709641": {
+        "grade": 2,
+        "request": "sha256:c27fa3099c6624b54c5487c08f673142d1e100fa7400845ff46b68eaaf718197",
+        "rationale": "The passage is directly about APOE4 expression in human iPSC-derived neurons and addresses Aβ production, tau phosphorylation, and GABAergic neuron degeneration. However, it states that ApoE4 neurons displayed GABAergic neuron degeneration rather than delaying it, and notes tau phosphorylation was unrelated to increased Aβ production. Thus it is highly relevant and provides most of the queried information, but does not exactly support the query’s claim."
+      }
+    },
+    "70": {
+      "4414547": {
+        "grade": 2,
+        "request": "sha256:9e645dd3425719446ec7a328a3d3bb62d9d6d3254c0f1c9649494eaee321a6e3",
+        "rationale": "The passage directly states that PPM1D mutations produce hyperactive isoforms and enhanced suppression of p53 after ionizing radiation, which answers the query. However, the passage is largely about cancer predisposition, sequencing, and mutation epidemiology, so the exact answer is embedded among substantial extraneous information rather than the passage being entirely dedicated to the query."
+      },
+      "5956380": {
+        "grade": 2,
+        "request": "sha256:b814c2be596250e6d13ce81d275aa430db0de2054d358e0601f61f80a753c653",
+        "rationale": "The passage is related to PPM1D and p53 regulation and states that PPM1D mutations attenuated p53 activation in vitro, which partially supports the query. However, it focuses on somatic PPM1D mutations in brainstem gliomas and does not directly or fully answer whether activation of PPM1D suppresses p53 function, with much extraneous tumor-genetics information."
+      }
+    },
+    "72": {
+      "6076903": {
+        "grade": 2,
+        "request": "sha256:71d175c789cf052a4043e94edbde19c96865ce3ed988e314160477ce23c47f45",
+        "rationale": "The passage is closely related and discusses ADMP, Chordin inhibition, and dorsal/ventral BMP signaling as a self-regulating mechanism. It supports the idea that ADMP/Chordin contributes to dorsal activator-inhibitor regulation, but it does not directly or exactly state that activator-inhibitor pairs are provided dorsally by Admp/Chordin, and much of the passage is extraneous to that specific claim."
+      }
+    },
+    "75": {
+      "4387784": {
+        "grade": 1,
+        "request": "sha256:3a37d0299f3d8d0a286b79c78f8e265085c7ed28269a866ce76e76bc5b4db76a",
+        "rationale": "The passage discusses the H. pylori proton-gated urea channel HpUreI and mentions urease only in the context of urea access and acid neutralization. It does not describe the polymeric structure of active urease or its UreA and UreB subunits, so it is related to the topic but does not answer the query."
+      }
+    },
+    "94": {
+      "1215116": {
+        "grade": 1,
+        "request": "sha256:e65d83c8b5117d0d40b3d8fa007114e2e0765de10d3138248f011e353f87bfd0",
+        "rationale": "The passage discusses lymphatic filariasis as a neglected tropical disease and control efforts, so it is related to the query topic. However, it does not mention albendazole or state that albendazole is used to treat lymphatic filariasis, so it does not answer the query."
+      }
+    },
+    "99": {
+      "18810195": {
+        "grade": 1,
+        "request": "sha256:289f2e1fba53f6ba10be3300bc450dff8b314c62f1693cdfd86d14cd0fb199ca",
+        "rationale": "The passage discusses PGAM1 substrate binding and active-site regulation, so it is topically related to the query. However, it does not mention alizarin or hydrogen bonding with substrate-binding residues, so it does not answer the query."
+      }
+    },
+    "100": {
+      "4381486": {
+        "grade": 3,
+        "request": "sha256:9ed776fcbdcfad74a676bf02fc4c51a0910bb28c3d4be3cacb78a4d9405e6cc1",
+        "rationale": "The passage directly states that all HSCs segregate their chromosomes randomly, exactly matching the query. Although the passage contains additional context, the queried claim is explicitly and clearly answered."
+      }
+    },
+    "113": {
+      "6157837": {
+        "grade": 3,
+        "request": "sha256:fa0df91356a23c93555fa2a4e0fbadc536525d85eb7ef1f75362de6102580079",
+        "rationale": "The passage is directly dedicated to renal considerations of ACE inhibitor therapy and explicitly states that ACE inhibitor use can be associated with a syndrome of 'functional renal insufficiency' and/or hyperkalemia. It provides the exact answer to the query with supporting detail, so it merits a score of 3."
+      }
+    },
+    "115": {
+      "33872649": {
+        "grade": 1,
+        "request": "sha256:58e52b1f85eb9e7edc70cd78008fad08960adae96a3a3969e18dafaf0d13041f",
+        "rationale": "The passage is about anthrax spore contamination and reaerosolization in an office building, which is topically related to dispersed anthrax spores. However, it does not address whether anthrax spores can be disposed of easily after dispersal; it instead discusses reaerosolization and implications for respiratory protection, remediation, and reoccupancy. Thus it is related but does not answer the query."
+      }
+    },
+    "118": {
+      "6372244": {
+        "grade": 3,
+        "request": "sha256:d451d1cfe6b551c8d159020833ab530afdb2402e3a97dc7e8fadcbefaf0fe153",
+        "rationale": "The passage is directly dedicated to the query topic and explicitly states that antibiotic-induced alterations in the gut microbiome reduce colonization resistance and increase susceptibility to Clostridium difficile infection, providing the exact answer."
+      }
+    },
+    "124": {
+      "4883040": {
+        "grade": 3,
+        "request": "sha256:87b49d03402dad1264aefc376e4715579d951c4a4c954b6381dc631c24ca0789",
+        "rationale": "The passage is a systematic review and meta-analysis directly addressing the query. Its conclusion explicitly states that antiretroviral therapy is strongly associated with a reduction in tuberculosis incidence across all CD4 count strata, matching the query's claim exactly and with supporting data. Thus it is dedicated to the topic and contains the exact answer."
+      }
+    },
+    "127": {
+      "21598000": {
+        "grade": 1,
+        "request": "sha256:f0c427db6acff1703eff635f93659c2e75fbdab663f5a47f2c17493f9a61b8c6",
+        "rationale": "The passage is clearly related to the interaction between EB1 and p150Glued and discusses critical interacting elements, but it does not mention arginine 90 or specifically confirm that Arg90 in p150n is important for EB1 interaction. Thus it is related to the query topic but does not answer the specific claim."
+      }
+    },
+    "128": {
+      "8290953": {
+        "grade": 1,
+        "request": "sha256:f221b471eb5398f6be08fcd5b8e7e94d43da01b714ddadce61d7dc33c5d6d26d",
+        "rationale": "The passage mentions arterioles and venules in the context of angiogenesis, so it is topically related to the query. However, it provides no information about lumen diameter or any comparison between arterioles and venules, so it does not answer the query."
+      }
+    },
+    "129": {
+      "27768226": {
+        "grade": 3,
+        "request": "sha256:6b9b77d8e4fbe44633af7e46e249e1a7b03a90e16a3715193b17d82a92578675",
+        "rationale": "The passage is directly dedicated to whether open-access articles are cited more or less than non-open-access articles. It provides clear evidence that OA articles have a significant citation advantage, directly refuting the query’s claim that they are less likely to be cited. Thus it contains an exact answer to the query."
+      }
+    },
+    "130": {
+      "27768226": {
+        "grade": 3,
+        "request": "sha256:f78fbeba4da7254fd3c31b22d437341dead4e8326f119bedd5f0357229c16fa2",
+        "rationale": "The passage is directly dedicated to the query’s claim: it reports robust evidence that open-access articles are cited more often than non-OA articles, including specific findings that OA articles are twice as likely to be cited after 4–10 months and almost three times as likely after 10–16 months. It is highly relevant and trustworthy in context, though it includes some extraneous discussion of study design and conflicts of interest. Overall, it contains the exact answer to the query."
+      }
+    },
+    "133": {
+      "16280642": {
+        "grade": 3,
+        "request": "sha256:8ae2cb66459daaebcbfd747ea9bccab81ac141083f322771979b2fa1aa521b0f",
+        "rationale": "The passage directly addresses the query by stating that podosomes (also termed invadopodia in cancer cells) are enriched with PtdIns(3,4)P2 and that Src expression stimulates podosome formation at focal adhesions after PtdIns(3,4)P2 accumulation. It is dedicated to the mechanism of podosome/invadopodia formation and contains the exact answer."
+      }
+    },
+    "137": {
+      "26016929": {
+        "grade": 3,
+        "request": "sha256:0a72bc169ba2c0eafe06446b047aa0ea0eda5f3caaebfa501a3203afe1ba5834",
+        "rationale": "The passage is directly dedicated to the query's topic and provides the exact conclusion: screening asymptomatic older people for impaired vision did not lead to improvements in self-reported visual problems and is not justified on present evidence. It is a systematic review of randomized trials, making it highly relevant and trustworthy for the query."
+      }
+    },
+    "141": {
+      "6955746": {
+        "grade": 1,
+        "request": "sha256:ceb40cb97f7ba6614659a236bc8653ad316f7cfd26f83c47513993e32346ae80",
+        "rationale": "The passage is related to auditory-visual integration and cross-sensory phase modulation, but it does not address whether auditory entrainment is strengthened by congruent visual and auditory information. It therefore seems related to the query but does not answer it."
+      },
+      "14437255": {
+        "grade": 3,
+        "request": "sha256:fa35fb758e77f152eb391fd98a1179084592d5310e0d599e12d108c0d817f826",
+        "rationale": "The passage is directly dedicated to the query and explicitly states that cortical entrainment to continuous auditory speech is enhanced by congruent audiovisual speech, and inhibited when auditory and visual streams are incongruent. This provides an exact answer."
+      }
+    },
+    "142": {
+      "10582939": {
+        "grade": 3,
+        "request": "sha256:d1977d6148ed464309687b4fce6ed36d644dcbf7aca23bae081a7083a4d500b9",
+        "rationale": "The query asks whether autologous MSC transplantation causes a higher rate of opportunistic infections than anti-IL-2 receptor antibody induction therapy. The passage is a randomized controlled trial abstract directly comparing these treatments and explicitly reports a significantly decreased risk of opportunistic infections in MSC-treated groups (HR 0.42; 95% CI, 0.20-0.85; P=.02), concluding decreased risk of opportunistic infection. Thus it directly addresses and refutes the query's claim. The source is a randomized trial with trial registration, so it is trustworthy and highly relevant."
+      }
+    },
+    "143": {
+      "10582939": {
+        "grade": 3,
+        "request": "sha256:e117ebfef1ad5534d6115e0a286ded8850d8a0b56f2302446d2806bfabd7f7a6",
+        "rationale": "The passage directly addresses the query by comparing autologous mesenchymal stem cell transplantation with anti-IL-2 receptor antibody induction therapy in kidney transplant patients. It explicitly reports a significantly decreased risk of opportunistic infections in MSC-treated groups versus controls, matching the query's claim. The passage is dedicated to this topic and contains the exact supporting answer."
+      }
+    },
+    "146": {
+      "10582939": {
+        "grade": 3,
+        "request": "sha256:2d5299c34c29824d6dc128ba50dc37c42f568fbccc3aa58f836008bd3b3f909b",
+        "rationale": "The passage is directly dedicated to the query’s comparison and explicitly concludes that autologous mesenchymal stem cell therapy resulted in a lower incidence of acute rejection compared with anti-IL-2 receptor antibody induction therapy. It contains the exact answer and supporting trial results."
+      }
+    },
+    "148": {
+      "1084345": {
+        "grade": 3,
+        "request": "sha256:5514da5bb4e2ba8a813ef46330166857b9058e723f3b575bed5d3049760ed08a",
+        "rationale": "The passage is dedicated to age-related decline in chaperone-mediated autophagy and explicitly states that CMA activity declines in aged organisms, directly supporting the query. It also provides detailed context and experimental restoration, but the core answer is clearly present."
+      }
+    },
+    "163": {
+      "18872233": {
+        "grade": 3,
+        "request": "sha256:bf0741dba8a694ffb3c1a3053681db732002a6764260101a20dfe802f211fe0c",
+        "rationale": "The passage is directly dedicated to mental health among bariatric surgery patients and explicitly concludes that moderate-quality evidence supports an association between bariatric surgery and lower rates of depression postoperatively, along with decreases in depression prevalence and symptom severity. This directly supports the query’s claim of a positive impact on mental health, though the evidence is specific to depression rather than all mental health conditions."
+      }
+    },
+    "171": {
+      "12670680": {
+        "grade": 1,
+        "request": "sha256:d6e518e566ff98a9ec3b55cf7741af5e3e11925cff72104623b2903172c19dd5",
+        "rationale": "The passage is directly related to basophils and SLE, but it states that basophils promote lupus nephritis and are associated with increased disease activity, which contradicts the query’s claim that they counteract disease development. Thus it is topically related but does not support or answer the query."
+      }
+    },
+    "179": {
+      "16322674": {
+        "grade": 3,
+        "request": "sha256:37c4ff0b75f685ac6f6245d33aba62b391b8d3a4fa5fbc443d2fc8df947bae35",
+        "rationale": "The passage is dedicated to the association between birth size and breast cancer risk and explicitly reports that birth weight was positively associated with breast cancer risk in birth-record studies, directly answering the query with exact findings."
+      },
+      "17450673": {
+        "grade": 3,
+        "request": "sha256:429521807f3fe6aa6ff0cf0bbbc3fb070f4e3c485b5dbf9b9402b3f4d7ad7162",
+        "rationale": "The passage directly reports that heavier birth weights were associated with increased breast cancer risk, including odds ratios and confidence intervals. This explicitly supports the query’s claim of a positive association. Although the passage also discusses other perinatal factors, the birth-weight finding is a central, clearly stated result rather than hidden or unclear."
+      }
+    },
+    "180": {
+      "16966326": {
+        "grade": 1,
+        "request": "sha256:fcb18f53a5f0ec6d28b7aae94243265a7193da6edaf068d0366d0d85382ea157",
+        "rationale": "The passage is closely related to TDP-43, mitochondrial localization, ND3/ND6, and neuronal loss, but it does not address blocking the interaction between TDP-43 and ND3/ND6 proteins. Instead, it states that TDP-43 binds mRNAs encoding ND3 and ND6 and that suppressing TDP-43 mitochondrial localization abolishes neuronal loss, which does not support the query's claim and may contradict it. Thus it is related but does not answer the query."
+      }
+    },
+    "183": {
+      "12827098": {
+        "grade": 3,
+        "request": "sha256:b37c8bfeff437adcf361136722b87f1d2b8dc16eef46d9c6d463cb9f574793b3",
+        "rationale": "The passage directly addresses whether bone marrow-derived circulating monocytes contribute to adult tissue macrophage compartments. It reports that tissue-resident macrophages self-maintain locally with minimal contribution from circulating monocytes and that monocytes do not significantly contribute in steady state. Although it includes additional mechanistic details, the central finding provides a clear answer to the query."
+      }
+    },
+    "185": {
+      "18340282": {
+        "grade": 1,
+        "request": "sha256:0c44c2d418851319f8c3c147829bbe023fe4e4173f40af8591cba6d543a96a96",
+        "rationale": "The query asks whether breast cancer development is determined exclusively by genetic factors. The passage is clearly related to breast cancer genetics and environmental risk factors, and it reports no significant gene-environment interactions among tested polymorphisms and established environmental risk factors. However, it does not directly answer the exclusivity claim: it neither proves nor disproves that genetic factors alone determine breast cancer development. Thus it is related but does not provide a direct answer."
+      }
+    },
+    "198": {
+      "2177022": {
+        "grade": 1,
+        "request": "sha256:fd29c2705c9fefb13a07f018ffebff930ae85249afac6396983b0675f8f96fb7",
+        "rationale": "The passage discusses CCL19 as a soluble CCR7 ligand and compares it with CCL21, so it is topically related to the query. However, it does not mention dLNs or state whether CCL19 is absent within dLNs, so it does not answer the query."
+      }
+    },
+    "208": {
+      "13519661": {
+        "grade": 2,
+        "request": "sha256:e82a20830cc7ce6e03354a46f0754264d836cabc2ce5674310214bb3bee0b77b",
+        "rationale": "The passage is directly about CHEK2 and breast cancer risk and reports no convincing association between common CHEK2 haplotypes and breast cancer risk, which supports the query. However, it also notes a previously established role for CHEK2 and reports an odds ratio for the rare 1100delC mutation, so the answer is nuanced rather than a complete, exact confirmation that CHEK2 is not associated with breast cancer."
+      }
+    },
+    "212": {
+      "22038539": {
+        "grade": 1,
+        "request": "sha256:9be3226cbf998897c339528a24b6b1b497ee71a4e60fba61806b3e5474840915",
+        "rationale": "The passage is directly about caloric restriction and DNA methylation age, but it reports that caloric restriction attenuates age-related methylation drift and makes methylation age appear younger, which contradicts the query’s claim of higher methylation age. Thus it is related but does not answer/support the query as stated."
+      }
+    },
+    "213": {
+      "13625993": {
+        "grade": 1,
+        "request": "sha256:85dd9c11c80aa12d3a8056575cdeea881d8ecff62c0f02b964b2dfeea8a17db5",
+        "rationale": "The passage discusses CRP as a prognostic biomarker in cost-effectiveness modeling for prioritizing patients awaiting CABG, but it does not address whether CRP predicts postoperative mortality after CABG. It is related to the topic but does not answer the query."
+      }
+    },
+    "216": {
+      "21366394": {
+        "grade": 3,
+        "request": "sha256:4581312148029e3e5018167285ba2bd8f4aa2e3bedf4b8cfdbeb1de4aee89a51",
+        "rationale": "The query asks whether CX3CR1 on Th2 cells impairs T cell survival. The passage is directly dedicated to this topic and explicitly states that CX3CR1 signaling promotes Th2 survival in inflamed lungs, which directly answers the query by contradicting the claim. It is a focused scientific abstract with relevant mechanistic evidence, so it provides an exact answer despite being opposite to the query's wording."
+      }
+    },
+    "217": {
+      "21366394": {
+        "grade": 3,
+        "request": "sha256:9e65022470a01aa422be9f3b452ea55ce380b9fb1653bea097567fd49b473744",
+        "rationale": "The passage directly states that CX3CR1 signaling promotes T(H)2 survival in inflamed lungs, matching the query's exact claim. It is dedicated to this topic and provides the answer clearly, despite some surrounding experimental detail."
+      }
+    },
+    "218": {
+      "21366394": {
+        "grade": 3,
+        "request": "sha256:272dfa81448645353a467894a29292c69900cb3a95a28ef30ede6a6cdab19397",
+        "rationale": "The passage directly addresses the query and provides the exact finding: CX3CR1 signaling promotes T(H)2 cell survival in inflamed lungs and is required for airway inflammation. It is dedicated to this topic with only supporting experimental context."
+      }
+    },
+    "219": {
+      "21366394": {
+        "grade": 3,
+        "request": "sha256:3f5a118e579e59badc31258de999924d2cb8d7629cefed148d29b4df042bfc01",
+        "rationale": "The passage is directly about CX3CR1 on T(H)2 cells and airway inflammation. It explicitly states that CX3CR1 is required for airway inflammation and promotes T(H)2 survival, which directly contradicts the query's claim that CX3CR1 suppresses airway inflammation. Thus it provides a clear, exact answer to the query, albeit the opposite conclusion."
+      }
+    },
+    "230": {
+      "3067015": {
+        "grade": 2,
+        "request": "sha256:9d3132fd7cdae0f1a67cc415b73cc14d3c44a57204e3c6c6f83ab678fde043d7",
+        "rationale": "The passage directly states that individuals homozygous for the ALDH2 null variant drink considerably less alcohol than wild-type homozygotes or heterozygotes, which answers the query. However, the passage is primarily about alcohol intake, blood pressure, and hypertension using Mendelian randomization, so the relevant answer is embedded in a broader discussion rather than the passage being entirely dedicated to the query. Therefore, it provides a clear answer but with substantial extraneous information."
+      }
+    },
+    "232": {
+      "10536636": {
+        "grade": 1,
+        "request": "sha256:34e808b7fb5d1cdfad901f414dd7a60a1279e5407e3615f15de4cef4892bd64d",
+        "rationale": "The passage is clearly related to blindness causes in Southern Sudan, matching the query topic, but it only describes the study background and aims; it does not confirm that cataract and trachoma are the primary causes. Therefore it is related but does not answer the query."
+      }
+    },
+    "233": {
+      "4388470": {
+        "grade": 3,
+        "request": "sha256:91d21fda002c5322ded66fcb90a0417ea78e6d8a49ac01573b0f6f792be53c69",
+        "rationale": "The passage directly addresses cell-autonomous somatic sex determination in birds and specifically demonstrates it in the chicken, which is a Galliform. Thus it is dedicated to the query topic and provides an exact, though contradictory, answer to the claim."
+      }
+    },
+    "236": {
+      "4388470": {
+        "grade": 1,
+        "request": "sha256:b22292c7d37443854b114bc6c6505c13b94e309446fb4cab35e8c62e4371d5ab",
+        "rationale": "The passage discusses cell-autonomous somatic sex identity in chickens, which are birds but not Passeriformes. It is topically related to avian cell-autonomous sex determination, but it does not specifically address or answer whether this occurs in Passeriformes."
+      }
+    },
+    "237": {
+      "4942718": {
+        "grade": 1,
+        "request": "sha256:50d4e6cc3335bca4e34a23783d2de2eb6f1619fa8433cc79dcdfafe0ab11741b",
+        "rationale": "The passage is about genetic screens for sporulation genes in Bacillus subtilis, so it is topically related to the query. However, it does not mention clpC or address whether cells lacking clpC have a defect in sporulation efficiency. Thus it seems related but does not answer the query."
+      }
+    },
+    "238": {
+      "2251426": {
+        "grade": 1,
+        "request": "sha256:bc3c6050ca264edd198dbeab7e8335a3010337af52eb87050f07862a6beeee83",
+        "rationale": "The passage is related to miRNA activation during stress, which is conceptually close to the query, but it does not mention methionine restriction or specifically address whether cells undergoing methionine restriction activate miRNAs. Therefore it seems related but does not answer the query."
+      }
+    },
+    "248": {
+      "1568684": {
+        "grade": 3,
+        "request": "sha256:d8114cb3b9aebb8c73e1e878f7601088e362d30abdea271d9ea094c557164747",
+        "rationale": "The passage directly and explicitly states that whole-body energy expenditure was increased upon CDCA treatment, matching the query's claim. It is dedicated to the topic and contains the exact answer, with only minor surrounding context."
+      }
+    },
+    "249": {
+      "1568684": {
+        "grade": 3,
+        "request": "sha256:e9bc370e3c591c38d997babaafb07d06c9b628d1d7bc5f09e37c83110e322cf5",
+        "rationale": "The passage is directly dedicated to chenodeoxycholic acid treatment and explicitly addresses whole-body energy expenditure. It states that whole-body energy expenditure was increased upon CDCA treatment, which directly contradicts the query’s claim that it reduces energy expenditure. Thus it provides a clear, exact answer to the query despite being opposite in direction."
+      }
+    },
+    "261": {
+      "1122279": {
+        "grade": 3,
+        "request": "sha256:094f8d96c22df6d71d67705ac43b718ebbb529174757497bd244fc6cbceda934",
+        "rationale": "The passage is directly dedicated to the query’s topic: it shows that exercise training improves endothelium-mediated relaxation and increases ecNOS mRNA expression, supporting increased NO production. It provides the exact mechanistic answer with only standard study details as context."
+      }
+    },
+    "268": {
+      "970012": {
+        "grade": 1,
+        "request": "sha256:77392d8b186080917c397ca4ec31840decbf478bc698e11c0038ee9edb00546a",
+        "rationale": "The passage is related to cold exposure and mentions brown adipose tissue (BAT), but it focuses on cold-induced atherosclerosis and UCP1-dependent lipolysis. It does not discuss or provide evidence that cold exposure increases BAT recruitment, so it is related but does not answer the query."
+      }
+    },
+    "269": {
+      "970012": {
+        "grade": 1,
+        "request": "sha256:6a9460caf6108e97754b93285f56f3301fa3c6bf8303b822e635d75b3e1477d4",
+        "rationale": "The passage is related to cold exposure and brown adipose tissue (BAT), mentioning UCP1-dependent thermogenesis in BAT, but it does not discuss BAT recruitment or whether cold exposure reduces it. Therefore it is topically related but does not answer the query."
+      }
+    },
+    "274": {
+      "11614737": {
+        "grade": 3,
+        "request": "sha256:56901593a44d9257d3e60be66f0ba905cf7e980d252f82c3852736a38a33c1fe",
+        "rationale": "The passage directly addresses whether combining varenicline with bupropion improves long-term abstinence versus varenicline monotherapy. It reports 52-week abstinence rates and concludes that neither outcome was significantly different at 52 weeks, which directly answers and contradicts the query’s claim of significantly higher long-term abstinence. Although it does not discuss combination NRT, it is dedicated to the relevant comparison and provides the exact 52-week result."
+      }
+    },
+    "275": {
+      "4961038": {
+        "grade": 3,
+        "request": "sha256:4a21736790fa52d6cb3867e014010e89799c6feab2c055157705ca288da74543",
+        "rationale": "The passage directly addresses the query and provides the exact answer: combining a PI3K/mTOR inhibitor with a MEK inhibitor showed marked synergy in shrinking KRAS-mutant lung cancers, and the authors conclude this combination may effectively treat KRAS-mutated lung cancers. The content is highly relevant and trustworthy as it reports in vivo study results."
+      },
+      "14819804": {
+        "grade": 1,
+        "request": "sha256:201a16c0a764b03f3cf1bef7fb45359fd69188b11548333bd49495eab55fa945",
+        "rationale": "The passage discusses PI3K inhibition and Ras-mediated resistance, including rationale for combinations with other targeted agents, so it is related to the query's topic. However, it does not mention MEK 1/2 inhibitors, KRAS mutant tumors specifically, or evidence that combining PI3K and MEK inhibitors is effective. Thus it is related but does not answer the query."
+      }
+    },
+    "279": {
+      "14376683": {
+        "grade": 3,
+        "request": "sha256:ffa5581779ca19d1b05681c36670170f8d8392748245c02822b84e7363351ce6",
+        "rationale": "The passage directly confirms the query by stating that the CoYMV genome is 7489 bp in size. Although it includes additional genomic details, it is dedicated to the virus genome and contains the exact answer."
+      }
+    },
+    "294": {
+      "10874408": {
+        "grade": 1,
+        "request": "sha256:60a8099a8d221786e2e101f371df6548e7a60748f0503ef1264a564de2455afe",
+        "rationale": "The passage discusses meiotic DNA double-strand break hot spots and their genome-wide distribution in Saccharomyces cerevisiae, which is related to recombination hot spots. However, it does not address crossover hot spots specifically or whether they occur within gene promoters, so it is related but does not answer the query."
+      }
+    },
+    "295": {
+      "20310709": {
+        "grade": 2,
+        "request": "sha256:ea62d20d8539b43ba4419a767ffceffb8c480e3abbc20d7b198e9c804e7c308e",
+        "rationale": "The passage directly demonstrates DC–ILC crosstalk via TNF-α/IL-23-driven IL-17A production and discusses T-bet regulation of intestinal ILC homeostasis, so it is highly relevant and trustworthy. However, it is primarily focused on T-bet-mediated intestinal inflammation and includes substantial extraneous detail about colitis, Helicobacter, and IL-7R blockade, so it does not entirely and exclusively address the query’s homeostasis claim."
+      }
+    },
+    "298": {
+      "39381118": {
+        "grade": 3,
+        "request": "sha256:b74806ad946804d68521b633f5e0abc39b47d0660e8bfa0b6e9811f9398dda2a",
+        "rationale": "The passage directly addresses the query by explaining that mitochondrial outer membrane permeabilization during apoptosis is responsible for the release of cytochrome c and other mitochondrial intermembrane space proteins. It is dedicated to this topic and contains the exact supporting answer, with only minor surrounding discussion of Bcl-2 family regulation."
+      }
+    },
+    "300": {
+      "3553087": {
+        "grade": 1,
+        "request": "sha256:e46e4615cea1477e7f6c4cc2c71fe7747669666c894049da51f176627d547cfc",
+        "rationale": "The passage mentions iron-responsive element-binding protein 2 (IRP2) and iron regulation, so it is somewhat related to the query. However, it focuses on mitochondrial iron, COPD, and cigarette smoke rather than cytosolic proteins binding iron-responsive elements on mRNAs coding for DMT1 or other iron-uptake proteins. It does not answer the query."
+      }
+    },
+    "303": {
+      "4388470": {
+        "grade": 1,
+        "request": "sha256:73200536b27bdb63d24a0a8027ee938cb1664a8476585fd59de871b3738bef5f",
+        "rationale": "The passage discusses sex determination and cell-autonomous sexual identity in chickens, which is broadly related to the query's topic of avian sex determination. However, it does not mention DMRT1, the MHM region, or epigenetic regulation, so it does not answer the query."
+      }
+    },
+    "312": {
+      "6173523": {
+        "grade": 1,
+        "request": "sha256:135e9b8d99deff99da1beb0020b66ccf13c1c9b83197dced5f535ea8158d53f9",
+        "rationale": "The passage mentions a de novo assembly approach used to obtain a draft genome, so it is related to the query topic. However, it does not discuss or compare the specificity of contigs from assembled versus unassembled sequence data, so it does not answer the query."
+      }
+    },
+    "314": {
+      "4347374": {
+        "grade": 2,
+        "request": "sha256:ec6e5b686b6c870e7a8b5a7456a5c49753e0f0fc6e4f43e089332d2020d3adf6",
+        "rationale": "The passage is highly related and supports the query by describing APOBEC3G-mediated dC deamination and G-to-A hypermutation in nascent retroviral DNA. However, it does not explicitly mention deamination of cytidine to uridine specifically on the minus strand, so the exact answer is not fully stated and is embedded in broader discussion."
+      }
+    },
+    "324": {
+      "2014909": {
+        "grade": 1,
+        "request": "sha256:7a4a169d734d4dd319c73229675b504b70d84dcd0fbcedba979e3445dcaaf2a3",
+        "rationale": "The passage discusses mTOR signaling regulating G-CSF levels, which is related to the query, but it does not mention Raptor or deleting Raptor. Therefore it is related to the topic but does not answer the specific claim."
+      }
+    },
+    "327": {
+      "17997584": {
+        "grade": 3,
+        "request": "sha256:32628c1a5799cf607e25eedacafcf2349d92e31c3b6384d1ccec1f9f6e051f22",
+        "rationale": "The passage directly contains the exact statement that Treg-cell-specific deletion of integrin αvβ8 did not result in a spontaneous inflammatory phenotype, matching the query precisely."
+      }
+    },
+    "338": {
+      "23349986": {
+        "grade": 3,
+        "request": "sha256:133595ed056424e0b184635c9f7c5a542d57e85d2d5f58b12d0f3fa75e69eb7d",
+        "rationale": "The passage is directly dedicated to dexamethasone and postoperative bleeding after tonsillectomy and provides a clear conclusion: dexamethasone was associated with an increased risk of postoperative bleeding, not a decreased risk. Thus it directly answers the query’s underlying question, even though it contradicts the stated claim."
+      }
+    },
+    "343": {
+      "5884524": {
+        "grade": 1,
+        "request": "sha256:9c67acf90f4cff78e7926f4f7c25ac2df832f8fe0f967b60214e909bc74ccacd",
+        "rationale": "The passage is related to diabetes and acute coronary syndrome/unstable coronary artery disease prognosis, but it focuses on mortality and cardiovascular outcomes such as MI, stroke, and heart failure. It does not address bleeding events or short-term/long-term bleeding risk, so it is related but does not answer the query."
+      },
+      "7873737": {
+        "grade": 1,
+        "request": "sha256:4cb475046fd3c93ae56ab6f45c1fae06d479c5f12bd79a14c84e4776a59c4d98",
+        "rationale": "The passage is related to diabetic patients with acute coronary syndromes and discusses their treatment and mortality outcomes, but it does not address the query's specific claim about increased short-term and long-term risk for bleeding events. Therefore, it is topically related but does not answer the query."
+      }
+    },
+    "350": {
+      "16927286": {
+        "grade": 1,
+        "request": "sha256:d6150fbd2bfde471dd34db6c02348a6f8a4d46c2c626e45da998f5f8618c1097",
+        "rationale": "The passage is related to IF3 and initiator tRNA selection during bacterial translation initiation, but it does not explicitly address or answer whether discrimination between initiator and elongation tRNAs depends on IF3. It discusses IF3/tRNA conformational changes and start codon recognition, so it is topically related but does not provide the specific answer."
+      }
+    },
+    "354": {
+      "8774475": {
+        "grade": 1,
+        "request": "sha256:c9b1ac81cd8a88a267056c2cc04aae188aefbb0badcda634d84beb83306cbfa4",
+        "rationale": "The passage is highly related to Scribble, downregulation/mislocalization, cell transformation, and mammary tumorigenesis, but it states the opposite relationship: depletion and mislocalization of Scribble promote transformation and tumorigenesis, while Scribble inhibits breast cancer formation. Thus it is topically relevant but does not support or answer the query as phrased."
+      }
+    },
+    "362": {
+      "38587347": {
+        "grade": 1,
+        "request": "sha256:3e737ebfdde8a988a90caa8944eeeca62bed9fbd788c433ea2a0f014975c7493",
+        "rationale": "The passage is related to early B-cell migration during antibody responses and mentions EBI2 guiding activated B cells to inter/outer follicular niches, but it does not address migration toward inner and outer paracortical areas or oxysterol accumulation by stromal cells. Thus it is topically related but does not answer the query."
+      }
+    },
+    "380": {
+      "19005293": {
+        "grade": 3,
+        "request": "sha256:ca5639bb0173c5ea000a3d456cfcf379eb0914fcfa1da859b5950b275d83110b",
+        "rationale": "The passage directly supports the query: it states that memory CD4+ T cells enhance production of innate inflammatory cytokines and chemokines in the lung and that during influenza infection this leads to early control of virus. The passage is dedicated to this mechanism and contains the exact answer, so it merits a score of 3."
+      }
+    },
+    "385": {
+      "9767444": {
+        "grade": 3,
+        "request": "sha256:92e21e6eeef6476c4004f4860d997b075d789d2898cd1d34a84bc1d9f5248f5a",
+        "rationale": "The passage directly addresses the query: it shows that epigenetic modulating agents (DNMT and HDAC inhibitors) modulate the antitumor immune response in a murine ovarian cancer model, including effects on immune cells, immunosuppression, and response to checkpoint therapy. It is dedicated to this topic and provides the exact answer."
+      },
+      "9955779": {
+        "grade": 3,
+        "request": "sha256:634dca44ccb40592767ed6d30ec7ed5f74c347189a11d066c3794cd8bacbab18",
+        "rationale": "The passage is directly dedicated to epigenetic modulating agents (DNMTis and HDACis) and their effects on antitumor immune response in NSCLC models, including reversal of immune evasion and modulation of T cell exhaustion. It provides the exact answer to the query."
+      }
+    },
+    "386": {
+      "16495649": {
+        "grade": 3,
+        "request": "sha256:44a7857d666e3327282da82e776f47b93e953ba13e82f3277152eb688115f308",
+        "rationale": "The passage directly confirms the query’s claim: it reports that most intravenous drug errors occurred when giving bolus doses or preparing drugs requiring multiple steps. The passage is dedicated to the study of IV drug errors and contains the exact supporting answer."
+      }
+    },
+    "388": {
+      "1148122": {
+        "grade": 1,
+        "request": "sha256:fca5e8ed20fa66f0ae0555b1472f1b8860f9e78e05846a5bbb4cf7cd6c1273df",
+        "rationale": "The passage is about ethanol tolerance and adaptation in E. coli, so it is topically related to ethanol stress in bacteria. However, it does not mention IBP or its expression, and therefore does not answer the query."
+      }
+    },
+    "399": {
+      "791050": {
+        "grade": 3,
+        "request": "sha256:cff62cb1de9d18d2f09936a5c6b9577bb98877a06c87d347667e5e5f34b48c90",
+        "rationale": "The passage is an observational cohort study specifically examining whether exposure to fine particulate air pollution (PM2.5) is associated with prevalent anxiety symptoms. It directly reports a significant association and concludes that PM2.5 exposure was associated with high symptoms of anxiety, so it is dedicated to the query and contains the exact answer."
+      }
+    },
+    "410": {
+      "14924526": {
+        "grade": 1,
+        "request": "sha256:75fee39520bc81cbc06c099246998fe7a57e61b38f9c3a781718f805be0a4a0a",
+        "rationale": "The passage is related to febrile seizures and their possible relationship to later epilepsy, but it does not directly answer whether febrile seizures increase the threshold for epilepsy development. It notes that the contribution to epilepsy remains controversial and describes increased inhibitory synaptic transmission, which is relevant but not an explicit answer to the query."
+      }
+    },
+    "411": {
+      "14924526": {
+        "grade": 1,
+        "request": "sha256:b912fb84412cf961cc16a7805435a4f30deb8b41007e1fcee9ad43e348bc5e69",
+        "rationale": "The passage is clearly related to febrile seizures and their possible relationship to later epilepsy, but it does not directly answer whether febrile seizures reduce the threshold for developing epilepsy. It notes that the contribution to epilepsy remains controversial and describes increased inhibitory synaptic transmission, which does not confirm the query's claim. Thus it is related but not answering."
+      }
+    },
+    "415": {
+      "6309659": {
+        "grade": 1,
+        "request": "sha256:379088a8a1ab588287639e4e0319d07626763e9fe5889593bc033f20214be802",
+        "rationale": "The passage is related because it discusses dementia risk in women and mentions APOE epsilon4 carriers, but it focuses on reproductive period length rather than directly answering whether female APOE4 carriers have increased risk for dementia. The APOE4 finding is only a subgroup interaction and does not provide a clear answer to the query."
+      }
+    },
+    "436": {
+      "14637235": {
+        "grade": 2,
+        "request": "sha256:c91338cc06664a8602eac6a59804a6d97797ad1dbf4e5712cf939a46f5f7785a",
+        "rationale": "The passage directly supports that excess/non-chromatin-bound (free) histones are rapidly degraded in a Rad53-dependent manner, which matches the core of the query. However, it does not explicitly state that this occurs once DNA has been replicated; it instead discusses accumulation when DNA replication slows or stops. Thus it provides a relevant partial answer but not the exact full claim."
+      }
+    },
+    "439": {
+      "4423559": {
+        "grade": 1,
+        "request": "sha256:6305f9191003ffebbc395db6112ccfc75b3c77dea6f0a3825c25a2139d7e4e74",
+        "rationale": "The passage is related to PCP signalling during zebrafish neurulation, but it discusses Vangl2, neural progenitor polarization, cell division, and neural tube defects. It does not mention Fz/PCP-dependent Pk localization to the anterior membrane of neuroectoderm cells, so it is topically related but does not answer the query."
+      }
+    },
+    "440": {
+      "4423559": {
+        "grade": 1,
+        "request": "sha256:ba7c2bfb4c976dd86d5d4c542e6bc6f5c87f83619d50c2f6ddd2fb198c4867d8",
+        "rationale": "The passage is related to PCP signalling and zebrafish neurulation, but it discusses Vangl2 and neural progenitor polarization/cell division rather than Fz/PCP-dependent Pk localization to the anterior membrane of notochord cells. It does not answer the query."
+      }
+    },
+    "443": {
+      "10165258": {
+        "grade": 3,
+        "request": "sha256:1bd1bd96b6f31b72a6f367bdff8e85a77d5eb77ca4d6a4dab89f87dbccda5200",
+        "rationale": "The passage is directly dedicated to the query and explicitly states that GATA-3 is required for the maintenance of a normal number of LT-HSCs and for their entry into the cell cycle, providing the exact answer."
+      }
+    },
+    "452": {
+      "464511": {
+        "grade": 1,
+        "request": "sha256:9cb7c51846ee9a140302afc3863838629fdb13a3f403e2a739a06966d7b2127f",
+        "rationale": "Intent: assess whether the passage addresses the claim that gene expression does not vary appreciably across genetically identical cells. Match (M): The passage is related because it discusses genetically identical cells and phenotypic variation, but it focuses on phenotype and stochastic cell-fate decisions rather than gene expression directly, so it does not answer the query. Trustworthiness (T): The passage appears to be from a scientific study and is credible, but relevance is limited. Overall (O): Related topic but no direct answer to the specific claim, so score 1."
+      }
+    },
+    "475": {
+      "18678095": {
+        "grade": 1,
+        "request": "sha256:f3da235f3a690202fb469b8fc8d91a87497f05d5930023011a0c5cfffed14806",
+        "rationale": "The passage is related to glycolysis and its role in providing ATP for fast axonal transport, but it does not address or confirm the query's general claim that glycolysis is one of the primary glycometabolic pathways in cells. It is topically related but does not answer the query."
+      }
+    },
+    "478": {
+      "14767844": {
+        "grade": 1,
+        "request": "sha256:ebfde8d3c7848aee6a9244f012eb500203649387a561df54e69d9ee78f12f7f7",
+        "rationale": "The passage is clearly related to golli-deficient T cells and calcium influx, but it does not address whether those cells preferentially differentiate into an anergic phenotype in the adaptive immune response. It provides relevant background but does not answer the query."
+      }
+    },
+    "491": {
+      "56893404": {
+        "grade": 1,
+        "request": "sha256:e5663d57aeb753b925935c680b9cdf669a3b7ea59298d5803dec7caeaaf4de69",
+        "rationale": "The passage is related to HNF4A mutations and their role in insulin secretion and MODY, but it focuses on macrosomia and neonatal hyperinsulinaemic hypoglycaemia. It does not mention or answer whether HNF4A mutations cause diabetes in carriers by age 14, so it is related but does not answer the query."
+      }
+    },
+    "501": {
+      "17930286": {
+        "grade": 3,
+        "request": "sha256:d573557c017aada1f0793d6c625510b40dcc4adb1922faa4bc97dcff019fd218",
+        "rationale": "The passage directly addresses the relationship between headaches and cognitive impairment. Its conclusion states that evidence was lacking for cognitive impairment for any headache type, with or without brain lesions, which closely matches the query's claim that headaches are not correlated with cognitive impairment. Although the passage includes additional information about white matter hyperintensities and infarcts, it is dedicated to the topic and contains the exact answer."
+      }
+    },
+    "507": {
+      "30774694": {
+        "grade": 2,
+        "request": "sha256:1fe95c622247ada5abbabad83598e6c56ad45990819522181db8c6c651031b9c",
+        "rationale": "The passage directly addresses IL-4/IL-13 (Th2 cytokines) impairing macrophage autophagy and reducing control of intracellular Mycobacterium tuberculosis, which is closely related to the query's mechanism. However, it does not mention helminths or explicitly connect helminth infection to this process, so it provides only a partial/indirect answer rather than a dedicated exact answer."
+      }
+    },
+    "513": {
+      "13230773": {
+        "grade": 1,
+        "request": "sha256:0890458fef9d5536a7a2f973cd76fc61cd5e6e1c0087def80ea0ed1625112574",
+        "rationale": "The passage is related to cardiorespiratory fitness and mortality, but it discusses low fitness as a risk factor for cardiovascular morbidity and mortality, not high cardiopulmonary fitness causing increased mortality. It does not answer the query and in fact points in the opposite direction."
+      }
+    },
+    "514": {
+      "16256507": {
+        "grade": 2,
+        "request": "sha256:be11e0c2abd402c0b73a85ada7083ce1b6b207ecf3924de461cbb2294c58cd84",
+        "rationale": "The passage is directly related to the query and reports that when vitamin D status is ensured, calcium intake above 800 mg/d may be unnecessary for maintaining calcium metabolism/PTH homeostasis. This supports the query’s general claim. However, the passage does not specifically address the exact threshold of 25(OH)D above 75 nmol/L; its highest vitamin D group is >18 ng/mL (~45 nmol/L), so the exact answer to the query is not fully established. Thus it provides a relevant but not exact answer."
+      }
+    },
+    "516": {
+      "29564505": {
+        "grade": 3,
+        "request": "sha256:4e2a737ddc8507df764433806f233c84cb442276cdf94594b198ed7100d97ba5",
+        "rationale": "The query concerns whether high CRP levels reduce COPD exacerbation risk. The passage is directly dedicated to CRP/inflammatory biomarkers and COPD exacerbations and provides a clear answer: elevated CRP is associated with an increased, not reduced, risk of exacerbations. Although it contradicts the query’s premise, it directly addresses the underlying question with high relevance and trustworthy study evidence, so it merits the highest score."
+      }
+    },
+    "517": {
+      "15663829": {
+        "grade": 1,
+        "request": "sha256:a04da393e8b1ea339b263707ef37f34ccfc411206e451b6b6a9e4deb2ff3aeab",
+        "rationale": "The passage discusses an inverse association between BNP/NT-pro-BNP levels and type 2 diabetes risk, but it does not mention copeptin. It is related to the general topic of biomarker levels and diabetes risk, but it does not answer the query about copeptin decreasing diabetes risk."
+      }
+    },
+    "521": {
+      "34873974": {
+        "grade": 3,
+        "request": "sha256:f2832a449dbd45f1d02f164b752d348a25142cbdd4f8129a7806e13ef7c834cd",
+        "rationale": "The passage is directly about high-sensitivity cardiac troponin T assay for diagnosing acute myocardial infarction and explicitly concludes that a single baseline measurement may not be appropriate for patients presenting less than three hours after symptom onset, which exactly matches the query's claim."
+      }
+    },
+    "525": {
+      "13639330": {
+        "grade": 2,
+        "request": "sha256:88f5d4c53fbcb76fbf56a8be750fc5c39552beb1dfbcda739154577fac2ad89d",
+        "rationale": "The passage is directly about ligand-dependent gene activation by nuclear receptors and explicitly states a requirement for specific histone demethylases, including LSD1, to permit activation. This closely matches the query’s core claim about demethylase recruitment. However, it does not explicitly state that a transient decrease in histone methylation is necessary, so it provides a strong but not exact/complete answer."
+      }
+    },
+    "527": {
+      "3863543": {
+        "grade": 1,
+        "request": "sha256:5ed877e761923a05f75dc85a5985ed1d866a30f9b466ac8ef52623000a3ae52c",
+        "rationale": "The passage is related to the query’s topic—Shwachman-Diamond syndrome, mesenchymal niche cells, and oxidative stress in hematopoietic stem/progenitor cells—but it does not mention homozygous deletion of murine Sbds from osterix-expressing MPCs or show that such deletion prevents oxidative stress. Thus it is related but does not answer the query."
+      }
+    },
+    "528": {
+      "5476778": {
+        "grade": 3,
+        "request": "sha256:b32920f1aa248212722b4a885c8bfcd6c171de265778b4850904760cf6928dbe",
+        "rationale": "The passage is directly focused on HAM/TSP and molecular mimicry, and it explicitly states that IgG from HAM/TSP patients cross-reacts with HTLV-1 Tax via antibodies to hnRNP-A1. Although it does not specify an 'immunodominant epitope' in Tax, it strongly and specifically answers the query's core claim."
+      }
+    },
+    "532": {
+      "12991445": {
+        "grade": 3,
+        "request": "sha256:9523b4f4dbd08d866bf46b8feb46f5da426cdcf0bd79ed9e7931ef196d6e9316",
+        "rationale": "The passage directly addresses fibrinogen and femoropopliteal bypass graft patency/occlusion. It reports that higher plasma fibrinogen is associated with graft occlusion and lower patency, which directly answers the query by contradicting the claim that hyperfibrinogenemia decreases thrombosis rates. Although the passage includes additional data on smoking and lipids, its conclusion specifically identifies fibrinogen as the most important predictor of graft occlusion, so it is highly relevant and contains the exact answer."
+      }
+    },
+    "533": {
+      "12991445": {
+        "grade": 3,
+        "request": "sha256:e915cd76b7accaf3392f3c315acb76f040a19f3a2cd923c4ce3927987a40d1fb",
+        "rationale": "The passage directly addresses fibrinogen and femoropopliteal bypass graft occlusion, reporting that plasma fibrinogen concentration was the most important predictor of graft occlusion and that higher fibrinogen was associated with lower patency. This closely matches and answers the query."
+      }
+    },
+    "536": {
+      "16056514": {
+        "grade": 3,
+        "request": "sha256:1be6d38c1eac746d59307e272dc737e207942bb9a9dbb508867582fb63ea4dd7",
+        "rationale": "The passage is directly dedicated to the query and explicitly states that activation of orexin/hypocretin-synthesizing neurons is necessary for developing a panic-prone state in the rat panic model, with silencing or receptor antagonists blocking panic responses. This provides the exact answer with minimal extraneous information."
+      }
+    },
+    "539": {
+      "13282296": {
+        "grade": 3,
+        "request": "sha256:e1d3bc153d18712f74c499d6a838aee1cb2cde463aeacde62024393cfee2568e",
+        "rationale": "The passage is directly dedicated to the query and provides a clear conclusion that severe hypoglycemic episodes are associated with an increased risk of dementia in older patients with type 2 diabetes, matching the query's claim."
+      }
+    },
+    "540": {
+      "11886686": {
+        "grade": 2,
+        "request": "sha256:c94e3d44eb4958e437a38233af047422d2bb7a63b5625531dfd65c2858283d88",
+        "rationale": "The passage is closely related to hypothalamic glutamate neurotransmission and provides evidence that VMH glutamate release is important for preventing hypoglycemia, which supports a role in energy/glucose balance. However, it focuses on a specific VMH circuit and hypoglycemia rather than directly establishing the broad claim that hypothalamic glutamate neurotransmission is crucial to energy balance, and it includes substantial experimental detail."
+      }
+    },
+    "549": {
+      "9433958": {
+        "grade": 2,
+        "request": "sha256:f7a4e451a4205a20b0ed87f92412064da78a44d75b4b8a83484f07f47fe36f36",
+        "rationale": "The passage directly states that Irg1 is one of three interferon-stimulated genes that mediated antiviral effects against different neurotropic viruses, so it contains the exact supporting answer. However, the passage is broader and includes substantial extraneous information about neuronal subtypes, innate immune programs, and epigenetic/miRNA regulation, so it is not entirely dedicated to the query."
+      }
+    },
+    "551": {
+      "33499189": {
+        "grade": 1,
+        "request": "sha256:2e5cc0e8740daa633d3b2183e528a8ef149f1421da345469d16692a6cc6b5c8d",
+        "rationale": "The passage discusses TCR-CD3 triggering, conformational changes, and signal transmission to intracellular machinery, so it is related to TCR signaling. However, it does not mention ITAM phosphorylation, an echo-domain, or whether phosphorylation prevents signal transfer, so it does not answer the query."
+      }
+    },
+    "552": {
+      "1471041": {
+        "grade": 1,
+        "request": "sha256:988cd66cf69bac961763ab7e8949ad8d4a1e81b31e6c97b2e5dea871875b422b",
+        "rationale": "The passage is closely related to TG2-specific IgA plasma cells in duodenal mucosa in celiac disease, but it discusses active celiac disease and does not address their accumulation on commencement of a gluten-free diet. Thus it is related but does not answer the query."
+      }
+    },
+    "554": {
+      "1049501": {
+        "grade": 1,
+        "request": "sha256:eb5ed4636f42d9cc1cea41c9ea4965c2584dfd8cb5c67c2404d43e4d0edf7286",
+        "rationale": "The passage discusses immune complex-induced NETosis and extracellular release of oxidized mitochondrial DNA in autoimmunity, which is related to the query's topic. However, it does not mention HMGB1 or specifically address extracellular release of neutrophil protein HMGB1 after immune complex-triggered cell death. Thus it is related but does not answer the query."
+      }
+    },
+    "569": {
+      "23460562": {
+        "grade": 2,
+        "request": "sha256:f2759edf4e746420451b426e33f61019b1eaf45294767800a5afc16640be5628",
+        "rationale": "The passage directly confirms the query by stating that adult tissues contain a predominance of memory T cells. However, this exact answer is embedded within a broader abstract about early-life T cell differentiation and regulatory function, with substantial extraneous information, so it is not dedicated entirely to the query. Therefore, it merits a score of 2."
+      }
+    },
+    "575": {
+      "10300888": {
+        "grade": 1,
+        "request": "sha256:d0212eeea45be61ea99f19014fb2b4287caa2a5f259631c2d1c3b06526ba16a6",
+        "rationale": "The passage is about domestication and divergence of industrial Saccharomyces cerevisiae yeasts, so it is topically related to domesticated S. cerevisiae populations. However, it does not mention whole chromosome aneuploidy or whether it is common or uncommon, so it does not answer the query."
+      }
+    },
+    "577": {
+      "5289038": {
+        "grade": 1,
+        "request": "sha256:54e9a4850ca3cc0e34f264e76e58a33714c7cb5dc395b0ef1d9efd828df4d331",
+        "rationale": "The passage is related to malaria within-host dynamics and parasite dose, and it notes that innate responses restricting initial parasite growth saturate with parasite dose. However, it does not explicitly mention P. chabaudi in mice or state that lower inocula lead to faster early proliferation. Thus it is topically related but does not directly answer the query."
+      }
+    },
+    "578": {
+      "8764879": {
+        "grade": 3,
+        "request": "sha256:6893094af9a0a0fa7359671d06537db1ce1945dd33a749a6f7a5f48e8ee45a2a",
+        "rationale": "The passage is directly dedicated to the query’s topic: CSF1R loss/deficiency in mouse models of MOZ-TIF2-induced leukemia. It provides a clear, exact answer by showing that CSF1R-deficient mice had suppressed AML induction, which contradicts the query’s claim that loss of CSF1R facilitates leukemogenesis. Thus it is highly relevant and answers the query, albeit negatively."
+      }
+    },
+    "587": {
+      "16999023": {
+        "grade": 1,
+        "request": "sha256:29b243783dd656aec9cc1aaf4f8954c3146371a1b30c38f5dd414defa66cdadb",
+        "rationale": "The passage is clearly related to the query because it describes Sox2-GFP transgenic mice and discusses proliferation of Sox2+ cells. However, it does not state that less than ten percent of GFP cells colocalize with proliferation markers, nor does it provide the specific quantitative answer requested. Therefore, it is related but does not answer the query."
+      }
+    },
+    "589": {
+      "10984005": {
+        "grade": 3,
+        "request": "sha256:8d5d13e1eaa12fd26696eae36b640c2ddf50b865f9741a0fe3a3c4b46ba51d16",
+        "rationale": "The passage is the study abstract directly addressing the query and explicitly concludes that current or new use of ADHD medications in young and middle-aged adults was not associated with increased risk of serious cardiovascular events. It is dedicated to the topic and contains the exact answer."
+      }
+    },
+    "593": {
+      "19675911": {
+        "grade": 3,
+        "request": "sha256:49fa10d2eb3842710d60a053379951610093b81cfd6d88df61ee44ab952c9533",
+        "rationale": "The passage is directly dedicated to heart failure incidence trends by sex and explicitly states that incidence did not change over time among men or women, which directly contradicts the query claim of a 10% decrease in women since 1979. Thus it provides a clear answer to the query."
+      }
+    },
+    "597": {
+      "12779444": {
+        "grade": 1,
+        "request": "sha256:ce9dd3adb9487035ed009e0a2dce1f74a49433399edff55ee3c993474005de19",
+        "rationale": "The query concerns whether cervical cancer incidence rates have decreased. The passage is related to cervical cancer trends and screening, but it focuses on mortality rates, not incidence rates. Therefore it is topically related but does not answer the query, warranting a score of 1."
+      },
+      "25742130": {
+        "grade": 2,
+        "request": "sha256:d303d64b64bd1c038aed4ae7e264fa525f8e3964b9e404db3dbd35ed49693947",
+        "rationale": "The passage directly discusses trends in cervical cancer incidence and states that incidence and mortality rates declined more in Finland, providing relevant evidence for the query. However, it is focused on comparing Finland and the Netherlands and includes substantial extraneous information about screening programmes, mortality, risk factors, and smear use, so it does not entirely and exclusively answer the query."
+      },
+      "36355784": {
+        "grade": 3,
+        "request": "sha256:4686b4e2b857e1e33f50ad3ccbb48cc199bd587c8d42d5638e39231037d54141",
+        "rationale": "The passage is directly dedicated to changes in cervical cancer incidence and mortality and provides exact data showing a substantial decrease in incidence (from 15.4 to 2.7 per 100,000 woman-years), while also noting that the decrease was almost exclusively in squamous cell carcinomas. This directly supports the query statement."
+      }
+    },
+    "598": {
+      "25742130": {
+        "grade": 2,
+        "request": "sha256:a411b61b5c329cd4e63a5a881a7734f0f2ec0dfc339c6c4de08589e6c22782c4",
+        "rationale": "The passage is directly about cervical cancer screening programmes and incidence/mortality trends, so it is highly related to the query. However, it reports declining incidence and mortality rates rather than an increase due to screening, and includes substantial additional comparative information. Thus it provides relevant information but does not exactly answer or confirm the query's claim."
+      }
+    },
+    "613": {
+      "9638032": {
+        "grade": 3,
+        "request": "sha256:fccd2441e6615e62c2524b907aeebf085e1e2a51ecd128f121d100cd3f898f1c",
+        "rationale": "The passage directly addresses the query and provides the exact finding: increasing microtubule acetylation via HDAC6/Sirt2 knockdown or TSA rescues axonal transport and locomotor deficits caused by LRRK2 Roc-COR domain mutations. It is dedicated to the topic and contains the answer."
+      }
+    },
+    "619": {
+      "20888849": {
+        "grade": 1,
+        "request": "sha256:99a346145f0822a31608fdbd4ab0f370a94c5e89f67474e2a335612773110e22",
+        "rationale": "The passage is topically related: it discusses tumor vascular density, stromal/fibrosis depletion, and chemotherapy delivery/efficacy in pancreatic cancer. However, it reports that increased intratumoral vascular density and stromal depletion improved gemcitabine delivery and led to transient disease stabilization, which contradicts rather than answers the query's claim that these changes decrease chemotherapy efficacy. Thus it is related but does not provide the requested answer."
+      }
+    },
+    "628": {
+      "24512064": {
+        "grade": 1,
+        "request": "sha256:909650a80c7d24e251544af25ac660c3c282699d4d444cd3dd57cbcbae8ca7c8",
+        "rationale": "The passage is related to HTLV-I infection and mentions Africa as one endemic region, but it does not state that infection is most frequent in individuals of African origin. It lists multiple endemic regions and provides other clinical/epidemiological information, so it is relevant but does not answer the query's specific claim."
+      }
+    },
+    "636": {
+      "24294572": {
+        "grade": 3,
+        "request": "sha256:0655d870a59e37fb601de9dffa73f20047bbe1fdfdbf6d041ae07ddef1e34c16",
+        "rationale": "The passage is directly dedicated to PTEN acting as a PI(3,4)P2 3-phosphatase, which is exactly the process described in the query. A 3-phosphatase removes the 3-phosphate from PI(3,4)P2 to produce phosphatidylinositol 4-phosphate, so the passage contains the exact answer despite not spelling out the product name explicitly."
+      }
+    },
+    "637": {
+      "25649714": {
+        "grade": 1,
+        "request": "sha256:88905e2c0ff9cec92cc070f11515a5393c037ecf3c678b2f84bec138306dfdf2",
+        "rationale": "The passage is related to homelessness and health care needs, but it does not address whether input from mental and physical health care professionals is effective at decreasing homelessness. It focuses on mental health problems among homeless children and families and recommends rehousing, social support, and health care, without providing an answer to the query's specific claim."
+      }
+    },
+    "641": {
+      "5912283": {
+        "grade": 3,
+        "request": "sha256:1616abd2cf2552f0eae8a1d61aa4a8e79196f2156a9f604777a28c711495c44c",
+        "rationale": "The passage is directly dedicated to evaluating cognitive behavioral therapy for insomnia and concludes that CBT is superior to zopiclone in short- and long-term management, providing an exact answer supporting the query."
+      }
+    },
+    "644": {
+      "13619127": {
+        "grade": 1,
+        "request": "sha256:3dfbd908404520a7a8aa94e0b06dfe0172795a1ba736a80d20807ed12992df98",
+        "rationale": "The passage is related to the query because it studies diabetes treatments and severe kidney failure risk, and insulin is listed among exposures. However, the reported results do not provide an answer about whether insulin increases the risk of severe kidney failure; the significant kidney failure findings concern gliptin/glitazone monotherapy compared with metformin. Thus it is related but does not answer the query."
+      }
+    },
+    "649": {
+      "12789595": {
+        "grade": 1,
+        "request": "sha256:1696c5a925410ee15cb2110c29c2a8957ce491f446af0504e0fd52dba20b8758",
+        "rationale": "The passage discusses computer-assisted learning and online learning benefits in undergraduate medical education, which is broadly related to Web-based learning. However, it does not address integrating classroom-based collaborative learning with Web-based collaborative learning, nor does it provide evidence about subpar class performance. Thus it is related to the general topic but does not answer the query."
+      }
+    },
+    "659": {
+      "1215116": {
+        "grade": 1,
+        "request": "sha256:4345af839ecae7539295504ca2eb10ba300df548b8f594c6c10b2767ee79f12e",
+        "rationale": "The passage is related to lymphatic filariasis as a neglected tropical disease and discusses control efforts, but it does not mention ivermectin or state that ivermectin is used to treat lymphatic filariasis. Therefore it is topically related but does not answer the query."
+      }
+    },
+    "660": {
+      "1215116": {
+        "grade": 1,
+        "request": "sha256:bc185b5d078798cc081c6c1cc1437a4dd53e83cfe05b99c9aa9ab41f9371bf10",
+        "rationale": "The passage is related to the query because it discusses onchocerciasis as a neglected tropical disease and control efforts. However, it does not mention ivermectin or state that ivermectin is used to treat onchocerciasis, so it does not answer the query. Therefore it is related but non-answering."
+      }
+    },
+    "674": {
+      "2095573": {
+        "grade": 2,
+        "request": "sha256:bf38ae1f77947c24db535ebffc902b6c940d350df86096503e1a12b6dab6b473",
+        "rationale": "The passage directly addresses the query by stating that LDL cholesterol has a causal role in cardiovascular disease, which contradicts the query's claim. However, most of the passage is a genome-wide association study with extensive extraneous detail, so it is not entirely dedicated to answering the query. The relevant answer is clear but embedded in a broader research abstract, making score 2 appropriate."
+      }
+    },
+    "684": {
+      "4942718": {
+        "grade": 1,
+        "request": "sha256:216e3363a42b72a48231412658ea5fd0bb7c36a0acb1bc8e5e7308286828e763",
+        "rationale": "The passage is about sporulation genes and genetic screens in Bacillus subtilis, so it is topically related to the query. However, it does not mention clpC or address whether loss of clpC affects sporulation efficiency, so it does not answer the query."
+      }
+    },
+    "690": {
+      "18750453": {
+        "grade": 0,
+        "request": "sha256:3fc739f871ef7b2993ed113bca2f8a58d20f572d54538f367035cf169d7ad82e",
+        "rationale": "The passage concerns volume depletion in Gabonese children with malaria and mentions hyperlactataemia only as a clinical marker not related to fluid compartment volumes. It does not discuss Schimmelpenning-Feuerstein-Mims syndrome, plasma lactate thresholds, or the percentage of children with lactate >5 mmol/L. Thus it has essentially nothing to do with the query."
+      }
+    },
+    "691": {
+      "10991183": {
+        "grade": 1,
+        "request": "sha256:8553e815a5c4fe6428847629b6fa1eb58b23b7e2ec5a4b07513eb86a44112bce",
+        "rationale": "The passage discusses LARG (leukemia-associated RhoGEF) and GEF-H1, RhoA, and Src family kinase signaling in integrin mechanotransduction. It is topically related to the query because it involves LARG and Src-family activation, but it does not address whether LARG represses RhoA in response to SRC activation. Thus it seems related but does not answer the query."
+      }
+    },
+    "692": {
+      "24088502": {
+        "grade": 3,
+        "request": "sha256:e5ebe4ca4b5b242a3a5e45a13318edb4b2e9a68f9a83c32765f5daefd350064b",
+        "rationale": "The passage is directly dedicated to leukoreduction of red blood cell transfusions and reports clinical outcomes including serious nosocomial infections. It provides a specific finding relevant to whether leukocytes in transfused blood affect infectious complications: serious nosocomial infections did not decrease after universal leukoreduction. Thus it contains an exact answer to the query topic."
+      }
+    },
+    "693": {
+      "24088502": {
+        "grade": 3,
+        "request": "sha256:aeeb72fab0d7ff1f3618f43aad69cf37be6ef484db4ccb573dc4e8e08b7cbe29",
+        "rationale": "The passage directly addresses whether leukoreduction of red blood cell transfusions reduces infectious complications. It reports that serious nosocomial infections did not decrease after universal leukoreduction (adjusted OR 0.97; 95% CI 0.87-1.09), providing a clear answer to the query, even though it also discusses mortality and other outcomes."
+      }
+    },
+    "700": {
+      "4350400": {
+        "grade": 1,
+        "request": "sha256:89ef6c49f3c446262200641348716ba53d303e10086dcaa941c5a3246f95a74a",
+        "rationale": "The passage is related to PIN polarity and endocytosis/Rab5 GTPase signaling in Arabidopsis embryos, but it does not mention VPS9a or directly address whether PIN1 localization requires VPS9a. Thus it is topically related but does not answer the query."
+      }
+    },
+    "702": {
+      "4350400": {
+        "grade": 1,
+        "request": "sha256:6dd2809c9d7fdd3c065aa92077ad480eea86b2bb4ae3ee8a196b90db65265b82",
+        "rationale": "The passage discusses PIN polarity and endocytosis in Arabidopsis, which is related to the query topic, but it does not mention VPS9a or specifically address PIN1 localization in roots. Therefore it is related but does not answer the query."
+      }
+    },
+    "718": {
+      "17587795": {
+        "grade": 1,
+        "request": "sha256:6e9a2341ff2f94683d3b1c3e7b5ef1b2e5bb76bf55efbaed4e900defb0005518",
+        "rationale": "The passage is clearly related to the query’s topic—methylation and nucleosome positioning across diverse species—but it does not support the stated correlation. Instead, it describes dense linker methylation that directly disfavors nucleosomes, implying high methylation may correlate with low nucleosome occupancy, which conflicts with the query’s claim of low methylation correlating with low nucleosome occupancy. Thus it is related but does not answer the query."
+      }
+    },
+    "721": {
+      "1834762": {
+        "grade": 3,
+        "request": "sha256:38bb31b6215d61fda90abbb4d9f2b4a29b752dd613bec0e0ed05ae4a464daa75",
+        "rationale": "The passage directly states that infection of lupus-prone mice with curli-producing bacteria triggered higher autoantibody titers compared to curli-deficient bacteria, which closely matches the query. Although the passage includes broader context about biofilm amyloid-DNA composites and SLE, it contains the exact finding requested."
+      }
+    },
+    "723": {
+      "5531479": {
+        "grade": 3,
+        "request": "sha256:fa953d98bf791559f8677386a880e114962480d584323fef0808ba716f0a8034",
+        "rationale": "The passage is directly dedicated to the query topic and explicitly states that Ly49Q is crucial for neutrophil polarization and tissue infiltration and that these functions are mediated by regulation of membrane raft functions. It contains the exact answer with supporting mechanistic detail, so it merits a score of 3."
+      }
+    },
+    "727": {
+      "7521113": {
+        "grade": 1,
+        "request": "sha256:63e7c2c6cdb1868d3ba2c6841a8dd397f20e04ed153eee9c178230528e344caf",
+        "rationale": "The passage discusses Ly6C+ and Ly6C- monocytes and their developmental relationship, so it is related to the query topic. However, it does not address or compare the inflammatory capacity of Ly6C hi versus Ly6C lo monocytes, so it does not answer the query."
+      }
+    },
+    "728": {
+      "7521113": {
+        "grade": 1,
+        "request": "sha256:b5ccb99524ceec05e72cbcd98a7cf74ed70689c4d8501bcae5f9e17ac3eed138",
+        "rationale": "The passage discusses Ly6C+ and Ly6C- monocytes and their developmental relationship/lifespan, so it is related to the query topic. However, it does not address inflammatory capacity or compare Ly6C hi versus Ly6C lo monocytes, so it does not answer the query."
+      },
+      "36444198": {
+        "grade": 1,
+        "request": "sha256:78c8506d4fc0190c014e58bdc12e3413e7a88e8db4195440fc9608619428a470",
+        "rationale": "The passage is related to Ly6C monocyte subsets and inflammation, but it does not directly compare the inflammatory capacity of Ly6C hi versus Ly6C lo monocytes or confirm that Ly6C hi have lower inflammatory capacity. It provides related context about maturation and recruitment, so it is relevant but does not answer the query."
+      }
+    },
+    "729": {
+      "26851674": {
+        "grade": 3,
+        "request": "sha256:2b2c319c4164f5249433ab5b2f64d805b269d497e3a35431d4c45afdac5848fe",
+        "rationale": "The passage directly states that SHP2 signal-deficient knockin mice (gp130F759/F759) displayed lymphadenopathy, which exactly answers the query. Although the passage includes additional details, it is dedicated to the relevant experimental finding."
+      }
+    },
+    "742": {
+      "32159283": {
+        "grade": 3,
+        "request": "sha256:8378720f21e845c5c4c03e25e6d56b14ac000fc3896be3e7a81cef76c95ba770",
+        "rationale": "The passage directly addresses the query by reporting that no effect was found for previous use of macrolides on the risk of first-time acute myocardial infarction, which exactly supports the statement that macrolides have no protective effect against myocardial infarction."
+      }
+    },
+    "743": {
+      "32159283": {
+        "grade": 2,
+        "request": "sha256:38c59c7802f1ce8a953019b44cc531f545350d8c71f783aaed5c833e9cd03b06",
+        "rationale": "The passage directly addresses whether macrolide antibiotic use affects myocardial infarction risk and reports no effect for macrolides, which contradicts the query’s claim. However, the passage is broadly about multiple antibiotics and includes substantial extraneous information, so it is not entirely dedicated to macrolides."
+      }
+    },
+    "744": {
+      "8460275": {
+        "grade": 3,
+        "request": "sha256:41053d6eeaf5f78fe452c7056167e2656003df5f9b53d61f67be116f08aabb55",
+        "rationale": "Intent: verify whether macropinocytosis supplies amino acids through uptake and degradation of extracellular protein. Match (M): The passage directly states that Ras-induced macropinocytosis of extracellular proteins can serve as an essential amino acid source and that lysosomal degradation of endocytosed proteins supports survival, closely matching the query. Trustworthiness (T): The passage is a coherent scientific excerpt with specific mechanistic claims, though no citation details are provided. Overall (O): The passage is dedicated to this topic and contains a direct answer, so score 3."
+      }
+    },
+    "756": {
+      "2831620": {
+        "grade": 3,
+        "request": "sha256:46bbe9e0bebba2cac064c2b3f84fe97d511e02f7bea04266a0c70b6f6eec2e05",
+        "rationale": "The passage is directly dedicated to lysine acetylation and explicitly defines it as a reversible post-translational modification involving transfer of an acetyl group to the lysine amino group of target proteins. This closely matches and answers the query, despite also including extraneous information about metabolism-related diseases."
+      }
+    },
+    "759": {
+      "1805641": {
+        "grade": 3,
+        "request": "sha256:5f808408f0eaec2b85b8beba26799db427bbdfc348321a34cb7e2c4f402af5c9",
+        "rationale": "The passage is directly dedicated to mathematical modeling of ACT and other antimalarial drugs on malaria transmission. It explicitly predicts transmission reductions from ACT and compares gametocytocidal and nongametocytocidal/long-acting regimens, closely matching the query’s intent and providing a clear answer."
+      }
+    },
+    "768": {
+      "6421792": {
+        "grade": 1,
+        "request": "sha256:8bff4f9de9aa79caed7de52a212194136c356c7e36f31a097bdf88fe3f12cfe6",
+        "rationale": "The passage discusses 6-mercaptopurine resistance in ALL and NT5C2 mutations, so it is related to mercaptopurine chemotherapy. However, it does not mention TPMT or the anabolism of mercaptopurine into inactive methylmercaptopurine, so it does not answer the query."
+      }
+    },
+    "770": {
+      "15476777": {
+        "grade": 2,
+        "request": "sha256:9cb7a9f66ceaeea3386872b65b0565e5fd497a9e07c6642be5243304e63a848c",
+        "rationale": "The passage is directly about elderly/frail patients with metastatic colorectal cancer and compares single-agent fluoropyrimidines with oxaliplatin-based chemotherapy. It supports the general claim that oxaliplatin-containing treatment was preferable on balance, but it does not clearly confirm reduced efficacy and lower quality of life for single-agent fluoropyrimidines; PFS improvement was not significant and QoL was primarily compared between capecitabine and fluorouracil. Thus it provides a relevant but partial/unclear answer."
+      }
+    },
+    "781": {
+      "24338780": {
+        "grade": 3,
+        "request": "sha256:5ba3007eecc2bf536cabf7d0c6c2f9a72b982447db5dfb77dbc9611ca0e309d8",
+        "rationale": "The passage is directly dedicated to the query’s topic—IFN-γ receptor-deficient mice and autoimmune myocarditis—and provides a clear, exact answer: these mice develop severe, persistent myocarditis with high mortality, indicating that IFN-γ protects rather than that deficiency confers resistance. Although it contradicts the query’s claim, it fully addresses the underlying question."
+      }
+    },
+    "784": {
+      "2356950": {
+        "grade": 3,
+        "request": "sha256:747c00008d760ddf07a44384f60a6761f43a95aad8c30bbfec2deb7d0cf03254",
+        "rationale": "The passage directly addresses microRNA involvement in regulating neural stem cell proliferation and differentiation balance, specifically showing miR-184 controls the balance between proliferation and differentiation of aNSCs. It is dedicated to the query and provides the exact answer."
+      }
+    },
+    "785": {
+      "12471115": {
+        "grade": 1,
+        "request": "sha256:6ef22be101b3e567873950c4ad5cf9312325997a3eeca21d540e73cc4abbdf51",
+        "rationale": "The passage discusses microarray performance for pneumococcal serotyping and notes that microarray with a culture amplification step was top-performing, so it is topically related. However, it does not address whether microarray results from culture-amplified mixtures correlate poorly with results from uncultured mixtures, nor does it provide the specific comparison needed to answer the query."
+      }
+    },
+    "793": {
+      "8551160": {
+        "grade": 2,
+        "request": "sha256:73c83576b4d80f0ef115e1f1290ac96ce5d5dccb713c744094ecb447dbedf370",
+        "rationale": "The passage directly addresses mitochondrial function and explicitly states that mitochondria participate in apoptosis, which contradicts the query claim. However, the passage is not dedicated entirely to apoptosis; it discusses multiple mitochondrial roles and dynamics, so the answer is embedded among broader information. Thus it provides a clear answer but with extraneous context, fitting category 2."
+      }
+    },
+    "805": {
+      "22180793": {
+        "grade": 3,
+        "request": "sha256:332c8fdc22e11fbe8cfea247e0dee19a946559f6b99c13204ace0b27a44d30d5",
+        "rationale": "The passage is directly dedicated to the query and explicitly states that monoclonal antibodies against N-cadherin blocked local invasion and metastasis, providing the exact answer."
+      }
+    },
+    "808": {
+      "36606083": {
+        "grade": 3,
+        "request": "sha256:ea6fe3d4cae0d35bee2ce3836822d77330e69394417fd4f503ddd1b1f476cbc6",
+        "rationale": "The passage directly addresses replication termination and states that termination is largely passive and does not rely on cis-acting sequences or fork pausing, which directly answers/contradicts the query's claim about sequence specificity. It is dedicated to the topic and provides the exact relevant answer."
+      }
+    },
+    "811": {
+      "19799455": {
+        "grade": 1,
+        "request": "sha256:fea62ae25351436bfc1d7376937dc5f1753c58318a9df7e65cc89f311b003b17",
+        "rationale": "The passage is clearly related to the query because it discusses mice deficient in the SVCT2 ortholog Slc23a1 and ascorbic acid levels in tissues. However, it does not support the query’s claim that ascorbic acid levels are greatly increased in brain and adrenals; instead, it reports that ascorbic-acid levels were undetectable or markedly reduced in blood and tissues. Thus it is related but does not answer the query and in fact contradicts it."
+      }
+    },
+    "814": {
+      "33387953": {
+        "grade": 2,
+        "request": "sha256:6fc62a56ff518575ef3c15f184f75d54dd9a7fc725b47c641cd67bc395f853f4",
+        "rationale": "The passage is directly related to GNB1/GNB2 mutations in cancer and discusses disruption of Gα interactions and downstream signaling, but it does not clearly establish the query’s specific claim that GNB2 mutations cause loss of Gα interaction and concomitant AKT pathway activation. Much of the mechanistic detail is about GNB1, and AKT is only indirectly implied via PI3K-mTOR signaling. Thus it provides some relevant answer but is incomplete and mixed with extraneous information."
+      }
+    },
+    "823": {
+      "15319019": {
+        "grade": 3,
+        "request": "sha256:bacef5db550f3e834308f4b8c5c8103a1f4a7f50dd72a96413c83ed07680370c",
+        "rationale": "The passage directly addresses N348I and explicitly states that N348I decreases zidovudine susceptibility 2- to 4-fold and confers zidovudine resistance, providing the exact answer to the query. Although it includes additional background and data, its central topic is the role of N348I in zidovudine and nevirapine resistance."
+      }
+    },
+    "830": {
+      "1897324": {
+        "grade": 1,
+        "request": "sha256:53c465ad5f539896c083d95cb5ae1c3be883ad20d28f39c56b7e4f08af8cee55",
+        "rationale": "The passage is related to Hippo–YAP signaling and upstream regulation, but it discusses LKB1–MARK signaling in human cells and does not mention NF2/Merlin, Drosophila, LATS1/2 activation, or YAP phosphorylation/cytoplasmic sequestration. Thus it is topically related but does not answer the query."
+      }
+    },
+    "832": {
+      "30303335": {
+        "grade": 3,
+        "request": "sha256:e72638a9c2e4f1b4e07b0c8846975879f0d631bf0a455cb6ee990381416abf4d",
+        "rationale": "The passage directly states that NFAT4 additionally requires Ca2+ mobilization from the inner nuclear envelope by nuclear InsP3 receptors, which exactly matches the query's claim that NFAT4 activation requires IP3R-mediated Ca2+ mobilization. The passage is dedicated to NFAT isoform activation and provides the precise answer."
+      }
+    },
+    "837": {
+      "15928989": {
+        "grade": 2,
+        "request": "sha256:00ca3b592f0f2642ab92ad40b8041b7122569aeaaed6b20bb746aec5a451467e",
+        "rationale": "The passage is related to NR5A2/Lrh-1 and mentions its expression in endometrium and role in endometrial decidualization, which partially supports the query. However, it is largely focused on pregnancy, corpus luteum, and placental formation, and does not directly establish a role in development of endometrial tissues. Thus it provides some relevant answer but is mixed with extraneous information and is not fully dedicated to the query."
+      }
+    },
+    "839": {
+      "1469751": {
+        "grade": 3,
+        "request": "sha256:4bf4d64c57d6a645b76c8c3f838440b885c877fb6f45822f5d3303feea86c29a",
+        "rationale": "The passage is directly dedicated to the query’s topic: it describes aptamer-functionalized lipid nanoparticles targeting a specific cell type (osteoblasts), providing a clear and exact example supporting the statement. It contains detailed experimental evidence and no extraneous information that obscures the answer."
+      }
+    },
+    "845": {
+      "17741440": {
+        "grade": 3,
+        "request": "sha256:84620b9d5bce52d3ef8d6d7b63cf0a13e0b824c67d1fc134cd5d6a72564a5eb4",
+        "rationale": "The passage directly and explicitly states that neutrophil extracellular traps (NETs) are released by ANCA-stimulated neutrophils, matching the query exactly. Although it includes additional context about autoantigens and vasculitis, the core claim is fully answered and central to the passage."
+      }
+    },
+    "847": {
+      "16787954": {
+        "grade": 3,
+        "request": "sha256:92eb5a084f675fc2cb6514e82377525e29043724cf7b461f8d575842a9ddb439",
+        "rationale": "The passage is directly dedicated to drug distribution into tuberculosis lesions and specifically addresses penetration into necrotic caseum. It states that moxifloxacin does not diffuse well in caseum, while rifampicin accumulates there, which directly answers the query’s claim about poor penetration of some TB drugs into necrotic lesion regions. Although it provides a nuanced rather than blanket confirmation, it contains the exact relevant information."
+      }
+    },
+    "852": {
+      "13843341": {
+        "grade": 1,
+        "request": "sha256:e4296926da0f5c8931d7ec08d3a1afc522842464fa6dbb956bfe5f587fc6ac6c",
+        "rationale": "The passage is related to non-invasive ventilation use in COPD exacerbations, but it focuses on cost effectiveness and mortality benefit. It does not address whether NIV use should be decreased when there is inadequate response to conventional treatment, so it is related but does not answer the query."
+      }
+    },
+    "859": {
+      "1982286": {
+        "grade": 2,
+        "request": "sha256:5d6694304447abd1e97bdc7a70fd7a37493c047ac74f1cb5c489611e18a8f8d5",
+        "rationale": "The passage is highly relevant to RUNX1’s role in cancer and directly discusses whether RUNX1 is tumor-promoting or tumor-suppressive. However, it contradicts the query by identifying RUNX1 as a tumor suppressor in T-ALL and focuses on loss-of-function mutations rather than normal RUNX1 expression. Thus it provides important related information but not an exact match to the query’s claim."
+      }
+    },
+    "873": {
+      "3315558": {
+        "grade": 3,
+        "request": "sha256:ddc478e44b030d4ebcc52e99e815a7f9d1bcb12c1004be03a713aac4e7d6a3ae",
+        "rationale": "The passage is directly about genetic factors in obesity and concludes that genetic factors are certainly present, which contradicts the query’s claim that obesity is determined solely by environmental factors. It therefore provides a clear answer to the query."
+      },
+      "29025270": {
+        "grade": 3,
+        "request": "sha256:d13d35062f6589018588c0f8f048c509d0739282deafed3dce06fb0a016f89cf",
+        "rationale": "The passage directly addresses whether obesity is determined by environmental versus genetic factors. It reports that genetic influences play an important role and that family environment alone has no apparent effect, which directly answers and contradicts the query's claim that obesity is determined solely by environmental factors."
+      }
+    },
+    "879": {
+      "8426046": {
+        "grade": 3,
+        "request": "sha256:8b311768ee9fe81acc95fc164e3ec222f628088643c84b17422a2bd8076109ac",
+        "rationale": "The passage is directly dedicated to the query's claim: it explains that ribosome occupancy of lincRNAs/noncoding RNAs does not imply translation into functional proteins, and concludes that the large majority of lincRNAs do not function through encoded proteins. It provides the exact supporting answer with minimal extraneous information."
+      }
+    },
+    "880": {
+      "8426046": {
+        "grade": 3,
+        "request": "sha256:5f92ee2b45b7bf98e3d3048c495ae2a00484797209fed32425b8dab74e166ebf",
+        "rationale": "The passage directly addresses the query by stating that classical noncoding RNAs and 5' UTRs show the same ribosome occupancy as lincRNAs, which is the exact relationship asked about. Although the passage includes broader context about distinguishing coding from noncoding transcripts, its central finding directly answers the query."
+      }
+    },
+    "882": {
+      "14803797": {
+        "grade": 3,
+        "request": "sha256:01c2b02b69acbc71e3a4ca95d174a6aeaf960edddcfd2e69fcffc041f7850b24",
+        "rationale": "The passage directly addresses the query’s claim about TMAO production from dietary L-carnitine in omnivores versus vegetarians. It explicitly states that omnivorous subjects produced more TMAO than vegans or vegetarians after L-carnitine ingestion, which directly answers and contradicts the query. The passage is dedicated to this topic and contains the exact relevant finding."
+      }
+    },
+    "887": {
+      "18855191": {
+        "grade": 1,
+        "request": "sha256:79bf5e355a6f724f2c43f054622f5fa0ce6565ca5a555425258cd42e18d7a600",
+        "rationale": "The passage discusses Myxococcus xanthus development, fruiting bodies, spore production, and competitive antagonism, so it is topically related to sporulation and development. However, it does not state or address the specific claim that only a minority of cells survive development after differentiating into stress-resistant spores. Thus it is related but does not answer the query."
+      }
+    },
+    "903": {
+      "10648422": {
+        "grade": 3,
+        "request": "sha256:dd5c115d256be17436db318375737a3074a08f0c95ed09c8bc87d2a0286c6977",
+        "rationale": "The passage is directly dedicated to PD-1 triggering on monocytes and its effect on IL-10 production. It explicitly states that PD-1 triggering induced IL-10 production, which directly addresses the query's relationship, though it contradicts the query's claimed direction. Relevance is high and the source context is specific, so the passage contains a clear answer to the underlying question."
+      }
+    },
+    "904": {
+      "7370282": {
+        "grade": 3,
+        "request": "sha256:c3880163d3d95b013ad06b96e9e13566ef60470076a9eeed47bba35cc93d42e1",
+        "rationale": "The passage is directly dedicated to the query topic and contains the exact supporting statement: activation of CLEC-2 by PDPN rearranges the actin cytoskeleton in dendritic cells to promote efficient motility along stromal surfaces. It fully answers and corroborates the query with no extraneous mismatch."
+      }
+    },
+    "907": {
+      "6923961": {
+        "grade": 3,
+        "request": "sha256:9e0e8019a82a8db7d75a286fe0731e9be68cfcca50cefcf6bf3c20b7663cd679",
+        "rationale": "The passage directly addresses the query and confirms that PGE2 promotes intestinal tumor growth by silencing tumor-suppressor and DNA-repair genes through DNA methylation. It is dedicated to the topic and contains the exact answer."
+      }
+    },
+    "911": {
+      "11254556": {
+        "grade": 3,
+        "request": "sha256:839d6468d87c4865288438c6a2f145bf1eda6317c0244e1f321810a4e577b130",
+        "rationale": "The passage is directly dedicated to PKG-I and demonstrates that presynaptic PKG-I in nociceptor terminals plays an essential role in spinal LTP and pain hypersensitivity, including in knockout mice. Although the query uses 'PKG-la/PGK-la' and the passage refers to PKG-I in a nociceptor-specific knockout, the core claim is explicitly supported and the passage contains the exact answer."
+      }
+    },
+    "921": {
+      "1642727": {
+        "grade": 3,
+        "request": "sha256:641eb75b46ed5915031acf916f76c0b17bec8ee252b10adabd2963d5c4b487b1",
+        "rationale": "The query asks whether six months of physical activity improves cognitive functioning. The passage is a randomized trial abstract specifically testing a 24-week (about six-month) physical activity intervention and concludes that it provided a modest improvement in cognition. It directly addresses the query and contains the exact answer, so it merits a score of 3."
+      }
+    },
+    "922": {
+      "17077004": {
+        "grade": 3,
+        "request": "sha256:c7c4e9ab745ee31504103a7df93978f0aaafa8e572e32c5d3c505c848e3cf94f",
+        "rationale": "The passage is directly dedicated to the association between stable partnership and HIV progression, and it explicitly concludes that stable partnership is associated with a slower—not faster—rate of progression to AIDS or death. Thus it directly addresses and answers the query, albeit by contradicting it."
+      }
+    },
+    "936": {
+      "5483793": {
+        "grade": 3,
+        "request": "sha256:0002ad0cddef649ccaeaeb7a28a2514dbb89dbe00b953b862e87ee57ba95fd37",
+        "rationale": "The passage directly states that nitration of the TCR-CD8 complex is induced through hyperproduction of reactive oxygen species and peroxynitrite, which closely matches the query’s claim that peroxynitrite is required for TCR/CD8 nitration. Although the passage discusses the broader mechanism of MDSC-induced T-cell tolerance, the relevant answer is explicitly present and central to the described mechanism."
+      }
+    },
+    "956": {
+      "12956194": {
+        "grade": 2,
+        "request": "sha256:00206ae49a0bab2ebed4ecf220f98a2803e3fafed4311824c9f87a5fc278b15f",
+        "rationale": "The passage is clearly related to GLP-1R signaling and discusses effector coupling and biased signaling, which aligns with the query’s topic. However, it focuses on the extracellular surface and biased agonism rather than directly addressing pleiotropic coupling producing distinct cellular signaling profiles, so it provides only a partial/indirect answer amid extra information."
+      }
+    },
+    "957": {
+      "123859": {
+        "grade": 3,
+        "request": "sha256:79b84ac9a40299e52037a46c151769207520937e2fde034c73e07cf018bec42c",
+        "rationale": "The passage is directly dedicated to podocyte motility and migration in vivo, and it explicitly reports that podocytes formed clusters and migrated after injury (unilateral ureteral ligation). This closely matches and supports the query's claim, with only minor surrounding experimental detail."
+      }
+    },
+    "960": {
+      "8780599": {
+        "grade": 2,
+        "request": "sha256:0e4991eb20f11ba3478ac279e63371e28248feff1deaa040013c6f0aaf00781a",
+        "rationale": "The passage is dedicated to the Polymeal and reports a 76% reduction in cardiovascular disease events and increased life expectancy, which is highly relevant to the query. However, it does not explicitly state that Polymeal nutrition reduces cardiovascular mortality; it focuses on cardiovascular disease events, morbidity, and life expectancy. Thus it provides a related but not exact answer."
+      }
+    },
+    "967": {
+      "2119889": {
+        "grade": 1,
+        "request": "sha256:26909871b50c188bac812cb4d4f2796f50b5d9479d200607c3eb79ccc3f2876f",
+        "rationale": "The passage is related to Arp2/3 complex inhibitors and their effects on actin-based structures, but it discusses CK-0944636 and CK-0993548 rather than CK-666, and it does not address lamellipodia formation. Thus it is topically related but does not answer the query."
+      },
+      "8997410": {
+        "grade": 3,
+        "request": "sha256:45e5ab810702da0c921cc0392e4ed089226bf7509adac69f3925b7bd0f20cdc1",
+        "rationale": "The passage is directly dedicated to the effects of Arp2/3 inhibition with CK666 on lamellipodial actin architecture and cell shape, including a lamellipodial-to-filopodial change. It strongly answers whether CK666 affects lamellipodia, though it does not explicitly discuss pretreatment or formation in exact terms."
+      }
+    },
+    "971": {
+      "9764256": {
+        "grade": 2,
+        "request": "sha256:fedc917074b29660ab8de5e429dfaa3b34ee1ed5c5cbc6bd74b9ca3a797ee5ef",
+        "rationale": "The passage is highly relevant to HPV-based cervical screening and CIN2+ detection, and it states that HPV testing is more sensitive for high-grade cervical lesions and leads to earlier detection of CIN2 or worse. However, it does not directly establish the specific claim about higher longitudinal sensitivity versus conventional cytology for detecting CIN2; the cumulative CIN2+ detection did not differ significantly between arms. Thus it provides important related evidence but not a clear, exact answer."
+      },
+      "27873158": {
+        "grade": 2,
+        "request": "sha256:4292e1569ed2a0131a73a30e5f80720260fcba488b2f2eed2dfd96a903415c9f",
+        "rationale": "The passage is directly related to HPV testing versus cytology for detecting CIN2 and reports detection ratios across two screening rounds, which bears on longitudinal sensitivity. However, it is a broad trial abstract with substantial extraneous information and does not explicitly state the exact claim about higher longitudinal sensitivity for CIN2, so the answer is present but not cleanly dedicated."
+      },
+      "28617573": {
+        "grade": 2,
+        "request": "sha256:f869588fe5167cb3e6a6a173e416276b9746f008719fa4af40698e539cbf076c",
+        "rationale": "The passage discusses HPV testing in cervical cancer prevention, including primary screening, and states that primary hrHPV screening detects more CIN2, CIN3, or cancer than cytology, though with lower specificity. This is relevant and partially supports the query, but it does not directly address or explicitly confirm higher longitudinal sensitivity specifically for CIN2, and much of the passage concerns triage, post-treatment surveillance, and other HPV testing applications."
+      },
+      "46695481": {
+        "grade": 2,
+        "request": "sha256:0988e420d5e0b0b497048af41f0cb43d194497930dbe1c649b9becaaaff28bb0",
+        "rationale": "The passage is closely related and reports that HPV-based screening increases sensitivity for detecting high-grade cervical intraepithelial neoplasia, including grade 2/3, compared with Pap cytology. However, it studies HPV plus Pap versus Pap alone rather than primary HPV screening, and it does not directly establish higher longitudinal sensitivity specifically for CIN2. Thus it provides a partial but not exact answer."
+      }
+    },
+    "982": {
+      "2988714": {
+        "grade": 2,
+        "request": "sha256:27d540dc4c1a1f36dc9ebd5ae4aafcf156ab6478fc7685bc774d90c17faa8b36",
+        "rationale": "The passage is directly about local translation and ubiquitination/degradation in growth cones, and it states that locally translated proteins are the main targets of the ubiquitin-proteasome system in growth cones. This strongly supports the query’s claim, but it does not explicitly compare ubiquitination rates of growth-cone-synthesized proteins with proteins from the cell body, so the answer is not exact or fully dedicated to that comparison."
+      }
+    },
+    "985": {
+      "6828370": {
+        "grade": 3,
+        "request": "sha256:4d6c411e5d99b0698d81c3fd4ac9ed928817661113b0051d67637dc9655e7693",
+        "rationale": "The passage directly and specifically addresses the query: it describes PTENP1 as a pseudogene that regulates PTEN levels by competing for microRNA binding, matching the miRNA decoy mechanism. It is dedicated to this topic and contains the exact answer."
+      }
+    },
+    "993": {
+      "16472469": {
+        "grade": 2,
+        "request": "sha256:bdbeabaa4fc70c61356b325b3c229297c638a2aae27996dfd768c8eaaa969770",
+        "rationale": "The passage is directly relevant to pyridostatin and telomeric G-quadruplexes, but it contradicts the query: it describes pyridostatin as a G4-stabilizing compound, not one that destabilizes G-quadruplexes. It provides a clear answer to the claim, though the passage contains substantial extraneous context about BRCA deficiency and replication, so it is not fully dedicated to the exact query."
+      }
+    },
+    "1012": {
+      "9745001": {
+        "grade": 3,
+        "request": "sha256:c3bee47ac8baa1f0ba82509baf38b9c53b72de4f7a1d25b4d8184c3853b5e615",
+        "rationale": "The passage is directly dedicated to the query topic and explicitly reports that radioiodine treatment of non-toxic multinodular goitre substantially reduces thyroid volume, including quantitative results and conclusions. It contains the exact answer with only standard abstract details."
+      }
+    },
+    "1014": {
+      "6277638": {
+        "grade": 1,
+        "request": "sha256:7b3812d1689b18f1a3adcd5a0e615000cc7a89ec8b713bebab663b5ba6e4b73e",
+        "rationale": "The passage is about rapamycin and fruit flies (Drosophila) and discusses lifespan, TOR signaling, starvation resistance, autophagy, and translation. However, it does not mention triacylglycerols or their concentration, so it is related to the query topic but does not answer the specific claim."
+      }
+    },
+    "1019": {
+      "11603066": {
+        "grade": 1,
+        "request": "sha256:da18ed6e50b6a7497f365e0a06d0d41bfa5705806bce5b2204add321c1d139cb",
+        "rationale": "The passage is related to two-component phosphotransfer specificity and mentions rapid phosphotransfer, but it focuses on structural determinants and reengineering CheA-CheY specificity rather than explaining how rapid phosphotransfer rates govern fidelity. It does not directly answer the query."
+      }
+    },
+    "1020": {
+      "9433958": {
+        "grade": 2,
+        "request": "sha256:12c10142b2be566680444f49e79d403fd11f04de4bb19334eb996a2e24df24e3",
+        "rationale": "The passage is closely related to the query: it discusses differential innate immune programs in granule cell neurons, higher expression of interferon-stimulated genes, and enhanced antiviral responses. However, it does not explicitly mention West Nile virus, rapid up-regulation, or increased survival, and includes extra information about cortical neurons and epigenetic/miRNA regulation. Thus it provides a partial but not exact answer."
+      }
+    },
+    "1021": {
+      "9433958": {
+        "grade": 1,
+        "request": "sha256:85ba8cc2ce7312fbee387c8704f4f318001ebbdea0a0b4ae4a3af4cd97c3b86e",
+        "rationale": "The passage is related to the query because it discusses granule cell neurons, interferon-stimulated genes, and antiviral responses to neurotropic viruses. However, it does not mention West Nile virus specifically, nor does it state that rapid up-regulation or higher basal expression of interferon-induced genes reduces survival of infected granule cell neurons. Thus it is topically related but does not answer the query."
+      }
+    },
+    "1024": {
+      "5373138": {
+        "grade": 2,
+        "request": "sha256:c58014a5a6fda55e25fa04c63c969dc747ab3e62b7b093b69f57984719dfe252",
+        "rationale": "The passage is related and provides partial support: it states that CTCF anchor regions are a frequent site of mutations in cancer cells. However, it does not specifically address recurrent mutations within CTCF anchor sites adjacent to oncogenes, and the relevant statement is embedded in a broader discussion of 3D chromosome regulatory landscapes. Thus it offers some answer but not the exact answer."
+      }
+    },
+    "1029": {
+      "11899391": {
+        "grade": 3,
+        "request": "sha256:8de7f0870b2ae287819434b5527049e55955f0d75ea5eefdfd3576b8b38e5028",
+        "rationale": "The passage is directly dedicated to the relationship between reduced IL-2 signaling/responsiveness, regulatory T cell dysfunction, and Type 1 diabetes susceptibility. It provides a clear mechanistic answer to the underlying query, though it indicates increased susceptibility rather than greater resistance. It is highly relevant and trustworthy as a primary research summary."
+      },
+      "13923140": {
+        "grade": 1,
+        "request": "sha256:2a9a7be865a5de4c918bd199d41bf369c05d83ee540b70b5c9422367c2bde3e4",
+        "rationale": "The passage is related to interleukin-2, regulatory T cells, and autoimmunity, but it discusses reduced IL-2 production impairing regulatory T cell function and causing autoimmunity. It does not address reduced responsiveness to IL-2 in regulatory T cells being associated with greater resistance to autoimmune diseases such as Type 1 Diabetes. Thus it is topically related but does not answer the query."
+      },
+      "13940200": {
+        "grade": 1,
+        "request": "sha256:8161f54b931279ea9f462bdb288faea45937a59cff78e09001c96029f14d10e6",
+        "rationale": "The passage is related to IL2RA, immune responsiveness, and Type 1 Diabetes, but it reports that lower immune responsiveness predisposes to T1D rather than being associated with greater resistance. Thus it is topically related but does not answer the query and may even contradict its premise."
+      }
+    },
+    "1041": {
+      "16626264": {
+        "grade": 1,
+        "request": "sha256:0c8e35b26785666f3c1beb5305cd51c0ce5b730d84eb76b2b2ef13ffc2e13808",
+        "rationale": "The passage is clearly related to the query topic—yeast histone H2A variant Htz1/H2A.Z and its role in gene activation—but it does not address or support the specific claim that H2A.Z replacement slows activation by stabilizing +1 nucleosomes. In fact, it suggests Htz1 promotes activation via histone loss, which is contrary to the query's mechanism. Thus it is related but does not answer the query."
+      },
+      "25254425": {
+        "grade": 1,
+        "request": "sha256:0bab37eb0e11a57c5e230dddad9cd49f1dbf90928b55f405868fcaf4f8df5554",
+        "rationale": "The passage is related to histone variant H2A.Z and nucleosome stability, but it discusses vertebrate H3.3/H2A.Z nucleosome stability rather than yeast +1 nucleosomes or H2A.Z slowing gene activation. It does not answer the query, so it is only somewhat related."
+      }
+    },
+    "1062": {
+      "20381484": {
+        "grade": 3,
+        "request": "sha256:21451a0f8e443174467e864d8d9f9499b69b0e156054b69e71a789ffc9ed40ac",
+        "rationale": "The passage directly and explicitly states that SNO-GAPDH physiologically transnitrosylates nuclear proteins including histone deacetylase-2 (HDAC2), matching the query's exact claim. It is dedicated to this mechanism and contains the answer."
+      }
+    },
+    "1086": {
+      "39281140": {
+        "grade": 3,
+        "request": "sha256:433ee2e08a681bdfaf0d418bad49c743409ea1a169ae92991f1b821e710bca18",
+        "rationale": "The passage is a randomized controlled trial directly addressing whether sildenafil improves erectile function in men with sexual dysfunction associated with SRI/SSRI antidepressants. Its conclusion explicitly states that sildenafil effectively improved erectile function and other aspects of sexual function in this population, matching the query exactly and with high trustworthiness."
+      }
+    },
+    "1089": {
+      "17628888": {
+        "grade": 3,
+        "request": "sha256:8ea1a68242fc687c5f36eccc91e737294433c1a8a460cb4987e00a2114d0715c",
+        "rationale": "The passage is directly dedicated to the query topic and provides the exact mechanistic answer: Mms21 SUMO ligase activation depends on docking to an intact active Smc5/6 complex and ATP-dependent physical remodeling of Smc5-Mms21. It is highly relevant and trustworthy as a scientific abstract."
+      }
+    },
+    "1099": {
+      "7662206": {
+        "grade": 1,
+        "request": "sha256:006f57314ffa8fd898b3543d4e5ffeb909499197b96a720f19892fc4cfc0761f",
+        "rationale": "The passage is related to cholesterol and LDL lowering, and its title mentions statins, but the body does not explicitly state that statins decrease blood cholesterol. It discusses the importance of lowering LDL and that effective means are available, without directly answering the query about statins."
+      }
+    },
+    "1100": {
+      "7662206": {
+        "grade": 1,
+        "request": "sha256:a40a2c3bb5b67e61dcbb0e2f6c93ce78c0bd726790c02063f664bf0d6efdd966",
+        "rationale": "The passage is related to cholesterol and statins, but it does not address the claim that statins increase blood cholesterol. It discusses LDL control and lowering LDL as a goal, and mentions statins only in the title/context, so it is topically related but does not answer the query."
+      }
+    },
+    "1104": {
+      "3898784": {
+        "grade": 3,
+        "request": "sha256:eff6d265585fbb2a79246f70c593c3b9a56a2b52293c98ff632fcca6e8d671f4",
+        "rationale": "The passage directly addresses the query: it studies stroke patients with intracerebral hemorrhage and compares prior NOAC (direct oral anticoagulant) use with warfarin use for in-hospital mortality. Its conclusion explicitly states that prior NOAC use, compared with warfarin, was associated with a lower risk of in-hospital mortality, providing the exact answer."
+      }
+    },
+    "1107": {
+      "20532591": {
+        "grade": 2,
+        "request": "sha256:d697ca3d253bcd8e98ad45fd3d0bd055978922dfc773c751b86fe6263ef30f96",
+        "rationale": "The passage directly addresses cold-induced browning of subcutaneous fat and states that most beige adipocytes arise from de novo-differentiated adipocytes, which strongly supports the query. However, the passage also contains substantial extraneous information about adipogenesis during development and high-fat diet feeding, so it is not entirely dedicated to the query."
+      }
+    },
+    "1121": {
+      "4456756": {
+        "grade": 3,
+        "request": "sha256:2955c386a37852f822b88adbef901609d908f3630c247a7a6b545e315a398b6a",
+        "rationale": "The passage is directly dedicated to the query’s topic and provides exact evidence that synaptic activity (sLTP/NMDAR-CaMKII signaling and glutamate uncaging) enhances local BDNF release from postsynaptic dendritic spines/dendrites. It confirms postsynaptic BDNF localization and activity-evoked release, so it fully answers the query."
+      }
+    },
+    "1130": {
+      "17997584": {
+        "grade": 3,
+        "request": "sha256:c0d393f88161bb7750597af99dea3c61b53f252b4727fe3ff15f7f403460eaaf",
+        "rationale": "The passage directly addresses whether Treg cells lacking αvβ8 suppress pathogenic T-cell responses during active inflammation. It states the opposite of the query: such Treg cells were unable to suppress those responses. Thus, the passage is dedicated to the topic and provides a clear, exact answer by refuting the claim."
+      }
+    },
+    "1132": {
+      "33499189": {
+        "grade": 1,
+        "request": "sha256:b097f270414d6f0c93f6f58ec84b243102003a9dc39ff37a7145d6f749eeba50",
+        "rationale": "The passage is related to TCR/CD3 activation and discusses receptor clustering and conformational changes required for T cell activation, but it does not mention TCR/CD3 microdomains or the immunologic synapse. Therefore it seems related to the query but does not answer the specific question."
+      }
+    },
+    "1137": {
+      "33370": {
+        "grade": 3,
+        "request": "sha256:38ccedfd7b58ee908f522ea24de6148162467106f9dbd8263050876d7fb4a801",
+        "rationale": "The passage is directly about TNFAIP3/A20 in glioblastoma and explicitly addresses whether it acts as a tumor suppressor. It states that although A20 can act as a tumor suppressor in lymphoma, the data suggest A20 may function as a tumor enhancer in glioma by promoting glioma stem cell survival. Thus it directly answers/contradicts the query with a clear conclusion."
+      }
+    },
+    "1140": {
+      "12009265": {
+        "grade": 2,
+        "request": "sha256:c4a711d5b8f2520885a25e65deacf4651046830d683b517d230eaba105f2ba87",
+        "rationale": "The passage is directly about vitamin E supplementation and prostate cancer prevention and concludes that vitamin E did not reduce prostate cancer risk. However, the trial used 400 IU of vitamin E every other day, not 400 mg of α-tocopheryl acetate, so it does not provide an exact match to the query’s specific dose/form. It is highly relevant and offers a related answer, but not the exact answer requested."
+      }
+    },
+    "1144": {
+      "10071552": {
+        "grade": 3,
+        "request": "sha256:eb70bc3f39ba6adaafd2247e60e7dc25af76e90b9d9cf2bdbc9416e6faad486e",
+        "rationale": "The passage is directly dedicated to sugar-sweetened beverage taxation and type 2 diabetes in India. It explicitly estimates that a 20% SSB tax would reduce type 2 diabetes incidence by 1.6%, which directly addresses and contradicts the query claim that taxation had no effect. Thus it provides a clear, exact answer to the query."
+      }
+    },
+    "1146": {
+      "13906581": {
+        "grade": 3,
+        "request": "sha256:185e3b4d3f5eb3ddae9ed4b78445891a2d4fa59c908713289b797f3e017426fc",
+        "rationale": "The passage is a systematic review directly addressing whether teaching hospitals provide better care than nonteaching hospitals. Its conclusion states that teaching status does not markedly improve patient outcomes, which directly supports the query. It is dedicated to the topic and contains the exact answer, despite some extraneous methodological detail."
+      }
+    },
+    "1150": {
+      "11369420": {
+        "grade": 3,
+        "request": "sha256:62d502aa35d06fd7d2bba083162c968387fa91967c28309a659b0fe94225091d",
+        "rationale": "The passage is dedicated to Tetraspanin 3 in acute myelogenous leukemia and directly states that Tspan3 is required for AML development and propagation, supporting the query's claim. It contains the exact relevant answer with minimal extraneous information."
+      }
+    },
+    "1163": {
+      "15305881": {
+        "grade": 2,
+        "request": "sha256:083cf5c587e0fe9421161377dba9b694a69308f9c53c66e06f7d9bd03be94b70",
+        "rationale": "Intent: verify whether DdrB from Deinococcus radiodurans functions as an alternative single-stranded DNA-binding protein. The passage is directly about DdrB and states it is a unique ssDNA-binding protein with a novel fold distinct from known SSB proteins, while possibly retaining standard SSB-like function. This strongly supports the query, but it does not explicitly state 'alternative SSB' and includes structural/repair context, so the answer is somewhat implicit rather than exact. Trustworthiness is high as a scientific abstract. Overall, relevant and informative but not an exact direct confirmation."
+      }
+    },
+    "1179": {
+      "31272411": {
+        "grade": 1,
+        "request": "sha256:46f6ad0798cb959891d1c03a95aa0b2dd6066dd79455c3b3229765c1f8d58359",
+        "rationale": "The passage discusses MDA5 as an RLR involved in RNA virus sensing, so it is topically related to the query. However, it does not mention the central DExD/H RNA helicase domain or provide any answer about MDA5's domain structure. Therefore, it is related but does not answer the query."
+      }
+    },
+    "1180": {
+      "31272411": {
+        "grade": 2,
+        "request": "sha256:e61414fe2d430c22cc5d04db99b0f75bf0e0407ca649ef8943816b760ab0d1c5",
+        "rationale": "The passage directly supports the query by stating that MDA5, as an RLR, plays a major role in pathogen sensing of RNA virus infection. However, the passage is broadly about RIG-I-like receptor signaling and includes substantial extraneous information, so it is not dedicated solely to the query or MDA5."
+      }
+    },
+    "1185": {
+      "16737210": {
+        "grade": 3,
+        "request": "sha256:9bfe8f88eab486267bbe90ba23b9e610912810c856d8309227c75eef67f16070",
+        "rationale": "The passage directly contains the exact statement in the query: if only 7% of patients awaiting kidney transplantation participated in an optimized national KPD program, the health care system could save as much as $750 million. Although the passage includes additional study details, it explicitly and fully answers the query."
+      }
+    },
+    "1187": {
+      "52873726": {
+        "grade": 2,
+        "request": "sha256:4019ca1d2b1d23fc8f488a63ac4252f0b4b65555512d35d177bed290aa7f23b9",
+        "rationale": "The passage is related to YAP/TAZ nuclear translocation and interaction with TEAD transcription factors, which partially supports the query. However, it focuses mainly on p38 MAPK-induced TEAD cytoplasmic translocation and includes substantial extraneous mechanistic detail, so it does not directly or fully answer the query."
+      }
+    },
+    "1194": {
+      "11419230": {
+        "grade": 1,
+        "request": "sha256:9087b35b008f3278778f4a5a8da97643fcfb776ad7c84c1ed9d86482d06e400a",
+        "rationale": "The passage discusses the charge zipper mechanism and TatA complex self-assembly, which is related to the query, but it does not mention arm density, TatAd complexes, Class1 complexes, or structural rearrangements underlying arm density. Thus it is related but does not answer the query."
+      }
+    },
+    "1196": {
+      "25649714": {
+        "grade": 1,
+        "request": "sha256:a573c63a952d4ef628c4d16a2bcc302216a268f53af32e57d38d34337ea94e72",
+        "rationale": "The passage is related to homelessness and interventions for homeless families, but it does not discuss the availability of safe places to study or whether such places are effective at decreasing homelessness. It therefore seems related to the broader topic but does not answer the query."
+      }
+    },
+    "1197": {
+      "25649714": {
+        "grade": 1,
+        "request": "sha256:722e8004e240cee7dd9b63994598d865b35dc7ab6621516369e5f579aecd61ef",
+        "rationale": "The passage is about mental health needs of homeless children and families and effects of rehousing, so it is broadly related to homelessness. However, it does not discuss safe places to study or whether their availability is effective at decreasing homelessness, so it does not answer the query."
+      }
+    },
+    "1202": {
+      "3475317": {
+        "grade": 3,
+        "request": "sha256:d71ccd5a2dc7b63e5c1a8b07a8a9e27f7e43eac95c88a1b591b0a7176e924cc7",
+        "rationale": "The passage directly addresses the query by stating that the centers of granulomas have a pro-inflammatory environment, characterized by antimicrobial peptides, reactive oxygen species, and pro-inflammatory eicosanoids. This closely matches the query's intent and provides a clear, exact answer, with the passage largely dedicated to the spatial organization of inflammatory signaling in granulomas."
+      }
+    },
+    "1204": {
+      "31141365": {
+        "grade": 1,
+        "request": "sha256:60ae3fb84cbc1bd6a0387f1342853cb7c23d2ca5f867a06ead4797c1f2b1b443",
+        "rationale": "The passage is related to the query because it discusses histone modifications and quiescent hair follicle stem cells. However, it focuses on H3K27me3/PcG-mediated repression and does not mention H3K4me3, H3K79me2, or their combination in quiescent HF-SCs. Thus it is topically related but does not answer the query."
+      }
+    },
+    "1207": {
+      "18909530": {
+        "grade": 3,
+        "request": "sha256:0b986f356ccf73d07cd7ac344442ee1c1e76841ca424672af027557403a066ef",
+        "rationale": "The passage directly addresses the query by stating that MIIB is a major polarized isoform in hematopoietic stem/progenitor cells and is downregulated in differentiated cells, while MIIA is constitutive and activated during cytokine-triggered differentiation. This closely matches the claimed switch from myosin-IIB to myosin-IIA during hematopoietic differentiation, and the passage is centrally focused on myosin-II isoforms in hematopoiesis."
+      }
+    },
+    "1216": {
+      "24142891": {
+        "grade": 2,
+        "request": "sha256:c134b5f9bb5884175f9ca1c9027082f1ee0fd612676350338f2aec334dca9904",
+        "rationale": "The passage is directly about TMEM27/Tmem27 and states that its extracellular domain is cleaved and shed from the plasma membrane of beta cells, which closely matches the query. However, the passage describes mouse models and does not explicitly establish that this occurs in human beta cells, so the answer is related and partially supportive but not exact."
+      }
+    },
+    "1225": {
+      "9650982": {
+        "grade": 3,
+        "request": "sha256:314e527de5a80a96573891cb5fb192316e5696d002fcdea5c6abe892fe72a7b1",
+        "rationale": "The passage directly reports that rs647161 (5q31.1) is associated with colorectal cancer, with a combined P value, so it is dedicated to the query and contains the exact answer."
+      }
+    },
+    "1232": {
+      "13905670": {
+        "grade": 3,
+        "request": "sha256:e3b3d408cd5ceabf99f8de4b0a843c9f2d29b98aa521e893e7e16f178c2f5b4a",
+        "rationale": "The passage is directly about the FOXO3 minor G allele and Crohn's disease prognosis, so it matches the query's intent. It provides a clear, exact answer by stating the minor G allele is associated with a milder course of Crohn's disease, which directly contradicts the query's claim of more severe symptoms. Because the passage is dedicated to the topic and gives a definitive relevant answer, it merits the highest relevance score despite contradicting the query."
+      }
+    },
+    "1241": {
+      "4427392": {
+        "grade": 3,
+        "request": "sha256:7d90579423bd3f3a08622f75d89a8d5c0b6ef24cb61fc26c4e0c54f035c47439",
+        "rationale": "The passage is directly dedicated to cardiovascular progenitors of mesodermal origin and explicitly states that cardiomyocytes, endothelial cells, and vascular smooth muscle cells develop from a common mesoderm-derived cardiovascular progenitor. It therefore contains the exact supporting answer to the query."
+      }
+    },
+    "1245": {
+      "7662395": {
+        "grade": 1,
+        "request": "sha256:c70bda9da29ac34f4165066e50da01848ab06b89c347ec73bc031082d56cca25",
+        "rationale": "The passage is related to China's family planning system and mentions concern over the impact of the one-child policy, but it focuses on perinatal mortality in rural China and does not address whether the policy successfully lowered population growth. Therefore, it is related to the topic but does not answer the query."
+      }
+    },
+    "1259": {
+      "24341590": {
+        "grade": 3,
+        "request": "sha256:b35c85a8dce0e4f8e5163272cbbb83aa28391c88140d73460b4c968ce2e0c699",
+        "rationale": "The passage is directly dedicated to the query: it examines CYP2D6 genetic polymorphisms, tamoxifen metabolism, and clinical outcomes in breast cancer patients, and concludes that CYP2D6 variation is associated with outcomes. It provides the exact supporting answer with detailed evidence."
+      }
+    },
+    "1262": {
+      "44172171": {
+        "grade": 3,
+        "request": "sha256:f5ac2db4339f21ad3f17de67a6bd49d2f1c83c1313d86162fcfa98a0f6bb6b2c",
+        "rationale": "The passage is directly dedicated to the query topic and explicitly states that Cas9-induced double-strand breaks in human cells are repaired in an error-prone manner, with supporting details about repair pathways and kinetics. It contains the exact answer."
+      }
+    },
+    "1266": {
+      "37480103": {
+        "grade": 3,
+        "request": "sha256:c47422a7bad1da13fb1461f76a563971e4a00c66811b848d431be42032149a10",
+        "rationale": "The passage is directly dedicated to the query’s topic: it examines placental weight and maternal breast cancer risk, reports a positive association, and notes that most cases were diagnosed before age 50, supporting the premenopausal aspect. It contains the exact answer."
+      }
+    },
+    "1270": {
+      "13900610": {
+        "grade": 3,
+        "request": "sha256:cf51f3d10b98913a36cff23ee1f7e09c405a70671e365e0e8096b31a9d92c0ea",
+        "rationale": "The passage is directly about self-harm rates among male and female prisoners and explicitly states that self-harm rates were more than ten times higher in female prisoners than in male inmates. This directly addresses the query, though it contradicts the claim rather than supporting it. Because the passage is dedicated to the topic and provides the exact relevant comparison, it merits the highest relevance score."
+      }
+    },
+    "1271": {
+      "13768432": {
+        "grade": 3,
+        "request": "sha256:b0091220e09c88124a2291d8788e675eb4516c2d6950f22b3a2926f5fa61a060",
+        "rationale": "The passage is directly dedicated to late gadolinium enhancement in cardiac amyloidosis and explicitly states that LGE patterns (none, subendocardial, transmural) are associated with increasing amyloid burden and that transmural LGE represents advanced cardiac amyloidosis. This directly supports the query’s claim about severity of cardiac involvement being described by degree of transmurality."
+      }
+    },
+    "1272": {
+      "17081238": {
+        "grade": 1,
+        "request": "sha256:b83f9f6a68e224a513d1b594c7300504962f9920b8a7d9d1490d5eaf599d61c0",
+        "rationale": "The passage is related to ON-bipolar cell function and loss of ON responses, but it does not mention the ERG b-wave, single-flash ERG, or directly establish that the b-wave is generated by ON-bipolar cell activity. Thus it is topically related but does not answer the query."
+      }
+    },
+    "1273": {
+      "11041152": {
+        "grade": 3,
+        "request": "sha256:d0b5cc6cf28c91f44e55f87a2dfb4f40ad2364ec5a46b715183dafac53df88a1",
+        "rationale": "The passage directly and explicitly states that the sliding activity of Kip3 promotes bipolar spindle assembly, matching the query exactly. Although the passage includes additional context, it is dedicated to the same topic and contains the exact answer."
+      }
+    },
+    "1274": {
+      "4406819": {
+        "grade": 1,
+        "request": "sha256:1f991b1a8beba77411148ed45e83b139180ae7ed6635a96f8b5c7a04115ced29",
+        "rationale": "The passage is related to T6SS spike structure and effector attachment, including PAAR proteins at the VgrG spike tip, but it does not address the inner tube tip or Escherichia coli specifically. It therefore seems related to the query but does not answer it."
+      },
+      "12428814": {
+        "grade": 1,
+        "request": "sha256:a454abe01e924da45137a8fa18997d5233e30254c7e8712e48a59bc9afad4064",
+        "rationale": "The passage is related to T6SS effector recognition and binding by Hcp, including effectors binding to the inner surface of Hcp, but it does not mention Escherichia coli or specifically address the tip of the inner tube carrying toxic effector proteins. Thus it is topically related but does not answer the query."
+      },
+      "27731651": {
+        "grade": 1,
+        "request": "sha256:c768f487bfc91a29bebea9e73f8e2094325acb7c3a68d1a243ffffc09ca8bf26",
+        "rationale": "The passage is clearly related to the query because it discusses the bacterial T6SS and states that T6SS spike and tube components carry antibacterial and antieukaryotic effectors. However, it does not address the specific claim about the tip of the inner tube, does not mention Escherichia coli, and does not provide the exact answer about toxic effector proteins at that tip. Therefore it is related but does not answer the query."
+      }
+    },
+    "1279": {
+      "11335781": {
+        "grade": 1,
+        "request": "sha256:47105ec04d6e56c405ae95f0f2121aaa685795ab5304c3587bb286163704766f",
+        "rationale": "The passage is topically related to immunotherapy-induced autoimmunity and immunotoxicity, but it does not specifically discuss co-inhibitory receptor (co-IR) blockade or state that treating cancer patients with co-IR blockade precipitates adverse autoimmune events. It provides general context rather than a direct answer to the query."
+      }
+    },
+    "1282": {
+      "23649163": {
+        "grade": 2,
+        "request": "sha256:a2e0aa16be30b0ee24502a37876c5601fbea3d4fff2f5b806888a7a368e0aa89",
+        "rationale": "The passage is related to pyoderma gangrenosum and mentions oral dapsone as one of several effective therapies, so it provides some relevant information. However, it focuses on peristomal pyoderma gangrenosum and does not directly address whether dapsone use is based on anecdotal evidence, and the relevant mention is embedded among other treatments and clinical details."
+      }
+    },
+    "1290": {
+      "4687948": {
+        "grade": 3,
+        "request": "sha256:34e1edc356c5314aa1ba14eef4c15d2b514ca966f9ecfbbc730e96caf5e04274",
+        "rationale": "The passage is directly dedicated to the relationship between statin use and hip fracture risk and reports a significant reduction in hip fracture risk with statin use, supporting the inverse relationship stated in the query."
+      }
+    },
+    "1292": {
+      "56893404": {
+        "grade": 1,
+        "request": "sha256:65cd10ca6d63b3351909a0531472d496c69eb8b1246a4db4aa4fa32693ed1e94",
+        "rationale": "The passage is related to HNF4A mutations and metabolic/neonatal outcomes, but it does not address whether there is an association between HNF4A mutations and diabetes risks. It therefore seems related to the query topic but does not answer the specific claim."
+      }
+    },
+    "1298": {
+      "11718220": {
+        "grade": 3,
+        "request": "sha256:7ad78e1a4b99c47153057d1ab0071477e063e335634427785fa92f8846183b63",
+        "rationale": "The passage is the original trial abstract directly addressing whether thigh-length GCS reduce DVT in immobile patients admitted with acute stroke. It reports the primary outcome was not significantly reduced (10.0% vs 10.5%) and concludes the data do not support use of thigh-length GCS in these patients. Thus it is dedicated to the query and contains the exact answer."
+      }
+    },
+    "1316": {
+      "27910499": {
+        "grade": 1,
+        "request": "sha256:4bae409d434309c336b648ccd143df30ee3e4ab5f8fda803b93ba7c48a7530f4",
+        "rationale": "The passage discusses T-cell repertoire recovery after hematopoietic stem cell transplantation, including cord blood graft recipients, so it is somewhat related to the query's transplant/UCB T-cell context. However, it does not address whether transferred UCB T cells acquire a memory-like phenotype in recipients, so it does not answer the query."
+      }
+    },
+    "1319": {
+      "16284655": {
+        "grade": 2,
+        "request": "sha256:28123d3d117358292f12f94c950ca990732ee9ee0082cf7a2d470d4f04f2f860",
+        "rationale": "The passage directly supports that transplanted human glial progenitor cells can mature into astrocytes within the host mouse brain, so it contains an answer to the query. However, the passage is primarily about enhanced synaptic plasticity and learning, with differentiation as part of the broader findings rather than the sole focus, so it fits category 2."
+      }
+    },
+    "1320": {
+      "16284655": {
+        "grade": 1,
+        "request": "sha256:bd39db66f08a225c811f63b61a9f6c44ef04ca0ba9b9e6cebfdfaefaf56245b4",
+        "rationale": "The passage is clearly related to transplanted human glial progenitor cells in host animals and their functional integration, but it does not address whether they are incapable of forming a neural network with host neurons. It only reports gap-junction coupling to host astroglia and enhanced plasticity/learning, so it does not answer the query directly."
+      }
+    },
+    "1335": {
+      "27910499": {
+        "grade": 3,
+        "request": "sha256:6608d5fc5a5ec88bd1a11b3f9dde3cf9aaf8694fc8e40fa7f365d0e3f8643668",
+        "rationale": "The passage directly addresses TCR diversity recovery after hematopoietic stem cell transplantation and specifically reports that cord blood-graft recipients approximated the TCR diversity of healthy individuals after 6 months. This closely matches and answers the query about UCB T cells maintaining high TCR diversity after transplantation, despite some additional context about other graft types and methods."
+      }
+    },
+    "1336": {
+      "27910499": {
+        "grade": 1,
+        "request": "sha256:fb5e7ccddfb4627ba28535dec468cc8fc749b3bd0d89c3cea7c78b71390747fb",
+        "rationale": "The passage is related to TCR diversity recovery after transplantation and mentions cord blood graft recipients, but it does not support the claim that UCB T cells reduce TCR diversity; instead, it reports that cord blood recipients approximated healthy TCR diversity after 6 months. Thus it is on-topic but does not answer the query."
+      }
+    },
+    "1337": {
+      "20231138": {
+        "grade": 2,
+        "request": "sha256:d2d3f87186c4f04c69d4ae25f1f454f9e9340c48069b66df3dc08e6884160ba2",
+        "rationale": "The passage is clearly related: it discusses PCNA ubiquitination, UBC13, and K63-linked polyubiquitin chains in DNA damage tolerance and fork reversal. However, it does not explicitly state that UBC13 generates a K63-linked polyubiquitin moiety specifically at PCNA K164; K164 is not mentioned and the direct causal link is only implied. Thus it provides relevant but incomplete/indirect support rather than the exact answer."
+      }
+    },
+    "1339": {
+      "15482274": {
+        "grade": 3,
+        "request": "sha256:20200833406b5c380719c92217f92fa904cc651ac67230c587cf773fd124f2c5",
+        "rationale": "The passage directly addresses whether ultrasound guidance affects traumatic procedures during needle insertion and provides a clear result: ultrasound significantly reduced the risk of traumatic procedures. This directly answers/refutes the query’s claim, so it is highly relevant and contains the exact answer."
+      }
+    },
+    "1344": {
+      "9559146": {
+        "grade": 3,
+        "request": "sha256:f0afdb78fbdeeba3255604f7ec1e79e42398e7fa496c7d406ac412e3bbd61d9c",
+        "rationale": "The passage is directly dedicated to the query’s core topics: p53-controlled cellular senescence, anticancer/tumor suppression, and organismal aging/longevity. It explicitly links senescence to p53, cancer resistance, and aging, closely matching the query’s intended meaning."
+      }
+    },
+    "1352": {
+      "12885341": {
+        "grade": 3,
+        "request": "sha256:9f4eef8e6d757f06b383b3ffa251128d9aec415aa3f179ff4e6d62205bc69b50",
+        "rationale": "The passage directly states that the Aedes aegypti C-type lectin mosGCTL-1 is induced by West Nile virus, which exactly matches the query. Although the passage includes additional mechanistic information, it is dedicated to the topic and contains the exact answer."
+      }
+    },
+    "1359": {
+      "11614737": {
+        "grade": 2,
+        "request": "sha256:856a13e6c872695210776a7d17c294cbf2c86d0e9af15ab6c64cc748c5e24c19",
+        "rationale": "The passage directly compares varenicline monotherapy with combination varenicline plus bupropion at 12 weeks, which is closely related to the query. However, it does not address combination nicotine replacement therapies, and the query’s claim is contradicted for prolonged abstinence. Thus it provides a relevant but incomplete/partially mismatched answer."
+      }
+    },
+    "1362": {
+      "8290953": {
+        "grade": 1,
+        "request": "sha256:600a39930af4b77a8df019dc6633d2a80a2019d58cdc571ec47c4ede5ccf0402",
+        "rationale": "The passage mentions arterioles and venules as part of an angiogenic response, so it is topically related to the query. However, it provides no information about lumen diameter or any comparison between venules and arterioles, so it does not answer the query."
+      }
+    },
+    "1363": {
+      "8290953": {
+        "grade": 1,
+        "request": "sha256:5bf8dda0b2b3038c6a30c39370513369616db4f06eee6b28919e0539f5aa119b",
+        "rationale": "The query asks about a structural difference between venules and arterioles, specifically that venules have a thinner or absent smooth muscle layer. The passage mentions arterioles and venules only as vessel types included in an angiogenic response; it does not discuss vessel wall structure or smooth muscle thickness. Thus it is tangentially related by terminology but does not answer the query. The passage appears scientifically trustworthy, but trustworthiness does not compensate for lack of relevant content. Final score: 1."
+      }
+    },
+    "1370": {
+      "2425364": {
+        "grade": 3,
+        "request": "sha256:8ea2e167e78ed29375cc3b375a029e175882d4313ad8d7fe7151f0d4528897d4",
+        "rationale": "The passage directly addresses the relationship between vitamin D deficiency/insufficiency and birth weight, reporting that low maternal 25-OHD levels are associated with increased risk of low birthweight/lower birth weight infants. This directly answers and contradicts the query statement, so it is highly relevant and dedicated to the topic."
+      }
+    },
+    "1379": {
+      "16322674": {
+        "grade": 3,
+        "request": "sha256:dd928d6dec7d557076c5c23253b61fa24b00421c2291f935a21f71e6991958de",
+        "rationale": "The passage is directly dedicated to the relationship between birth size and breast cancer risk and provides specific evidence that higher birth weight is positively associated with breast cancer risk in birth-record studies, including relative risk estimates. Although it includes additional details and some heterogeneity by data source, it contains the exact answer to the query."
+      },
+      "17450673": {
+        "grade": 3,
+        "request": "sha256:bc93c5a96b9afec9b1d516d65a14465659058e47f42cb3164a613bc027abf70f",
+        "rationale": "The passage directly addresses the query by reporting meta-analytic evidence that heavier birth weight is associated with increased breast cancer risk. Although it also discusses other perinatal factors, the central findings explicitly support the query's claim, making it highly relevant and containing the exact answer."
+      },
+      "23557241": {
+        "grade": 3,
+        "request": "sha256:722c9c24e5ae41c82239d4c301abf9a44a0db46fafaed9ae1d66426997d2bf98",
+        "rationale": "The passage is directly dedicated to intrauterine factors and breast cancer risk and explicitly reports that increased birthweight is associated with increased breast cancer risk (RR 1.15, 95% CI 1.09-1.21). This exactly answers the query, despite including additional related findings."
+      }
+    },
+    "1382": {
+      "17755060": {
+        "grade": 3,
+        "request": "sha256:765898bee19be6754def93455f529103a966f2cf6c789eb9330e8aa1b0d7b5f1",
+        "rationale": "The passage directly addresses the query: it explains that loss/deficiency of PKCζ promotes metabolic reprogramming to utilize glutamine via the serine biosynthetic pathway and results in enhanced intestinal tumorigenesis. Thus it is dedicated to the topic and contains the exact answer."
+      }
+    },
+    "1385": {
+      "306006": {
+        "grade": 3,
+        "request": "sha256:c380e2d670d5e8976768f5f89bd8406dff29d36cf133e6d6a96ff7cee72d00f2",
+        "rationale": "The passage directly addresses cSMAC formation and weak ligand/peptide signaling. It states that enhancing cSMAC formation reduced the stimulatory capacity of the weak peptide, which directly answers the query by contradicting the claim. Thus it is dedicated to the topic and contains a clear answer."
+      }
+    },
+    "1389": {
+      "23895668": {
+        "grade": 3,
+        "request": "sha256:4d2b53f8a4b45e65501914e81d0354aed8031727f8106b344dbb6a8627aae1ac",
+        "rationale": "The passage is directly dedicated to mTORC2 regulation of xCT and amino acid metabolism, explicitly stating that mTORC2 phosphorylates and inhibits xCT, promoting cystine uptake and glutathione incorporation. This closely matches the query's claim about mTORC2 regulating intracellular cysteine levels through xCT inhibition, with only minor wording differences."
+      }
+    }
+  },
+  "failed": [],
+  "usage": {
+    "calls": 277,
+    "inputTokens": 207966,
+    "outputTokens": 89454,
+    "cost": 0.020178426
+  }
+}
