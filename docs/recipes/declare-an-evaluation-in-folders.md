@@ -34,14 +34,14 @@ export default {
 
 ### The collection
 
-A collection file default-exports a `CollectionLoader`: the file system, the collection layout of each split, the grade scale ([GLOSSARY.md](../../GLOSSARY.md)), whether its queries are documents of its corpus and its splits. SciFact reads the test split of `mteb/scifact`'s Hugging Face dataset card at one commit. Its qrels are binary at relevance level 2, and its queries are not documents of its corpus:
+A collection file default-exports a `CollectionLoader`: the file system, the collection layout of each split, its grades (`new HumanGrades(scale)` with the grade scale of its qrels, [GLOSSARY.md](../../GLOSSARY.md), or `new NoGrades()`), whether its queries are documents of its corpus and its splits. SciFact reads the test split of `mteb/scifact`'s Hugging Face dataset card at one commit. Its qrels are binary at relevance level 2, and its queries are not documents of its corpus:
 
 ```ts title="apps/scifact/src/collections/scifact.ts"
 import { getHFHubCachePath } from '@huggingface/hub';
 import { HfDatasetLayout } from '@zukhruf/evals/ranking';
 import { HfFileSystem } from '@zukhruf/fs/hugging-face';
 
-import { CollectionLoader } from '@capricious/cli/collection';
+import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
 // People graded only the pairs they found relevant, as 1. A judge's 2 or more
 // counts as that 1: TREC DL's relevance level for UMBRELA's 0 to 3.
@@ -52,14 +52,14 @@ export default new CollectionLoader(
     cacheDir: getHFHubCachePath(),
   }),
   (split) => new HfDatasetLayout({ split }),
-  { relevance: 'binary', relevanceLevel: 2 },
+  new HumanGrades({ relevance: 'binary', relevanceLevel: 2 }),
   { ignoreIdenticalIds: false, splits: ['test'] },
 );
 ```
 
 A collection declares its splits, each of which is run, judged and scored apart ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)): a dataset with a dev and a test split is one file, `(split) => new HfDatasetLayout({ subset, split })` with `splits: ['dev', 'test']`, not a file per split.
 
-A collection that no one graded yet, with a corpus and queries and no qrels file, default-exports a `TopicsLoader` instead: the file system, the layout of each split and `{ ignoreIdenticalIds, splits }`, and no grade scale. Its runs are pooled first and judged, and the judge's grades are its only grades ([Load a test collection](../../packages/cli/docs/recipes/load-a-test-collection.md#a-collection-that-no-one-graded-yet)).
+A collection that no one graded yet, with a corpus and queries and no qrels file, default-exports a `CollectionLoader` whose grades are `new NoGrades()`: it reads no qrels file and gives no grade scale. Its runs are pooled first and judged, and the judge's grades are its only grades ([Load a test collection](../../packages/cli/docs/recipes/load-a-test-collection.md#a-collection-that-no-one-graded-yet)).
 
 The file systems and the layouts are in [Load a test collection](../../packages/cli/docs/recipes/load-a-test-collection.md).
 
@@ -197,7 +197,7 @@ export default {
 ```
 
 - The judge tells the two kinds apart: `satisfies Evaluation` refuses a `judge` with no `pool`, a `pool` with no `judge` and a `budget` with no judge, and so does the loader.
-- Its collection is a `CollectionLoader`: a `TopicsLoader` holds no grade, so an evaluation of one needs a pool and a judge.
+- Its collection is a `CollectionLoader` with `new HumanGrades(scale)`: a collection with `new NoGrades()` holds no grade, so an evaluation of one needs a pool and a judge.
 - A hole counts as not relevant. The coverage of each run is `Unjudged@<depth>`, the share of the whole run that the qrels leave out, and the score stage warns when it is above 0, as it does of a judged evaluation; of sparse qrels, such as BEIR's, it is always above 0.
 - `capricious judge <evaluation>` and `capricious judge-check <evaluation>` refuse it, in one line, `<evaluation> declares no judge`, with exit 1. Its comparisons and decisions run as those of a judged evaluation.
 
@@ -291,8 +291,9 @@ An evaluation (`evaluation-loader.ts`):
 | A judge that two files default-export                                                                      | `judge: is the default export of <file> and <file>`                                                                                                                                                                         | 228-232          |
 | A collection split with a character other than letters, digits, `_`, `.` and `-`, or the split `.` or `..` | `collection.splits.<index>: names a stage, a folder and a glob: letters, digits, "_", "." and "-", not "." or ".."`                                                                                                         | 160-167          |
 | A collection split named twice                                                                             | `collection.splits: names <split> twice`                                                                                                                                                                                    | 169-173          |
-| A grade scale other than binary at a whole number, or graded                                               | a problem at `collection.scale`                                                                                                                                                                                             | 149-170          |
-| A binary scale's `relevanceLevel` that is not a grade of the judge above its least                         | `collection.scale.relevanceLevel: is 3, not a grade of the judge above its least: 1, 2`                                                                                                                                     |
+| A collection whose grades is not a grades part                                                             | `collection.grades: is not a grades part: its name is <name>, not "HumanGrades" or "NoGrades"`                                                                                                                              | 206-216, 240-246 |
+| A grade scale other than binary at a whole number, or graded                                               | a problem at `collection.grades.scale`                                                                                                                                                                                      | 149-170          |
+| A binary scale's `relevanceLevel` that is not a grade of the judge above its least                         | `collection.grades.scale.relevanceLevel: is 3, not a grade of the judge above its least: 1, 2`                                                                                                                              |
 | A system key with a character other than letters, digits, `_`, `.` and `-`, or the key `.` or `..`         | `names a run file and a TREC run: letters, digits, "_", "." and "-"`                                                                                                                                                        | 91, 239-243      |
 | A system that is not a function                                                                            | `is not a system: a function from the collection to a retriever`                                                                                                                                                            | 244-247          |
 | A measure whose name is empty or holds white space                                                         | `measures.<index>.name: names a measure of a trec_eval -q line: not empty, no white space`                                                                                                                                  | 85-96, 311-321   |
@@ -308,7 +309,7 @@ An evaluation (`evaluation-loader.ts`):
 | A judge with no pool                                                                                       | `pool: is missing: a judge grades the pool of the runs, so an evaluation with a judge declares its pool, as { depth }`, once the other fields load                                                                          | 442-446          |
 | A pool with no judge                                                                                       | `judge: is missing: a pool feeds only a judge, so an evaluation with a pool declares its judge; one whose qrels are complete declares neither`, once the other fields load                                                  | 425-429          |
 | A budget with no judge                                                                                     | `budget: is the most that a judge batch may cost, and the evaluation declares no judge`, once the other fields load                                                                                                         | 430-434          |
-| No judge, of a `TopicsLoader`                                                                              | `collection: is a TopicsLoader, which holds no grades: an evaluation with no judge scores the qrels of a CollectionLoader; declare a pool and a judge to grade its topics`, once the other fields load                      | 435-439          |
+| No judge, of a collection with `NoGrades`                                                                  | `collection: has NoGrades, so it holds no grades: an evaluation with no judge scores the qrels of a collection with HumanGrades; declare a pool and a judge to grade its topics`, once the other fields load                | 435-439          |
 | A depth or a pool depth that is not a whole number of 1 or more                                            | a problem at `depth` or `pool.depth`                                                                                                                                                                                        | 249-250          |
 | A pool depth more than the depth                                                                           | `pool.depth: is more than depth: a pool takes the top documents of runs that hold depth documents`                                                                                                                          | 271-278          |
 | A key that the type does not have                                                                          | `the default export: Unrecognized key: "<key>"` (zod's message)                                                                                                                                                             | 236-237          |
