@@ -2,7 +2,7 @@
 
 Retrieval evaluation scores what a retrieval system returns for the queries of a test collection, against the collection's qrels. It then compares two systems on the same queries and tells whether the difference is beyond chance. Each stage writes a file that the next stage reads.
 
-The examples name two roots that use these packages: SciFact, the example root of this repo in `apps/scifact`, and agent-backlog, whose root lives in the [agent-backlog repo](https://github.com/ezzabuzaid/agent-backlog), in `apps/eval`.
+The examples name two roots that use these packages: SciFact, the example root of this repo in `apps/scifact`, and agent-backlog, whose root lives in the [agent-backlog repo](https://github.com/ezzabuzaid/agent-backlog), in `apps/eval/search`.
 
 ## Language
 
