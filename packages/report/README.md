@@ -14,9 +14,11 @@ npm install @capricious/report
 
 ## Errors
 
-| Error       | When                                                                                |
-| ----------- | ----------------------------------------------------------------------------------- |
-| `TypeError` | The result names a system that has no run log in `logs`. It is a bug of the caller. |
+| Error       | When                                                                                                                                                                                           |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TypeError` | The result names a system that has no run log in `logs`. It is a bug of the caller.                                                                                                            |
+| `TypeError` | The design names a measure, primary or secondary, that is not in `measures`. It is a bug of the caller.                                                                                        |
+| `TypeError` | The coverage has no entry for a run the page shows. `compareRuns` and `JsonVerdicts.parse` of `@zukhruf/evals` never give such a result, so only a result the caller builds itself reaches it. |
 
 ## API
 
