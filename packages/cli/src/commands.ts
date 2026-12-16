@@ -7,6 +7,7 @@ import {
   Plan,
   type PlanStep,
   type RunEvent,
+  type Selection,
   UnknownTargetError,
 } from '@zukhruf/incremental';
 
@@ -199,7 +200,7 @@ export async function plan({
     return estimate === undefined ? step : { ...step, estimate };
   });
   // From the engine's steps: a blocked stage is stale or not as the lock says.
-  const checked = check ? checkPlan(planned, root) : undefined;
+  const checked = check ? checkPlan(planned) : undefined;
   console.log(
     json
       ? JSON.stringify(
@@ -226,7 +227,12 @@ export async function plan({
         ].join('\n'),
   );
   if (checked?.ok === false)
-    throw new StaleStagesError(checked.stale, checked.commands);
+    // The root as a path from the current folder, as prettier --check and nx
+    // format:check name a file, so a CI log reads --root apps/scifact.
+    throw new StaleStagesError(
+      checked.stale,
+      relative(process.cwd(), root) || '.',
+    );
 }
 
 type Check =
@@ -234,7 +240,6 @@ type Check =
   | {
       readonly ok: false;
       readonly stale: readonly [string, ...string[]];
-      readonly commands: readonly [string, ...string[]];
       readonly manual: readonly string[];
     };
 
@@ -242,7 +247,7 @@ type Check =
 // -detailed-exitcode` give one: an automatic stage that would run fails it; a
 // manual stage sends a paid batch or confirms a decision once, so a person
 // runs it, and it is only named.
-function checkPlan(steps: readonly PlanStep[], root: string): Check {
+function checkPlan(steps: readonly PlanStep[]): Check {
   const manual = steps
     .filter(
       (step) =>
@@ -251,33 +256,11 @@ function checkPlan(steps: readonly PlanStep[], root: string): Check {
           (step.action === 'hold' && step.status.state === 'stale')),
     )
     .map(({ stage }) => stage);
-  const stale = steps.filter(
-    (step): step is Extract<PlanStep, { readonly action: 'run' }> =>
-      step.action === 'run' && step.trigger === 'automatic',
-  );
-  // A stale stage that another stale stage reads is brought up to date by
-  // the repro of that one.
-  const upstream = new Set(
-    stale.flatMap(({ reasons }) =>
-      reasons.flatMap((reason) =>
-        reason.kind === 'upstream' ? [reason.stage] : [],
-      ),
-    ),
-  );
-  // The root as a path from the current folder, as prettier --check and nx
-  // format:check name a file, so a CI log reads --root apps/scifact.
-  const given = relative(process.cwd(), root) || '.';
-  const [first, ...rest] = stale.map(({ stage }) => stage);
-  const [command, ...commands] = stale
-    .filter(({ stage }) => !upstream.has(stage))
-    .map(({ stage }) => `capricious repro ${stage} --root ${given}`);
-  if (first === undefined || command === undefined) return { ok: true, manual };
-  return {
-    ok: false,
-    stale: [first, ...rest],
-    commands: [command, ...commands],
-    manual,
-  };
+  const [first, ...rest] = steps
+    .filter((step) => step.action === 'run' && step.trigger === 'automatic')
+    .map(({ stage }) => stage);
+  if (first === undefined) return { ok: true, manual };
+  return { ok: false, stale: [first, ...rest], manual };
 }
 
 // The estimate of each stale judge stage that plan holds: what the judge
@@ -881,32 +864,71 @@ export async function repro({
   }
   await judgeWhatSendsNothing(config, declared, {
     pipeline,
-    target: stage,
+    selection: { targets: [stage] },
     loadCollection,
     signal,
   });
 }
 
-// Each stale judge and judge-check stage upstream of the target that would
-// send no request. Its pairs are known from runs that are up to date, so the
-// stale runs that it pools run first: through it, they are upstream of the
-// target too.
+// Every stale automatic stage of the root, as `dvc repro` with no target
+// reproduces the whole pipeline; then each stale judge and judge-check stage
+// that would send no request, as for one stage. A manual stage is held, and
+// the last line names each held one that is still stale, so after it plan
+// --check exits 0.
+export async function reproEvery({
+  root,
+  concurrency,
+  workers,
+  signal,
+}: {
+  readonly root: string;
+  readonly concurrency: number;
+  readonly workers: number;
+  readonly signal: AbortSignal;
+}): Promise<void> {
+  const config = await loadConfig(root);
+  const declared = await loadEvery(config);
+  const loadCollection = loadEachCollectionOnce();
+  const { pipeline } = await buildPipeline(config, declared, {
+    concurrency,
+    workers,
+    loadCollection,
+    judging: 'no-send',
+  });
+  for await (const event of pipeline.run({ signal }))
+    console.log(eventLine(event));
+  await judgeWhatSendsNothing(config, declared, {
+    pipeline,
+    selection: {},
+    loadCollection,
+    signal,
+  });
+  const held = (await pipeline.plan()).steps
+    .filter((step) => step.action === 'hold' && step.status.state === 'stale')
+    .map(({ stage }) => stage);
+  if (held.length > 0) console.log(`manual stages held: ${held.join(', ')}`);
+}
+
+// Each stale judge and judge-check stage that the selection runs or holds
+// that would send no request. Its pairs are known from runs that are up to
+// date, so the stale runs that it pools run first: through it, they are
+// upstream of the selection too.
 async function judgeWhatSendsNothing(
   { outDir }: ResolvedConfig,
   declared: Declared,
   {
     pipeline,
-    target,
+    selection,
     loadCollection,
     signal,
   }: {
     readonly pipeline: Pipeline;
-    readonly target: string;
+    readonly selection: Selection;
     readonly loadCollection: LoadCollection;
     readonly signal: AbortSignal;
   },
 ): Promise<void> {
-  const { steps } = await pipeline.plan({ targets: [target] });
+  const { steps } = await pipeline.plan(selection);
   const stale = await Array.fromAsync(
     staleJudgeStages(declared, steps, pipeline),
   );

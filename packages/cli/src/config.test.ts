@@ -1057,7 +1057,35 @@ void test('plan --check after every automatic stage ran exits 0 and names the st
   );
 });
 
-void test("plan --check after an edit of one system's file exits 1, names each stale automatic stage and the repro that brings them up to date", async () => {
+void test('repro with no stage brings every stale automatic stage up to date with the judge check that would send no request, holds and names the judge that would send, and plan --check then exits 0', async () => {
+  // Arrange
+  await using folder = await root(declarations('src'));
+  await writeCheck(folder.path);
+
+  // Act
+  const result = await capricious('repro', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  const lines = result.stdout.trimEnd().split('\n');
+  for (const stage of [
+    'run:tiny@test/words',
+    'run:tiny@test/reverse',
+    'agreement:tiny@test/judge',
+    'report:words-vs-reverse',
+    'judge-check:tiny@test/judge',
+  ])
+    assert.ok(lines.includes(`${stage}: done`), result.stdout);
+  assert.equal(lines.at(-1), 'manual stages held: judge:tiny@test/judge');
+  const checked = await capricious('plan', '--check', '--root', folder.path);
+  assert.equal(checked.code, 0, checked.stderr);
+  assert.equal(
+    checked.stdout.trimEnd().split('\n').at(-1),
+    'manual stages not checked: judge:tiny@test/judge',
+  );
+});
+
+void test("plan --check after an edit of one system's file exits 1, names each stale automatic stage and the repro of the root that brings them up to date", async () => {
   await using folder = await root(declarations('src'));
   await runEveryAutomaticStage(folder.path);
   await appendFile(join(folder.path, 'src/systems/words.ts'), '// edited\n');
@@ -1067,7 +1095,7 @@ void test("plan --check after an edit of one system's file exits 1, names each s
   assert.equal(result.code, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `capricious: 4 automatic stages are stale: run:tiny@test/words, score:tiny-eval@test, compare:words-vs-reverse, report:words-vs-reverse; bring them up to date with capricious repro report:words-vs-reverse --root ${relative(process.cwd(), folder.path)}\n`,
+    `capricious: 4 automatic stages are stale: run:tiny@test/words, score:tiny-eval@test, compare:words-vs-reverse, report:words-vs-reverse; bring them up to date with capricious repro --root ${relative(process.cwd(), folder.path)}\n`,
   );
 });
 
@@ -1124,7 +1152,7 @@ void test('plan --check reads no collection to estimate a held judge stage: on a
   );
 });
 
-void test('plan --check --json prints the plan with the check: the stale automatic stages, their repro and the stale manual stages', async () => {
+void test('plan --check --json prints the plan with the check: the stale automatic stages and the stale manual stages', async () => {
   await using folder = await root(declarations('src'));
   await runEveryAutomaticStage(folder.path);
   await appendFile(join(folder.path, 'src/systems/words.ts'), '// edited\n');
@@ -1147,9 +1175,6 @@ void test('plan --check --json prints the plan with the check: the stale automat
         'score:tiny-eval@test',
         'compare:words-vs-reverse',
         'report:words-vs-reverse',
-      ],
-      commands: [
-        `capricious repro report:words-vs-reverse --root ${relative(process.cwd(), folder.path)}`,
       ],
       manual: ['judge:tiny@test/judge', 'judge-check:tiny@test/judge'],
     },

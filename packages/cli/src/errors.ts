@@ -436,22 +436,17 @@ export class PendingRequestsError extends Error {
 brand(PendingRequestsError, 'PendingRequestsError');
 
 // What `plan --check` fails with: automatic stages that the lock does not
-// hold as up to date, and the repro of each last one of them, which brings
-// it and every stale stage upstream of it up to date.
+// hold as up to date, and the repro of the root, which brings every one of
+// them up to date.
 export class StaleStagesError extends Error {
   readonly stages: readonly [string, ...string[]];
-  readonly commands: readonly [string, ...string[]];
 
-  constructor(
-    stages: readonly [string, ...string[]],
-    commands: readonly [string, ...string[]],
-  ) {
+  constructor(stages: readonly [string, ...string[]], root: string) {
     super(
-      `${stages.length} automatic ${stages.length === 1 ? 'stage is' : 'stages are'} stale: ${stages.join(', ')}; bring ${stages.length === 1 ? 'it' : 'them'} up to date with ${commands.join(' and ')}`,
+      `${stages.length} automatic ${stages.length === 1 ? 'stage is' : 'stages are'} stale: ${stages.join(', ')}; bring ${stages.length === 1 ? 'it' : 'them'} up to date with capricious repro --root ${root}`,
     );
     this.name = 'StaleStagesError';
     this.stages = stages;
-    this.commands = commands;
   }
 }
 brand(StaleStagesError, 'StaleStagesError');

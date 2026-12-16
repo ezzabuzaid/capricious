@@ -91,24 +91,21 @@ jobs:
 
       # SciFact commits its lock, and a commit that changes the code or the
       # packages a stage reaches without refreshing it must turn CI red (#8549).
-      # The built bin's lock fingerprints dist, so the bin is built on every
-      # run, also when cli did not change; the Nx cache serves an unchanged
-      # build. Scores, verdicts and pages are git-ignored, so on a fresh
-      # checkout plan --check names repro commands; they rebuild those outputs,
-      # and run a stage of the committed lock only when it is stale. A judge
-      # stage runs only when it would send 0 requests (#8387); one with pending
-      # requests is held, never sent, so the step needs no provider key and
-      # gets none. mteb/scifact downloads from the Hugging Face Hub without a
-      # token. A stale run stage reruns here and rewrites the lock and its
+      # scifact:refresh builds the bin and runs repro with no stage, the same
+      # target the pre-commit hook runs. The built bin's lock fingerprints dist,
+      # so the bin is built on every run, also when cli did not change; the Nx
+      # cache serves an unchanged build. Scores, verdicts and pages are git-ignored, so on a fresh
+      # checkout repro with no stage rebuilds those outputs, as dvc repro does
+      # (#8280), and runs a stage of the committed lock only when it is stale.
+      # A judge stage runs only when it would send 0 requests (#8387); one with
+      # pending requests is held, never sent, so the step needs no provider key
+      # and gets none. mteb/scifact downloads from the Hugging Face Hub without
+      # a token. A stale run stage reruns here and rewrites the lock and its
       # records, so git diff fails the step and shows what the commit left
-      # stale. shell: bash adds pipefail, so a plan output that jq cannot read
-      # fails the step instead of running no repro.
+      # stale.
       - name: Check SciFact's lock
-        shell: bash
         run: |
-          npx nx run cli:build
-          npx capricious plan --check --json --root apps/scifact > "$RUNNER_TEMP/scifact-plan.json" || test "$?" -eq 1
-          jq -r '.check.commands // [] | .[]' "$RUNNER_TEMP/scifact-plan.json" | xargs -r -L 1 npx
+          npx nx run scifact:refresh
           npx capricious plan --check --root apps/scifact
           git diff --exit-code -- apps/scifact
 

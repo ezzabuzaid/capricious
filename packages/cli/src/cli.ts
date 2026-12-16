@@ -24,6 +24,7 @@ import {
   plan,
   qrels,
   repro,
+  reproEvery,
   run,
 } from './commands.ts';
 import {
@@ -88,11 +89,14 @@ Commands:
                        once on each held-out split, under its rule; exit 0
                        when every split ships, 3 when one does not; never
                        a judge stage, which sends a paid batch
-  repro <stage>        bring one stage that plan names up to date: its
+  repro [stage]        bring one stage that plan names up to date: its
                        stale upstream stages, then it, then each stale
                        judge or judge-check stage upstream that would
                        send no request; a judge or judge-check stage that
-                       would send one is refused
+                       would send one is refused; or, with no stage,
+                       every stale automatic stage, then each stale judge
+                       or judge-check stage that would send no request,
+                       and name the manual stages held stale
   qrels <evaluation>   print the filled qrels that score uses on one split,
                        as ranx's qrels JSON
 
@@ -181,7 +185,7 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
         process.loadEnvFile(values['env-file']);
       return plan({
         root: resolve(values.root),
-        name: optionalName(command, positionals),
+        name: optionalName(command, positionals, 'name'),
         json: values.json,
         check: values.check,
       });
@@ -198,7 +202,7 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
         process.loadEnvFile(values['env-file']);
       return dag({
         root: resolve(values.root),
-        name: optionalName(command, positionals),
+        name: optionalName(command, positionals, 'name'),
       });
     }
     case 'qrels': {
@@ -378,17 +382,19 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
         allowPositionals: true,
       });
       if (values.help) return console.log(usage);
-      const stage = oneName(command, positionals, 'stage');
+      const stage = optionalName(command, positionals, 'stage');
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
       using shutdown = new Shutdown();
-      return await repro({
-        stage,
+      const options = {
         root: resolve(values.root),
         concurrency: count('--concurrency', values.concurrency),
         workers: count('--workers', values.workers),
         signal: shutdown.signal,
-      });
+      };
+      return await (stage === undefined
+        ? reproEvery(options)
+        : repro({ stage, ...options }));
     }
     case '-h':
     case '--help':
@@ -403,7 +409,7 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
 function oneName(
   command: string,
   positionals: readonly string[],
-  noun: 'evaluation' | 'comparison' | 'decision' | 'stage',
+  noun: 'evaluation' | 'comparison' | 'decision',
 ): string {
   const [name, ...extra] = positionals;
   if (name === undefined || extra.length > 0)
@@ -413,14 +419,21 @@ function oneName(
   return name;
 }
 
+// What the placeholder of an optional name in a usage line names.
+const optionalNouns = {
+  name: 'evaluation, comparison or decision',
+  stage: 'stage',
+} as const;
+
 function optionalName(
   command: string,
   positionals: readonly string[],
+  placeholder: keyof typeof optionalNouns,
 ): string | undefined {
   const [name, ...extra] = positionals;
   if (extra.length > 0)
     throw new UsageError(
-      `${command}: give one evaluation, comparison or decision, or none, as in capricious ${command} [name]`,
+      `${command}: give one ${optionalNouns[placeholder]}, or none, as in capricious ${command} [${placeholder}]`,
     );
   return name;
 }

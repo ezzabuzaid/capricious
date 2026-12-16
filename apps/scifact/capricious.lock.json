@@ -16,7 +16,7 @@
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
         "../../packages/cli/dist/collection-loader.js": "sha256:05948fc61b8583ee8bd738f69843d4dcce1958a5156a0428f7a22fcb1b1e7567",
         "../../packages/cli/dist/collection.js": "sha256:b7e5349e3e12eb10f2c79f953339c37edbe4188171bcdac59b7c3ed21a55e8b8",
-        "../../packages/cli/dist/errors.js": "sha256:f7b34f652b748bf8e5a235a5cfeca123a398b948ad217f18af9dfd80631bd466",
+        "../../packages/cli/dist/errors.js": "sha256:92e3dd349b55a8560c1f0f87245b5d8620938679bc73fc702ff9a773d5fe377c",
         "../../packages/cli/dist/git.js": "sha256:c4343856a58decc274c816d5a10b9e1c2696d4ab18e8eb45526160c898c78a67",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
@@ -441,7 +441,7 @@
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/agreement.js": "sha256:efa504c2f8f277417eee94382724138002216173eb99ff83fe5194ffcb8d8d15",
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
-        "../../packages/cli/dist/errors.js": "sha256:f7b34f652b748bf8e5a235a5cfeca123a398b948ad217f18af9dfd80631bd466",
+        "../../packages/cli/dist/errors.js": "sha256:92e3dd349b55a8560c1f0f87245b5d8620938679bc73fc702ff9a773d5fe377c",
         "../../packages/cli/dist/git.js": "sha256:c4343856a58decc274c816d5a10b9e1c2696d4ab18e8eb45526160c898c78a67",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
@@ -1645,7 +1645,7 @@
         "../../packages/assessor/dist/umbrela/umbrela-judge.js": "sha256:f58373dc5069374f3bb8ae18f8739a1a1a9f5d29ee17b187068e19630cf8bbc5",
         "../../packages/cli/dist/agreement.js": "sha256:efa504c2f8f277417eee94382724138002216173eb99ff83fe5194ffcb8d8d15",
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
-        "../../packages/cli/dist/errors.js": "sha256:f7b34f652b748bf8e5a235a5cfeca123a398b948ad217f18af9dfd80631bd466",
+        "../../packages/cli/dist/errors.js": "sha256:92e3dd349b55a8560c1f0f87245b5d8620938679bc73fc702ff9a773d5fe377c",
         "../../packages/cli/dist/git.js": "sha256:c4343856a58decc274c816d5a10b9e1c2696d4ab18e8eb45526160c898c78a67",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
@@ -2047,16 +2047,16 @@
         "zwitch": "sha256:85b75fa32afb1e5332addc68e9df6ff79e674a13d7f362e68e70d7c119e6f276"
       },
       "inputs": {
-        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:88857480896db347171a87035c5e897e5fbd8cfeb0b2069e45d770a921b789e2",
+        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:3709226154b8c4df21fe7e2c1ab46b507f890195df19caea72f300db8d888177",
         "output/runs/scifact/test/sqlite-bm25-unicode61.txt": "sha256:a91af8e94824de528f37f22766d91d92ae0cb0eebc5c105d81dc6c04ac96d70a",
-        "output/runs/scifact/test/sqlite-bm25.json": "sha256:74a1be5fcb0646faadbcb678161186a8c0ae76d8bd2ab236488148f722b8cdac",
+        "output/runs/scifact/test/sqlite-bm25.json": "sha256:f30fcc6c1514aa07d255f6a59f2e810d689c40bcb83ac49f0387b2e03b8e62cd",
         "output/runs/scifact/test/sqlite-bm25.txt": "sha256:a17fea03dfa1894ceb9d28d724968d81803cae414f18f741756d596b56dc45b8",
         "output/scores/scifact-bm25/test/sqlite-bm25-unicode61.txt": "sha256:73fff7e4df6f7e360ea71744768479e8a0c80dd0e84d731220de96feb6a23014",
         "output/scores/scifact-bm25/test/sqlite-bm25.txt": "sha256:04cf503fe282d02a19e672db517b2d8bb1a7ceb2ebde906f6ec67923627ed088",
         "output/verdicts/porter-vs-unicode61.json": "sha256:fdbf1ead3c79ff131bce2ac2c2f870881838699534ceb472b3226adaa869d5e8"
       },
       "outputs": {
-        "output/reports/porter-vs-unicode61.html": "sha256:a660c824c1fd250949b5fd645d4366aea512991fade1ad4213d602f7d186e24c"
+        "output/reports/porter-vs-unicode61.html": "sha256:183208f974683d935667a07db13a850994fb92c9d8b9fd36e15067411d2defc0"
       }
     },
     "run:scifact@test/sqlite-bm25": {
@@ -2074,7 +2074,7 @@
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
         "../../packages/cli/dist/collection-loader.js": "sha256:05948fc61b8583ee8bd738f69843d4dcce1958a5156a0428f7a22fcb1b1e7567",
         "../../packages/cli/dist/collection.js": "sha256:b7e5349e3e12eb10f2c79f953339c37edbe4188171bcdac59b7c3ed21a55e8b8",
-        "../../packages/cli/dist/errors.js": "sha256:f7b34f652b748bf8e5a235a5cfeca123a398b948ad217f18af9dfd80631bd466",
+        "../../packages/cli/dist/errors.js": "sha256:92e3dd349b55a8560c1f0f87245b5d8620938679bc73fc702ff9a773d5fe377c",
         "../../packages/cli/dist/git.js": "sha256:c4343856a58decc274c816d5a10b9e1c2696d4ab18e8eb45526160c898c78a67",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
@@ -2486,7 +2486,7 @@
       },
       "inputs": {},
       "outputs": {
-        "output/runs/scifact/test/sqlite-bm25.json": "sha256:74a1be5fcb0646faadbcb678161186a8c0ae76d8bd2ab236488148f722b8cdac",
+        "output/runs/scifact/test/sqlite-bm25.json": "sha256:f30fcc6c1514aa07d255f6a59f2e810d689c40bcb83ac49f0387b2e03b8e62cd",
         "output/runs/scifact/test/sqlite-bm25.txt": "sha256:a17fea03dfa1894ceb9d28d724968d81803cae414f18f741756d596b56dc45b8"
       }
     },
@@ -2505,7 +2505,7 @@
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
         "../../packages/cli/dist/collection-loader.js": "sha256:05948fc61b8583ee8bd738f69843d4dcce1958a5156a0428f7a22fcb1b1e7567",
         "../../packages/cli/dist/collection.js": "sha256:b7e5349e3e12eb10f2c79f953339c37edbe4188171bcdac59b7c3ed21a55e8b8",
-        "../../packages/cli/dist/errors.js": "sha256:f7b34f652b748bf8e5a235a5cfeca123a398b948ad217f18af9dfd80631bd466",
+        "../../packages/cli/dist/errors.js": "sha256:92e3dd349b55a8560c1f0f87245b5d8620938679bc73fc702ff9a773d5fe377c",
         "../../packages/cli/dist/git.js": "sha256:c4343856a58decc274c816d5a10b9e1c2696d4ab18e8eb45526160c898c78a67",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",
@@ -2917,7 +2917,7 @@
       },
       "inputs": {},
       "outputs": {
-        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:88857480896db347171a87035c5e897e5fbd8cfeb0b2069e45d770a921b789e2",
+        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:3709226154b8c4df21fe7e2c1ab46b507f890195df19caea72f300db8d888177",
         "output/runs/scifact/test/sqlite-bm25-unicode61.txt": "sha256:a91af8e94824de528f37f22766d91d92ae0cb0eebc5c105d81dc6c04ac96d70a"
       }
     },
@@ -2936,7 +2936,7 @@
         "../../packages/cli/dist/call-scope.js": "sha256:367cefa51c912b315a5a07786bdace83217a5bda7cbfc4a38948e743a3052066",
         "../../packages/cli/dist/collection-loader.js": "sha256:05948fc61b8583ee8bd738f69843d4dcce1958a5156a0428f7a22fcb1b1e7567",
         "../../packages/cli/dist/collection.js": "sha256:b7e5349e3e12eb10f2c79f953339c37edbe4188171bcdac59b7c3ed21a55e8b8",
-        "../../packages/cli/dist/errors.js": "sha256:f7b34f652b748bf8e5a235a5cfeca123a398b948ad217f18af9dfd80631bd466",
+        "../../packages/cli/dist/errors.js": "sha256:92e3dd349b55a8560c1f0f87245b5d8620938679bc73fc702ff9a773d5fe377c",
         "../../packages/cli/dist/git.js": "sha256:c4343856a58decc274c816d5a10b9e1c2696d4ab18e8eb45526160c898c78a67",
         "../../packages/cli/dist/held-out.js": "sha256:994f08c42934fc20e1ee1eccf5045b78b2ce9e93704ffc0b6c2a3de61ea3101c",
         "../../packages/cli/dist/load-collection.js": "sha256:871c969d3f17f076acef9de230aeb0a0268be6bb975c7d738103b9f7dee3a02f",

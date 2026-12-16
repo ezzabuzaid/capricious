@@ -1050,7 +1050,7 @@ void test('plan --check after the judge, its check and the score ran, with every
   ]);
 });
 
-void test('the repros that plan --check names after a change of the collection file bring the judge and its check, which would send no request, up to date, send nothing and write no grade, and plan --check then exits 0 with every stage up to date', async () => {
+void test('the repro of the root that plan --check names after a change of the collection file brings the judge and its check, which would send no request, up to date, sends nothing and writes no grade, and plan --check then exits 0 with every stage up to date', async () => {
   // Arrange
   await using folder = await root();
   await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
@@ -1080,7 +1080,6 @@ void test('the repros that plan --check names after a change of the collection f
   const { check } = z
     .object({
       check: z.object({
-        commands: z.array(z.string()),
         manual: z.array(z.string()),
       }),
     })
@@ -1091,12 +1090,8 @@ void test('the repros that plan --check names after a change of the collection f
   ]);
 
   // Act
-  for (const command of check.commands) {
-    const [bin, ...args] = command.split(' ');
-    assert.equal(bin, 'capricious');
-    const refreshed = await capricious(...args);
-    assert.equal(refreshed.code, 0, refreshed.stderr);
-  }
+  const refreshed = await capricious('repro', '--root', folder.path);
+  assert.equal(refreshed.code, 0, refreshed.stderr);
 
   // Assert
   const result = await capricious('plan', '--check', '--root', folder.path);

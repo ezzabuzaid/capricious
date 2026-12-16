@@ -2,5 +2,20 @@
   "name": "scifact",
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "apps/scifact/src",
-  "projectType": "application"
+  "projectType": "application",
+  "targets": {
+    "refresh": {
+      "dependsOn": [
+        {
+          "projects": ["cli"],
+          "target": "build"
+        }
+      ],
+      "cache": false,
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "capricious repro --root apps/scifact"
+      }
+    }
+  }
 }
