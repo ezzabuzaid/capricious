@@ -28,13 +28,13 @@
     "access": "public"
   },
   "dependencies": {
-    "@zukhruf/async": "^0.8.569",
-    "@zukhruf/evals": "^0.8.569",
-    "@zukhruf/retrieval": "^0.8.569",
+    "@zukhruf/async": "^0.8.570",
+    "@zukhruf/evals": "^0.8.570",
+    "@zukhruf/retrieval": "^0.8.570",
     "ai": "^7.1.5"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
-    "@zukhruf/parameterized-test": "^0.8.569"
+    "@zukhruf/parameterized-test": "^0.8.570"
   }
 }
