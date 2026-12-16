@@ -20,6 +20,7 @@ import {
   DeclarationError,
   NoJudgeError,
   PaidStageError,
+  PendingRequestsError,
   StaleStagesError,
   UnknownComparisonError,
   UnknownDecisionError,
@@ -39,10 +40,12 @@ import {
 import { CollectionJudgePaths, DecisionPaths } from './paths.ts';
 import { pickSplit } from './splits.ts';
 import {
+  type CollectionJudge,
   type ConfirmationRecord,
   type Declared,
   type JudgeEstimate,
   type JudgeStage,
+  type Judging,
   Stages,
   confirmedLine,
   confirmedRecord,
@@ -52,6 +55,7 @@ import {
   filledCollection,
   findConfirmed,
   groupCollectionJudges,
+  pendingRequests,
   readConfirmation,
   splitRuns,
   stageNames,
@@ -150,6 +154,7 @@ export async function plan({
     concurrency: 1,
     workers: 1,
     loadCollection,
+    judging: 'no-send',
   });
   const [first, ...rest] = targets ?? [];
   // A decision whose every held-out split is confirmed has no stage left.
@@ -289,36 +294,61 @@ async function estimateHeldJudges(
   },
 ): Promise<Map<string, JudgeEstimate>> {
   const estimates = new Map<string, JudgeEstimate>();
+  for await (const {
+    collectionJudge,
+    stage,
+    name,
+    runsUpToDate,
+  } of staleJudgeStages(declared, steps, pipeline))
+    estimates.set(
+      name,
+      runsUpToDate
+        ? await estimateJudging(
+            collectionJudge,
+            CollectionJudgePaths.from(outDir, collectionJudge),
+            stage,
+            loadCollection,
+          )
+        : { status: 'runs-stale' },
+    );
+  return estimates;
+}
+
+// Each judge and judge-check stage that the steps run or hold stale, and
+// whether the runs that it pools are up to date: only then are its pairs
+// known.
+async function* staleJudgeStages(
+  declared: Declared,
+  steps: readonly PlanStep[],
+  pipeline: Pipeline,
+): AsyncGenerator<{
+  readonly collectionJudge: CollectionJudge;
+  readonly stage: JudgeStage;
+  readonly name: string;
+  readonly runsUpToDate: boolean;
+}> {
   for (const collectionJudge of groupCollectionJudges(splitRuns(declared))) {
     const { collection, split, judge } = collectionJudge;
-    const held = (
+    const stale = (
       ['judge', 'judge-check'] as const satisfies readonly JudgeStage[]
-    ).filter((stage) => {
+    ).flatMap((stage) => {
       const name = stageNames[stage](collection.name, split, judge.name);
       const step = steps.find((each) => each.stage === name);
-      return step?.action === 'hold' && step.status.state === 'stale';
+      return step?.action === 'run' ||
+        (step?.action === 'hold' && step.status.state === 'stale')
+        ? [{ stage, name }]
+        : [];
     });
-    if (held.length === 0) continue;
+    if (stale.length === 0) continue;
     const runsUpToDate = await upToDate(
       pipeline,
       collectionJudge.pooledSystems.map((system) =>
         stageNames.run(collection.name, split, system),
       ),
     );
-    for (const stage of held)
-      estimates.set(
-        stageNames[stage](collection.name, split, judge.name),
-        runsUpToDate
-          ? await estimateJudging(
-              collectionJudge,
-              CollectionJudgePaths.from(outDir, collectionJudge),
-              stage,
-              loadCollection,
-            )
-          : { status: 'runs-stale' },
-      );
+    for (const { stage, name } of stale)
+      yield { collectionJudge, stage, name, runsUpToDate };
   }
-  return estimates;
 }
 
 // Planned apart: the plan of one name holds only the runs that its own
@@ -348,7 +378,12 @@ export async function dag({
     name === undefined
       ? declared
       : declaredBy(declared, named(config, declared, name)),
-    { concurrency: 1, workers: 1, loadCollection: loadEachCollectionOnce() },
+    {
+      concurrency: 1,
+      workers: 1,
+      loadCollection: loadEachCollectionOnce(),
+      judging: 'no-send',
+    },
   );
   console.log(pipeline.graph().toMermaid());
 }
@@ -407,6 +442,11 @@ export async function run(
     concurrency,
     workers,
     loadCollection: loadEachCollectionOnce(),
+    // Only a judge stage's own command sends its batch.
+    judging:
+      given.command === 'judge' || given.command === 'judge-check'
+        ? 'send'
+        : 'no-send',
   });
   for await (const event of pipeline.run({ targets: [first, ...rest], signal }))
     console.log(eventLine(event));
@@ -597,6 +637,7 @@ async function buildPipeline(
     readonly concurrency: number;
     readonly workers: number;
     readonly loadCollection: LoadCollection;
+    readonly judging: Judging;
   },
 ): Promise<{
   readonly pipeline: Pipeline;
@@ -768,8 +809,12 @@ async function loadEach<Loaded>(loader: {
 }
 
 // One stage by the name that plan prints, as `dvc repro <stage>` does: its
-// stale upstream stages, then it, and nothing else. The engine holds a manual
-// stage that is not the target, so a judge upstream reads as it is.
+// stale upstream stages, then it. The engine holds a manual stage that is not
+// the target, so a judge upstream reads as it is; then each stale judge and
+// judge-check stage upstream that would send no request runs, which rewrites
+// its lock entry and writes no grade, as inspect_ai and promptfoo make a rerun
+// with nothing pending free (#8387). A judge stage that would send one
+// request or more runs only by its own command.
 export async function repro({
   root,
   stage,
@@ -785,18 +830,35 @@ export async function repro({
 }): Promise<void> {
   const config = await loadConfig(root);
   const declared = await loadEvery(config);
-  const paid = paidStages(declared).get(stage);
-  if (paid !== undefined) throw new PaidStageError(stage, paid);
   const confirmed = declared.confirmed.named(stage);
   if (confirmed !== undefined) {
     console.log(confirmedLine(confirmed));
     return;
   }
+  const loadCollection = loadEachCollectionOnce();
   const { pipeline } = await buildPipeline(config, declared, {
     concurrency,
     workers,
-    loadCollection: loadEachCollectionOnce(),
+    loadCollection,
+    judging: 'no-send',
   });
+  const paid = paidStages(declared).get(stage);
+  // Counted before anything runs: a stage that would send is refused with
+  // the command that sends, and its pairs are known only from runs that are
+  // up to date.
+  if (paid !== undefined) {
+    const { steps } = await pipeline.plan({ targets: [stage] });
+    for await (const each of staleJudgeStages(declared, steps, pipeline)) {
+      if (!each.runsUpToDate) throw new PaidStageError(stage, paid);
+      const requests = await pendingRequests(
+        each.collectionJudge,
+        CollectionJudgePaths.from(config.outDir, each.collectionJudge),
+        each.stage,
+        loadCollection,
+      );
+      if (requests > 0) throw new PendingRequestsError(stage, requests, paid);
+    }
+  }
   try {
     for await (const event of pipeline.run({ targets: [stage], signal }))
       console.log(eventLine(event));
@@ -804,6 +866,70 @@ export async function repro({
     if (error instanceof UnknownTargetError) throw new UnknownStageError(stage);
     throw error;
   }
+  await judgeWhatSendsNothing(config, declared, {
+    pipeline,
+    target: stage,
+    loadCollection,
+    signal,
+  });
+}
+
+// Each stale judge and judge-check stage upstream of the target that would
+// send no request. Its pairs are known from runs that are up to date, so the
+// stale runs that it pools run first: through it, they are upstream of the
+// target too.
+async function judgeWhatSendsNothing(
+  { outDir }: ResolvedConfig,
+  declared: Declared,
+  {
+    pipeline,
+    target,
+    loadCollection,
+    signal,
+  }: {
+    readonly pipeline: Pipeline;
+    readonly target: string;
+    readonly loadCollection: LoadCollection;
+    readonly signal: AbortSignal;
+  },
+): Promise<void> {
+  const { steps } = await pipeline.plan({ targets: [target] });
+  const stale = await Array.fromAsync(
+    staleJudgeStages(declared, steps, pipeline),
+  );
+  const [firstRun, ...runs] = new Set(
+    stale
+      .filter(({ runsUpToDate }) => !runsUpToDate)
+      .flatMap(({ collectionJudge: { collection, split, pooledSystems } }) =>
+        pooledSystems.map((system) =>
+          stageNames.run(collection.name, split, system),
+        ),
+      ),
+  );
+  if (firstRun !== undefined)
+    for await (const event of pipeline.run({
+      targets: [firstRun, ...runs],
+      signal,
+    }))
+      console.log(eventLine(event));
+  const free: string[] = [];
+  for (const { collectionJudge, stage, name } of stale)
+    if (
+      (await pendingRequests(
+        collectionJudge,
+        CollectionJudgePaths.from(outDir, collectionJudge),
+        stage,
+        loadCollection,
+      )) === 0
+    )
+      free.push(name);
+  const [first, ...rest] = free;
+  if (first !== undefined)
+    for await (const event of pipeline.run({
+      targets: [first, ...rest],
+      signal,
+    }))
+      console.log(eventLine(event));
 }
 
 // Each judge and judge-check stage, with the command that runs it: any
@@ -858,6 +984,7 @@ export async function confirm({
       concurrency,
       workers,
       loadCollection: loadEachCollectionOnce(),
+      judging: 'no-send',
     });
     for await (const event of pipeline.run({
       targets: [first, ...rest],

@@ -25,6 +25,7 @@ import {
   NoJudgeError,
   OverBudgetError,
   PaidStageError,
+  PendingRequestsError,
   RecordFileError,
   RunFileError,
   SpentSplitError,
@@ -74,8 +75,10 @@ Commands:
                        when every split ships, 3 when one does not; never
                        a judge stage, which sends a paid batch
   repro <stage>        bring one stage that plan names up to date: its
-                       stale upstream stages, then it; never a judge or
-                       judge-check stage, which sends a paid batch
+                       stale upstream stages, then it, then each stale
+                       judge or judge-check stage upstream that would
+                       send no request; a judge or judge-check stage that
+                       would send one is refused
   qrels <evaluation>   print the filled qrels that score uses on one split,
                        as ranx's qrels JSON
 
@@ -445,6 +448,7 @@ function userErrorLine(error: Error): string | undefined {
     error instanceof UnknownSplitError ||
     error instanceof UnknownStageError ||
     error instanceof PaidStageError ||
+    error instanceof PendingRequestsError ||
     error instanceof StaleStagesError ||
     error instanceof ChangeNotSetError ||
     error instanceof SpentSplitError ||

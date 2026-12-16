@@ -392,6 +392,34 @@ export class PaidStageError extends Error {
 }
 brand(PaidStageError, 'PaidStageError');
 
+// A judge or judge-check stage that would send one request or more where
+// nothing may be sent: repro, or any command but its own, which builds it in
+// no-send mode. It is refused before any request is sent (#8387).
+export class PendingRequestsError extends Error {
+  readonly stage: string;
+  readonly requests: number;
+
+  constructor(
+    stage: string,
+    requests: number,
+    {
+      command,
+      evaluation,
+    }: {
+      readonly command: string;
+      readonly evaluation: string;
+    },
+  ) {
+    super(
+      `${stage} would send ${requests} ${requests === 1 ? 'request' : 'requests'}, which repro never does; run capricious ${command} ${evaluation}`,
+    );
+    this.name = 'PendingRequestsError';
+    this.stage = stage;
+    this.requests = requests;
+  }
+}
+brand(PendingRequestsError, 'PendingRequestsError');
+
 // What `plan --check` fails with: automatic stages that the lock does not
 // hold as up to date, and the repro of each last one of them, which brings
 // it and every stale stage upstream of it up to date.

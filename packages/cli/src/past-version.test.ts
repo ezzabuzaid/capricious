@@ -926,6 +926,194 @@ void test('plan --check after the judge, its check and the score ran, with every
   ]);
 });
 
+void test('the repros that plan --check names after a change of the collection file bring the judge and its check, which would send no request, up to date, send nothing and write no grade, and plan --check then exits 0 with every stage up to date', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
+  const judged = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(judged.code, 0, judged.stderr);
+  const checked = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+  assert.equal(checked.code, 0, checked.stderr);
+  const scored = await capricious('score', 'tiny-eval', '--root', folder.path);
+  assert.equal(scored.code, 0, scored.stderr);
+  const judgments = join(folder.path, 'output/judgments/tiny/test/judge');
+  const checks = join(folder.path, 'output/judge-checks/tiny/test/judge');
+  const graded = [await readdir(judgments), await readdir(checks)];
+  await appendFile(join(folder.path, 'src/collections/tiny.ts'), '// edited\n');
+  const planned = await capricious(
+    'plan',
+    '--check',
+    '--json',
+    '--root',
+    folder.path,
+  );
+  assert.equal(planned.code, 1, planned.stdout);
+  const { check } = z
+    .object({
+      check: z.object({
+        commands: z.array(z.string()),
+        manual: z.array(z.string()),
+      }),
+    })
+    .parse(JSON.parse(planned.stdout));
+  assert.deepEqual(check.manual, [
+    'judge:tiny@test/judge',
+    'judge-check:tiny@test/judge',
+  ]);
+
+  // Act
+  for (const command of check.commands) {
+    const [bin, ...args] = command.split(' ');
+    assert.equal(bin, 'capricious');
+    const refreshed = await capricious(...args);
+    assert.equal(refreshed.code, 0, refreshed.stderr);
+  }
+
+  // Assert
+  const result = await capricious('plan', '--check', '--root', folder.path);
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(result.lines, [
+    'run:tiny@test/words: skip (automatic): up to date',
+    'judge:tiny@test/judge: hold (manual): up to date',
+    'judge-check:tiny@test/judge: hold (manual): up to date',
+    'agreement:tiny@test/judge: skip (automatic): up to date',
+    'score:tiny-eval@test: skip (automatic): up to date',
+    '',
+  ]);
+  // One batch of the judge and one of its check, both before the change.
+  assert.equal(
+    await readFile(join(folder.path, 'provider.log'), 'utf8'),
+    'batch\nbatch\n',
+  );
+  assert.deepEqual([await readdir(judgments), await readdir(checks)], graded);
+});
+
+void test.each<{
+  readonly stage: string;
+  readonly command: string;
+  readonly requests: number;
+}>(
+  [
+    // People graded one document of each query: six holes.
+    { stage: 'judge:tiny@test/judge', command: 'judge', requests: 6 },
+    // No check holds any of the three pairs that people graded.
+    {
+      stage: 'judge-check:tiny@test/judge',
+      command: 'judge-check',
+      requests: 3,
+    },
+  ],
+  ({ stage, command, requests }) =>
+    test(`repro of ${stage} with its runs up to date and ${requests} requests to send is refused in one line that names the stage, the count and the command that sends, and sends none`, async () => {
+      // Arrange
+      await using folder = await root();
+      await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
+      const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+      assert.equal(ran.code, 0, ran.stderr);
+
+      // Act
+      const result = await capricious('repro', stage, '--root', folder.path);
+
+      // Assert
+      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.stdout, '');
+      assert.equal(
+        result.stderr,
+        `capricious: ${stage} would send ${requests} requests, which repro never does; run capricious ${command} tiny-eval\n`,
+      );
+      await assert.rejects(readFile(join(folder.path, 'provider.log')), {
+        code: 'ENOENT',
+      });
+    }),
+);
+
+void test('repro of a score whose judge would send requests scores with the judge held stale, and sends none', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'score:tiny-eval@test',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.lines.at(-2), 'score:tiny-eval@test: done');
+  await assert.rejects(readFile(join(folder.path, 'provider.log')), {
+    code: 'ENOENT',
+  });
+  const { stages } = z
+    .object({ stages: z.record(z.string(), z.unknown()) })
+    .parse(
+      JSON.parse(
+        await readFile(join(folder.path, 'capricious.lock.json'), 'utf8'),
+      ),
+    );
+  assert.ok(!('judge:tiny@test/judge' in stages), Object.keys(stages).join());
+});
+
+void test('repro of the agreement after a change of the collection file counts the requests of the stale judge check on its runs brought up to date first: a system change that pools graded pairs holds the check, and nothing is sent', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
+  // words ranks the document of the query's word first, and the pool takes
+  // only that one; people graded another document of each query.
+  await writeFile(
+    join(folder.path, 'data/qrels.json'),
+    '{"q1":{"d2":2},"q2":{"d3":2},"q3":{"d1":1}}\n',
+  );
+  await writeFile(
+    join(folder.path, 'src/evaluations/tiny-eval.ts'),
+    files['src/evaluations/tiny-eval.ts']!.replace(
+      'pool: { depth: 3 }',
+      'pool: { depth: 1 }',
+    ),
+  );
+  const checked = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+  assert.equal(checked.code, 0, checked.stderr);
+  // An edit of the collection's file stales the check and its agreement;
+  // words now ranks first a document of another word: d2 for q1 and d1 for
+  // q3, which people graded.
+  await appendFile(join(folder.path, 'src/collections/tiny.ts'), '// edited\n');
+  await writeFile(
+    join(folder.path, 'src/systems/words.ts'),
+    (files['src/systems/words.ts'] ?? '').replace('? 2 : 1', '? 1 : 2'),
+  );
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'agreement:tiny@test/judge',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(result.lines.includes('run:tiny@test/words: done'), result.stdout);
+  assert.ok(
+    !result.lines.includes('judge-check:tiny@test/judge: running'),
+    result.stdout,
+  );
+  await assert.rejects(readFile(join(folder.path, 'provider.log')), {
+    code: 'ENOENT',
+  });
+});
+
 // A host's own rubric on 0 to 2.
 const rubric = {
   prompt:

@@ -1018,7 +1018,9 @@ void test("an edit of one system's file after a run makes only that system's run
 
 // Brings every automatic stage of tiny up to date: the report, which runs
 // the runs, the scores and the comparison, and the agreement of a check.
-// The judge and the judge check stay stale: each sends a paid batch.
+// The judge stays stale, as it would send a paid batch; the repro of the
+// agreement brings the judge check up to date, as its check holds every
+// pair that people graded, so it would send none (#8387).
 async function runEveryAutomaticStage(folder: string): Promise<void> {
   const reported = await capricious(
     'report',
@@ -1047,7 +1049,7 @@ void test('plan --check after every automatic stage ran exits 0 and names the st
   assert.equal(result.stderr, '');
   assert.equal(
     result.stdout.trimEnd().split('\n').at(-1),
-    'manual stages not checked: judge:tiny@test/judge, judge-check:tiny@test/judge',
+    'manual stages not checked: judge:tiny@test/judge',
   );
 });
 

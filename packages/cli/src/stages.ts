@@ -115,6 +115,7 @@ import {
   MissingSpeedRecordError,
   NoJudgeCheckError,
   OverBudgetError,
+  PendingRequestsError,
   RecordFileError,
   RunFileError,
   SpentSplitError,
@@ -456,6 +457,11 @@ export type Stages = {
   readonly blocked: ReadonlyMap<string, Error>;
 };
 
+// Whether a judge or judge-check stage that runs may send its requests: only
+// the commands judge and judge-check send; every other command runs one only
+// when it would send none, and refuses it before the send otherwise (#8387).
+export type Judging = 'send' | 'no-send';
+
 // Each definition holds the collection's snapshot and the declared layout of
 // its split, as Bazel and Nx key by declared inputs: the key parses no file of
 // the collection, so declaring the stages parses none. concurrency and workers
@@ -468,10 +474,12 @@ export const Stages = {
       concurrency,
       workers,
       loadCollection,
+      judging,
     }: {
       readonly concurrency: number;
       readonly workers: number;
       readonly loadCollection: LoadCollection;
+      readonly judging: Judging;
     },
   ): Promise<Stages> {
     const under = (path: string) => relative(root, path).split(sep).join('/');
@@ -577,6 +585,7 @@ export const Stages = {
             collectionKey,
             under,
             loadCollection,
+            judging,
           }),
         );
         // The agreement of a judge that no check ran for fails when it
@@ -838,11 +847,13 @@ function judgeStages(
     collectionKey,
     under,
     loadCollection,
+    judging,
   }: {
     readonly paths: CollectionJudgePaths;
     readonly collectionKey: JsonValue;
     readonly under: (path: string) => string;
     readonly loadCollection: LoadCollection;
+    readonly judging: Judging;
   },
 ): Stage[] {
   const { collection, split, judge: judgeFile } = collectionJudge;
@@ -881,7 +892,11 @@ function judgeStages(
       definition,
       code,
       run: ({ signal }) =>
-        judge(collectionJudge, paths, 'judge', { loadCollection, signal }),
+        judge(collectionJudge, paths, 'judge', {
+          loadCollection,
+          judging,
+          signal,
+        }),
     },
     {
       name: stageNames['judge-check'](collection.name, split, judgeFile.name),
@@ -893,6 +908,7 @@ function judgeStages(
       run: ({ signal }) =>
         judge(collectionJudge, paths, 'judge-check', {
           loadCollection,
+          judging,
           signal,
         }),
     },
@@ -1725,9 +1741,11 @@ export async function judge(
   stage: JudgeStage,
   {
     loadCollection,
+    judging,
     signal,
   }: {
     readonly loadCollection: LoadCollection;
+    readonly judging: Judging;
     readonly signal: AbortSignal;
   },
 ): Promise<void> {
@@ -1738,6 +1756,16 @@ export async function judge(
     loadCollection,
   );
   const { pool, prompts } = sending;
+  if (judging === 'no-send' && prompts.length > 0)
+    throw new PendingRequestsError(
+      stageNames[stage](
+        collectionJudge.collection.name,
+        collectionJudge.split,
+        collectionJudge.judge.name,
+      ),
+      prompts.length,
+      { command: stage, evaluation: collectionJudge.evaluations[0].name },
+    );
   await mkdir(sending.folder, { recursive: true });
   console.log(
     stage === 'judge'
@@ -1881,6 +1909,19 @@ async function grade(
   console.log(
     `${judgments.usage.calls} calls: ${judgments.usage.inputTokens} input tokens, ${judgments.usage.outputTokens} output tokens, $${judgments.usage.cost}`,
   );
+}
+
+// How many requests a judge stage would send, from the pool of its runs as
+// they are: read from the disk alone, with no call of the provider, not even
+// its free count.
+export async function pendingRequests(
+  collectionJudge: CollectionJudge,
+  paths: CollectionJudgePaths,
+  stage: JudgeStage,
+  loadCollection: LoadCollection,
+): Promise<number> {
+  return (await readSending(collectionJudge, paths, stage, loadCollection))
+    .prompts.length;
 }
 
 // What a held judge stage would send and pay, for plan: its runs must be up

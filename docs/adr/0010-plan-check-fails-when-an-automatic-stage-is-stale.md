@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-15 (backlog #8014, Tier 2 change 10).
 
+Changed 2026-12-16 (#8387, design B, Ezz: yes): a judge stage that would send nothing no longer waits for a person. The `repro` commands that the check names (point 3) also bring each stale judge and judge-check stage upstream of their target that would send no request up to date, in a no-send mode where the bin refuses any request before it is sent (`judgeWhatSendsNothing` in `commands.ts`, `Judging` and `pendingRequests` in `stages.ts`). So after a code change or an `@zukhruf` bump, SciFact's judge stages at 0 pairs (point 4) leave the `manual stages not checked` line with the lock entries those commands rewrite. Point 4 stands: a manual stage still never fails the check, and point 6 stands: the code fingerprint and `@zukhruf/incremental` are unchanged, and `--check` still reads no collection.
+
 Decision-makers: Ezz, on the change and its spec (2026-12-15): `plan --check` exits 1 when an automatic stage would run, names the manual stages without failing, and keeps `--json` parseable; on `--check` reading no collection data and on no CI step in this change (2026-12-15, through the coordinating session); the implementer session, on the rest from the evidence below.
 
 A root commits its lock, `capricious.lock.json`, and its outputs. `plan` shows which stages are stale, but it exits 0 whatever it finds, so nothing fails when a commit changes what a stage used and leaves its output behind. On 2026-12-15 that is SciFact's state: `963617c` rewrote the lock on `@zukhruf` 0.8.562, and the next commit, `86c12a0`, moved the packages to 0.8.565, so `plan --root apps/scifact` shows 12 automatic stages to run, each for `package @zukhruf/batch@0.8.565 modified`, and exits 0.
