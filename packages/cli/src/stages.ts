@@ -123,7 +123,10 @@ import {
   UnresolvedOperandError,
   usd,
 } from './errors.ts';
-import type { LoadedEvaluation } from './evaluation-loader.ts';
+import type {
+  JudgedLoadedEvaluation,
+  LoadedEvaluation,
+} from './evaluation-loader.ts';
 import { type HeldOut, splitKey } from './held-out.ts';
 import { type LoadCollection, systemTopics } from './load-collection.ts';
 import { recordModelCalls } from './model-calls.ts';
@@ -317,18 +320,26 @@ function narrowed(
   loaded: LoadedEvaluation,
   systems: readonly string[],
 ): LoadedEvaluation {
-  const { evaluation } = loaded;
-  return {
-    ...loaded,
-    evaluation: {
-      ...evaluation,
-      systems: Object.fromEntries(
-        Object.entries(evaluation.systems).filter(([system]) =>
-          systems.includes(system),
-        ),
-      ),
-    },
-  };
+  const kept = (all: Evaluation<QueryType>['systems']) =>
+    Object.fromEntries(
+      Object.entries(all).filter(([system]) => systems.includes(system)),
+    );
+  // Apart, so each keeps its judge with its evaluation.
+  return loaded.judge === undefined
+    ? {
+        ...loaded,
+        evaluation: {
+          ...loaded.evaluation,
+          systems: kept(loaded.evaluation.systems),
+        },
+      }
+    : {
+        ...loaded,
+        evaluation: {
+          ...loaded.evaluation,
+          systems: kept(loaded.evaluation.systems),
+        },
+      };
 }
 
 // The evaluations that grade one split of a collection with one judge. Its
@@ -341,13 +352,16 @@ export class CollectionJudge {
   readonly collection: DeclaredFile;
   readonly split: string;
   readonly judge: DeclaredFile;
-  readonly evaluations: readonly [LoadedEvaluation, ...LoadedEvaluation[]];
+  readonly evaluations: readonly [
+    JudgedLoadedEvaluation,
+    ...JudgedLoadedEvaluation[],
+  ];
 
   // groupCollectionJudges builds each, so its evaluations share a
   // collection, whose splits are one declaration's, and a judge.
   constructor(
     split: string,
-    evaluations: readonly [LoadedEvaluation, ...LoadedEvaluation[]],
+    evaluations: readonly [JudgedLoadedEvaluation, ...JudgedLoadedEvaluation[]],
   ) {
     const [first] = evaluations;
     this.collection = first.collection;
@@ -397,11 +411,15 @@ export class CollectionJudge {
   }
 }
 
-// One for each split of each collection and judge.
+// One for each split of each collection and judge; an evaluation with no
+// judge has none.
 export function groupCollectionJudges(
   bySplit: readonly SplitRun[],
 ): CollectionJudge[] {
-  return Map.groupBy(bySplit, ({ split, loaded: { collection, judge } }) =>
+  const judged = bySplit.flatMap(({ split, loaded }) =>
+    loaded.judge === undefined ? [] : [{ split, loaded }],
+  );
+  return Map.groupBy(judged, ({ split, loaded: { collection, judge } }) =>
     stageNames.judge(collection.name, split, judge.name),
   )
     .values()
@@ -488,7 +506,7 @@ export const Stages = {
     const scorings = new Map<
       string,
       {
-        readonly judgments: Input;
+        readonly judgments: readonly Input[];
         readonly definition: { readonly [key: string]: JsonValue };
       }
     >();
@@ -503,7 +521,6 @@ export const Stages = {
       const collectionKey = await snapshotKey(evaluation.collection, split);
       const systems = Object.keys(evaluation.systems);
       const runFiles = systems.map((system) => under(paths.run(system)));
-      const judgments = under(paths.judgments);
 
       for (const [system, build] of Object.entries(evaluation.systems)) {
         const made = [evaluation.collection, build, evaluation.depth] as const;
@@ -569,20 +586,20 @@ export const Stages = {
           !(await judgeChecked(judgePaths.judgeChecks))
         )
           blocked.set(
-            stageNames.agreement(collection.name, split, loaded.judge.name),
+            stageNames.agreement(
+              collection.name,
+              split,
+              collectionJudge.judge.name,
+            ),
             new NoJudgeCheckError(shown(judgePaths.judgeChecks), name),
           );
       }
 
       const scoring = {
-        judgments: {
-          glob: `${judgments}/*.json`,
-          exclude: [`${judgments}/*.batch.json`],
-        },
+        judgments: judgmentsInputs(outDir, loaded, split, under),
         definition: {
           measures: evaluation.measures.map(({ name }) => name),
-          // The depth of each run's coverage, Unjudged@<pool depth>.
-          pool: evaluation.pool.depth,
+          ...coverageEntry(evaluation),
           ...scaleEntry(evaluation.collection),
           ignoreIdenticalIds: evaluation.collection.ignoreIdenticalIds,
           collection: collectionKey,
@@ -613,7 +630,7 @@ export const Stages = {
       stages.push({
         name: stageNames.score(name, split),
         trigger: 'automatic',
-        inputs: [...runFiles, scoring.judgments],
+        inputs: [...runFiles, ...scoring.judgments],
         outputs: systems.flatMap((system) => [
           under(paths.scores(system)),
           under(paths.coverage(system)),
@@ -621,7 +638,7 @@ export const Stages = {
         definition: scoring.definition,
         // The evaluation's file declares the measures, and imports the rest.
         code: [stagesModule, url(loaded.file)],
-        run: () => score(loaded, split, paths, loadCollection),
+        run: () => score(loaded, split, { outDir, paths }, loadCollection),
       });
     }
 
@@ -671,7 +688,7 @@ export const Stages = {
         stages.push({
           name: stage,
           trigger: 'automatic',
-          inputs: [scoring.judgments],
+          inputs: [...scoring.judgments],
           outputs: [
             under(paths.pastScores(operand.system, operand.blob)),
             under(paths.pastCoverage(operand.system, operand.blob)),
@@ -679,7 +696,14 @@ export const Stages = {
           definition: { blob: operand.blob, ...scoring.definition },
           code: [stagesModule, url(evaluation.file)],
           run: () =>
-            scorePast(root, evaluation, split, paths, operand, loadCollection),
+            scorePast(
+              root,
+              evaluation,
+              split,
+              { outDir, paths },
+              operand,
+              loadCollection,
+            ),
         });
       }
       const scoresFiles = operands.map((operand) =>
@@ -744,7 +768,7 @@ export const Stages = {
             test: comparison.test,
             past,
             higherIsBetter,
-            pool: evaluation.evaluation.pool.depth,
+            ...coverageEntry(evaluation.evaluation),
           },
           code: [stagesModule],
           run: failsIfUnresolved((each) => compare(loaded, paths, each)),
@@ -1209,11 +1233,54 @@ function operandCoveragePath(paths: Paths, operand: Operand): string {
     : paths.pastCoverage(operand.system, operand.blob);
 }
 
-// The runner's own coverage of a run, Unjudged@<pool depth> (trec_eval's
-// unj): the share of its top that no one graded. No evaluation declares it,
-// and it is written to no scores file: the declared measures are the user's.
+// The runner's own coverage of a run, Unjudged@k (trec_eval's unj): the
+// share of its top that no one graded. No evaluation declares it, and it is
+// written to no scores file: the declared measures are the user's.
 function unjudgedCoverage(depth: number): Measure {
   return new Unjudged({ k: depth });
+}
+
+// The top that a run's coverage reads: of a judged evaluation, its pool's
+// depth, the top that the judge grades; of one with no judge, the run's whole
+// depth, which the collection's qrels alone grade (ADR 0011).
+function coverageDepth(evaluation: Evaluation<QueryType>): number {
+  return evaluation.judge === undefined
+    ? evaluation.depth
+    : evaluation.pool.depth;
+}
+
+// The coverage's depth in the definition of a stage that writes or reads a
+// coverage file, by what sets it.
+function coverageEntry(evaluation: Evaluation<QueryType>): {
+  readonly [key: string]: JsonValue;
+} {
+  return evaluation.judge === undefined
+    ? { depth: evaluation.depth }
+    : { pool: evaluation.pool.depth };
+}
+
+// The judgments files that a score of the split reads: its judge's, and none
+// of an evaluation with no judge.
+function judgmentsInputs(
+  outDir: string,
+  loaded: LoadedEvaluation,
+  split: string,
+  under: (path: string) => string,
+): Input[] {
+  if (loaded.judge === undefined) return [];
+  const judgments = under(judgmentsFolder(outDir, loaded, split));
+  return [
+    { glob: `${judgments}/*.json`, exclude: [`${judgments}/*.batch.json`] },
+  ];
+}
+
+function judgmentsFolder(
+  outDir: string,
+  { collection, judge }: JudgedLoadedEvaluation,
+  split: string,
+): string {
+  return CollectionJudgePaths.from(outDir, { collection, split, judge })
+    .judgments;
 }
 
 const stagesModule = new URL(import.meta.url);
@@ -1595,7 +1662,7 @@ async function poolFilled(
   const filled = await filling(
     collectionJudge.evaluations[0],
     collectionJudge.split,
-    paths,
+    paths.judgments,
     loadCollection,
   );
   switch (filled.kind) {
@@ -1929,14 +1996,14 @@ export function estimateLine(estimate: JudgeEstimate): string {
 export async function score(
   loaded: LoadedEvaluation,
   split: string,
-  paths: Paths,
+  { outDir, paths }: { readonly outDir: string; readonly paths: Paths },
   loadCollection: LoadCollection,
 ): Promise<void> {
   const { name, evaluation } = loaded;
   const collection = await filledCollection(
     loaded,
     split,
-    paths,
+    outDir,
     loadCollection,
   );
   const runs = await readRuns(Object.keys(evaluation.systems), paths);
@@ -1967,10 +2034,10 @@ export async function score(
     console.log(`${shown(path)}: ${scores.scores.size} measures`);
   }
 
-  // Each run's coverage over the pooled depth, in its own file, which compare
-  // puts beside the verdicts. A warning, not a refusal: the judge can fail a
-  // pair for good.
-  const coverage = unjudgedCoverage(evaluation.pool.depth);
+  // Each run's coverage, in its own file, which compare puts beside the
+  // verdicts. A warning, not a refusal: the judge can fail a pair for good,
+  // and a hole of an evaluation with no judge counts as not relevant.
+  const coverage = unjudgedCoverage(coverageDepth(evaluation));
   const coverageEvaluator = new RelevanceEvaluator(collection, [coverage]);
   const unjudged = runs.map((run) => coverageEvaluator.evaluate(run));
   for (const scores of unjudged) {
@@ -1978,10 +2045,16 @@ export async function score(
     await writeScores(path, scores);
     console.log(`${shown(path)}: ${coverage.name}`);
   }
-  warnUnjudged(unjudged, `run capricious judge ${name}`);
+  warnUnjudged(
+    unjudged,
+    loaded.judge === undefined
+      ? `they count as not relevant, as ${name} declares no judge`
+      : `run capricious judge ${name}`,
+  );
 }
 
-// A warning, not a refusal: the judge can fail a pair for good.
+// A warning, not a refusal: the judge can fail a pair for good, and a hole
+// of an evaluation with no judge counts as not relevant.
 function warnUnjudged(
   unjudged: readonly RunEvaluation[],
   advice: string,
@@ -2020,7 +2093,7 @@ function confirmStage(
     readonly paths: Paths;
     readonly runFiles: readonly string[];
     readonly scoring: {
-      readonly judgments: Input;
+      readonly judgments: readonly Input[];
       readonly definition: { readonly [key: string]: JsonValue };
     };
     readonly collectionKey: JsonValue;
@@ -2034,7 +2107,7 @@ function confirmStage(
   return {
     name: stageNames.confirm(decision.name, split),
     trigger: 'manual',
-    inputs: [...runFiles, scoring.judgments],
+    inputs: [...runFiles, ...scoring.judgments],
     outputs: [under(record)],
     definition: {
       ...scoring.definition,
@@ -2139,18 +2212,20 @@ export async function confirmSplit(
   const collection = await filledCollection(
     loaded,
     split,
-    paths,
+    outDir,
     loadCollection,
   );
   const runs = await readRuns([confirm.baseline, change], paths);
   const evaluator = new RelevanceEvaluator(collection, measures);
   const scores = runs.map((run) => evaluator.evaluate(run));
-  const coverage = unjudgedCoverage(loaded.evaluation.pool.depth);
+  const coverage = unjudgedCoverage(coverageDepth(loaded.evaluation));
   const coverageEvaluator = new RelevanceEvaluator(collection, [coverage]);
   // The record is final, so a later grade changes nothing in it.
   warnUnjudged(
     runs.map((run) => coverageEvaluator.evaluate(run)),
-    `they count as not relevant in this confirmation; capricious judge ${loaded.name} grades them before confirm`,
+    loaded.judge === undefined
+      ? `they count as not relevant, as ${loaded.name} declares no judge`
+      : `they count as not relevant in this confirmation; capricious judge ${loaded.name} grades them before confirm`,
   );
   let result: DecisionResult;
   try {
@@ -2698,14 +2773,14 @@ export async function scorePast(
   root: string,
   loaded: LoadedEvaluation,
   split: string,
-  paths: Paths,
+  { outDir, paths }: { readonly outDir: string; readonly paths: Paths },
   operand: Extract<Operand, { readonly kind: 'past' }>,
   loadCollection: LoadCollection,
 ): Promise<void> {
   const collection = await filledCollection(
     loaded,
     split,
-    paths,
+    outDir,
     loadCollection,
   );
   const run = await pastRun(root, operand);
@@ -2716,7 +2791,7 @@ export async function scorePast(
   const path = paths.pastScores(operand.system, operand.blob);
   await writeScores(path, scores);
   console.log(`${shown(path)}: ${scores.scores.size} measures`);
-  const coverage = unjudgedCoverage(loaded.evaluation.pool.depth);
+  const coverage = unjudgedCoverage(coverageDepth(loaded.evaluation));
   const unjudged = new RelevanceEvaluator(collection, [coverage]).evaluate(run);
   const coveragePath = paths.pastCoverage(operand.system, operand.blob);
   await writeScores(coveragePath, unjudged);
@@ -2737,7 +2812,7 @@ export async function compare(
       run: operand.label,
     })),
   );
-  const k = evaluation.evaluation.pool.depth;
+  const k = coverageDepth(evaluation.evaluation);
   const { name: measure } = unjudgedCoverage(k);
   const coverage = {
     k,
@@ -3038,31 +3113,37 @@ type TopicsFilling = {
 };
 
 // The split that score scores: of a collection that no one graded, only the
-// queries that the judge graded.
+// queries that the judge graded; of an evaluation with no judge, the
+// collection's qrels as they are, where a hole counts as not relevant (ADR
+// 0011).
 export async function filledCollection(
   loaded: LoadedEvaluation,
   split: string,
-  paths: { readonly judgments: string },
+  outDir: string,
   loadCollection: LoadCollection,
 ): Promise<TestCollection<QueryType>> {
-  const filled = await filling(loaded, split, paths, loadCollection);
+  if (loaded.judge === undefined)
+    return (await loadCollection(loaded.evaluation.collection, split))
+      .collection;
+  const folder = judgmentsFolder(outDir, loaded, split);
+  const filled = await filling(loaded, split, folder, loadCollection);
   switch (filled.kind) {
     case 'judged':
       return filled.collection;
     case 'topics':
       if (filled.grades.size === 0)
-        throw new UngradedTopicsError(shown(paths.judgments), loaded.name);
+        throw new UngradedTopicsError(shown(folder), loaded.name);
       return gradedCollection(filled.topics, filled.grades);
   }
 }
 
 async function filling(
-  { name, evaluation }: LoadedEvaluation,
+  { name, evaluation }: JudgedLoadedEvaluation,
   split: string,
-  paths: { readonly judgments: string },
+  folder: string,
   loadCollection: LoadCollection,
 ): Promise<Filling> {
-  const { sources, judgments } = await readJudgments(paths.judgments);
+  const { sources, judgments } = await readJudgments(folder);
   const holeFilling = new HoleFilling(
     evaluation.judge.prompt,
     judgeModel(evaluation.judge),

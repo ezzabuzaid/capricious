@@ -1,6 +1,6 @@
 # Recipe: Declare an evaluation in folders
 
-**Use case.** You want to score retrieval systems on a test collection, and compare them. You do not write a script for each stage. You write down what exists: the collection, the systems, the judge, the evaluation and the comparisons, one file for each. The `capricious` bin finds the files, checks them, and derives the stages and their files ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)). This recipe uses SciFact's root as the example: `apps/scifact`, this repo's example root.
+**Use case.** You want to score retrieval systems on a test collection, and compare them. You do not write a script for each stage. You write down what exists: the collection, the systems, the judge when one grades the pool, the evaluation and the comparisons, one file for each. The `capricious` bin finds the files, checks them, and derives the stages and their files ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)). This recipe uses SciFact's root as the example: `apps/scifact`, this repo's example root.
 
 **What you need.** The `@capricious/cli` package for the types, the collection's `CollectionLoader` and the bin, `@capricious/assessor` for the judge's prompt, `@zukhruf/evals` for the measures, and a `Retriever` of `@zukhruf/retrieval` for each system. The judge needs a provider's batch API, such as `OpenRouterBatch` of `@zukhruf/batch/openrouter` with `@openrouter/ai-sdk-provider` beside it, which SciFact uses, or `anthropic.experimental_batch()` of `@ai-sdk/anthropic`. The bin runs from `packages/cli/dist`, so build it first with `npx nx run cli:build`.
 
@@ -9,8 +9,8 @@
 1. Make a root folder. It holds the lock, `capricious.lock.json`, and an optional `capricious.config.ts`.
 2. In the srcDir, write the collection file in `collections/`.
 3. Write one file for each system in `systems/`.
-4. Write the judge file in `judges/`.
-5. Write the evaluation file in `evaluations/`. It imports the collection, the systems and the judge.
+4. Write the judge file in `judges/`, when the collection's qrels have holes for a judge to grade. A collection whose qrels are complete needs none.
+5. Write the evaluation file in `evaluations/`. It imports the collection, the systems and the judge, if it has one.
 6. Write one file for each comparison in `comparisons/`. Each one imports its evaluation.
 7. To confirm a change on a held-out split, write a file in `decisions/` ([Confirm a decision](./confirm-a-decision.md)).
 8. Run `npx capricious list --root <root>`. It loads and checks every evaluation, comparison and decision.
@@ -139,7 +139,7 @@ export default {
 
 ### The evaluation
 
-An evaluation file default-exports an `Evaluation` (`declarations.ts:46-65`): the collection, the systems by name, the run depth, the pool depth, the judge, an optional budget and the measures. It imports each piece, so each reference has a type, and "go to definition" works:
+An evaluation file default-exports an `Evaluation` (`declarations.ts:84-106`), one of two kinds. A judged evaluation declares the collection, the systems by name, the run depth, the pool depth, the judge, an optional budget and the measures. An evaluation with no judge declares neither a pool nor a judge ([below](#an-evaluation-with-no-judge)). It imports each piece, so each reference has a type, and "go to definition" works:
 
 ```ts title="apps/scifact/src/evaluations/scifact-bm25.ts"
 import {
@@ -175,6 +175,31 @@ export default {
 - `depth` is how many documents each system returns for each query. `pool.depth` is how many documents of each run go into the pool. Every evaluation of one collection and one judge shares one pool, at the deepest `pool.depth` among them.
 - Each measure names itself, as ir_measures prints it, from its options: `nDCG@10`, `RR`, `R@100` and `Unjudged@10` here (`Measure` of `@zukhruf/evals/ranking`, its ranking ADR 0020). That name keys its lines in the scores file and names it in the comparisons and the decisions. A measure of your own implements `Measure<'OffTopic@10'>`, a name with no white space.
 - `budget` is optional: the most, in US dollars, that one `judge` or `judge-check` batch may cost at the high bound of its estimate. Only a judge with a `counter` takes one, because the cost of an uncounted batch is not known before it is paid; the type and the loader both refuse a budget beside a judge with no counter. Before each send, the judge stage counts the pairs, and refuses a batch whose high bound is above the budget, in one line, with nothing sent. A judge stage pools every evaluation of its split and judge, so it keeps the lowest budget that one of them declares. SciFact declares none, since its judge has no counter.
+
+### An evaluation with no judge
+
+A collection whose qrels are complete has nothing to grade: every document that its qrels leave out is not relevant, as in BEIR's and MTEB's retrieval tasks. Its evaluation declares neither `pool` nor `judge`, since the pool exists only to feed a judge, and no `budget` ([ADR 0011](../adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md)). It has no judge, judge-check or agreement stage; its score stage reads the collection's qrels as they are, as ir_measures and pytrec_eval score a run. The fruit root of [Confirm a decision](./confirm-a-decision.md) declares one:
+
+```ts title="src/evaluations/fruit-eval.ts"
+import { NormalizedDcg, ReciprocalRank } from '@zukhruf/evals/ranking';
+
+import fruit from '../collections/fruit.ts';
+import byId from '../systems/by-id.ts';
+import exact from '../systems/exact.ts';
+import reverse from '../systems/reverse.ts';
+
+export default {
+  collection: fruit,
+  systems: { 'by-id': byId, exact, reverse },
+  depth: 8,
+  measures: [new NormalizedDcg({ k: 10 }), new ReciprocalRank()],
+};
+```
+
+- The judge tells the two kinds apart: `satisfies Evaluation` refuses a `judge` with no `pool`, a `pool` with no `judge` and a `budget` with no judge, and so does the loader.
+- Its collection is a `CollectionLoader`: a `TopicsLoader` holds no grade, so an evaluation of one needs a pool and a judge.
+- A hole counts as not relevant. The coverage of each run is `Unjudged@<depth>`, the share of the whole run that the qrels leave out, and the score stage warns when it is above 0, as it does of a judged evaluation; of sparse qrels, such as BEIR's, it is always above 0.
+- `capricious judge <evaluation>` and `capricious judge-check <evaluation>` refuse it, in one line, `<evaluation> declares no judge`, with exit 1. Its comparisons and decisions run as those of a judged evaluation.
 
 ### A comparison
 
@@ -244,7 +269,7 @@ sqlite-bm25-vs-head  evaluation scifact-bm25  split test  many-to-one  systems s
 
 ## What the output shows
 
-- One line for each evaluation: its name, its collection, its judge and its systems. The name of an evaluation is the name of its file in `evaluations/`. The name of the collection is the name of its file in `collections/`, and the name of the judge is the name of its file in `judges/`.
+- One line for each evaluation: its name, its collection, its splits, its judge, or `no judge`, and its systems; `--json` gives the judge of an evaluation with no judge as `null`. The name of an evaluation is the name of its file in `evaluations/`. The name of the collection is the name of its file in `collections/`, and the name of the judge is the name of its file in `judges/`.
 - One line for each comparison: its name, its evaluation, its design and its systems by label. A past version shows as `sqlite-bm25@HEAD`.
 - `list` loads and checks each file, and runs no stage (`packages/cli/src/commands.ts:51-96`). When a file does not load, `list` prints the files that load, then fails with each problem. `--json` prints the same rows as JSON.
 
@@ -275,7 +300,11 @@ An evaluation (`evaluation-loader.ts`):
 | A judge's `maxOutputTokens` that is not a whole number of 1 or more                                        | `judge.maxOutputTokens: Too small: expected number to be >=1` (zod's message)                                                                                                                                               | 189              |
 | A judge's counter with no `count` method                                                                   | `judge.counter: is not a token counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: it has no count method`                                                                                                  | 190-193          |
 | A budget that is not a number above 0                                                                      | `budget: Too small: expected number to be >0` (zod's message)                                                                                                                                                               | 252              |
-| A budget beside a judge with no counter                                                                    | `budget: needs a judge with a counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: without one the cost of a batch is not known before it is paid, so the budget cannot be kept`, once the other fields load | 279-292          |
+| A budget beside a judge with no counter                                                                    | `budget: needs a judge with a counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: without one the cost of a batch is not known before it is paid, so the budget cannot be kept`, once the other fields load | 457-460          |
+| A judge with no pool                                                                                       | `pool: is missing: a judge grades the pool of the runs, so an evaluation with a judge declares its pool, as { depth }`, once the other fields load                                                                          | 442-446          |
+| A pool with no judge                                                                                       | `judge: is missing: a pool feeds only a judge, so an evaluation with a pool declares its judge; one whose qrels are complete declares neither`, once the other fields load                                                  | 425-429          |
+| A budget with no judge                                                                                     | `budget: is the most that a judge batch may cost, and the evaluation declares no judge`, once the other fields load                                                                                                         | 430-434          |
+| No judge, of a `TopicsLoader`                                                                              | `collection: is a TopicsLoader, which holds no grades: an evaluation with no judge scores the qrels of a CollectionLoader; declare a pool and a judge to grade its topics`, once the other fields load                      | 435-439          |
 | A depth or a pool depth that is not a whole number of 1 or more                                            | a problem at `depth` or `pool.depth`                                                                                                                                                                                        | 249-250          |
 | A pool depth more than the depth                                                                           | `pool.depth: is more than depth: a pool takes the top documents of runs that hold depth documents`                                                                                                                          | 271-278          |
 | A key that the type does not have                                                                          | `the default export: Unrecognized key: "<key>"` (zod's message)                                                                                                                                                             | 236-237          |

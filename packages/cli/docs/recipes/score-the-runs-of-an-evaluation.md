@@ -12,7 +12,7 @@
 
 ## The program
 
-`score` of `packages/cli/src/stages.ts:1852-1906`, the work of the `score:<evaluation>@<split>` stage. It scores the run file of each system of the evaluation against the filled qrels and writes each run's per-query scores as `output/scores/<evaluation>/<split>/<system>.txt`, and each run's coverage as `output/scores/<evaluation>/<split>/unjudged/<system>.txt`. The filled qrels are computed in memory, never written: the collection's qrels filled with every judgments file of `output/judgments/<collection>/<split>/<judge>/`, each judge grade put on the collection's grade scale (`HoleFilling` of `@capricious/assessor`, `filledCollection`). The human qrels are not scored: they leave about 91% of each run's top 10 ungraded (`docs/adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md`). The measures are the evaluation's, declared in `apps/scifact/src/evaluations/scifact-bm25.ts`:
+`score` of `packages/cli/src/stages.ts:1996-2054`, the work of the `score:<evaluation>@<split>` stage. It scores the run file of each system of the evaluation against the filled qrels and writes each run's per-query scores as `output/scores/<evaluation>/<split>/<system>.txt`, and each run's coverage as `output/scores/<evaluation>/<split>/unjudged/<system>.txt`. The filled qrels are computed in memory, never written: the collection's qrels filled with every judgments file of `output/judgments/<collection>/<split>/<judge>/`, each judge grade put on the collection's grade scale (`HoleFilling` of `@capricious/assessor`, `filledCollection`). The human qrels are not scored: they leave about 91% of each run's top 10 ungraded (`docs/adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md`). The measures are the evaluation's, declared in `apps/scifact/src/evaluations/scifact-bm25.ts`:
 
 ```ts
   measures: [
@@ -29,14 +29,14 @@ Each measure names itself, as ir_measures prints it: `nDCG@10`, `RR`, `R@100` an
 export async function score(
   loaded: LoadedEvaluation,
   split: string,
-  paths: Paths,
+  { outDir, paths }: { readonly outDir: string; readonly paths: Paths },
   loadCollection: LoadCollection,
 ): Promise<void> {
   const { name, evaluation } = loaded;
   const collection = await filledCollection(
     loaded,
     split,
-    paths,
+    outDir,
     loadCollection,
   );
   const runs = await readRuns(Object.keys(evaluation.systems), paths);
@@ -67,10 +67,10 @@ export async function score(
     console.log(`${shown(path)}: ${scores.scores.size} measures`);
   }
 
-  // Each run's coverage over the pooled depth, in its own file, which compare
-  // puts beside the verdicts. A warning, not a refusal: the judge can fail a
-  // pair for good.
-  const coverage = unjudgedCoverage(evaluation.pool.depth);
+  // Each run's coverage, in its own file, which compare puts beside the
+  // verdicts. A warning, not a refusal: the judge can fail a pair for good,
+  // and a hole of an evaluation with no judge counts as not relevant.
+  const coverage = unjudgedCoverage(coverageDepth(evaluation));
   const coverageEvaluator = new RelevanceEvaluator(collection, [coverage]);
   const unjudged = runs.map((run) => coverageEvaluator.evaluate(run));
   for (const scores of unjudged) {
@@ -78,10 +78,16 @@ export async function score(
     await writeScores(path, scores);
     console.log(`${shown(path)}: ${coverage.name}`);
   }
-  warnUnjudged(unjudged, `run capricious judge ${name}`);
+  warnUnjudged(
+    unjudged,
+    loaded.judge === undefined
+      ? `they count as not relevant, as ${name} declares no judge`
+      : `run capricious judge ${name}`,
+  );
 }
 
-// A warning, not a refusal: the judge can fail a pair for good.
+// A warning, not a refusal: the judge can fail a pair for good, and a hole
+// of an evaluation with no judge counts as not relevant.
 function warnUnjudged(
   unjudged: readonly RunEvaluation[],
   advice: string,
@@ -94,11 +100,20 @@ function warnUnjudged(
         );
 }
 
-// The runner's own coverage of a run, Unjudged@<pool depth> (trec_eval's
-// unj): the share of its top that no one graded. No evaluation declares it,
-// and it is written to no scores file: the declared measures are the user's.
+// The runner's own coverage of a run, Unjudged@k (trec_eval's unj): the
+// share of its top that no one graded. No evaluation declares it, and it is
+// written to no scores file: the declared measures are the user's.
 function unjudgedCoverage(depth: number): Measure {
   return new Unjudged({ k: depth });
+}
+
+// The top that a run's coverage reads: of a judged evaluation, its pool's
+// depth, the top that the judge grades; of one with no judge, the run's whole
+// depth, which the collection's qrels alone grade (ADR 0011).
+function coverageDepth(evaluation: Evaluation<QueryType>): number {
+  return evaluation.judge === undefined
+    ? evaluation.depth
+    : evaluation.pool.depth;
 }
 ```
 
@@ -193,13 +208,13 @@ pytrec_eval 0.5.11 gives the same numbers for `sqlite-bm25` on the human qrels. 
 
 ## What happens underneath
 
-| Part         | What happens                                                                                                                                                                                                                                                                                                                                    |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| the runs     | each system's run file, read with `new TrecRun().parse(text, { name })`, the system's key naming the run; no system runs. Each run has its own name, which names its scores file, so the stage refuses runs that repeat a name before it scores any                                                                                             |
-| the scoring  | `new RelevanceEvaluator(collection, measures).evaluate(run)` of `@zukhruf/evals/ranking` on the filled collection: each judged query in the order of the qrels, a query that a run lacks scores 0 (trec_eval's `-c`), and with `ignoreIdenticalIds` each query's own document leaves the run first, as BEIR's `ignore_identical_ids`            |
-| the files    | `new TrecRes().stringify(scores)`: `runid all <run>`, then each measure's `measure query value` lines, under the measure's own name, and its `all` line, each value a full double where trec_eval prints 4 decimals                                                                                                                             |
-| the coverage | the stage's own `Unjudged@<pool depth>` (`new Unjudged({ k: pool.depth })`, `unjudgedCoverage`), scored whether or not the evaluation declares it, into the coverage file; a past version's score stage writes `unjudged/<system>@<blob>.txt`. `compare` shows it beside the verdicts ([compare recipe](./compare-the-runs-of-a-comparison.md)) |
-| the warning  | one stderr line for each run whose coverage mean is above 0, `<system>: Unjudged@<pool depth> <mean> > 0: the top holds pairs no one graded; run capricious judge <evaluation>`; the stage still writes the scores, since the judge can fail a pair for good                                                                                    |
-| a bad file   | `compare` and `report` read a scores file with `new TrecRes().parse`; a line it refuses fails the command with a `SyntaxError` that names the file and the line                                                                                                                                                                                 |
+| Part         | What happens                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the runs     | each system's run file, read with `new TrecRun().parse(text, { name })`, the system's key naming the run; no system runs. Each run has its own name, which names its scores file, so the stage refuses runs that repeat a name before it scores any                                                                                                                                                                                                                                                |
+| the scoring  | `new RelevanceEvaluator(collection, measures).evaluate(run)` of `@zukhruf/evals/ranking` on the filled collection, or on the collection's own qrels of an evaluation with no judge ([ADR 0011](../../../../docs/adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md)): each judged query in the order of the qrels, a query that a run lacks scores 0 (trec_eval's `-c`), and with `ignoreIdenticalIds` each query's own document leaves the run first, as BEIR's `ignore_identical_ids` |
+| the files    | `new TrecRes().stringify(scores)`: `runid all <run>`, then each measure's `measure query value` lines, under the measure's own name, and its `all` line, each value a full double where trec_eval prints 4 decimals                                                                                                                                                                                                                                                                                |
+| the coverage | the stage's own `Unjudged@<pool depth>` (`new Unjudged({ k: pool.depth })`, `unjudgedCoverage`), or `Unjudged@<depth>` of an evaluation with no judge (`coverageDepth`), scored whether or not the evaluation declares it, into the coverage file; a past version's score stage writes `unjudged/<system>@<blob>.txt`. `compare` shows it beside the verdicts ([compare recipe](./compare-the-runs-of-a-comparison.md))                                                                            |
+| the warning  | one stderr line for each run whose coverage mean is above 0, `<system>: Unjudged@<pool depth> <mean> > 0: the top holds pairs no one graded; run capricious judge <evaluation>`, or `…; they count as not relevant, as <evaluation> declares no judge` of an evaluation with no judge; the stage still writes the scores, since the judge can fail a pair for good                                                                                                                                 |
+| a bad file   | `compare` and `report` read a scores file with `new TrecRes().parse`; a line it refuses fails the command with a `SyntaxError` that names the file and the line                                                                                                                                                                                                                                                                                                                                    |
 
 Significance is not part of scoring: `compare` compares the runs with `@zukhruf/evals`' `PairedComparison`.

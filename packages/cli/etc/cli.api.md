@@ -111,18 +111,8 @@ export class DeclarationError extends Error {
     readonly problems: readonly string[];
 }
 
-// Warning: (ae-forgotten-export) The symbol "Judging" needs to be exported by the entry point index.d.ts
-//
 // @public (undocumented)
-export type Evaluation<Q extends QueryType = string> = {
-    readonly collection: CollectionLoader<Q> | TopicsLoader<Q>;
-    readonly systems: Readonly<Record<string, System<Q>>>;
-    readonly depth: number;
-    readonly pool: {
-        readonly depth: number;
-    };
-    readonly measures: readonly Measure[];
-} & Judging;
+export type Evaluation<Q extends QueryType = string> = JudgedEvaluation<Q> | UnjudgedEvaluation<Q>;
 
 // @public (undocumented)
 export class EvaluationLoader {
@@ -146,6 +136,24 @@ export type Judge = {
     readonly counter?: TokenCounter;
 };
 
+// Warning: (ae-forgotten-export) The symbol "Scored" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "Judging" needs to be exported by the entry point index.d.ts
+//
+// @public (undocumented)
+export type JudgedEvaluation<Q extends QueryType = string> = Scored<Q> & {
+    readonly collection: CollectionLoader<Q> | TopicsLoader<Q>;
+    readonly pool: {
+        readonly depth: number;
+    };
+} & Judging;
+
+// Warning: (ae-forgotten-export) The symbol "Loaded" needs to be exported by the entry point index.d.ts
+//
+// @public (undocumented)
+export type JudgedLoadedEvaluation = Loaded<JudgedEvaluation<QueryType>> & {
+    readonly judge: DeclaredFile;
+};
+
 // @public (undocumented)
 export type LoadedComparison = {
     readonly name: string;
@@ -164,14 +172,7 @@ export type LoadedDecision = {
 };
 
 // @public (undocumented)
-export type LoadedEvaluation = {
-    readonly name: string;
-    readonly file: string;
-    readonly evaluation: Evaluation<QueryType>;
-    readonly collection: DeclaredFile;
-    readonly judge: DeclaredFile;
-    readonly systemFiles: Readonly<Record<string, string>>;
-};
+export type LoadedEvaluation = JudgedLoadedEvaluation | UnjudgedLoadedEvaluation;
 
 // @public (undocumented)
 export type ManyToOne<E extends Compared = Evaluation<QueryType>> = Omit<ManyToOneDesign<string, MeasureOf<E>>, 'baseline' | 'changes'> & {
@@ -208,6 +209,19 @@ export type SystemRef<System extends string = string> = System | {
 };
 
 // @public (undocumented)
+export type UnjudgedEvaluation<Q extends QueryType = string> = Scored<Q> & {
+    readonly collection: CollectionLoader<Q>;
+    readonly pool?: never;
+    readonly judge?: never;
+    readonly budget?: never;
+};
+
+// @public (undocumented)
+export type UnjudgedLoadedEvaluation = Loaded<UnjudgedEvaluation<QueryType>> & {
+    readonly judge?: never;
+};
+
+// @public (undocumented)
 export class UnknownComparisonError extends Error {
     constructor(folder: string, comparison: string, known: readonly string[]);
     // (undocumented)
@@ -236,10 +250,10 @@ export class UnknownEvaluationError extends Error {
 
 // Warnings were encountered during analysis:
 //
-// src/declarations.ts:77:3 - (ae-forgotten-export) The symbol "CollectionLoader" needs to be exported by the entry point index.d.ts
-// src/declarations.ts:77:3 - (ae-forgotten-export) The symbol "TopicsLoader" needs to be exported by the entry point index.d.ts
-// src/declarations.ts:133:3 - (ae-forgotten-export) The symbol "SystemOf" needs to be exported by the entry point index.d.ts
-// src/evaluation-loader.ts:25:3 - (ae-forgotten-export) The symbol "DeclaredFile" needs to be exported by the entry point index.d.ts
+// src/declarations.ts:88:3 - (ae-forgotten-export) The symbol "CollectionLoader" needs to be exported by the entry point index.d.ts
+// src/declarations.ts:88:3 - (ae-forgotten-export) The symbol "TopicsLoader" needs to be exported by the entry point index.d.ts
+// src/declarations.ts:153:3 - (ae-forgotten-export) The symbol "SystemOf" needs to be exported by the entry point index.d.ts
+// src/evaluation-loader.ts:38:3 - (ae-forgotten-export) The symbol "DeclaredFile" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

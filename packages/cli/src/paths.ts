@@ -3,12 +3,10 @@ import { join } from 'node:path';
 import type { LoadedComparison } from './comparison-loader.ts';
 import type { LoadedEvaluation } from './evaluation-loader.ts';
 
-// The files of one split of a collection and of its grades by one judge.
-// Every evaluation that declares both shares them: a grade belongs to a
-// (query, document) pair, not to an evaluation, as TREC keeps qrels per
-// collection and UMBRELA caches them per collection and model. Each split has
-// a folder of its own beside the others' (ADR 0006).
-export type CollectionJudgePaths = {
+// The runs of one split of a collection: every evaluation that declares the
+// collection shares them. Each split has a folder of its own beside the
+// others' (ADR 0006).
+type RunPaths = {
   run(system: string): string;
   // The speed record of a run, beside its TREC run file, which has no column
   // for time (ADR 0003).
@@ -16,6 +14,29 @@ export type CollectionJudgePaths = {
   // The journals of the runs of the split (ADR 0009): files of no stage, in a
   // folder that git ignores by the .gitignore of the journals' root.
   readonly journals: JournalPaths;
+};
+
+function runPaths(
+  outDir: string,
+  collection: { readonly name: string },
+  split: string,
+): RunPaths {
+  const runs = join(outDir, 'runs', collection.name, split);
+  return {
+    run: (system) => join(runs, `${system}.txt`),
+    speed: (system) => join(runs, `${system}.json`),
+    journals: {
+      ignore: join(outDir, '.journal', '.gitignore'),
+      folder: join(outDir, '.journal', collection.name, split),
+    },
+  };
+}
+
+// The files of one split of a collection and of its grades by one judge.
+// Every evaluation that declares both shares them: a grade belongs to a
+// (query, document) pair, not to an evaluation, as TREC keeps qrels per
+// collection and UMBRELA caches them per collection and model.
+export type CollectionJudgePaths = RunPaths & {
   readonly judgments: string;
   readonly pendingBatch: string;
   // Not under judgments: the engine refuses an output inside another stage's
@@ -39,7 +60,6 @@ export const CollectionJudgePaths = {
       readonly judge: { readonly name: string };
     },
   ): CollectionJudgePaths {
-    const runs = join(outDir, 'runs', collection.name, split);
     const judgments = join(
       outDir,
       'judgments',
@@ -55,12 +75,7 @@ export const CollectionJudgePaths = {
       judge.name,
     );
     return {
-      run: (system) => join(runs, `${system}.txt`),
-      speed: (system) => join(runs, `${system}.json`),
-      journals: {
-        ignore: join(outDir, '.journal', '.gitignore'),
-        folder: join(outDir, '.journal', collection.name, split),
-      },
+      ...runPaths(outDir, collection, split),
       judgments,
       pendingBatch: join(judgments, 'pending.batch.json'),
       judgeChecks,
@@ -81,17 +96,14 @@ export type JournalPaths = {
   readonly folder: string;
 };
 
-export type Paths = {
-  run(system: string): string;
-  speed(system: string): string;
-  readonly journals: JournalPaths;
-  // The grades of the split of the evaluation's collection by its judge.
-  readonly judgments: string;
+// The files of one split of an evaluation: its runs, and its scores. The
+// grades of a judged evaluation are its CollectionJudge's.
+export type Paths = RunPaths & {
   scores(system: string): string;
   // A past run file, by the hash of its git blob, scored today.
   pastScores(system: string, blob: string): string;
-  // The coverage file: the runner's own Unjudged@<pool depth> of a run, which
-  // is no measure of the evaluation, beside its scores, now and past. Its
+  // The coverage file: the runner's own Unjudged@k of a run, which is no
+  // measure of the evaluation, beside its scores, now and past. Its
   // folder is named after the measure, `unjudged/`, since a `coverage/` folder
   // is what a host's .gitignore hides as test coverage (#8165).
   coverage(system: string): string;
@@ -101,23 +113,12 @@ export type Paths = {
 export const Paths = {
   from(
     outDir: string,
-    { name, collection, judge }: LoadedEvaluation,
+    { name, collection }: LoadedEvaluation,
     split: string,
   ): Paths {
-    const { run, speed, journals, judgments } = CollectionJudgePaths.from(
-      outDir,
-      {
-        collection,
-        split,
-        judge,
-      },
-    );
     const scores = join(outDir, 'scores', name, split);
     return {
-      run,
-      speed,
-      journals,
-      judgments,
+      ...runPaths(outDir, collection, split),
       scores: (system) => join(scores, `${system}.txt`),
       pastScores: (system, blob) =>
         join(scores, `${system}@${blob.slice(0, 12)}.txt`),

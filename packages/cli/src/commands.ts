@@ -18,6 +18,7 @@ import { type ResolvedConfig, loadConfig } from './config.ts';
 import { DecisionLoader, type LoadedDecision } from './decision-loader.ts';
 import {
   DeclarationError,
+  NoJudgeError,
   PaidStageError,
   StaleStagesError,
   UnknownComparisonError,
@@ -35,7 +36,7 @@ import {
   type LoadCollection,
   loadEachCollectionOnce,
 } from './load-collection.ts';
-import { CollectionJudgePaths, DecisionPaths, Paths } from './paths.ts';
+import { CollectionJudgePaths, DecisionPaths } from './paths.ts';
 import { pickSplit } from './splits.ts';
 import {
   type ConfirmationRecord,
@@ -69,15 +70,13 @@ export async function list({
   const { evaluations, comparisons, decisions, failed } = await loadAll(
     await loadConfig(root),
   );
-  const evaluationRows = evaluations.map(
-    ({ name, collection, judge, evaluation }: LoadedEvaluation) => ({
-      name,
-      collection: collection.name,
-      splits: evaluation.collection.splits,
-      judge: judge.name,
-      systems: Object.keys(evaluation.systems),
-    }),
-  );
+  const evaluationRows = evaluations.map((loaded: LoadedEvaluation) => ({
+    name: loaded.name,
+    collection: loaded.collection.name,
+    splits: loaded.evaluation.collection.splits,
+    judge: loaded.judge === undefined ? null : loaded.judge.name,
+    systems: Object.keys(loaded.evaluation.systems),
+  }));
   const comparisonRows = comparisons.map(
     ({ name, evaluation, split, comparison }: LoadedComparison) => ({
       name,
@@ -114,7 +113,7 @@ export async function list({
   else {
     for (const row of evaluationRows)
       console.log(
-        `${row.name}  collection ${row.collection}  splits ${row.splits.join(', ')}  judge ${row.judge}  systems ${row.systems.join(', ')}`,
+        `${row.name}  collection ${row.collection}  splits ${row.splits.join(', ')}  ${row.judge === null ? 'no judge' : `judge ${row.judge}`}  systems ${row.systems.join(', ')}`,
       );
     for (const row of comparisonRows)
       console.log(
@@ -376,7 +375,7 @@ export async function qrels({
   const collection = await filledCollection(
     loaded,
     picked.split,
-    Paths.from(config.outDir, loaded, picked.split),
+    config.outDir,
     loadEachCollectionOnce(),
   );
   process.stdout.write(new JsonQrels().stringify(collection.qrels));
@@ -452,7 +451,8 @@ function commandTargets(
     case 'judge':
     case 'judge-check': {
       const { command, evaluation } = given;
-      evaluationNamed(config, declared, evaluation);
+      if (evaluationNamed(config, declared, evaluation).judge === undefined)
+        throw new NoJudgeError(evaluation);
       // The stages of each split and the evaluation's judge, which pool the
       // runs of every evaluation that declares both; of a held-out split,
       // the runs of the decision's baseline and change.

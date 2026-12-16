@@ -27,7 +27,7 @@ export async function compare(
       run: operand.label,
     })),
   );
-  const k = evaluation.evaluation.pool.depth;
+  const k = coverageDepth(evaluation.evaluation);
   const { name: measure } = unjudgedCoverage(k);
   const coverage = {
     k,
@@ -146,5 +146,5 @@ At 119 resamples this pair is worse, with adjusted p 0.0500; at 118 it stays inc
 | the verdicts      | `compareRuns` of `@zukhruf/evals/ranking`: one `Experiment` of `RunScorecards` for each system (each query a test, each measure a `Ratio(value, 1)`) and one `PairedComparison` (a paired bootstrap interval of the difference, 0.025 to 0.975, and a paired permutation test's p), each measure in its own direction; many-to-one is one `ManyToOneVerdicts` call, all-pairs one `AllPairsVerdicts` call for each measure |
 | the intervals     | each tested line prints the bootstrap interval as the marginal interval beside p, and the verdict's `simultaneous` interval from the same graph beside its adjusted p (`simultaneousNotation` of `@zukhruf/evals` in `printVerdicts`, #8188, evals ADR 0019), with one more line when its smallest p is above its local level: only the simultaneous one goes with the verdict                                             |
 | the test          | `compareRuns` reads `resamples` and `seed` from the declaration, and each verdict draws its `resamples` from its own generator of `@zukhruf/random`, seeded by the SHA-256 of `[seed, baseline, change, measure]`, so the same scores, design and test give the same verdicts and declaring another measure or system moves no other verdict                                                                               |
-| the coverage      | the mean `Unjudged@<pool depth>` of each operand's coverage file, by its label; `compareRuns` keeps the design's systems, in the design's order, and refuses a system with no coverage. It is shown beside the verdicts and changes none of them                                                                                                                                                                           |
+| the coverage      | the mean `Unjudged@<pool depth>`, or `Unjudged@<depth>` of an evaluation with no judge, of each operand's coverage file, by its label; `compareRuns` keeps the design's systems, in the design's order, and refuses a system with no coverage. It is shown beside the verdicts and changes none of them                                                                                                                    |
 | the verdicts file | `new JsonVerdicts().stringify(result)`: JSON with two spaces, `{ comparison, evaluation, design, test, coverage, verdicts }` or `{ …, families }`, with no time and no hash, so the same result gives the same bytes. `report` reads it with `new JsonVerdicts().parse`, which refuses another shape, the gate's rules included, with a `SyntaxError` that names the JSON path; the stage's error names the file too       |

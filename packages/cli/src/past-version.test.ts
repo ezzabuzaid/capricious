@@ -2664,6 +2664,38 @@ void test.each<{ readonly rule: string; readonly problem: string }>(
     }),
 );
 
+void test("a decision of an evaluation with neither a pool nor a judge plans no judge stage, and confirm scores the held-out split on its collection's qrels", async () => {
+  // Arrange
+  await using folder = await root();
+  await declareDecision(folder.path, confirmSource('reverse', 'words'));
+  const evaluation = join(folder.path, 'src/evaluations/tiny-eval.ts');
+  await writeFile(
+    evaluation,
+    (await readFile(evaluation, 'utf8'))
+      .replace("import judge from '../judges/judge.ts';\n", '')
+      .replace('  pool: { depth: 3 },\n  judge,\n', ''),
+  );
+  await rm(join(folder.path, 'src/judges'), { recursive: true });
+
+  // Act
+  const planned = await capricious('plan', 'pick', '--root', folder.path);
+  const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(planned.code, 0, planned.stderr);
+  assert.deepEqual(
+    planned.lines
+      .filter((line) => line !== '')
+      .map((line) => line.slice(0, line.indexOf(': '))),
+    ['run:tiny@test/words', 'run:tiny@test/reverse', 'confirm:pick@test'],
+  );
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(
+    result.lines.includes('test: ship, words against reverse'),
+    result.stdout,
+  );
+});
+
 void test('run of an evaluation runs no stage of a split that a decision holds out', async () => {
   // Arrange
   await using folder = await root();

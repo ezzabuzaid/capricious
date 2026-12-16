@@ -5,7 +5,13 @@ import { z } from 'zod';
 
 import type { RubricJudge } from '@capricious/assessor';
 
-import type { Evaluation, Judge, System } from './declarations.ts';
+import type {
+  Evaluation,
+  Judge,
+  JudgedEvaluation,
+  System,
+  UnjudgedEvaluation,
+} from './declarations.ts';
 import {
   type DeclaredFile,
   declaredFiles,
@@ -16,18 +22,29 @@ import {
 } from './declared-files.ts';
 import { DeclarationError, UnknownEvaluationError } from './errors.ts';
 
-export type LoadedEvaluation = {
+type Loaded<E extends Evaluation<QueryType>> = {
   readonly name: string;
   readonly file: string;
   // Its query is the bin's to pass on, not to read: a system gets each query
   // of its collection as the collection's layout read it.
-  readonly evaluation: Evaluation<QueryType>;
+  readonly evaluation: E;
   readonly collection: DeclaredFile;
-  readonly judge: DeclaredFile;
   // The file of systems/ that default-exports each, else this evaluation's
   // own file.
   readonly systemFiles: Readonly<Record<string, string>>;
 };
+
+export type JudgedLoadedEvaluation = Loaded<JudgedEvaluation<QueryType>> & {
+  readonly judge: DeclaredFile;
+};
+
+export type UnjudgedLoadedEvaluation = Loaded<UnjudgedEvaluation<QueryType>> & {
+  readonly judge?: never;
+};
+
+// Its judge's file tells the two apart, as its evaluation's judge does.
+export type LoadedEvaluation =
+  JudgedLoadedEvaluation | UnjudgedLoadedEvaluation;
 
 export class EvaluationLoader {
   readonly #srcDir: string;
@@ -58,8 +75,7 @@ export class EvaluationLoader {
     if (
       !parsed.success ||
       problems.length > 0 ||
-      owners.collection.kind !== 'owned' ||
-      owners.judge.kind !== 'owned'
+      owners.collection.kind !== 'owned'
     )
       throw new DeclarationError(file, problems);
     const systemFiles: Record<string, string> = {};
@@ -67,14 +83,19 @@ export class EvaluationLoader {
       const [first] = await findOwners(this.#srcDir, 'systems', declared);
       systemFiles[system] = first?.file ?? file;
     }
-    return {
+    const loaded = {
       name,
       file,
-      evaluation: parsed.data,
       collection: owners.collection.file,
-      judge: owners.judge.file,
       systemFiles,
     };
+    const { data } = parsed;
+    if (data.judge === undefined) return { ...loaded, evaluation: data };
+    // The parse and the owner read the one declared judge: a parsed judge is
+    // owned, else its problem refused the file above.
+    if (owners.judge.kind !== 'owned')
+      throw new TypeError(`${file}: its judge parsed with no owner`);
+    return { ...loaded, evaluation: data, judge: owners.judge.file };
   }
 }
 
@@ -272,6 +293,8 @@ const judge = z.strictObject({
 // into a new object, which no file of judges/ default-exports. Each field
 // apart, so its file is found when another field has a problem too.
 type Owner =
+  // No such field: the evaluation's parse says whether it needs one.
+  | { readonly kind: 'absent' }
   | { readonly kind: 'owned'; readonly file: DeclaredFile }
   | { readonly kind: 'not-owned'; readonly problem: string }
   // The field's own schema refuses it, and the evaluation's parse names why.
@@ -289,6 +312,7 @@ async function findOwner(
 ): Promise<Owner> {
   const { folder, schema } = ownedPieces[field];
   const value: unknown = Reflect.get(Object(declared), field);
+  if (value === undefined) return { kind: 'absent' };
   if (!schema.safeParse(value).success) return { kind: 'invalid' };
   const owners = await findOwners(srcDir, folder, value);
   const [owner, ...others] = owners;
@@ -319,8 +343,8 @@ const evaluation: z.ZodType<Evaluation<QueryType>> = z
       ),
     ),
     depth: z.int().min(1),
-    pool: z.strictObject({ depth: z.int().min(1) }),
-    judge,
+    pool: z.strictObject({ depth: z.int().min(1) }).optional(),
+    judge: judge.optional(),
     budget: z.number().positive().optional(),
     measures: z
       .array(
@@ -353,7 +377,7 @@ const evaluation: z.ZodType<Evaluation<QueryType>> = z
           });
       }),
   })
-  .refine(({ depth, pool }) => pool.depth <= depth, {
+  .refine(({ depth, pool }) => pool === undefined || pool.depth <= depth, {
     path: ['pool', 'depth'],
     error:
       'is more than depth: a pool takes the top documents of runs that hold depth documents',
@@ -365,11 +389,11 @@ const evaluation: z.ZodType<Evaluation<QueryType>> = z
   // a judge grade can fall on each side of it. The collection and the judge
   // are declared apart, so only their evaluation can check it.
   .superRefine(
-    ({ collection, judge: { prompt } }, context) => {
-      if (collection.kind === 'topics') return;
+    ({ collection, judge }, context) => {
+      if (judge === undefined || collection.kind === 'topics') return;
       const { scale } = collection;
       if (scale.relevance !== 'binary') return;
-      const [, ...levels] = prompt.grades;
+      const [, ...levels] = judge.prompt.grades;
       if (!levels.includes(scale.relevanceLevel))
         context.addIssue({
           code: 'custom',
@@ -385,17 +409,54 @@ const evaluation: z.ZodType<Evaluation<QueryType>> = z
         ),
     },
   )
-  // Evaluation's union, built: a budget only beside a judge that counts.
-  .transform(({ judge, budget, ...rest }, context): Evaluation<QueryType> => {
-    if (budget === undefined) return { ...rest, judge };
-    const { counter } = judge;
-    if (counter !== undefined)
-      return { ...rest, judge: { ...judge, counter }, budget };
-    context.addIssue({
-      code: 'custom',
-      path: ['budget'],
-      message:
+  // Evaluation's union, built: a pool and a judge together or neither (ADR
+  // 0011), of a graded collection when there is no judge, and a budget only
+  // beside a judge that counts.
+  .transform(
+    (
+      { collection, pool, judge, budget, ...rest },
+      context,
+    ): Evaluation<QueryType> => {
+      const refused = (field: string, message: string) => {
+        context.addIssue({ code: 'custom', path: [field], message });
+        return z.NEVER;
+      };
+      if (judge === undefined) {
+        if (pool !== undefined)
+          return refused(
+            'judge',
+            'is missing: a pool feeds only a judge, so an evaluation with a pool declares its judge; one whose qrels are complete declares neither',
+          );
+        if (budget !== undefined)
+          return refused(
+            'budget',
+            'is the most that a judge batch may cost, and the evaluation declares no judge',
+          );
+        if (collection.kind === 'topics')
+          return refused(
+            'collection',
+            'is a TopicsLoader, which holds no grades: an evaluation with no judge scores the qrels of a CollectionLoader; declare a pool and a judge to grade its topics',
+          );
+        return { ...rest, collection };
+      }
+      if (pool === undefined)
+        return refused(
+          'pool',
+          'is missing: a judge grades the pool of the runs, so an evaluation with a judge declares its pool, as { depth }',
+        );
+      if (budget === undefined) return { ...rest, collection, pool, judge };
+      const { counter } = judge;
+      if (counter !== undefined)
+        return {
+          ...rest,
+          collection,
+          pool,
+          judge: { ...judge, counter },
+          budget,
+        };
+      return refused(
+        'budget',
         'needs a judge with a counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: without one the cost of a batch is not known before it is paid, so the budget cannot be kept',
-    });
-    return z.NEVER;
-  });
+      );
+    },
+  );

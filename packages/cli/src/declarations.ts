@@ -70,20 +70,40 @@ type Judging =
       readonly budget: number;
     };
 
-export type Evaluation<Q extends QueryType = string> = {
-  // A collection that people graded, or one that no one graded yet, pooled
-  // first and then judged: each stage switches on its kind. Each of its
-  // splits is run, judged and scored apart.
-  readonly collection: CollectionLoader<Q> | TopicsLoader<Q>;
+type Scored<Q extends QueryType> = {
   // Each key names a run file and its TREC tag.
   readonly systems: Readonly<Record<string, System<Q>>>;
   // Documents each system returns per query.
   readonly depth: number;
-  readonly pool: { readonly depth: number };
   // Each measure names itself (ir_measures' name, such as nDCG@10), and
   // that name keys its lines in a scores file and names it in a comparison.
   readonly measures: readonly Measure[];
+};
+
+// An evaluation whose judge grades the holes of the pool of its runs.
+export type JudgedEvaluation<Q extends QueryType = string> = Scored<Q> & {
+  // A collection that people graded, or one that no one graded yet, pooled
+  // first and then judged: each stage switches on its kind. Each of its
+  // splits is run, judged and scored apart.
+  readonly collection: CollectionLoader<Q> | TopicsLoader<Q>;
+  readonly pool: { readonly depth: number };
 } & Judging;
+
+// An evaluation of a collection whose qrels are complete, scored on them as
+// they are, as ir_measures and pytrec_eval score a run: a hole counts as not
+// relevant. The pool exists only to feed a judge, so it has neither (ADR
+// 0011), and a collection that no one graded has nothing to score it on.
+export type UnjudgedEvaluation<Q extends QueryType = string> = Scored<Q> & {
+  readonly collection: CollectionLoader<Q>;
+  readonly pool?: never;
+  readonly judge?: never;
+  readonly budget?: never;
+};
+
+// Its judge tells the two apart: an evaluation with a judge has a pool, and
+// one without has neither.
+export type Evaluation<Q extends QueryType = string> =
+  JudgedEvaluation<Q> | UnjudgedEvaluation<Q>;
 
 // What a comparison reads of its evaluation, whatever the evaluation's query:
 // the names of its systems, of its measures and of its collection's splits.

@@ -140,6 +140,18 @@ export class NoJudgeCheckError extends Error {
   }
 }
 
+// judge or judge-check of an evaluation with no judge: its score reads its
+// collection's qrels as they are (ADR 0011), so it has nothing to grade.
+export class NoJudgeError extends Error {
+  readonly evaluation: string;
+
+  constructor(evaluation: string) {
+    super(`${evaluation} declares no judge`);
+    this.name = 'NoJudgeError';
+    this.evaluation = evaluation;
+  }
+}
+
 // A run file that TrecRun refuses: the refusal names the line, this
 // error names the file, by the path the CLI shows or as <revision>:<path> for
 // a past operand's file.

@@ -14,7 +14,7 @@
 
 ## The program
 
-The root is a scratch folder of eight one-word queries, `q1` to `q8`, each with one relevant document, `d1` to `d8` (`apple pie`, `banana pie`, …). The collection reads them with `BeirLayout`, whose `qrels/dev.tsv` grades `q1` to `q3` and whose `qrels/test.tsv` grades `q4` to `q8`. Three free systems rank every document: `exact` ranks first the document that holds the query's word, `by-id` ranks the documents by id whatever the query, and `reverse` ranks last the document that holds the query's word. The judge is a stub that no stage calls.
+The root is a scratch folder of eight one-word queries, `q1` to `q8`, each with one relevant document, `d1` to `d8` (`apple pie`, `banana pie`, …). The collection reads them with `BeirLayout`, whose `qrels/dev.tsv` grades `q1` to `q3` and whose `qrels/test.tsv` grades `q4` to `q8`. Three free systems rank every document: `exact` ranks first the document that holds the query's word, `by-id` ranks the documents by id whatever the query, and `reverse` ranks last the document that holds the query's word. The qrels are complete, so the evaluation declares no pool and no judge ([ADR 0011](../adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md)): its score and confirm stages read the qrels as they are.
 
 ```ts title="src/collections/fruit.ts"
 import { fileURLToPath } from 'node:url';
@@ -36,7 +36,6 @@ export default new CollectionLoader(
 import { NormalizedDcg, ReciprocalRank } from '@zukhruf/evals/ranking';
 
 import fruit from '../collections/fruit.ts';
-import umbrela from '../judges/umbrela.ts';
 import byId from '../systems/by-id.ts';
 import exact from '../systems/exact.ts';
 import reverse from '../systems/reverse.ts';
@@ -45,8 +44,6 @@ export default {
   collection: fruit,
   systems: { 'by-id': byId, exact, reverse },
   depth: 8,
-  pool: { depth: 8 },
-  judge: umbrela,
   measures: [new NormalizedDcg({ k: 10 }), new ReciprocalRank()],
 };
 ```
@@ -70,11 +67,11 @@ export default {
 } satisfies Decision<typeof evaluation>;
 ```
 
-The outputs below are of the source bin, run on 2026-12-15 in the root, with `npx capricious` standing for `node --conditions=@capricious/source packages/cli/src/cli.ts` of this repo. The root is a git repository with no commit yet. They were run while the evaluation named its measures by hand, `MRR` for `ReciprocalRank`; since each measure names itself ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)), the names, the coverage's `Unjudged@8`, the declaration hash and the `RR` interval of `reverse`, whose bootstrap is seeded by the measure's name, are the ones that `decideRuns` and the declaration hash give for the names of today (2026-12-15); the commit `83464ab04ff7` is of that run.
+The outputs below are of the source bin, run on 2026-12-16 in the root, with `npx capricious` standing for `node --conditions=@capricious/source packages/cli/src/cli.ts` of this repo. The root is a git repository with no commit yet.
 
 ```text
 $ npx capricious list --root .
-fruit-eval  collection fruit  splits dev, test  judge umbrela  systems by-id, exact, reverse
+fruit-eval  collection fruit  splits dev, test  no judge  systems by-id, exact, reverse
 pick  evaluation fruit-eval  selection dev  held out test  baseline by-id  no change yet
 
 $ npx capricious plan pick --root .
@@ -96,6 +93,9 @@ score:fruit-eval@dev: running
 │ reverse │ 0.3155  │ 0.125  │
 └─────────┴─────────┴────────┘
 …
+by-id: Unjudged@8 0.875 > 0: the top holds pairs no one graded; they count as not relevant, as fruit-eval declares no judge
+exact: Unjudged@8 0.875 > 0: the top holds pairs no one graded; they count as not relevant, as fruit-eval declares no judge
+reverse: Unjudged@8 0.875 > 0: the top holds pairs no one graded; they count as not relevant, as fruit-eval declares no judge
 score:fruit-eval@dev: done
 
 $ npx capricious plan pick --root .
@@ -108,7 +108,6 @@ With `change: 'exact'` set in `src/decisions/pick.ts`, the held-out split gets i
 $ npx capricious plan pick --root .
 run:fruit@test/by-id: run (automatic): never run
 run:fruit@test/exact: run (automatic): never run
-judge:fruit@test/umbrela: hold (manual): stale: never run, upstream "run:fruit@test/by-id", upstream "run:fruit@test/exact"; pairs unknown until the runs run
 confirm:pick@test: run (manual): never run, upstream "run:fruit@test/by-id", upstream "run:fruit@test/exact"
 
 $ npx capricious confirm pick --root .; echo "exit $?"
@@ -123,8 +122,8 @@ output/runs/fruit/test/exact.txt: 5 queries
 output/runs/fruit/test/exact.json: 5 query times
 run:fruit@test/exact: done
 confirm:pick@test: running
-by-id: Unjudged@8 0.875 > 0: the top holds pairs no one graded; they count as not relevant in this confirmation; capricious judge fruit-eval grades them before confirm
-exact: Unjudged@8 0.875 > 0: the top holds pairs no one graded; they count as not relevant in this confirmation; capricious judge fruit-eval grades them before confirm
+by-id: Unjudged@8 0.875 > 0: the top holds pairs no one graded; they count as not relevant, as fruit-eval declares no judge
+exact: Unjudged@8 0.875 > 0: the top holds pairs no one graded; they count as not relevant, as fruit-eval declares no judge
 output/decisions/pick/test.json
 confirm:pick@test: done
 test: ship, exact against by-id
@@ -161,7 +160,7 @@ After `git add -A && git commit -m 'pick confirms exact on test'`, `test` is con
 
 ```text
 $ npx capricious confirm pick --root .; echo "exit $?"
-confirm:pick@test: confirmed at 83464ab04ff7 (output/decisions/pick/test.json)
+confirm:pick@test: confirmed at 1fdc1f4ffb91 (output/decisions/pick/test.json)
 test: ship, exact against by-id
   success nDCG@10: won, 0.3645 to 1.0000, difference 0.6355, superiority low 0.6017 at 95% against 0.0000, deterioration high 0.6657 at 95% against 0.0000
   secondary RR: reported, 0.1769 to 1.0000, difference 0.8231, interval [0.7814, 0.8595] at 95%
@@ -172,7 +171,7 @@ $ npx capricious confirm pick --root .; echo "exit $?"
 run:fruit@test/by-id: up to date
 run:fruit@test/exact: up to date
 confirm:pick@test: running
-capricious: The stage "confirm:pick@test" failed: split 'test' of fruit is spent: decision pick confirmed fruit@test at 83464ab04ff7; add a new held-out split
+capricious: The stage "confirm:pick@test" failed: split 'test' of fruit is spent: decision pick confirmed fruit@test at 1fdc1f4ffb91; add a new held-out split
 exit 1
 
 $ git status --short
@@ -186,11 +185,11 @@ output/runs/fruit/test/reverse.txt: 5 queries
 output/runs/fruit/test/reverse.json: 5 query times
 run:fruit@test/reverse: done
 confirm:other@test: running
-capricious: The stage "confirm:other@test" failed: split 'test' of fruit is spent: decision pick confirmed fruit@test at 83464ab04ff7; add a new held-out split
+capricious: The stage "confirm:other@test" failed: split 'test' of fruit is spent: decision pick confirmed fruit@test at 1fdc1f4ffb91; add a new held-out split
 exit 1
 
 $ npx capricious confirm pick --root .; echo "exit $?"
-confirm:pick@test: confirmed at 83464ab04ff7 (output/decisions/pick/test.json)
+confirm:pick@test: confirmed at 1fdc1f4ffb91 (output/decisions/pick/test.json)
 test: ship, exact against by-id
   success nDCG@10: won, 0.3645 to 1.0000, difference 0.6355, superiority low 0.6017 at 95% against 0.0000, deterioration high 0.6657 at 95% against 0.0000
   secondary RR: reported, 0.1769 to 1.0000, difference 0.8231, interval [0.7814, 0.8595] at 95%

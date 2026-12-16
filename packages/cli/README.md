@@ -11,7 +11,7 @@ npm install @capricious/cli
 npx capricious list --root <root>
 ```
 
-`list` loads every evaluation, comparison and decision of the root, and runs no stage. `plan [<name>]` shows which stages will run and why, `score <evaluation>` runs the stale runs and the score, and `report <comparison>` runs the stale stages up to the report page. `plan --check` exits 1 when an automatic stage is stale, so a CI step fails on a stale lock ([ADR 0010](../../docs/adr/0010-plan-check-fails-when-an-automatic-stage-is-stale.md), [Check the lock in CI](../../docs/recipes/run-a-declared-evaluation.md#check-the-lock-in-ci)). `repro <stage>` brings one stage that `plan` names up to date, with its stale stages upstream and nothing else. `judge <evaluation>` and `judge-check <evaluation>` send a paid batch, and no other command runs them. After the check, `judge-check` runs the free stage `agreement:<collection>@<split>/<judge>`, which writes how far the judge agrees with the people's grades to `agreements/<collection>/<split>/<judge>.json` ([GLOSSARY](../../GLOSSARY.md), "Agreement"). `confirm <decision>` confirms a decision's change against its baseline once on each held-out split, under the rule declared before, writes `decisions/<decision>/<split>.json`, and exits 0 when every split ships and 3 when one does not; a split is spent by its first confirmation, for every decision of the collection ([ADR 0007](../../docs/adr/0007-a-decision-confirms-one-change-once-on-a-held-out-split.md), [Confirm a decision](../../docs/recipes/confirm-a-decision.md)). `capricious --help` prints every command and option. The recipe [Run a declared evaluation](../../docs/recipes/run-a-declared-evaluation.md) gives the commands, their output and their exit codes.
+`list` loads every evaluation, comparison and decision of the root, and runs no stage. `plan [<name>]` shows which stages will run and why, `score <evaluation>` runs the stale runs and the score, and `report <comparison>` runs the stale stages up to the report page. `plan --check` exits 1 when an automatic stage is stale, so a CI step fails on a stale lock ([ADR 0010](../../docs/adr/0010-plan-check-fails-when-an-automatic-stage-is-stale.md), [Check the lock in CI](../../docs/recipes/run-a-declared-evaluation.md#check-the-lock-in-ci)). `repro <stage>` brings one stage that `plan` names up to date, with its stale stages upstream and nothing else. `judge <evaluation>` and `judge-check <evaluation>` send a paid batch, and no other command runs them; an evaluation whose collection's qrels are complete declares no pool and no judge, has no judge stage, and both refuse it ([ADR 0011](../../docs/adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md)). After the check, `judge-check` runs the free stage `agreement:<collection>@<split>/<judge>`, which writes how far the judge agrees with the people's grades to `agreements/<collection>/<split>/<judge>.json` ([GLOSSARY](../../GLOSSARY.md), "Agreement"). `confirm <decision>` confirms a decision's change against its baseline once on each held-out split, under the rule declared before, writes `decisions/<decision>/<split>.json`, and exits 0 when every split ships and 3 when one does not; a split is spent by its first confirmation, for every decision of the collection ([ADR 0007](../../docs/adr/0007-a-decision-confirms-one-change-once-on-a-held-out-split.md), [Confirm a decision](../../docs/recipes/confirm-a-decision.md)). `capricious --help` prints every command and option. The recipe [Run a declared evaluation](../../docs/recipes/run-a-declared-evaluation.md) gives the commands, their output and their exit codes.
 
 ## Declare a collection
 
@@ -48,7 +48,9 @@ The bin exits 1 with one `capricious: <message>` line for an error that a person
 // @capricious/cli
 export type {
   Config,
-  Evaluation,
+  Evaluation, // JudgedEvaluation | UnjudgedEvaluation, told apart by its judge
+  JudgedEvaluation, // with its pool, its judge and an optional budget
+  UnjudgedEvaluation, // of complete qrels: no pool, no judge (ADR 0011)
   Comparison,
   Decision,
   ManyToOne,
@@ -62,6 +64,9 @@ export class EvaluationLoader {
   list(): Promise<string[]>;
   load(name: string): Promise<LoadedEvaluation>;
 }
+// A judged one holds the file of its judge.
+export type LoadedEvaluation =
+  JudgedLoadedEvaluation | UnjudgedLoadedEvaluation;
 export class ComparisonLoader {
   constructor(options: { readonly srcDir: string });
   list(): Promise<string[]>;
@@ -142,6 +147,7 @@ export class UnknownSplitError extends Error {}
 - [ADR 0008](../../docs/adr/0008-a-run-asks-a-query-again-after-a-transient-failure.md): a run asks a query again after a transient failure.
 - [ADR 0009](../../docs/adr/0009-a-run-resumes-from-a-journal-keyed-by-its-stage-fingerprint.md): a run resumes from a journal keyed by its stage's fingerprint.
 - [ADR 0010](../../docs/adr/0010-plan-check-fails-when-an-automatic-stage-is-stale.md): `plan --check` fails when an automatic stage is stale.
+- [ADR 0011](../../docs/adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md): an evaluation of complete qrels declares no judge.
 
 **Copied code**
 

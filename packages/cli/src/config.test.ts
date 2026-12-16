@@ -439,6 +439,225 @@ void test("score writes each measure's lines under the name the measure gives it
   assert.deepEqual(await scoredMeasures('unjudged/words.txt'), ['Unjudged@2']);
 });
 
+// tiny-eval with neither a pool nor a judge, and no judges/ folder: tiny's
+// qrels grade every pair (ADR 0011).
+function unjudgedDeclarations(): Record<string, string> {
+  return {
+    ...Object.fromEntries(
+      Object.entries(declarations('src')).filter(
+        ([path]) => !path.startsWith('src/judges/'),
+      ),
+    ),
+    'src/evaluations/tiny-eval.ts': unjudgedEvaluation(''),
+  };
+}
+
+// tiny-eval with no judge, and more keys as TypeScript source.
+function unjudgedEvaluation(more: string): string {
+  return `import { NormalizedDcg } from '@zukhruf/evals/ranking';
+import tiny from '../collections/tiny.ts';
+import words from '../systems/words.ts';
+import reverse from '../systems/reverse.ts';
+
+export default {
+  collection: tiny,
+  systems: { words, reverse },
+  depth: 3,
+  measures: [new NormalizedDcg({ k: 10 })],${more}
+};
+`;
+}
+
+// The name of each stage that plan prints, in its order.
+function plannedStages(stdout: string): string[] {
+  return stdout
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => line.slice(0, line.indexOf(': ')));
+}
+
+void test("an evaluation with neither a pool nor a judge has no judge stage, and report runs its run, score, compare and report stages on its collection's qrels", async () => {
+  // Arrange
+  await using folder = await root(unjudgedDeclarations());
+
+  // Act
+  const planned = await capricious('plan', '--root', folder.path);
+  const reported = await capricious(
+    'report',
+    'words-vs-reverse',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(planned.code, 0, planned.stderr);
+  assert.deepEqual(plannedStages(planned.stdout), [
+    'run:tiny@test/words',
+    'run:tiny@test/reverse',
+    'score:tiny-eval@test',
+    'compare:words-vs-reverse',
+    'report:words-vs-reverse',
+  ]);
+  assert.equal(reported.code, 0, reported.stderr);
+  assert.deepEqual(
+    await lockedPaths(folder.path),
+    outputs.map((output) => `output/${output}`),
+  );
+  const { scores } = new TrecRes().parse(
+    await readFile(
+      join(folder.path, 'output/scores/tiny-eval/test/words.txt'),
+      'utf8',
+    ),
+  );
+  // Each query's one relevant document is first in the run of words.
+  assert.deepEqual(
+    scores,
+    new Map([
+      [
+        'nDCG@10',
+        new Map([
+          ['q1', 1],
+          ['q2', 1],
+          ['q3', 1],
+        ]),
+      ],
+    ]),
+  );
+  // No pool: the coverage is of the run's whole depth.
+  const coverage = new TrecRes().parse(
+    await readFile(
+      join(folder.path, 'output/scores/tiny-eval/test/unjudged/words.txt'),
+      'utf8',
+    ),
+  );
+  assert.deepEqual([...coverage.scores.keys()], ['Unjudged@3']);
+});
+
+void test('list names an evaluation with no judge as one with no judge, and --json gives its judge as null', async () => {
+  // Arrange
+  await using folder = await root(unjudgedDeclarations());
+
+  // Act
+  const listed = await capricious('list', '--root', folder.path);
+  const json = await capricious('list', '--json', '--root', folder.path);
+
+  // Assert
+  assert.equal(listed.code, 0, listed.stderr);
+  assert.ok(
+    listed.stdout
+      .split('\n')
+      .includes(
+        'tiny-eval  collection tiny  splits test  no judge  systems words, reverse',
+      ),
+    listed.stdout,
+  );
+  assert.equal(json.code, 0, json.stderr);
+  const { evaluations } = z
+    .object({
+      evaluations: z.array(z.object({ name: z.string(), judge: z.null() })),
+    })
+    .parse(JSON.parse(json.stdout));
+  assert.deepEqual(evaluations, [{ name: 'tiny-eval', judge: null }]);
+});
+
+void test.each(
+  [{ command: 'judge' }, { command: 'judge-check' }],
+  ({ command }) =>
+    test(`${command} of an evaluation with no judge is refused in one line, and runs nothing`, async () => {
+      // Arrange
+      await using folder = await root(unjudgedDeclarations());
+
+      // Act
+      const result = await capricious(
+        command,
+        'tiny-eval',
+        '--root',
+        folder.path,
+      );
+
+      // Assert
+      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.stderr, 'capricious: tiny-eval declares no judge\n');
+      await assert.rejects(readdir(join(folder.path, 'output')), {
+        code: 'ENOENT',
+      });
+    }),
+);
+
+void test.each<{
+  readonly name: string;
+  readonly files: Record<string, string>;
+  readonly problem: string;
+}>(
+  [
+    {
+      name: 'a judge and no pool',
+      files: {
+        'src/evaluations/tiny-eval.ts': unjudgedEvaluation(
+          '\n  judge,',
+        ).replace(
+          "import tiny from '../collections/tiny.ts';",
+          "import tiny from '../collections/tiny.ts';\nimport judge from '../judges/judge.ts';",
+        ),
+      },
+      problem:
+        'pool: is missing: a judge grades the pool of the runs, so an evaluation with a judge declares its pool, as { depth }',
+    },
+    {
+      name: 'a pool and no judge',
+      files: {
+        'src/evaluations/tiny-eval.ts': unjudgedEvaluation(
+          '\n  pool: { depth: 2 },',
+        ),
+      },
+      problem:
+        'judge: is missing: a pool feeds only a judge, so an evaluation with a pool declares its judge; one whose qrels are complete declares neither',
+    },
+    {
+      name: 'a budget and no judge',
+      files: {
+        'src/evaluations/tiny-eval.ts': unjudgedEvaluation('\n  budget: 1,'),
+      },
+      problem:
+        'budget: is the most that a judge batch may cost, and the evaluation declares no judge',
+    },
+    {
+      name: 'no judge, of a collection that no one graded',
+      files: {
+        'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
+import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+import { TopicsLoader } from '@capricious/cli/collection';
+
+export default new TopicsLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  () => new JsonQrelsLayout(),
+  { ignoreIdenticalIds: false, splits: ['test'] },
+);
+`,
+        'src/evaluations/tiny-eval.ts': unjudgedEvaluation(''),
+      },
+      problem:
+        'collection: is a TopicsLoader, which holds no grades: an evaluation with no judge scores the qrels of a CollectionLoader; declare a pool and a judge to grade its topics',
+    },
+  ],
+  ({ name, files, problem }) =>
+    test(`an evaluation with ${name} is refused, and the problem names the field`, async () => {
+      // Arrange
+      await using folder = await root({ ...declarations('src'), ...files });
+
+      // Act
+      const result = await capricious('list', '--root', folder.path);
+
+      // Assert
+      assert.equal(result.code, 1, result.stdout);
+      assert.ok(
+        result.stderr.split('\n').includes(`- ${problem}`),
+        result.stderr,
+      );
+    }),
+);
+
 type StageCommand = {
   readonly command: string;
   readonly name: string;

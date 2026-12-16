@@ -228,7 +228,7 @@ Each stage is stale when its inputs, its definition or its code change (`stages.
 - `higherIsBetter` maps each measure of the evaluation to its direction (`stages.ts:436-442`). So a measure whose direction changes makes both stages stale.
 - `past` maps each past version's label to its blob.
 - `speeds` holds the git blob of each past version's speed record by its label, or `{ unrecorded: '<at>:<path>' }` when its revision has none: a revision that gains the record makes `report` stale. The score stage never reads a speed record, so a run's new times stale `report` and no score.
-- `pool` is the evaluation's pool depth, the `k` of the coverage that `compare` reads. A new coverage file makes `compare` stale, and its new verdicts file makes `report` stale.
+- `pool` is the evaluation's pool depth, the `k` of the coverage that `compare` reads; an evaluation with no judge has `depth` in its place, its run depth ([ADR 0011](../adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md)). A new coverage file makes `compare` stale, and its new verdicts file makes `report` stale.
 - The comparison file is data, and all of it is in the definition. Its code is not an input of the stages. So an edit of a system whose scores do not change does not make the verdicts stale (`stages.ts:443-444`).
 
 ## Things to know

@@ -49,15 +49,19 @@ async function each<Loaded>(
 }
 
 await each(evaluations, (loaded) => {
-  const { depth, pool, measures } = loaded.evaluation;
+  const { depth, measures } = loaded.evaluation;
   console.log(`evaluation ${loaded.name} (${show(loaded.file)})`);
   console.log(
     `  collection ${loaded.collection.name} (${show(loaded.collection.file)})`,
   );
   for (const [system, file] of Object.entries(loaded.systemFiles))
     console.log(`  system ${system} (${show(file)})`);
-  console.log(`  judge ${loaded.judge.name} (${show(loaded.judge.file)})`);
-  console.log(`  depth ${depth}, pool depth ${pool.depth}`);
+  // An evaluation of complete qrels has no judge and no pool (ADR 0011).
+  if (loaded.judge === undefined) console.log(`  no judge, depth ${depth}`);
+  else {
+    console.log(`  judge ${loaded.judge.name} (${show(loaded.judge.file)})`);
+    console.log(`  depth ${depth}, pool depth ${loaded.evaluation.pool.depth}`);
+  }
   for (const measure of measures)
     console.log(
       `  measure ${measure.name}: ${measure.higherIsBetter ? 'higher' : 'lower'} is better`,

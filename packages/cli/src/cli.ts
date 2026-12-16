@@ -21,6 +21,7 @@ import {
   DeclarationError,
   MissingSpeedRecordError,
   NoJudgeCheckError,
+  NoJudgeError,
   OverBudgetError,
   PaidStageError,
   RecordFileError,
@@ -466,6 +467,7 @@ function userErrorLine(error: Error): string | undefined {
     error instanceof TestCollectionError ||
     error instanceof UngradedTopicsError ||
     error instanceof NoJudgeCheckError ||
+    error instanceof NoJudgeError ||
     error instanceof GradesOffJudgeError ||
     error instanceof RunError ||
     error instanceof MissingOutputError ||
