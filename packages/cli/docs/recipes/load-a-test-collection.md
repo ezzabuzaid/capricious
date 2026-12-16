@@ -149,6 +149,10 @@ const evidenceQuery: QueryFormat<QueryBundle> = {
     keywords: z.tuple([z.string()], z.string()).parse(keywords),
   }),
   stringify: ({ query, keywords }) => ({ text: query, keywords }),
+  features: new Map([
+    ['text', { dtype: 'string' }],
+    ['keywords', { list: { dtype: 'string' } }],
+  ]),
 };
 
 export default new TopicsLoader(
