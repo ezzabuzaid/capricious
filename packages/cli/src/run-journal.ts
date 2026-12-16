@@ -1,10 +1,11 @@
 // What a run stage keeps of a run that has not ended (ADR 0009): each query
 // it answered and each process that answered them, so a run that fails, or
 // whose process dies, asks only the rest of its queries when it runs again.
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import type { ModelCall } from '@zukhruf/evals';
+import { createExclusive, isErrno } from '@zukhruf/fs';
 import type { StageIdentity } from '@zukhruf/incremental';
 import { CorruptJournalError, Journal } from '@zukhruf/journal';
 import { z } from 'zod';
@@ -206,7 +207,7 @@ class SystemJournals {
     try {
       names = await readdir(this.#folder);
     } catch (error) {
-      if (code(error) === 'ENOENT') return;
+      if (isErrno(error, 'ENOENT')) return;
       throw error;
     }
     await Promise.all(
@@ -227,13 +228,5 @@ class SystemJournals {
 // does, so no root needs a line of its own for it.
 async function ignored(path: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
-  try {
-    await writeFile(path, '*\n', { flag: 'wx' });
-  } catch (error) {
-    if (code(error) !== 'EEXIST') throw error;
-  }
-}
-
-function code(error: unknown): unknown {
-  return Error.isError(error) && 'code' in error ? error.code : undefined;
+  await createExclusive(path, '*\n', { clock: globalThis });
 }

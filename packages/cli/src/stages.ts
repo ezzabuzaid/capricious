@@ -55,7 +55,7 @@ import {
   decideRuns,
 } from '@zukhruf/evals/ranking';
 import { HtmlRenderer } from '@zukhruf/evals/report';
-import { atomicWrite } from '@zukhruf/fs';
+import { atomicWrite, createExclusive, isErrno } from '@zukhruf/fs';
 import type {
   Input,
   JsonValue,
@@ -1065,7 +1065,7 @@ async function judgeChecked(folder: string): Promise<boolean> {
     await readdir(folder);
     return true;
   } catch (error) {
-    if (isNotFound(error)) return false;
+    if (isErrno(error, 'ENOENT')) return false;
     throw error;
   }
 }
@@ -2284,14 +2284,8 @@ export async function confirmSplit(
 // stays as it is.
 async function restore(record: string, text: string): Promise<void> {
   await mkdir(dirname(record), { recursive: true });
-  try {
-    await writeFile(record, text, { flag: 'wx' });
+  if (await createExclusive(record, text, { clock: globalThis }))
     console.log(`${shown(record)}: restored`);
-  } catch (error) {
-    if (Error.isError(error) && 'code' in error && error.code === 'EEXIST')
-      return;
-    throw error;
-  }
 }
 
 // A split is spent by the queries it holds, whatever its name: each is the
@@ -2676,16 +2670,12 @@ async function foreknowledge(
   );
 }
 
-function isNotFound(error: unknown): boolean {
-  return Error.isError(error) && 'code' in error && error.code === 'ENOENT';
-}
-
 async function exists(path: string): Promise<boolean> {
   try {
     await stat(path);
     return true;
   } catch (error) {
-    if (isNotFound(error)) return false;
+    if (isErrno(error, 'ENOENT')) return false;
     throw error;
   }
 }
@@ -2739,7 +2729,7 @@ async function changeNotSet(
     try {
       scores = await readScores(paths.scores(system));
     } catch (error) {
-      if (isNotFound(error)) continue;
+      if (isErrno(error, 'ENOENT')) continue;
       throw error;
     }
     const queries = scores.scores.get(measure);
@@ -2944,7 +2934,7 @@ async function readSpeed(path: string, evaluation: string): Promise<ReadSpeed> {
   try {
     text = await readFile(path, 'utf8');
   } catch (error) {
-    if (isNotFound(error))
+    if (isErrno(error, 'ENOENT'))
       throw new MissingSpeedRecordError([`${file} does not exist`], evaluation);
     throw error;
   }

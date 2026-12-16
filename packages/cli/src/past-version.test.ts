@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 import { ModelPrices } from '@zukhruf/batch';
 import { JsonDecision, JsonQrelsLayout, TrecRes } from '@zukhruf/evals/ranking';
-import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
+import { DirFileSystem, TemporaryFiles, isErrno } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { Command, ExitError } from '@zukhruf/process';
 import { z } from 'zod';
@@ -1575,8 +1575,7 @@ async function journalFiles(folder: string): Promise<string[]> {
       name.endsWith('.jsonl'),
     );
   } catch (error) {
-    if (Error.isError(error) && 'code' in error && error.code === 'ENOENT')
-      return [];
+    if (isErrno(error, 'ENOENT')) return [];
     throw error;
   }
 }
