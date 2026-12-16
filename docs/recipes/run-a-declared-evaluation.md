@@ -151,7 +151,7 @@ Unjudged@10	all	0
 - **A manual stage is an inverted trapezoid** (`s2`, `s3`). An automatic stage is a rectangle, and a file or a folder is a parallelogram ([`@zukhruf/incremental`'s README](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/incremental/README.md), "Plan before you run").
 - **`dag <name>` draws the name's stages only**, because a graph reads no lock (`dag` in `commands.ts`). It also draws the other evaluations of the same collection and judge, with their run and score stages, because the judge stages pool their runs too (`declaredBy` in `commands.ts`). `dag` with no name draws every stage of the root.
 - **`plan` with no name plans every stage of the root**, the comparisons' too. Each stage is `skip` because the lock matches what it used.
-- **The two judge stages are `hold`.** No command except `judge` and `judge-check` runs them. Both are up to date: the lock holds their last runs, judging `cd9ad259` and judge check `f95026c0` of 2026-12-16 (`6d15376`), so `plan` estimates nothing for them.
+- **The two judge stages are `hold`.** No command except `judge` and `judge-check` sends a request for them; `repro` runs one only when it would send none, in no-send mode (#8387). Both are up to date: the lock holds their last runs, judging `cd9ad259` and judge check `f95026c0` of 2026-12-16 (`6d15376`), so `plan` estimates nothing for them.
 - **A stale judge stage of SciFact would show no cost.** SciFact's judge, `umbrela-deepseek.ts`, declares no counter, since OpenRouter has no count endpoint. So `plan` would give such a stage's pairs as `<n> pairs, cost unknown: the judge has no counter` (`estimateLine`, `packages/cli/src/stages.ts`), and SciFact declares no budget, which needs a counter.
 - **`score` ran nothing.** Its stage and the run stages are up to date, so it prints no table and writes no file. `Unjudged@10` is 0 for both runs, so a `score` that runs warns for neither ([What the commands print](#what-the-commands-print)).
 
@@ -486,7 +486,17 @@ On the tiny root of `config.test.ts`, after `report words-vs-reverse` and the ag
 - **Every change to the code that a stage reaches fails the check** until someone runs the `repro` commands and commits the lock and the outputs. An `@zukhruf` bump, or an edit of `packages/cli`, stales every SciFact stage.
 - **It needs the packages built.** The built bin's lock fingerprints `dist` (AGENTS.md), so build every package first.
 - **No network.** Plain `plan` estimates SciFact's held judge stages once their runs are up to date, and the estimate loads the collection (`estimateHeldJudges` in `commands.ts`, `readSending` in `stages.ts`), which downloads `mteb/scifact` from the Hugging Face Hub into an empty cache: with an empty cache and no network the load fails with `TestCollectionError: The test collection in hf://datasets/mteb/scifact@d56462d0e63a25450459c4f213e49ffdb866f7f9 has 1 problems: - fetch failed` (2026-12-15, `HF_HOME` on an empty folder and a proxy that refuses each connection). `plan --check` skips that estimate: on the same empty cache and proxy it prints the same plan and line as above, and leaves the cache empty.
-- **This repo's CI does not run it yet.** A step that runs `npx capricious plan --check --root apps/scifact` after the build is a change of its own.
+- **This repo's CI runs it on SciFact on every push** (#8549), in the step `Check SciFact's lock` of `.github/workflows/ci.yml`, after the step that checks what changed:
+
+  ```sh
+  npx nx run cli:build
+  npx capricious plan --check --json --root apps/scifact > "$RUNNER_TEMP/scifact-plan.json" || test "$?" -eq 1
+  jq -r '.check.commands // [] | .[]' "$RUNNER_TEMP/scifact-plan.json" | xargs -r -L 1 npx
+  npx capricious plan --check --root apps/scifact
+  git diff --exit-code -- apps/scifact
+  ```
+
+  It builds the bin every time, as the lock fingerprints `dist`; the Nx cache serves a build that did not change. A fresh checkout has no scores, verdicts or pages, which are git-ignored, so the first check names `repro` commands, and the step runs them: they rebuild those outputs, and a stage of the committed lock runs only when it is stale. A judge or judge-check stage runs only when it would send 0 requests, and one with pending requests is held, so the step sends no batch and has no provider key. The `repro` of a stale stage loads `mteb/scifact`, which downloads from the Hugging Face Hub without a token. The second check must exit 0, and `git diff` must find no change: a commit that changes the code or the packages a run stage reaches without refreshing the lock reruns that stage, which rewrites the lock and the run files, so the step fails with the diff in its log. Refresh the lock with the `repro` commands that `plan --check` names, and commit the lock and the outputs with the change.
 
 ## The judge's estimate in the plan
 
