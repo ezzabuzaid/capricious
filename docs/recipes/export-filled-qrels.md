@@ -80,3 +80,5 @@ Both views come from the judgments files in `apps/scifact/output/judgments/scifa
 ## The TREC text
 
 The command prints JSON only. It has no `--format` option. trec_eval reads its own text qrels, one `query 0 document grade` line for each pair. `new TrecQrels().stringify(qrels)` of `@zukhruf/evals/ranking` writes that text, but the command does not call it.
+
+The pool lines are printed by packages/cli/src/stages.ts:1722.
