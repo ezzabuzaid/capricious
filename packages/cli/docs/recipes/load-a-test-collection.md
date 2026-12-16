@@ -130,7 +130,7 @@ The two loaders are two declarations, not one loader that guesses: a `Collection
 
 ## A collection whose queries are records
 
-A query is the `text` of its row of `queries.jsonl` unless the layout takes a `QueryFormat` of `@zukhruf/evals/ranking`, which reads each row into a record of yours and writes it back (`parse` and `stringify`; ranking ADR 0019). `HfDatasetLayout`, `BeirLayout` and `JsonQrelsLayout` take it as `queries`, and the loader is a `CollectionLoader<YourRecord>` or a `TopicsLoader<YourRecord>`, whose `collection` or `topics` hold each record by its query id. A record that is a `QueryBundle` of `@zukhruf/retrieval` reaches each system's retriever unchanged, and the judge reads its `query` ([ADR 0005](../../../../docs/adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md)):
+A query is the `text` of its row of `queries.jsonl` unless the layout takes a `QueryFormat` of `@zukhruf/evals/ranking`, which reads each row into a record of yours and writes it back (`parse` and `stringify`, and the `features` of the columns it writes, which a Hugging Face card declares; ranking ADR 0019, `/evals` 0.8.589). `HfDatasetLayout`, `BeirLayout` and `JsonQrelsLayout` take it as `queries`, and the loader is a `CollectionLoader<YourRecord>` or a `TopicsLoader<YourRecord>`, whose `collection` or `topics` hold each record by its query id. A record that is a `QueryBundle` of `@zukhruf/retrieval` reaches each system's retriever unchanged, and the judge reads its `query` ([ADR 0005](../../../../docs/adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md)):
 
 ```ts
 import { fileURLToPath } from 'node:url';
