@@ -669,6 +669,8 @@ void test.each<StageCommand>(
     { command: 'score', name: 'tiny-eval' },
     { command: 'compare', name: 'words-vs-reverse' },
     { command: 'report', name: 'words-vs-reverse' },
+    { command: 'dag', name: 'tiny-eval' },
+    { command: 'qrels', name: 'tiny-eval' },
   ],
   ({ command, name }) =>
     test(`${command} loads --env-file before it imports a system file that reads a key from it`, async () => {
@@ -691,6 +693,33 @@ ${system('words', '2 : 1')}`,
       assert.equal(result.code, 0, result.stderr);
     }),
 );
+
+void test('list loads --env-file before it imports a collection file that reads a key from it, and without it the collection does not load', async () => {
+  // Arrange
+  const files = declarations('src');
+  await using folder = await root({
+    ...files,
+    'src/collections/tiny.ts': `if (process.env.TINY_KEY !== 'from-env-file') throw new Error('TINY_KEY is not set');
+${files['src/collections/tiny.ts']}`,
+    '.env': 'TINY_KEY=from-env-file\n',
+  });
+
+  // Act
+  const withFile = await capricious(
+    'list',
+    '--root',
+    folder.path,
+    '--env-file',
+    join(folder.path, '.env'),
+  );
+  const withoutFile = await capricious('list', '--root', folder.path);
+
+  // Assert
+  assert.equal(withFile.code, 0, withFile.stderr);
+  assert.match(withFile.stdout, /^tiny-eval /m);
+  assert.equal(withoutFile.code, 1, withoutFile.stdout);
+  assert.match(withoutFile.stderr, /TINY_KEY is not set/);
+});
 
 // The lines of the engine's events, without the lines that a stage prints.
 function eventLines(stdout: string): string[] {

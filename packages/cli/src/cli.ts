@@ -89,9 +89,8 @@ Options:
                        each building its own system: run, judge,
                        judge-check, score, compare, report, confirm, repro
                        (default: 1)
-  --env-file <file>    load the provider's key from a file: plan, run,
-                       judge, judge-check, score, compare, report,
-                       confirm, repro
+  --env-file <file>    load the variables of a file, such as a provider's
+                       key, before the declared files load: every command
   --split <split>      the split of the collection: qrels, needed when the
                        collection has more than one
   --json               print JSON: list, plan
@@ -133,11 +132,13 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
     case 'list': {
       const { values } = parseArgs({
         args,
-        options: { root, json, help },
+        options: { root, json, 'env-file': { type: 'string' }, help },
         strict: true,
         allowPositionals: false,
       });
       if (values.help) return console.log(usage);
+      if (values['env-file'] !== undefined)
+        process.loadEnvFile(values['env-file']);
       return list({
         root: resolve(values.root),
         json: values.json,
@@ -169,11 +170,13 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
     case 'dag': {
       const { values, positionals } = parseArgs({
         args,
-        options: { root, help },
+        options: { root, 'env-file': { type: 'string' }, help },
         strict: true,
         allowPositionals: true,
       });
       if (values.help) return console.log(usage);
+      if (values['env-file'] !== undefined)
+        process.loadEnvFile(values['env-file']);
       return dag({
         root: resolve(values.root),
         name: optionalName(command, positionals),
@@ -182,14 +185,22 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
     case 'qrels': {
       const { values, positionals } = parseArgs({
         args,
-        options: { root, split: { type: 'string' }, help },
+        options: {
+          root,
+          split: { type: 'string' },
+          'env-file': { type: 'string' },
+          help,
+        },
         strict: true,
         allowPositionals: true,
       });
       if (values.help) return console.log(usage);
+      const evaluation = oneName(command, positionals, 'evaluation');
+      if (values['env-file'] !== undefined)
+        process.loadEnvFile(values['env-file']);
       return qrels({
         root: resolve(values.root),
-        evaluation: oneName(command, positionals, 'evaluation'),
+        evaluation,
         split: values.split,
       });
     }
