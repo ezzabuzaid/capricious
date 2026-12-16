@@ -493,13 +493,12 @@ On the tiny root of `config.test.ts`, after `report words-vs-reverse` and the ag
 - **This repo's CI runs it on SciFact on every push** (#8549), in the step `Check SciFact's lock` of `.github/workflows/ci.yml`, after the step that checks what changed:
 
   ```sh
-  npx nx run cli:build
-  npx capricious repro --root apps/scifact
+  npx nx run scifact:refresh
   npx capricious plan --check --root apps/scifact
   git diff --exit-code -- apps/scifact
   ```
 
-  It builds the bin every time, as the lock fingerprints `dist`; the Nx cache serves a build that did not change. A fresh checkout has no scores, verdicts or pages, which are git-ignored, so the step runs `repro` with no stage first: it rebuilds those outputs, and a stage of the committed lock runs only when it is stale (#8280). A judge or judge-check stage runs only when it would send 0 requests, and one with pending requests is held, so the step sends no batch and has no provider key. The `repro` of a stale stage loads `mteb/scifact`, which downloads from the Hugging Face Hub without a token. The check must exit 0, and `git diff` must find no change: a commit that changes the code or the packages a run stage reaches without refreshing the lock reruns that stage, which rewrites the lock and the run files, so the step fails with the diff in its log. Refresh the lock with `npx capricious repro --root <root>`, and commit the lock and the outputs with the change.
+  `scifact:refresh` builds every project that SciFact imports (`dependsOn: ["^build"]`), as the lock fingerprints `dist`, and the Nx cache serves a build that did not change; then it runs `capricious repro --root apps/scifact`. The pre-commit hook runs the same target through the `Codegen` step of `@zukhruf/git-hooks` on each commit that affects SciFact, and stages the lock and the run files it rewrites, so the commit carries them (#8280). A fresh checkout has no scores, verdicts or pages, which are git-ignored, so the step runs `repro` with no stage first: it rebuilds those outputs, and a stage of the committed lock runs only when it is stale (#8280). A judge or judge-check stage runs only when it would send 0 requests, and one with pending requests is held, so the step sends no batch and has no provider key. The `repro` of a stale stage loads `mteb/scifact`, which downloads from the Hugging Face Hub without a token. The check must exit 0, and `git diff` must find no change: a commit that changes the code or the packages a run stage reaches without refreshing the lock reruns that stage, which rewrites the lock and the run files, so the step fails with the diff in its log. Refresh the lock with `npx capricious repro --root <root>`, and commit the lock and the outputs with the change.
 
 ## The judge's estimate in the plan
 
