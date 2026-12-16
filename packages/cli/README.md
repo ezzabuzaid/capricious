@@ -40,7 +40,7 @@ The recipe [Load a test collection](./docs/recipes/load-a-test-collection.md) gi
 | `TestCollectionError`    | The parts of a collection do not agree, or a file of its layout is missing. It lists each problem, and names the file system.                                                                                                                                             |
 | `UnknownSplitError`      | A loader's `load(split)`, or `qrels --split`, names a split that the collection does not declare, or `qrels` names none of a collection of more than one. `known` lists the splits.                                                                                       |
 
-The bin exits 1 with one `capricious: <message>` line for an error that a person can fix (also a stale automatic stage under `plan --check`), 2 for a wrong command line, 3 when `confirm` decides that a held-out split does not ship, and 130 after Ctrl-C ([Exit codes](../../docs/recipes/run-a-declared-evaluation.md#exit-codes)).
+The bin exits 1 with one `capricious: <message>` line for an error that a person can fix (also a stale automatic stage under `plan --check`), 2 for a wrong command line, 3 when `confirm` decides that a held-out split does not ship, and it dies by SIGINT after Ctrl-C ([Exit codes](../../docs/recipes/run-a-declared-evaluation.md#exit-codes)).
 
 ## API
 

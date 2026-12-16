@@ -11,6 +11,7 @@ import {
   UnknownTargetError,
 } from '@zukhruf/incremental';
 import { ExitError } from '@zukhruf/process';
+import { Shutdown } from '@zukhruf/shutdown';
 
 import { GradesOffJudgeError, JudgmentsFileError } from '@capricious/assessor';
 import { RunError } from '@capricious/run';
@@ -100,8 +101,6 @@ Options:
   -h, --help           print this help`;
 
 class UsageError extends Error {}
-
-class Interrupted extends Error {}
 
 const help = { type: 'boolean', short: 'h', default: false } as const;
 const root = { type: 'string', default: '.' } as const;
@@ -212,16 +211,15 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       const evaluation = oneName(command, positionals, 'evaluation');
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
-      return interruptible((signal) =>
-        run({
-          command,
-          evaluation,
-          root: resolve(values.root),
-          concurrency: count('--concurrency', values.concurrency),
-          workers: count('--workers', values.workers),
-          signal,
-        }),
-      );
+      using shutdown = new Shutdown();
+      return await run({
+        command,
+        evaluation,
+        root: resolve(values.root),
+        concurrency: count('--concurrency', values.concurrency),
+        workers: count('--workers', values.workers),
+        signal: shutdown.signal,
+      });
     }
     case 'judge':
     case 'judge-check': {
@@ -241,16 +239,15 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       const evaluation = oneName(command, positionals, 'evaluation');
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
-      return interruptible((signal) =>
-        run({
-          command,
-          evaluation,
-          root: resolve(values.root),
-          concurrency: count('--concurrency', values.concurrency),
-          workers: count('--workers', values.workers),
-          signal,
-        }),
-      );
+      using shutdown = new Shutdown();
+      return await run({
+        command,
+        evaluation,
+        root: resolve(values.root),
+        concurrency: count('--concurrency', values.concurrency),
+        workers: count('--workers', values.workers),
+        signal: shutdown.signal,
+      });
     }
     case 'compare':
     case 'report': {
@@ -270,16 +267,15 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       const comparison = oneName(command, positionals, 'comparison');
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
-      return interruptible((signal) =>
-        run({
-          command,
-          comparison,
-          root: resolve(values.root),
-          concurrency: count('--concurrency', values.concurrency),
-          workers: count('--workers', values.workers),
-          signal,
-        }),
-      );
+      using shutdown = new Shutdown();
+      return await run({
+        command,
+        comparison,
+        root: resolve(values.root),
+        concurrency: count('--concurrency', values.concurrency),
+        workers: count('--workers', values.workers),
+        signal: shutdown.signal,
+      });
     }
     case 'confirm': {
       const { values, positionals } = parseArgs({
@@ -298,15 +294,14 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       const decision = oneName(command, positionals, 'decision');
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
-      const decided = await interruptible((signal) =>
-        confirm({
-          decision,
-          root: resolve(values.root),
-          concurrency: count('--concurrency', values.concurrency),
-          workers: count('--workers', values.workers),
-          signal,
-        }),
-      );
+      using shutdown = new Shutdown();
+      const decided = await confirm({
+        decision,
+        root: resolve(values.root),
+        concurrency: count('--concurrency', values.concurrency),
+        workers: count('--workers', values.workers),
+        signal: shutdown.signal,
+      });
       // Not an error: the command did its work, and its answer is no.
       if (decided === 'dont-ship') process.exitCode = 3;
       return;
@@ -328,15 +323,14 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       const stage = oneName(command, positionals, 'stage');
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
-      return interruptible((signal) =>
-        repro({
-          stage,
-          root: resolve(values.root),
-          concurrency: count('--concurrency', values.concurrency),
-          workers: count('--workers', values.workers),
-          signal,
-        }),
-      );
+      using shutdown = new Shutdown();
+      return await repro({
+        stage,
+        root: resolve(values.root),
+        concurrency: count('--concurrency', values.concurrency),
+        workers: count('--workers', values.workers),
+        signal: shutdown.signal,
+      });
     }
     case '-h':
     case '--help':
@@ -382,22 +376,7 @@ function count(option: string, given: string): number {
   return value;
 }
 
-async function interruptible<T>(
-  work: (signal: AbortSignal) => Promise<T>,
-): Promise<T> {
-  const controller = new AbortController();
-  const interrupt = () =>
-    controller.abort(new Interrupted('interrupted by SIGINT'));
-  // once: a second Ctrl-C ends the process, as Node does with no listener.
-  process.once('SIGINT', interrupt);
-  try {
-    return await work(controller.signal);
-  } finally {
-    process.off('SIGINT', interrupt);
-  }
-}
-
-function exitCode(error: unknown): 1 | 2 | 130 {
+function exitCode(error: unknown): 1 | 2 {
   if (
     error instanceof UsageError ||
     error instanceof UnknownTargetError ||
@@ -409,10 +388,11 @@ function exitCode(error: unknown): 1 | 2 | 130 {
     console.error(`capricious: ${error.message}\n\n${usage}`);
     return 2;
   }
-  // 128 + SIGINT's number, as a shell gives a command that SIGINT ended.
-  if (error instanceof Interrupted) {
+  // The abort of a Shutdown: the process dies by its signal after the
+  // cleanup, whatever code this returns.
+  if (error instanceof DOMException && error.name === 'AbortError') {
     console.error(`capricious: ${error.message}`);
-    return 130;
+    return 1;
   }
   if (
     error instanceof AggregateError &&

@@ -2294,7 +2294,12 @@ void test('SIGINT during a run on workers aborts the retrievals of every worker,
   child.kill('SIGINT');
   await closed;
 
-  assert.equal(child.exitCode, 130, await stderr);
+  assert.deepEqual(
+    { exitCode: child.exitCode, signalCode: child.signalCode },
+    { exitCode: null, signalCode: 'SIGINT' },
+    await stderr,
+  );
+  assert.match(await stderr, /^capricious: The process received SIGINT$/m);
   assert.equal((await disposals(folder.path)).length, 3);
   await assert.rejects(
     readFile(join(folder.path, 'output/runs/tiny/test/words.txt')),

@@ -48,6 +48,7 @@
     "@zukhruf/journal": "^0.8.569",
     "@zukhruf/process": "^0.8.569",
     "@zukhruf/retrieval": "^0.8.569",
+    "@zukhruf/shutdown": "^0.8.569",
     "@zukhruf/statistics": "^0.8.569",
     "ai": "^7.1.5",
     "canonicalize": "5.1.0",
