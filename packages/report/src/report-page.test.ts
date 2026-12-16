@@ -5,7 +5,6 @@ import { RunLog, type Weighted } from '@zukhruf/evals';
 import {
   type AllPairsDesign,
   type ComparisonResult,
-  JsonVerdicts,
   type ManyToOneDesign,
   RunScorecards,
   type RunScores,
@@ -166,32 +165,24 @@ void test('a design whose secondary measure is not declared throws a TypeError n
   });
 });
 
-void test('a verdicts file with no coverage of a run throws a TypeError naming the run and the coverage it has', () => {
+void test('a result with no coverage of a run throws a TypeError naming the run and the coverage it has', () => {
   const base = runScores('base', 0);
   const c1 = runScores('c1', 0.1);
-  const written = JSON.parse(
-    new JsonVerdicts().stringify(
-      compared(
-        {
-          kind: 'many-to-one',
-          baseline: 'base',
-          changes: ['c1'],
-          primary: 'ndcg',
-          secondaries: ['recall'],
-        },
-        [base, c1],
-        { base: 0.1, c1: 0.2 },
-      ),
-    ),
+  const full = compared(
+    {
+      kind: 'many-to-one',
+      baseline: 'base',
+      changes: ['c1'],
+      primary: 'ndcg',
+      secondaries: ['recall'],
+    },
+    [base, c1],
+    { base: 0.1, c1: 0.2 },
   );
-  // The file as a hand edit or another tool leaves it: c1's coverage gone,
-  // which JsonVerdicts reads without a check against the design.
-  const result = new JsonVerdicts().parse(
-    JSON.stringify({
-      ...written,
-      coverage: { k: 10, unjudged: { base: 0.1 } },
-    }),
-  );
+  // A result that a caller builds itself: compareRuns and JsonVerdicts.parse
+  // both refuse a coverage without c1, but the type of ComparisonResult does
+  // not, so ReportPage checks it.
+  const result = { ...full, coverage: { k: 10, unjudged: { base: 0.1 } } };
   const logs = [
     timedLog(base, 'base run', whole),
     timedLog(c1, 'c1 run', whole),
