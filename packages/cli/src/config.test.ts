@@ -1913,7 +1913,7 @@ void test('a collection whose qrels judge a document its corpus lacks is refused
   assert.equal(result.code, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `capricious: The test collection in ${join(folder.path, 'data')} has 1 problems:\n- The qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks\n`,
+    `capricious: The test collection in ${join(folder.path, 'data')} has 1 problem:\n- The qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks\n`,
   );
 });
 

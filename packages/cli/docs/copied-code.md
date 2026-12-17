@@ -33,3 +33,10 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Same: the key `Symbol.for('<package>/<class name>')` on the prototype, which every copy and version shares and which never changes; a `Symbol.hasInstance` that reads the key when `this` is the class and the prototype chain for a subclass; false for a value that is no object; a call after each class, not a decorator, as Node's type stripping runs none.
 - Changed: the key's prefix, `@capricious/cli/` in place of `@zukhruf/pool/`. Every error class of `src/errors.ts` carries it.
 - A fix to one copy is made in both, and the commit names both files. A third package that brands its errors moves `brand` into a zukhruf package that each one imports, designed from the leaders (Temporal's `SymbolBasedInstanceOfError`), not from these copies.
+
+**The count-and-noun line of an error that lists problems (source code).**
+
+- Places: `DeclarationError` and `TestCollectionError` in `src/errors.ts` (#8789, 2026-12-17).
+- Same: `${n} ${n === 1 ? 'problem' : 'problems'}:` before the list of problems, one per line after `- `.
+- Changed: what has the problems (a declared file, or the test collection at its location).
+- A fix to one copy is made in both, and the commit names both. A third error that lists problems moves the line into one function, designed from the leaders' wording of a counted list (`Intl.PluralRules`), not from these copies (backlog #8944).

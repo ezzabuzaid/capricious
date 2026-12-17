@@ -133,7 +133,7 @@ export class TestCollectionError extends Error {
     options?: ErrorOptions,
   ) {
     super(
-      `The test collection in ${location} has ${problems.length} problems:\n- ${problems.join('\n- ')}`,
+      `The test collection in ${location} has ${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}:\n- ${problems.join('\n- ')}`,
       options,
     );
     this.name = 'TestCollectionError';
