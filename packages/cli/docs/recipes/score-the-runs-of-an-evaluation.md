@@ -176,7 +176,7 @@ output/scores/scifact-bm25/test/unjudged/sqlite-bm25-unicode61.txt: Unjudged@10
 
 Since 2026-12-15 ([ADR 0006](../../../../docs/adr/0006-a-collection-declares-its-splits.md)) the same stages are named `run:<collection>@<split>/<system>` and `score:<evaluation>@<split>`, and their files sit under `<split>/` folders.
 
-The means are the `all` lines of the scores files (2026-12-16, on the grades of DeepSeek's judging `cd9ad259`):
+The means are the `all` lines of the scores files (2026-12-17, `9296827`, of the runs that Lucene BM25 reranks since `7be5978`, on the grades of DeepSeek's judgings `cd9ad259` and `4d9a9b56`):
 
 ```sh
 awk '$2 == "all"' apps/scifact/output/scores/scifact-bm25/test/sqlite-bm25.txt apps/scifact/output/scores/scifact-bm25/test/sqlite-bm25-unicode61.txt
@@ -184,18 +184,18 @@ awk '$2 == "all"' apps/scifact/output/scores/scifact-bm25/test/sqlite-bm25.txt a
 
 ```text
 runid	all	sqlite-bm25
-nDCG@10	all	0.732935940345182
-RR	all	0.7214218792837362
-R@100	all	0.9334999999999999
+nDCG@10	all	0.7286987945003874
+RR	all	0.7179942643767088
+R@100	all	0.9362777777777778
 Unjudged@10	all	0
 runid	all	sqlite-bm25-unicode61
-nDCG@10	all	0.7031750450262778
-RR	all	0.6887374578463863
-R@100	all	0.8983888888888888
+nDCG@10	all	0.6980890204692262
+RR	all	0.684074721796198
+R@100	all	0.9017222222222222
 Unjudged@10	all	0
 ```
 
-On the filled qrels `Unjudged@10` is 0 for both runs: DeepSeek's judging `cd9ad259` graded all 3,664 holes of the pool (`6d15376`, 2026-12-16), so the stage prints no stderr line. On Haiku's grades it was 0.0047: 14 pairs of each run's top 10 were holes, pairs that Haiku refused to grade, again in judging `8ba84b30` (2026-12-11, `4bb0218`), and the stage printed on stderr, under the coverage's name before 2026-12-15:
+On the filled qrels `Unjudged@10` is 0 for both runs, so the stage prints no stderr line: DeepSeek's judging `cd9ad259` graded all 3,664 holes of the pool (`6d15376`, 2026-12-16), and its judging `4d9a9b56` graded the 267 pairs that the Lucene BM25 rerank (`7be5978`) brought into the top 10s (`9296827`, 2026-12-17). On Haiku's grades it was 0.0047: 14 pairs of each run's top 10 were holes, pairs that Haiku refused to grade, again in judging `8ba84b30` (2026-12-11, `4bb0218`), and the stage printed on stderr, under the coverage's name before 2026-12-15:
 
 ```text
 sqlite-bm25: unjudged@10 0.0047 > 0: the top holds pairs no one graded; run retrieval-eval judge scifact-bm25

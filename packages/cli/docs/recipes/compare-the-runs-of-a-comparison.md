@@ -104,7 +104,20 @@ Since 2026-12-15 (#8188, evals [ADR 0019](https://github.com/JanuaryLabs/zukhruf
 
 The plain tokenizer is worse on nDCG@10, the primary measure, beyond chance. RR and R@100 are inconclusive although their raw p is below 0.05: a primary measure observed worse closes the gate, and its secondary measures get no share of alpha, so their adjusted p is 1 (evals ADR 0013, rule (c)). Before 0.8.418, `PairedVerdicts` read them as worse (on Haiku's grades, with Holm p 0.0036); the raw verdict of each measure is the same in both versions, field for field.
 
-The last line is each run's coverage: none of either run's top 10 is a pair that no one graded, because DeepSeek graded every hole of the pool. On Haiku's grades it was 0.0047 for both runs, 14 holes of each run's top 10 that the filled qrels scored as not relevant, and nDCG@10 was -0.0329 [-0.0518, -0.0141] with p 0.0008, the same verdict. The coverage changes no verdict. A high value means that the verdict rests on holes, and the remedy is `capricious judge <evaluation>`, as BEIR judged the holes of TREC-COVID again.
+The last line is each run's coverage: none of either run's top 10 is a pair that no one graded, because DeepSeek graded every hole of the pool. The verdicts move with the runs and the grades. On 2026-12-17 (`9296827`) Lucene BM25 reranks both runs (`7be5978`), and DeepSeek's grades are of two judgings: `cd9ad259`, which graded the 3,664 holes of the pool, and `4d9a9b56`, which graded the 267 pairs that the rerank brought into the top 10s. The coverage is still 0 for both runs, and the verdict is the same. This view of the verdicts file gives the coverage and each measure's result, difference, p and counts:
+
+```sh
+jq -c '.coverage, (.verdicts[] | .primary, .secondaries[] | {name: .verdict.name, result, difference: .verdict.difference, p: .verdict.p, improved: .verdict.improvements, regressed: .verdict.regressions, tied: .verdict.ties})' apps/scifact/output/verdicts/porter-vs-unicode61.json
+```
+
+```text
+{"k":10,"unjudged":{"sqlite-bm25":0,"sqlite-bm25-unicode61":0}}
+{"name":"nDCG@10","result":"worse","difference":{"low":-0.04954537658480558,"high":-0.012350070048890827,"observed":-0.030609774031161274},"p":0.0015998400159984002,"improved":38,"regressed":58,"tied":204}
+{"name":"RR","result":"inconclusive","difference":{"low":-0.05692360477018826,"high":-0.012759184615819385,"observed":-0.033919542580510664},"p":0.0023997600239976003,"improved":32,"regressed":53,"tied":215}
+{"name":"R@100","result":"inconclusive","difference":{"low":-0.055111111111111,"high":-0.015777777777777884,"observed":-0.03455555555555556},"p":0.00039996000399960006,"improved":2,"regressed":16,"tied":282}
+```
+
+On Haiku's grades it was 0.0047 for both runs, 14 holes of each run's top 10 that the filled qrels scored as not relevant, and nDCG@10 was -0.0329 [-0.0518, -0.0141] with p 0.0008, the same verdict. The coverage changes no verdict. A high value means that the verdict rests on holes, and the remedy is `capricious judge <evaluation>`, as BEIR judged the holes of TREC-COVID again.
 
 ## The simultaneous interval
 

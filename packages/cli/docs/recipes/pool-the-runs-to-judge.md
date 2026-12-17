@@ -39,7 +39,7 @@ The pool line against the filled qrels (the judge's pool, 2026-12-10), when Haik
 3941 pairs: 3941 judged, 0 to grade
 ```
 
-SciFact's judge since 2026-12-12, DeepSeek V4.1 Flash, has its own judgments folder and started with no grade, so its first `judge` pooled against the human qrels alone: 277 judged and 3,664 to grade, as the first line shows. Its judging `13d98323` (`d31b9ca`) graded all 3,664, so its pool against the filled qrels has no pair to grade. `plan` shows both pools without sending a call, run from `apps/scifact` and cut to the end of each judge stage's line (2026-12-13):
+SciFact's judge since 2026-12-12, DeepSeek V4.1 Flash, has its own judgments folder and started with no grade, so its first `judge` pooled against the human qrels alone: 277 judged and 3,664 to grade, as the first line shows. Its judging `13d98323` (`d31b9ca`) graded all 3,664, so its pool against the filled qrels had no pair to grade. Its judging `cd9ad259` (`6d15376`, 2026-12-16) graded the 3,664 again at temperature 0. Since `7be5978` (2026-12-17) Lucene BM25 reranks both runs, and the reranked top 10s brought 267 pairs that no one graded into the pool; its judging `4d9a9b56` (`9296827`) graded them, so the pool against the filled qrels again has no pair to grade. `plan` shows both pools without sending a call, run from `apps/scifact` and cut to the end of each judge stage's line (2026-12-13):
 
 ```sh
 capricious plan | grep -E '^judge' | sed -E 's/: hold \(manual\): .*; / … /'
