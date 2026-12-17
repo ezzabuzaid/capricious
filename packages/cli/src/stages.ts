@@ -1747,6 +1747,18 @@ function progressLines(
   const polls = new Map<string, number>();
   const route = (of: Route) => `route ${routes.indexOf(of) + 1} (${of.model})`;
   return (progress) => {
+    if (progress.kind === 'refused') {
+      const { route: refused, error } = progress;
+      const place = routes.indexOf(refused) + 1;
+      const next =
+        place === routes.length
+          ? 'no route is left'
+          : `its pairs go to route ${place + 1}`;
+      console.log(
+        `batch on route ${place} (${refused.model}, ${refused.api.provider}) refused: ${statusLine(error)}; ${next}`,
+      );
+      return;
+    }
     const on = `batch ${progress.batch} on ${route(progress.route)}`;
     switch (progress.kind) {
       case 'started':
@@ -1771,6 +1783,13 @@ function progressLines(
         return;
     }
   };
+}
+
+// A refusal with no response, such as a failed fetch, has no status: the AI
+// SDK's APICallError declares statusCode optional.
+function statusLine(error: APICallError): string {
+  if (error.statusCode === undefined) return error.message;
+  return `${error.statusCode} ${error.message}`;
 }
 
 // A provider that gives no counts while a batch runs is a state of its own.

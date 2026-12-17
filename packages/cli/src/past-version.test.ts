@@ -859,6 +859,156 @@ export default {
   assert.equal(result.code, 0, result.stderr);
 });
 
+void test('judge prints a line when a route refuses to start its batch, and grades every pair on the next route', async () => {
+  // Arrange
+  await using folder = await root();
+  await writeFile(
+    join(folder.path, 'src/judges/judge.ts'),
+    `import { appendFileSync } from 'node:fs';
+import { APICallError } from 'ai';
+import { Failover, NoNewCompletedFor, Route } from '@zukhruf/batch';
+import { UmbrelaJudge } from '@capricious/assessor';
+
+globalThis.fetch = async (url) => {
+  throw new TypeError(\`this test reaches no network: \${url}\`);
+};
+
+const log = (line) =>
+  appendFileSync(new URL('../../provider.log', import.meta.url), \`\${line}\\n\`);
+const started = [];
+const reply = JSON.stringify({ rationale: 'The passage answers the query.', score: 2 });
+
+const refusing = {
+  specificationVersion: 'v4',
+  provider: 'anthropic.batch',
+  supportedUrls: {},
+  async doStartBatch() {
+    log('refused');
+    throw new APICallError({
+      message: 'No endpoints found for claude-haiku-5-5',
+      url: 'https://example.com/batches',
+      requestBodyValues: {},
+      statusCode: 404,
+    });
+  },
+  async doGetBatchStatus() {
+    throw new Error('a refused route has no batch');
+  },
+  async doGetBatchResults() {
+    throw new Error('a refused route has no batch');
+  },
+};
+
+const answering = {
+  specificationVersion: 'v4',
+  provider: 'anthropic.batch',
+  supportedUrls: {},
+  async doStartBatch({ requests }) {
+    log('batch');
+    started.push(...requests);
+    return { batchId: 'fake-batch', status: 'completed', warnings: [] };
+  },
+  async doGetBatchStatus() {
+    return { status: 'completed' };
+  },
+  async doGetBatchResults() {
+    return ReadableStream.from(
+      started.map(({ id }) => ({
+        type: 'text',
+        id,
+        status: 'succeeded',
+        result: {
+          content: [{ type: 'text', text: reply }],
+          finishReason: { unified: 'stop', raw: 'stop' },
+          usage: {
+            inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+            outputTokens: { total: 1, text: 1, reasoning: 0 },
+          },
+          warnings: [],
+        },
+      })),
+    );
+  },
+};
+
+export default {
+  prompt: new UmbrelaJudge(),
+  sending: new Failover(
+    [
+      new Route({ api: refusing, model: 'claude-haiku-5-5' }),
+      new Route({ api: answering, model: 'claude-haiku-5-5' }),
+    ],
+    new NoNewCompletedFor(60_000),
+  ),
+  sampling: { kind: 'fixed' },
+};
+`,
+  );
+
+  // Act
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(
+    result.lines.includes(
+      'batch on route 1 (claude-haiku-5-5, anthropic.batch) refused: 404 No endpoints found for claude-haiku-5-5; its pairs go to route 2',
+    ),
+    result.stdout,
+  );
+  assert.equal(
+    await readFile(join(folder.path, 'provider.log'), 'utf8'),
+    'refused\nbatch\n',
+  );
+  const [path] = await Array.fromAsync(
+    glob(join(folder.path, 'output/judgments/tiny/test/judge/*.json')),
+  );
+  const judgments = await new JudgmentsFile(path!).read();
+  assert.deepEqual(
+    [...judgments.qrels.values()]
+      .flatMap((documents) => [...documents.values()])
+      .map(({ grade }) => grade),
+    Array.from({ length: 6 }, () => 2),
+  );
+  assert.deepEqual(judgments.failed, []);
+});
+
+void test('a judge whose sending has no refused method is refused at judge.sending', async () => {
+  // Arrange
+  await using folder = await root();
+  await writeFile(
+    join(folder.path, 'src/judges/judge.ts'),
+    `import { Route } from '@zukhruf/batch';
+import { UmbrelaJudge } from '@capricious/assessor';
+
+export default {
+  prompt: new UmbrelaJudge(),
+  sending: {
+    routes: [new Route({ api: { provider: 'none', doStartBatch() {} }, model: 'none' })],
+    stalled() {
+      return false;
+    },
+  },
+  sampling: { kind: 'fixed' },
+};
+`,
+  );
+
+  // Act
+  const result = await capricious('list', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.ok(
+    result.stderr
+      .split('\n')
+      .includes(
+        '- judge.sending: is not a sending of @zukhruf/batch, such as new WaitForEnd(route) or new Failover([route, route], new NoNewCompletedFor(ms)): it has no refused method',
+      ),
+    result.stderr,
+  );
+});
+
 void test('a judge whose sending is not a sending of @zukhruf/batch, or whose route has no batch API, is refused at judge.sending', async () => {
   // Arrange
   await using folder = await root();
@@ -907,7 +1057,7 @@ export default {
   );
   assert.ok(
     lines.includes(
-      '- judge.sending: is not a sending of @zukhruf/batch, such as new WaitForEnd(route) or new Failover([route, route], new NoNewCompletedFor(ms)): it has no routes object and no stalled method',
+      '- judge.sending: is not a sending of @zukhruf/batch, such as new WaitForEnd(route) or new Failover([route, route], new NoNewCompletedFor(ms)): it has no routes object and no stalled method and no refused method',
     ),
     result.stderr,
   );

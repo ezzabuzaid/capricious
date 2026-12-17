@@ -271,7 +271,7 @@ const route = z.object({
 // same object.
 const sending = members<Judge['sending']>(
   'a sending of @zukhruf/batch, such as new WaitForEnd(route) or new Failover([route, route], new NoNewCompletedFor(ms))',
-  { routes: 'object', stalled: 'function' },
+  { routes: 'object', stalled: 'function', refused: 'function' },
 ).superRefine((declared, context) => {
   const routes: unknown = Reflect.get(Object(declared), 'routes');
   if (typeof routes !== 'object' || routes === null) return;
