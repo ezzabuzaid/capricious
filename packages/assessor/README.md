@@ -49,14 +49,17 @@ export class RubricJudge<const G extends number> {
   prompts(
     topics: Topics<JudgedQuery>, // a TestCollection is Topics with its qrels
     pairs: readonly Pair[],
-    model: JudgeModel, // the model the prompts are sent to, its sampling and its settings
-  ): Prompt[];
-  // The prompts that the batch was sent: each grade keeps its request and
-  // its rationale, trimmed; a blank rationale fails its pair.
+    models: readonly [JudgeModel, ...JudgeModel[]], // the model of each route, its sampling and its settings, in the order of the routes
+  ): Promise<Prompt[]>; // awaits each document of the async Corpus
+  // The prompts that the batch was sent and the routes in their order: each
+  // grade keeps the request of the route that answered it and its rationale,
+  // trimmed; a blank rationale fails its pair. The grades of each route that
+  // answered are apart.
   read(
     prompts: readonly Prompt[],
-    results: AsyncIterable<BatchResult>,
-  ): Promise<Grades<G>>;
+    routes: readonly [Route, ...Route[]],
+    results: AsyncIterable<RoutedResult>,
+  ): Promise<ReadonlyMap<Route, Grades<G>>>;
 }
 
 // UMBRELA's zero-shot Bing template, grades [0, 1, 2, 3].
@@ -84,7 +87,7 @@ export type Prompt = {
   readonly query: string;
   readonly document: string;
   readonly prompt: string;
-  readonly request: string; // "sha256:<hex>" of the JSON of { model, prompt, sampling, settings }, keys sorted
+  readonly requests: readonly [string, ...string[]]; // one per route, in their order: "sha256:<hex>" of the JSON of { model, prompt, sampling, settings }, keys sorted
 };
 export type Graded<G extends number> = {
   readonly grade: G;
@@ -112,19 +115,22 @@ export function gradesOffJudge(
 
 // Any judge's judgments fill: a grade that is not one of G is a changed pair.
 export class HoleFilling<G extends number> {
-  constructor(judge: RubricJudge<G>, model: JudgeModel); // the judge that grades the holes now, and its model
+  constructor(
+    judge: RubricJudge<G>,
+    models: readonly [JudgeModel, ...JudgeModel[]],
+  ); // the judge that grades the holes now, and the model of each of its routes
   // A graded collection: its people's grades, and each judge's grade of a
   // hole on its scale.
   fill(
     collection: JudgedCollection, // { collection: TestCollection<JudgedQuery>, scale: GradeScale }
     judgments: readonly Judgments<number>[],
-  ): Filled; // { qrels, outside, changed }
+  ): Promise<Filled>; // { qrels, outside, changed }
   // Topics that no one graded: each judge's grade as given, none before the
   // first judging, which Qrels refuses, so a map.
   fill(
     topics: UngradedTopics, // { topics: Topics<JudgedQuery> }
     judgments: readonly Judgments<number>[],
-  ): FilledTopics<G>; // { grades, outside, changed }; a TestCollection as topics: a TypeError
+  ): Promise<FilledTopics<G>>; // { grades, outside, changed }; a TestCollection as topics: a TypeError
 }
 
 export class JudgmentsFileError extends Error {

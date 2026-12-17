@@ -150,7 +150,10 @@ On the human qrels the verdict was nDCG@10 -0.0289 [-0.0472, -0.0112], p 0.0006.
 ```ts
 // Any judge's judgments fill: a grade that is not one of G is a changed pair.
 class HoleFilling<G extends number> {
-  constructor(judge: RubricJudge<G>, model: JudgeModel); // the judge that grades the holes now, and its model
+  constructor(
+    judge: RubricJudge<G>,
+    models: readonly [JudgeModel, ...JudgeModel[]],
+  ); // the judge that grades the holes now, and the model of each route it sends its prompts on
   // The filled qrels on scale, and the judged pairs left out of them.
   fill(
     loaded: {
@@ -158,12 +161,12 @@ class HoleFilling<G extends number> {
       readonly scale: GradeScale;
     },
     judgments: readonly Judgments<number>[],
-  ): Filled; // a hole graded twice: a TypeError
+  ): Promise<Filled>; // a hole graded twice: a TypeError
   // The judge's grades of topics that no one graded, as given.
   fill(
     topics: { readonly topics: Topics<JudgedQuery> }, // of @zukhruf/evals/ranking
     judgments: readonly Judgments<number>[],
-  ): FilledTopics<G>; // { grades, outside, changed }
+  ): Promise<FilledTopics<G>>; // { grades, outside, changed }
 }
 
 type Filled = {
