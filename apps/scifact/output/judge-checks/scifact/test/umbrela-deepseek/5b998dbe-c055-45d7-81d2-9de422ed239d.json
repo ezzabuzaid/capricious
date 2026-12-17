@@ -1,0 +1,30 @@
+{
+  "id": "5b998dbe-c055-45d7-81d2-9de422ed239d",
+  "judge": {
+    "model": "deepseek/deepseek-v4.1-flash-1017:batch",
+    "sampling": {
+      "kind": "temperature",
+      "temperature": 0
+    },
+    "settings": {
+      "maxOutputTokens": 4096
+    },
+    "prompt": "sha256:b79b0657c2ef2633857f835c6a9371092b73662afcd2c344aa828e5c4a44a6ea"
+  },
+  "qrels": {
+    "261": {
+      "10697096": {
+        "grade": 3,
+        "request": "sha256:ecd69474725f74e90a7ffb0415dbf4a7a3c7a8c34e787aa5398ffb0a25fd6e66",
+        "rationale": "The passage directly investigates and supports the query's claim: exercise training enhances endothelium-dependent vasodilation via increased nitric oxide production through the L-arginine/nitric oxide synthase pathway. It is highly relevant and provides the exact mechanistic answer."
+      }
+    }
+  },
+  "failed": [],
+  "usage": {
+    "calls": 1,
+    "inputTokens": 786,
+    "outputTokens": 194,
+    "cost": 0.000047446
+  }
+}

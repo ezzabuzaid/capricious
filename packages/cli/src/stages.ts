@@ -1738,9 +1738,10 @@ const pollInterval = 30_000;
 // of an hour for a stall prints six, not 120.
 const pollsPerStatusLine = 20;
 
-// A line for each batch that starts, stalls or ends, and a line of a running
-// batch's counts once in pollsPerStatusLine of its polls. Each route by its
-// place in the judge's sending, from 1, and its model.
+// A line for each batch that starts, stalls or ends, a line for each route
+// that refuses to start its batch, with the route that takes its pairs, and a
+// line of a running batch's counts once in pollsPerStatusLine of its polls.
+// Each route by its place in the judge's sending, from 1, and its model.
 function progressLines(
   routes: readonly Route[],
 ): (progress: BatchProgress) => void {
