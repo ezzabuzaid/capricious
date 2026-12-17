@@ -140,19 +140,22 @@ function route(provider: string): Route {
 
 export default {
   prompt: new UmbrelaJudge(),
-  // Morph runs this model's batches at 0.036/0.15 per 1M tokens; Together,
-  // the cheapest, failed every batch on 2026-12-12 (#7991). Morph stalled on
-  // 2026-12-16/17 (#9062), so a batch whose completed count does not rise for
-  // 60 minutes sends its pairs with no answer yet to Ambient, then to Sail
-  // Research: the slowest healthy Morph run kept completing requests for 333
+  // Ambient (0.045/0.25 per 1M tokens) first, then Sail Research
+  // (0.05/0.15), both fp4. Together, the cheapest, failed every batch on
+  // 2026-12-12 (#7991). Morph (fp8) stalled a batch for 21.5 h on 2026-12-16/17
+  // (#9062) and then dropped batch mode for this model (a start answered 404
+  // "no eligible :batch endpoint", 2026-12-17). A batch whose completed count
+  // does not rise for 60 minutes sends its pairs with no answer yet to the
+  // next route: our slowest healthy batch kept completing requests for 333
   // minutes, never an hour with no new one, so a stall is no new completed
   // request, not a slow batch.
   sending: new Failover(
-    [route('morph'), route('ambient'), route('sail-research')],
+    [route('ambient'), route('sail-research')],
     new NoNewCompletedFor(60 * 60_000),
   ),
-  // UMBRELA's temperature. Morph takes temperature and seed for this model
-  // (OpenRouter's endpoints list, 2026-12-16); UMBRELA sends no seed.
+  // UMBRELA's temperature. Ambient and Sail Research take temperature and seed
+  // for this model (OpenRouter's endpoints list, 2026-12-17); UMBRELA sends no
+  // seed.
   sampling: { kind: 'temperature', temperature: 0 },
   // The reply is { "rationale": "…", "score": n } after its reasoning: in the
   // 277-pair judge check of 2026-12-12 the reasoning took 203 tokens at the
