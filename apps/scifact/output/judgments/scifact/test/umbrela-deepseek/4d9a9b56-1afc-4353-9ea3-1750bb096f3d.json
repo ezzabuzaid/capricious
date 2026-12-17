@@ -1,0 +1,1704 @@
+{
+  "id": "4d9a9b56-1afc-4353-9ea3-1750bb096f3d",
+  "judge": {
+    "model": "deepseek/deepseek-v4.1-flash-1017:batch",
+    "sampling": {
+      "kind": "temperature",
+      "temperature": 0
+    },
+    "settings": {
+      "maxOutputTokens": 4096
+    },
+    "prompt": "sha256:b79b0657c2ef2633857f835c6a9371092b73662afcd2c344aa828e5c4a44a6ea"
+  },
+  "qrels": {
+    "1": {
+      "4465608": {
+        "grade": 0,
+        "request": "sha256:bcf018cdfa07da4c664a30a583bd221b05d1b5799e07b50a5a4501000a5142fc",
+        "rationale": "The passage discusses enhancers, gene expression, and the FANTOM5 enhancer atlas. It does not mention 0-dimensional biomaterials or inductive properties, so it is unrelated to the query."
+      },
+      "40584205": {
+        "grade": 0,
+        "request": "sha256:d47289af4353ba9136baa33622941e6614d73c802cddb3e7abe243ab52ba32ac",
+        "rationale": "The passage discusses herpes simplex virus 2 infection and mutant strains, not 0-dimensional biomaterials or inductive properties. It is unrelated to the query."
+      }
+    },
+    "5": {
+      "53302393": {
+        "grade": 0,
+        "request": "sha256:021c0d0e0d3d72069649cbdaded1b780f79e59b36056c7ac25288935fcd0be4e",
+        "rationale": "The passage discusses the Pfam protein families database and contains no information about abnormal PrP positivity or its prevalence in the UK. It is unrelated to the query."
+      }
+    },
+    "13": {
+      "19799455": {
+        "grade": 1,
+        "request": "sha256:e8941a3d4861ff76f7f0d9d897c0bbb18db3ebd7ae0a944f77b1fa3ade527cce",
+        "rationale": "The passage discusses perinatal survival/mortality in mice due to a vitamin C transporter deficiency, which is broadly related to perinatal mortality. However, it does not mention low birth weight or the statistic that 5% of perinatal mortality is due to low birth weight, so it does not answer the query."
+      }
+    },
+    "42": {
+      "24770122": {
+        "grade": 0,
+        "request": "sha256:83cdf235b19bd8944249969b277eb9dab9be3093c7eac6b040995b27a2edf792",
+        "rationale": "The passage discusses chronic daily headache, psychological profiles, MMPI, and anxiety, with no mention of microerythrocyte count, anemia, or alpha-thalassemia. It is unrelated to the query."
+      }
+    },
+    "48": {
+      "8524891": {
+        "grade": 0,
+        "request": "sha256:3e92f40a4077ae4323a572622853e925d3aa89fe869b3656731feeab8361fbae",
+        "rationale": "The passage discusses white matter hyperintensities and Alzheimer's disease, while the query concerns asymptomatic vCJD carriers in the UK. There is no topical overlap or answer content."
+      }
+    },
+    "49": {
+      "15879544": {
+        "grade": 0,
+        "request": "sha256:9ec1124375db607270f5f8ddd003e80add65f7396a78681ca51e18807812bddb",
+        "rationale": "The passage discusses prion protein binding to soil minerals and infectivity. It contains no mention of ADAR1, Dicer, or pre-miRNA cleavage, so it is unrelated to the query."
+      }
+    },
+    "50": {
+      "17844478": {
+        "grade": 0,
+        "request": "sha256:6eca57080bd1af38304d8e3c751110b5786c9aea38d08dc5bd21c18361640ab2",
+        "rationale": "The passage discusses VEGF signaling in skin tumors but does not mention AIRE or its expression. It is unrelated to the query's specific claim about AIRE expression in skin tumors."
+      }
+    },
+    "51": {
+      "2140497": {
+        "grade": 0,
+        "request": "sha256:a76a22263f9ea3bb8c3db80bce6f29a52b842afb2ca0b61bc13c5ae558d2614e",
+        "rationale": "The passage discusses lobular involution and mammographic breast density as risk factors for breast cancer incidence. It does not mention ALDH1 expression, breast cancer outcomes, or any association involving ALDH1. Therefore, it is unrelated to the specific query."
+      },
+      "4429932": {
+        "grade": 0,
+        "request": "sha256:50a8bc14ba363f97dce0b8ac020a5eefe8f51bbbcb165085fcf59fec72fb4ed1",
+        "rationale": "The passage discusses LOX expression, hypoxia, and breast cancer metastasis/outcomes, but it does not mention ALDH1 at all. Therefore it has nothing to do with the specific query about ALDH1 expression and better breast cancer outcomes."
+      }
+    },
+    "53": {
+      "42731834": {
+        "grade": 0,
+        "request": "sha256:a514bbe4db88c319c1dbc90b1c570be8e75e96dd9a9a2347c7068e343e1d3fff",
+        "rationale": "The passage discusses AIM2 expression and prognosis in colorectal cancer, while the query concerns ALDH1 expression and prognosis in breast cancer. The gene and cancer type are different, so the passage does not address the query."
+      }
+    },
+    "56": {
+      "26336593": {
+        "grade": 1,
+        "request": "sha256:879bc72eecc0bb41a1517f334d879b7b159aafebfd484a2d4a83f17140e69646",
+        "rationale": "The passage discusses ALS motor neurons and SOD1/C9orf72, not APOE4, amyloid beta, tau phosphorylation, or GABA neuron degeneration. It shares only a broad context of stem cell-derived neurons and neurodegeneration, so it is somewhat related but does not answer the query."
+      }
+    },
+    "57": {
+      "2225918": {
+        "grade": 0,
+        "request": "sha256:41acefcd600f6b8685fd712d3a08ebcdc0b542ea4b3f33ae3ece72289eb51f84",
+        "rationale": "The passage discusses feeding circuits and dorsal raphe neurons, not APOE4 expression, iPSC-derived neurons, amyloid beta production, tau phosphorylation, or GABA neuron degeneration. It is unrelated to the query."
+      },
+      "26336593": {
+        "grade": 0,
+        "request": "sha256:f57f61504b628f2469cefc7e14eba742e1ac0d8ddb4e8f08468db37def41fea4",
+        "rationale": "The passage discusses ALS motor neurons, SOD1 mutations, and C9orf72, with no mention of APOE4, amyloid beta, tau phosphorylation, or GABA neuron degeneration. It is not relevant to the specific query."
+      }
+    },
+    "72": {
+      "20764484": {
+        "grade": 0,
+        "request": "sha256:014ed09f9af4f262407dbb591f8aef5a082198d5f4f08cd45b3c166eab605887",
+        "rationale": "The query concerns developmental biology terms (activator-inhibitor pairs, Admp, chordin), while the passage discusses anxiety, cannabinoids, anandamide, and FAAH inhibitors. There is no meaningful overlap or answer in the passage."
+      },
+      "29185044": {
+        "grade": 0,
+        "request": "sha256:04b895a33f5697328831e17bfc5af134ca45c8bab1e7871ae171da7412214108",
+        "rationale": "The query concerns developmental biology terms (activator-inhibitor pairs, Admp/chordin), while the passage discusses genetic epidemiology of nonsyndromic cleft palate and TGFA. They are unrelated."
+      },
+      "36708463": {
+        "grade": 0,
+        "request": "sha256:690dd847d0ba168305aefbad767ad045f9d52fe3f65a799f7e2c8b577405215f",
+        "rationale": "The passage discusses sex chromosome gene expression in mouse brain, while the query concerns activator-inhibitor pairs involving Admp/chordin in dorsal patterning. They are unrelated."
+      },
+      "39763465": {
+        "grade": 0,
+        "request": "sha256:cd11bb090e06a4f3c8516252565d4d65e47402171ae0b15c8e42205195ccdca0",
+        "rationale": "The passage discusses Sonic hedgehog and Wnt signaling in somite myogenesis. It does not mention Admp, chordin, activator-inhibitor pairs, or the specific dorsal mechanism in the query. Thus it is unrelated to the query's intent."
+      }
+    },
+    "94": {
+      "3848469": {
+        "grade": 0,
+        "request": "sha256:ccc1b5fc3456389da1cb2b343579c7257ed02ff485b783328c708b7e73f97fea",
+        "rationale": "The query concerns albendazole treatment for lymphatic filariasis, while the passage discusses epithelial-mesenchymal transition and stemness in lung cancer cell lines. The passage has no relevant information about albendazole or lymphatic filariasis."
+      }
+    },
+    "99": {
+      "30208015": {
+        "grade": 0,
+        "request": "sha256:fd64ba404c35c850466a0995a220b3da9921d41fc420fb4d3a3a79aae97d0c78",
+        "rationale": "The passage discusses oxysterol binding to the Epstein-Barr virus-induced gene 2 (GPR183/EBI2) receptor, identifying residues involved in 7α,25-dihydroxycholesterol binding. It does not mention alizarin, PGAM1, or hydrogen bonding with PGAM1 substrate-binding residues. Therefore, it is unrelated to the query."
+      }
+    },
+    "100": {
+      "22973574": {
+        "grade": 1,
+        "request": "sha256:4fece4ad2ea152aea7529a7a60bc7b840354c6fa9c903c72866b5b6eb37d2fc9",
+        "rationale": "The query concerns random chromosome segregation in all hematopoietic stem cells. The passage discusses hematopoietic stem cells and macrophage development but does not address chromosome segregation or randomness. It is topically related through HSCs but does not answer the query."
+      }
+    },
+    "113": {
+      "4678846": {
+        "grade": 0,
+        "request": "sha256:eace208538cec0c6bbcae6707a31af790dc4c59dac28e0305ad04056acd5a604",
+        "rationale": "The passage discusses acetylcysteine for prevention of contrast-induced renal function deterioration during coronary angiography. It does not mention angiotensin-converting enzyme inhibitors or their association with functional renal insufficiency. Therefore, it is unrelated to the query."
+      }
+    },
+    "128": {
+      "21395936": {
+        "grade": 0,
+        "request": "sha256:350b78c38d6a5934aab300aaa23b5e572334213ab966cdb6191764f4b87c7b60",
+        "rationale": "The query concerns the relative lumen diameter of arterioles versus venules. The passage discusses COPD, airway inflammation, neutrophils, and macrophages. It contains no information about arterioles, venules, or their lumen diameters, so it is unrelated to the query."
+      }
+    },
+    "129": {
+      "22711954": {
+        "grade": 0,
+        "request": "sha256:b88c3e14de62b9e9a8d71a4a59a2837012e738ff903ca02056219734255567e3",
+        "rationale": "The passage discusses funnel plots and bias in meta-analyses, not open access articles or citation likelihood. It is unrelated to the query."
+      },
+      "28017005": {
+        "grade": 0,
+        "request": "sha256:2f62a6463b9975c5bf40a304050432e64be5b7b07cc6ed4c7368e6fcd8763cf7",
+        "rationale": "The passage discusses medical education selection assessment and has no relation to open access publishing or citation likelihood."
+      },
+      "97566194": {
+        "grade": 0,
+        "request": "sha256:863568c6744ed94cd74411f64a70978d9aa70b78b60f0cd23fe342d0ffe1c8d7",
+        "rationale": "The passage discusses desalination for Australian agriculture and contains no information about open access articles, citations, or traditional journals. It is unrelated to the query."
+      }
+    },
+    "130": {
+      "47240151": {
+        "grade": 0,
+        "request": "sha256:2c03b37365cb06ab2669707ff9d0d6e272aa1b6ae0b6b11f51230730585ed7de",
+        "rationale": "The passage discusses structural analysis of lipid binding START domains and has no relation to open access publishing or citation likelihood."
+      }
+    },
+    "137": {
+      "13959707": {
+        "grade": 0,
+        "request": "sha256:d3243ec9149a180fea9d065963e4c2187de125780feae06dec5ad70509a64224",
+        "rationale": "The passage discusses malaria and monocyte-to-lymphocyte ratio in Kenyan children, while the query concerns asymptomatic visual impairment screening in elderly populations. There is no topical overlap or answer relevance."
+      }
+    },
+    "143": {
+      "3619372": {
+        "grade": 0,
+        "request": "sha256:d7a50799abf3d083879e2e354833bd2fae17436e25127dfe9a10f35040898ee7",
+        "rationale": "The passage discusses cardiovascular progenitor cells for cardiac regeneration and transplantation, but it does not address mesenchymal stem cells, opportunistic infections, anti-interleukin-2 receptor antibodies, or induction therapy. It is unrelated to the query’s specific comparison."
+      }
+    },
+    "146": {
+      "3619372": {
+        "grade": 1,
+        "request": "sha256:2a77184955ac1d5d6c8776a65121651b4a1145cf8182135ddc1214c35a492448",
+        "rationale": "The passage discusses autologous stem cell-based transplantation for cardiac regeneration, which is broadly related to the query’s topic of autologous stem cell transplantation. However, it does not address mesenchymal stem cells, rejection rates, induction therapy, or anti-interleukin-2 receptor antibodies, so it does not answer the query."
+      }
+    },
+    "148": {
+      "4326318": {
+        "grade": 0,
+        "request": "sha256:f51ea9ca9a731613f9bb832de96aa17237bde1ebaf3504d26e7c4e2ce2bf265f",
+        "rationale": "The passage discusses age-related decline in progenitor cell activity and rejuvenation via systemic factors, but it does not mention autophagy. Therefore, it has nothing to do with the specific query about autophagy declining in aged organisms."
+      }
+    },
+    "179": {
+      "13831842": {
+        "grade": 1,
+        "request": "sha256:928f6783bccd2b8a951961c0fc6fe2f96909df3a5a76db352a4cb2d807a8e526",
+        "rationale": "The query concerns birth-weight and breast cancer. The passage discusses adult height, weight/BMI, and breast cancer risk, not birth-weight. It is related to the general topic of weight and breast cancer but does not address the specific association with birth-weight, so it is somewhat related but does not answer the query."
+      },
+      "32534305": {
+        "grade": 1,
+        "request": "sha256:b0bc7def9934c85feee44568f91011c52ea60ef84ac176ad42232a800f6bd09b",
+        "rationale": "The passage discusses type 2 diabetes and breast cancer risk, not birth-weight. It is related to breast cancer generally but does not address the query's specific association with birth-weight, so it is somewhat related but does not answer the query."
+      }
+    },
+    "180": {
+      "41644178": {
+        "grade": 0,
+        "request": "sha256:29d923fe778e7228a42badf32ce2a34655d83428577430fe7863438b3c8b41d3",
+        "rationale": "The passage discusses MeCP2 and neuronal morphology in Rett syndrome, with no mention of TDP-43, ND3, ND6, respiratory complex I, or TDP-43-induced neuronal loss. It is unrelated to the query."
+      }
+    },
+    "183": {
+      "2853291": {
+        "grade": 0,
+        "request": "sha256:ed12dc0db680e7ff3c84235ec6819cbdf36bf91d04ccea25e5928150e0d84ba7",
+        "rationale": "The passage discusses mesenchymal stem cells and hematopoietic stem cell niches in bone marrow, but it does not mention macrophages or adult macrophage compartments. It is not relevant to the query's specific topic."
+      }
+    },
+    "185": {
+      "878526": {
+        "grade": 1,
+        "request": "sha256:6981073ee976cc5b9361fa23f4579c62625a6e0f05a72a66ff0df7d819075471",
+        "rationale": "The query asks whether breast cancer development is determined exclusively by genetic factors. The passage discusses neutrophils and the tumor microenvironment in breast cancer metastasis, not genetic determinants of development. It is related to breast cancer but does not answer the query."
+      },
+      "17648235": {
+        "grade": 2,
+        "request": "sha256:73317a3a51416a61c2a7f247e0e3553c894dddc41d22cf16e20b2d3c6e770388",
+        "rationale": "The query is a claim about breast cancer development being exclusively genetic. The passage discusses genetic alterations being rare in breast tumors and highlights epigenetic and WNT signaling contributions, which is relevant to the claim but does not directly or explicitly answer it. It provides important related information amid extensive mechanistic detail, so it merits a 2."
+      },
+      "38784540": {
+        "grade": 1,
+        "request": "sha256:d886b6c1e517ef30399825d97bc3b2ca15804600faf1d117476a5d304d76f56a",
+        "rationale": "The query asks whether breast cancer development is determined exclusively by genetic factors. The passage discusses life course risk factors and adult breast density, including reproductive and lifestyle factors, but it does not address genetic factors or the exclusivity claim. It is related to breast cancer risk factors but does not answer the query."
+      }
+    },
+    "208": {
+      "1171121": {
+        "grade": 0,
+        "request": "sha256:60b9dafbf22bf2278048831adb5a3a276e03821a0874f3a72f37e8a674759960",
+        "rationale": "The passage discusses breast cancer prognosis and chemotherapy but never mentions CHEK2 or its association with breast cancer. Therefore it has nothing to do with the specific query."
+      }
+    },
+    "212": {
+      "663464": {
+        "grade": 1,
+        "request": "sha256:754cf736a0afaa54af3f7843ebcc19cd4108ae09157fc4d3f483df47ff3d4585",
+        "rationale": "The passage discusses methylation age and age-related diseases but does not mention CR or directly address whether CR is associated with higher methylation age. It is somewhat related to the topic of methylation age but does not answer the query."
+      },
+      "7988832": {
+        "grade": 0,
+        "request": "sha256:042361491275269e611335eea355c3a1e1669b2832f3ca9c61a81827ed707565",
+        "rationale": "The passage discusses DNA methylation changes during fetal brain development and age, but it does not mention CR (e.g., caloric restriction) or methylation age/epigenetic age. It is not related to the specific query about CR being associated with higher methylation age."
+      },
+      "9291668": {
+        "grade": 1,
+        "request": "sha256:23445bb7f7dd30ac1d4f2acc52420fd6d087ffce6df97f31f558f75ce9662012",
+        "rationale": "The passage discusses DNA methylation and epigenetic age/aging, which is related to the query’s topic of methylation age. However, it does not mention CR (likely caloric restriction) or any association between CR and higher methylation age, so it does not answer the query."
+      }
+    },
+    "216": {
+      "2042250": {
+        "grade": 1,
+        "request": "sha256:35fe06bc1ef7874dc7e590fd01f6e8fa7ca619e121cf3d4601317bb5460fe267",
+        "rationale": "The passage discusses IL-33 and TH2 cells but does not mention CX3CR1 or T cell survival, so it is related to the general topic of TH2 cells but does not answer the query."
+      },
+      "22198971": {
+        "grade": 1,
+        "request": "sha256:ac1e2cf765efa9285d6d0e45929da97d0d820d19bd2b38e9a3723f4cd5cddb86",
+        "rationale": "The passage discusses T cell survival and metabolism in CD4 memory T cells, which is broadly related to the query’s topic of T cell survival. However, it does not mention CX3CR1, Th2 cells, or the specific claim that CX3CR1 on Th2 cells impairs T cell survival. Therefore, it is somewhat related but does not answer the query."
+      }
+    },
+    "232": {
+      "1946610": {
+        "grade": 0,
+        "request": "sha256:8877719f252fc2a2ddec0f082e26b12136fc2f26eb2c94c383e670b8b082d623",
+        "rationale": "The passage discusses insecticide-treated bed nets and malaria prevention in Tanzania, not cataract, trachoma, blindness, or Southern Sudan. It is unrelated to the query."
+      }
+    },
+    "233": {
+      "21271817": {
+        "grade": 0,
+        "request": "sha256:8248225125a7ca9b3038ad6d2703c3694ee180c565822ce3b626003df388f8ac",
+        "rationale": "The passage discusses induced pluripotent stem cells, epigenetic reprogramming, and X chromosome inactivation in mammalian cells. It does not address Galliformes, cell autonomous sex determination, or somatic sex determination in birds. Therefore, it is unrelated to the query."
+      },
+      "24142891": {
+        "grade": 0,
+        "request": "sha256:5fc62aba5418b285dc4a96df3de687d29e1f3d28c3110bf48d6c1c30762a7442",
+        "rationale": "The passage discusses Tmem27 and pancreatic beta cell proliferation, which is unrelated to cell autonomous sex determination in somatic cells of Galliformes."
+      },
+      "46765242": {
+        "grade": 0,
+        "request": "sha256:8fc70dc55d7b8c5ce166063ca475667f103fd759c4c39d1becfc73795857df35",
+        "rationale": "The passage discusses leukemia treatment with cytosine arabinoside and lovastatin, which is unrelated to cell autonomous sex determination in Galliformes."
+      }
+    },
+    "236": {
+      "5415832": {
+        "grade": 0,
+        "request": "sha256:d738d9e9672fccb585a581ebb3a3b9bbd98bea336f6f66c5f591a7c8a42f33fa",
+        "rationale": "The passage discusses hematopoietic stem cell niches and leukemia, not sex determination in Passeriformes or somatic cells. It is unrelated to the query."
+      },
+      "21380232": {
+        "grade": 0,
+        "request": "sha256:d471260f6a4dea0584caf29f42004cf1c145561721d2ef84443f7ed059f64b2a",
+        "rationale": "The passage discusses DNA methylation reprogramming in mammalian embryos and cloning, with no mention of Passeriformes, sex determination, or somatic cells. It is unrelated to the query."
+      },
+      "31882215": {
+        "grade": 0,
+        "request": "sha256:ce40bad4b848d2eaa7638edcdeadbc15fa939e8efcbb66db6947214cb62bac09",
+        "rationale": "The passage discusses autophagy and mTORC1 in mouse somatic cell reprogramming, not cell-autonomous sex determination in Passeriformes. It has no relevance to the query."
+      }
+    },
+    "237": {
+      "16472469": {
+        "grade": 0,
+        "request": "sha256:12c8369e7f7800f267651a8044730822ede3d1613629f2841063fa29b2d9b85d",
+        "rationale": "The passage discusses BRCA1/BRCA2 deficiencies, G-quadruplexes, telomere replication, and cancer therapy, while the query concerns clpC and sporulation efficiency in Bacillus subtilis. There is no meaningful relation or answer in the passage."
+      }
+    },
+    "238": {
+      "2460304": {
+        "grade": 0,
+        "request": "sha256:43d3848f5c0d3e0dd33a9f753046fed8b61ae2e9fd93151985a4c83d063dc8ac",
+        "rationale": "The passage discusses sickle cell erythrocyte miRNAs and malaria resistance, not methionine restriction or miRNA activation under methionine restriction. It is unrelated to the query."
+      },
+      "13964633": {
+        "grade": 0,
+        "request": "sha256:0c8cfea1464e70ce20b9e1c10d92540d26966c6cc37e1f0466c9619a4ca8c499",
+        "rationale": "The passage discusses miRNA regulation via versican 3'UTR and tumor growth, but it does not mention methionine restriction or activation of miRNAs under methionine restriction. Therefore, it is unrelated to the query's specific topic."
+      }
+    },
+    "239": {
+      "752423": {
+        "grade": 0,
+        "request": "sha256:e27a76954976006cfb2cd8c171fb278b7a0f541955417fb3bf5ee659082cc194",
+        "rationale": "The passage discusses aging and arterial compliance in relation to exercise, but it does not address cellular aging or older appearance. It is unrelated to the query’s specific topic."
+      },
+      "1848452": {
+        "grade": 1,
+        "request": "sha256:68dbbdad4b960e365b66e42269d3ab036e67c6a32b0aa2f9da6a385a21a38fe7",
+        "rationale": "The passage discusses cellular aging and stem cell decline, which is related to the query's topic of cellular aging. However, it does not address the link to an older appearance, so it is related but does not answer the query."
+      },
+      "19464037": {
+        "grade": 0,
+        "request": "sha256:b8f11fc02320bd262ccbe374ff4fab9c407f3c10237ca9a77c160cb33f121e39",
+        "rationale": "The passage discusses COPD ICU survival and mortality, not cellular aging or physical appearance. It is unrelated to the query."
+      }
+    },
+    "248": {
+      "11615242": {
+        "grade": 1,
+        "request": "sha256:151e8e6b604b790f163ef2e0c5e00d5388e76190c6e8612246b7e6b48842e65d",
+        "rationale": "The passage discusses increased energy expenditure in a genetic mouse model, which is related to the query's outcome (whole-body energy expenditure). However, it does not mention chenodeoxycholic acid treatment and therefore does not answer the query. This fits category 1: related to the topic but not answering it."
+      }
+    },
+    "261": {
+      "13902570": {
+        "grade": 1,
+        "request": "sha256:232c34cfef3f4672d4e20e04201e295b2df3ce62b1aba456b415db876b279222",
+        "rationale": "The passage discusses NO production and endothelial cell function via TGR5 agonism, which is related to the query’s topic of endothelial function and NO-mediated vasodilation. However, it does not address chronic aerobic exercise or exercise-induced changes, so it does not answer the query."
+      }
+    },
+    "275": {
+      "11200685": {
+        "grade": 1,
+        "request": "sha256:52ca7d2affdeb257340fa159cee14ca53b623371f57e9a30ee9727780858f339",
+        "rationale": "The passage discusses PI3K/AKT and MEK/ERK signaling, which are related to the pathways named in the query, but it does not address combining PI3K and MEK1/2 inhibitors, KRAS mutant tumors, or treatment effectiveness. Thus it is somewhat related but does not answer the query."
+      }
+    },
+    "295": {
+      "2248870": {
+        "grade": 0,
+        "request": "sha256:2500e11c016e11658fedbd556c6eaa4a187354c1e79bd69cf2418810da3b5630",
+        "rationale": "The query concerns crosstalk between dendritic cells and innate lymphoid cells in intestinal homeostasis. The passage discusses lung dendritic cells imprinting T cell lung homing and immunity via CCR4. It does not mention innate lymphoid cells, intestinal homeostasis, or DC–ILC crosstalk, so it is unrelated to the query’s specific topic."
+      }
+    },
+    "300": {
+      "23972114": {
+        "grade": 0,
+        "request": "sha256:51dcaf572e25a4da63ab7bc98ac9b8cc76f28785c8c576273a294879b23aa39f",
+        "rationale": "The passage discusses autophagy, optineurin, TBK1, and Salmonella, with no mention of iron-responsive elements, DMT1, mRNAs, or iron uptake. It is unrelated to the query."
+      },
+      "35448676": {
+        "grade": 0,
+        "request": "sha256:02d9b9eade8dea896ddfbed1b4d752f4918515ea5130374f56dcca6a3c48316b",
+        "rationale": "The passage discusses eukaryotic pre-mRNA 3'-end processing and polyadenylation, not iron-responsive elements, DMT1, iron uptake, or cytosolic iron-regulatory proteins. It is unrelated to the query."
+      },
+      "40721190": {
+        "grade": 0,
+        "request": "sha256:d48d747a5dabeb28a8e92ba3ba8c199c77c7ddb8ebb6c41f7594966b49d3c77b",
+        "rationale": "The passage discusses YB-1 binding to RNA motifs in the 3'-UTR of septin 14 mRNA and exosomal RNA sorting. It does not mention iron-responsive elements, DMT1, iron uptake, or iron metabolism. Although it involves cytosolic proteins binding RNA, it is not related to the specific query topic."
+      }
+    },
+    "303": {
+      "2151983": {
+        "grade": 0,
+        "request": "sha256:b88ba25cd5647a37043e7631f30d688c4dfb96e7c1aad8bf5c15d40fae7b6d27",
+        "rationale": "The passage discusses FOXA1-dependent enhancers and epigenetic regulation via DNA methylation, but it does not mention DMRT1, the MHM region, or sex determination. It is only broadly about epigenetics and has no substantive connection to the specific query."
+      },
+      "36904081": {
+        "grade": 0,
+        "request": "sha256:26f9333adf625860354ea357b4068480a62edd5951c0de739c8233a3396c4a9f",
+        "rationale": "The passage discusses yeast ribosomal protein L32 and its gene regulation, which is unrelated to DMRT1, sex determination, or the MHM region."
+      }
+    },
+    "312": {
+      "2576811": {
+        "grade": 0,
+        "request": "sha256:5c67201ecc4edf878f1209c31e7794689e4b0f416a092e1b1cb88ba169d0d78f",
+        "rationale": "The query concerns de novo assembly of sequence data and contigs in genomics. The passage concerns actin assembly and adherens junction formation in epithelial cells, with no relation to sequence data or contigs. Thus it has nothing to do with the query."
+      }
+    },
+    "314": {
+      "25263810": {
+        "grade": 0,
+        "request": "sha256:d98e92ed0cb7f668767870c9526e0d4dc78797dd1ec03517220cb0c124cffd6d",
+        "rationale": "The passage discusses Epstein-Barr virus BRRF1/Na, BRLF1, lytic infection, and c-Jun/Zp transcription regulation. It does not address cytidine deamination, uridine, minus-strand viral DNA, or G-to-A mutations. Thus it is unrelated to the query."
+      }
+    },
+    "324": {
+      "970012": {
+        "grade": 0,
+        "request": "sha256:d6a7d0409fb2631edb5a717c194c46c3428d3211519e7290d68261784ed739ce",
+        "rationale": "The passage discusses cold exposure, atherosclerosis, UCP1, lipolysis, and adiponectin in mice. It does not mention Raptor deletion or G-CSF levels, so it is unrelated to the query."
+      }
+    },
+    "327": {
+      "1617327": {
+        "grade": 0,
+        "request": "sha256:2b6b49b06eb9b912ff6bd831efdd4152b43140e770de6b0cb904b25fd8c35225",
+        "rationale": "The passage discusses Dicer1 and Sbds deletion in bone progenitor cells leading to myelodysplasia and leukemia. It does not mention αvβ8, inflammatory phenotype, or spontaneous inflammation. Thus it has nothing to do with the query."
+      },
+      "43385013": {
+        "grade": 0,
+        "request": "sha256:6504b32299a89c0b6ddaa03283ab4d7159d30f5024aa45d1d32db90cba80b798",
+        "rationale": "The passage discusses epithelial-mesenchymal transition and stem/progenitor properties in breast cell lines, while the query concerns deletion of αvβ8 and inflammatory phenotype. There is no relevant overlap."
+      }
+    },
+    "350": {
+      "29788648": {
+        "grade": 0,
+        "request": "sha256:ba8b1b7fe814dd0b05dda0fb798eb9c1363918fcdc9497f1165c4ffcdeb7b08b",
+        "rationale": "The passage discusses transcription elongation and histone acetylation in yeast, while the query concerns translation initiation factor IF3 and discrimination between initiator and elongation tRNAs. They are unrelated."
+      }
+    },
+    "362": {
+      "37182501": {
+        "grade": 0,
+        "request": "sha256:10de60db504d779550924f90e61b9c2c353ec0f47d10aff984ca68aaf78c96a0",
+        "rationale": "The passage discusses B-cell self-tolerance, antibody repertoire generation, V(D)J recombination, somatic mutation, and autoimmunity. It does not mention primary early antibody responses, activated B-cell migration, inner/outer paracortical areas, oxysterol accumulation, or stromal cells. Thus it is unrelated to the specific query."
+      }
+    },
+    "380": {
+      "3083927": {
+        "grade": 1,
+        "request": "sha256:bdfdbdd16097f7169c25f63cf014ef24991f92f51718110ac31d6f832ff918eb",
+        "rationale": "The passage discusses inflammation and viral infection but does not address early production of inflammatory chemokines or improved viral control in the lung. It is somewhat related to the general topic but does not answer the query."
+      }
+    },
+    "388": {
+      "6259170": {
+        "grade": 0,
+        "request": "sha256:5f2da7bfc7629f94520ceb5cf308cd69e1db702af96c04b7a5d5d42019550cdc",
+        "rationale": "The passage discusses Nrf2, mitochondria, oxidative stress, and related pathways in eukaryotes. It does not mention ethanol stress, IBP expression, or bacteria, so it is unrelated to the query."
+      }
+    },
+    "399": {
+      "44420873": {
+        "grade": 0,
+        "request": "sha256:e0b04c99ae184a22804d1a4abb861423dac8ccb1ff56e5879e7877d29bf62929",
+        "rationale": "The passage discusses keratinocyte transglutaminase and epidermal cell differentiation, which has no relation to fine particulate air pollution or anxiety prevalence."
+      }
+    },
+    "410": {
+      "42373943": {
+        "grade": 0,
+        "request": "sha256:ff3bc72a2c54e15d37300800656a93901259f01b5b74d10827f33548eed392b5",
+        "rationale": "The passage discusses malaria diagnosis using hematological parameters in acute febrile illness. It does not address febrile seizures, epilepsy, or seizure thresholds. The only overlap is the word 'febrile,' which is insufficient for topical relevance."
+      }
+    },
+    "415": {
+      "5402581": {
+        "grade": 1,
+        "request": "sha256:31ba70e563d193a276c6a4c6d329790f074fb98f64766889c20285ae4824157a",
+        "rationale": "The passage discusses dementia and mortality risk from antipsychotic drugs, which is broadly related to dementia but does not address APOE4, female carriers, or genetic risk for dementia. It is somewhat related to the topic but does not answer the query."
+      }
+    },
+    "421": {
+      "22889972": {
+        "grade": 0,
+        "request": "sha256:60919ba596eb60b13d6f59ba55a9e278aafe5ff81c001e4fd02185dc6a46cab8",
+        "rationale": "The passage discusses TNF-alpha and atherosclerosis, not flexible/rigid molecules, steric hindrance, or the tumor microenvironment. It is unrelated to the query."
+      }
+    },
+    "436": {
+      "8267678": {
+        "grade": 1,
+        "request": "sha256:dc5c9f06344ccdf1edefcc42d01a8fb2f9f7bc7f78fcfcfe82e6aa25e939258e",
+        "rationale": "The query asks about a specific mechanism: Rad53-dependent degradation of free histones after DNA replication. The passage discusses histone modifications and chromatin regulation generally, but it does not mention free histones, degradation, Rad53, or DNA replication. It is broadly related through histones/chromatin but does not answer the query."
+      },
+      "27840664": {
+        "grade": 1,
+        "request": "sha256:27aa53742337459b7d701e9b6a1a2b0eb3a58c1ee9300e2c690c5dc933a34562",
+        "rationale": "The passage discusses DNA replication checkpoints and replication fork barriers but does not mention free histones, their degradation, or Rad53. It is broadly related to DNA replication/checkpoint topics but does not answer the specific query."
+      }
+    },
+    "439": {
+      "4320111": {
+        "grade": 0,
+        "request": "sha256:8edec449004f116d8b363db0b1fbf4960fa8802c9a106e499462dbc0c0cc1ebc",
+        "rationale": "The passage discusses circadian clocks and light entrainment in zebrafish, while the query concerns Fz/PCP-dependent Pk localization during zebrafish neurulation. There is no substantive overlap in topic or content."
+      },
+      "4422723": {
+        "grade": 0,
+        "request": "sha256:0b48a8c27ccaf5ffe90b58ea420da834eff64ad69b7ab141834c1956e0ba588e",
+        "rationale": "The passage discusses epithelial cell extrusion, crowding, Piezo1, and zebrafish epithelial cell masses, but it does not address Fz/PCP-dependent Pk localization, neuroectoderm cells, anterior membrane localization, or zebrafish neurulation. It is unrelated to the query."
+      },
+      "13777138": {
+        "grade": 0,
+        "request": "sha256:a8c065717bc059fce5d8fcf671b46958d265ca487df2a3f1ac9c5b11a821eac5",
+        "rationale": "The passage discusses Tet1/Tet2, 5hmC, and mouse embryonic stem cell lineage specification. It does not address Fz/PCP-dependent Pk localization, zebrafish neurulation, or anterior membrane localization in neuroectoderm cells. The only weak overlap is the term 'neuroectoderm,' which is incidental and does not answer the query."
+      }
+    },
+    "440": {
+      "4422723": {
+        "grade": 0,
+        "request": "sha256:f341d14f27aa1dea45584538d0f0e34b50e284bc63791c15c074b8f45d4e960e",
+        "rationale": "The passage discusses epithelial cell extrusion, crowding, and Piezo1 in zebrafish, but it does not mention Fz/PCP, Pk, notochord cells, or neuralation. It is unrelated to the specific query."
+      },
+      "38485364": {
+        "grade": 0,
+        "request": "sha256:92fb72e46a6f3a19844e1e1fef72006d7384d04f685979b16688e7901f8aac9f",
+        "rationale": "The passage discusses Tks5/Fish, podosomes, and cancer cell invasion, while the query concerns Fz/PCP-dependent Pk localization in zebrafish notochord cells during neurulation. There is no meaningful overlap."
+      }
+    },
+    "452": {
+      "4378885": {
+        "grade": 1,
+        "request": "sha256:d7bd3addd03d6a42102e6f767a1b551dbcafc000f90527373f18e1ccff8eadd3",
+        "rationale": "The passage discusses genetic variation in gene expression across unrelated individuals, not whether gene expression varies across genetically identical cells. It is topically related to gene expression variation but does not address the query's specific claim."
+      }
+    },
+    "475": {
+      "6061927": {
+        "grade": 0,
+        "request": "sha256:c28417e611e0e382711b486970c4f1cf98319ad1fc9486f86b0f6e172e9334fc",
+        "rationale": "The passage discusses glucose sensing, GLP-1 secretion, and L-cell physiology, but it does not mention glycolysis or address the query statement about glycolysis as a primary glycometabolic pathway. Therefore, it is unrelated to the query."
+      }
+    },
+    "491": {
+      "10574949": {
+        "grade": 0,
+        "request": "sha256:ff4100c7b0bc65ad5f2c63210ae4fa31931a660e25175cc4cf7a146fc6c0e13f",
+        "rationale": "The passage discusses LAMB2 mutations and nephrotic syndrome, with no mention of HNF4A, diabetes, or age 14. It is unrelated to the query."
+      },
+      "21114100": {
+        "grade": 0,
+        "request": "sha256:1beea984b012f368a3c63316ceb404bc56bf8d65d0dc0fb63201ba11b7918b8d",
+        "rationale": "The passage discusses TRPML1 mutations and mucolipidosis type IV, not HNF4A mutations or diabetes. It is unrelated to the query."
+      }
+    },
+    "501": {
+      "1642727": {
+        "grade": 1,
+        "request": "sha256:73617f60b577c0b0ace0b5565c5bfd0de75ab0428979242a4d522223f13f535a",
+        "rationale": "The passage discusses cognitive function and cognitive decline in older adults, which is related to the cognitive impairment part of the query. However, it does not mention headaches or address the correlation between headaches and cognitive impairment. Therefore, it is somewhat related to the topic but does not answer the query."
+      }
+    },
+    "508": {
+      "10526279": {
+        "grade": 0,
+        "request": "sha256:d8d78bc0933bad0aee40a753704737a66e66edb6f2250468a6d58fa3777bcd41",
+        "rationale": "The passage discusses hematopoietic stem cell cycling and therapy in Fanconi anemia, but it does not mention hematopoietic stem cell purification or any purity rate. Therefore, it does not address the query."
+      }
+    },
+    "513": {
+      "6525844": {
+        "grade": 0,
+        "request": "sha256:3338fd78a7c08f62b5a3979550b4722ec9b04f5f95481a2113e79b53d40c63a4",
+        "rationale": "The passage discusses aortic stiffness and mortality in end-stage renal disease, not cardiopulmonary fitness or its effect on mortality. It does not address the query's claim."
+      },
+      "7662395": {
+        "grade": 0,
+        "request": "sha256:de3a414b420a85f537fafc5c55cff2ea00f1330f154430d9be5a38a6e7c92cbe",
+        "rationale": "The passage discusses perinatal mortality in rural China and does not address cardiopulmonary fitness or its relationship to mortality. It is unrelated to the query."
+      }
+    },
+    "521": {
+      "32159283": {
+        "grade": 0,
+        "request": "sha256:cf2ad24c541573c4511caf9a49e5925e4ce39f15468cf3c8451f67083f25da69",
+        "rationale": "The query concerns the diagnostic performance of high-sensitivity cardiac troponin T (HSCT-T) when symptoms begin less than 3 hours before acute myocardial injury (AMI). The passage discusses antibiotic use and the risk of first-time acute myocardial infarction, with no mention of troponin testing, diagnostic timing, or HSCT-T. Although both mention AMI, the passage does not address the query’s diagnostic topic."
+      },
+      "38630735": {
+        "grade": 0,
+        "request": "sha256:404e0ec69a35cd793e3aef8ce5722767133908152787030bc3d8a756f45eddbc",
+        "rationale": "The passage discusses coronary atherosclerosis, plaque characteristics, and recurrent cardiovascular events in acute coronary syndrome patients. It does not address high-sensitivity cardiac troponin T, its diagnostic performance, symptom onset timing, or acute myocardial injury diagnosis. Therefore, it is unrelated to the query."
+      }
+    },
+    "527": {
+      "4366738": {
+        "grade": 0,
+        "request": "sha256:e79d06134373b99c978e165021916efa7cde23887595a1f8f96e0c03e9b2fabe",
+        "rationale": "The passage discusses haematopoietic stem cell niches and CXCL12 in bone marrow, but it does not mention Sbds, osterix-expressing mesenchymal stem/progenitor cells, homozygous deletion, or oxidative stress. It has no direct relation to the query."
+      },
+      "13509809": {
+        "grade": 0,
+        "request": "sha256:841446f940521bbf33bb779e1fe56df3c3e47317f75771edad101b1bfdf0f908",
+        "rationale": "The passage discusses osteocytes and hematopoietic stem/progenitor cell mobilization, but it does not mention Sbds, homozygous deletion, osterix-expressing mesenchymal stem/progenitor cells, or oxidative stress. It is not meaningfully related to the query’s specific topic."
+      }
+    },
+    "535": {
+      "30805636": {
+        "grade": 0,
+        "request": "sha256:cac617931182dd764a2ab685f56e67a724e7bf06563a1ba968d0377d663a2a05",
+        "rationale": "The passage discusses prevention of type 2 diabetes with bezafibrate in patients with coronary artery disease. It does not mention hypertension or type 1 diabetes, so it has nothing to do with the query."
+      },
+      "40790033": {
+        "grade": 1,
+        "request": "sha256:ec1323fb7a3576ca2e02a445b1aaa60e7a388690f61a9561a65e0b23934090e6",
+        "rationale": "The passage discusses hypertension treatment and renal outcomes in a high cardiovascular risk population, but it does not mention type 1 diabetes or address the frequency of hypertension in type 1 diabetes patients. It is related to hypertension generally but does not answer the query."
+      }
+    },
+    "544": {
+      "2638387": {
+        "grade": 0,
+        "request": "sha256:c84005e82e9878c77e7923e381386ea7bb22edc1ade1db23c5f21769d9fe515a",
+        "rationale": "The passage discusses APOBEC3G/CEM15 and HIV-1 hypermutation, not IFIT1 or sequestration of mis-capped viral RNAs. It is about a different viral restriction mechanism, so it does not relate to the query."
+      },
+      "4347374": {
+        "grade": 1,
+        "request": "sha256:4f32fe40d77c514238b8a0f27a7d0076fc2974eda612cdb668cefa5e612b063c",
+        "rationale": "The passage discusses APOBEC3G-mediated restriction of viral replication, which is broadly related to antiviral restriction, but it does not mention IFIT1, mis-capped viral RNAs, or sequestration. It is therefore somewhat related to the general topic but does not answer the specific query."
+      }
+    },
+    "549": {
+      "6323196": {
+        "grade": 0,
+        "request": "sha256:26b5d413039b831e2d164ab1ac4013dca55ddb7e9e0e471a705b88846360039e",
+        "rationale": "The passage discusses neurocognitive development, intrauterine growth retardation, and growth hormone therapy. It does not mention IRG1, antiviral effects, or antiviral activity against neurotropic viruses. Therefore, it is unrelated to the query."
+      }
+    },
+    "552": {
+      "2494748": {
+        "grade": 0,
+        "request": "sha256:afb20414254194be240022f4cf68fe033e8bbd010dc69e3339186710e9d1fa4d",
+        "rationale": "The passage discusses CpG island methylation in gastric carcinoma and gastric carcinogenesis, with no mention of IgA plasma cells, transglutaminase 2, duodenal mucosa, or gluten-free diet. It is unrelated to the query."
+      },
+      "9244474": {
+        "grade": 0,
+        "request": "sha256:6da44da6e3b4c230d5d7c2b09a88430f92717b0571f19888d7515c0e7047d398",
+        "rationale": "The passage discusses dietary tolerances and intolerances in Crohn's disease and only mentions gluten-free products as one food item. It does not address IgA plasma cells, transglutaminase 2, duodenal mucosa, celiac disease, or the effect of commencing a gluten-free diet. Therefore, it has essentially nothing to do with the query."
+      }
+    },
+    "560": {
+      "5979056": {
+        "grade": 1,
+        "request": "sha256:bc5b5e0e14c2bd012a3bf23ec900b2c05b5c584c1c63810eaedb9c210e670d6b",
+        "rationale": "The passage discusses immune responses and T cell activation/inflammation, which is broadly related to the query. However, it does not mention Th17 cells, iTregs, or the specific balance/development described in the query, so it does not answer the query."
+      },
+      "29023309": {
+        "grade": 1,
+        "request": "sha256:7df9db8bedeb0a03cfad7e05529fb5fb1807988f4693a4cbedae5e11a140b6d7",
+        "rationale": "The passage is related to Th17 immune responses but does not address the query’s full statement about development of inflammatory Th17 cells and anti-inflammatory iTregs. It focuses on SIV-induced Th17 depletion and Salmonella dissemination, so it is only somewhat related and does not answer the query."
+      }
+    },
+    "569": {
+      "4380287": {
+        "grade": 1,
+        "request": "sha256:3e57aa437faba6f8ce70a1dfe14686489e65f3bbf1263115b527ff3b78c926dc",
+        "rationale": "The query asks about the general composition of T cells in adult tissue, specifically that most are memory T cells. The passage discusses regulatory T cells, self-antigen responses, and 'regulatory memory' in tissues, which is related to T-cell memory in tissues but does not address or answer the query about most adult tissue T cells being memory T cells. Therefore, it is somewhat related but does not answer the query."
+      },
+      "24879055": {
+        "grade": 1,
+        "request": "sha256:ba4c74e30306c8b7cb9d601f145bc79b952028b86340d27ac30f80d3dc3f7dc4",
+        "rationale": "The query asks about the proportion of T cells in adult tissue being memory T cells. The passage discusses memory CD4+ T cell lineages after viral infection but does not address adult tissue T cell composition or whether most T cells are memory T cells. It is related to memory T cells but does not answer the query."
+      }
+    },
+    "575": {
+      "27274441": {
+        "grade": 0,
+        "request": "sha256:be41ead0aa2cb16e877f714da01cd54944415919a17d39945bb2d33698753ee2",
+        "rationale": "The passage discusses histone H2AZ exchange and the SWR1 complex in Saccharomyces cerevisiae, not domesticated populations or whole chromosome aneuploidy. It has no relevant information for the query."
+      }
+    },
+    "577": {
+      "20344442": {
+        "grade": 0,
+        "request": "sha256:093347eb6feff4609aee7b998f93efa61cabeaaa34cb5ef0e15782a0bf794d5d",
+        "rationale": "The passage discusses CARMA1 and T-cell development, with no mention of P. chabaudi parasites, infection, or parasite proliferation. It is unrelated to the query."
+      },
+      "83667891": {
+        "grade": 0,
+        "request": "sha256:636dadc77a712d53c2e75022786d19e3d00c8e4ed6c4f327adfc47a3a6f0a986",
+        "rationale": "The passage discusses plant viruses in black pepper and has no relation to mice or Plasmodium chabaudi parasite infection dynamics."
+      }
+    },
+    "578": {
+      "6910577": {
+        "grade": 0,
+        "request": "sha256:f1da0cbeb81941328b1dbf58793ff1e5c7b6cd95fe0d3271987618bc3a40b460",
+        "rationale": "The passage discusses transposon-based cancer gene discovery in mouse models, but it does not mention CSF1R, MOZ-TIF2, or leukemia. It is only broadly related to mouse cancer research and provides no information relevant to the query’s specific claim."
+      }
+    },
+    "587": {
+      "2682251": {
+        "grade": 0,
+        "request": "sha256:0f1a23d7990066bf7e9d642ccfe332b0717be754d349018d7f2c8fa6e5ab745d",
+        "rationale": "The passage discusses GFP-expressing rat ES cells and mouse↔rat chimeras, including thymus formation. It does not mention transgenic mice with GFP under the Sox2 promoter, colocalization with cell proliferation markers, or the less-than-ten-percent finding. Thus it is unrelated to the specific query."
+      }
+    },
+    "589": {
+      "30981192": {
+        "grade": 0,
+        "request": "sha256:568b1956f011b0f1600d71ea27ac7847d0e8210ed694371a2a353fe2fe8fada9",
+        "rationale": "The passage discusses cardiovascular risk management, dyslipidemia, and statin treatment, but it does not mention ADHD medications, young or middle-aged adults, or the risk of serious cardiovascular events associated with ADHD medication use. Therefore, it is unrelated to the specific query."
+      }
+    },
+    "613": {
+      "15600979": {
+        "grade": 0,
+        "request": "sha256:5e2238cf6bbdc40d9d95e0d2e131bf791747116c1e4f40e47ed51446ae2d72f1",
+        "rationale": "The passage discusses EMSY, BRCA2/RAD51, DNA-damage response, and cancer, while the query concerns microtubule acetylation, LRRK2 Roc-COR mutations, and locomotor deficits. There is no relevant overlap or answer content."
+      },
+      "29788648": {
+        "grade": 0,
+        "request": "sha256:b393648d3ada646f23af6043e0956c2641e36e3b3da445b73a17a1689fa74270",
+        "rationale": "The passage discusses histone acetylation and transcription elongation in yeast, while the query concerns microtubule acetylation and LRRK2 mutation-induced locomotor deficits. There is no meaningful overlap in topic, entities, or answer content."
+      }
+    },
+    "637": {
+      "58564850": {
+        "grade": 0,
+        "request": "sha256:ee54a4f4b3fe4f58001ca2fe0121eaf4b0d8d5b7c5bebd2a74e60d21e1426a4b",
+        "rationale": "The passage discusses late-life depression and mental health service use in Europe, but it does not mention homelessness or whether input from mental and physical health care professionals decreases homelessness. It is not relevant to the query's specific topic."
+      }
+    },
+    "644": {
+      "27466734": {
+        "grade": 0,
+        "request": "sha256:ac30e2d7e72dce8a6ecf93a22d9e9ac760191383734c8322e82c6b7187f4c751",
+        "rationale": "The passage is about cardiovascular disease risk prediction (QRISK3) and does not discuss insulin or severe kidney failure risk. It mentions chronic kidney disease only as a cardiovascular risk factor, so it is unrelated to the query."
+      }
+    },
+    "659": {
+      "3848469": {
+        "grade": 0,
+        "request": "sha256:93f56a974b60f1243bcc5a235f3ba9b977514a0a435f6990c8ead081cf357335",
+        "rationale": "The passage discusses epithelial-mesenchymal transition and lung cancer stem cells; it does not mention ivermectin, lymphatic filariasis, or treatment of filariasis. Therefore it is unrelated to the query."
+      }
+    },
+    "660": {
+      "1287809": {
+        "grade": 0,
+        "request": "sha256:36c01cb2b6801a565804a3a97c8566d83817e5d432c4b2c8caacb5f91d6a9417",
+        "rationale": "The passage discusses statin therapy and cardiovascular disease prevention, with no mention of ivermectin or onchocerciasis. It is unrelated to the query."
+      },
+      "2492146": {
+        "grade": 0,
+        "request": "sha256:e54eb418bcd591ac86bdbb7ee22bae75282d1d2b2ab15dc57b10c0c3f61400aa",
+        "rationale": "The passage discusses targeted therapies for metastatic colorectal cancer and adverse drug reactions. It does not mention ivermectin, onchocerciasis, or related treatment. Therefore, it is unrelated to the query."
+      },
+      "9955779": {
+        "grade": 0,
+        "request": "sha256:ad99e2b292a521b35dda5572981c42a1d07983365093cfe0d18b24e95fa525be",
+        "rationale": "The passage discusses epigenetic therapy for lung cancer and immune evasion, with no mention of ivermectin or onchocerciasis. It is unrelated to the query."
+      },
+      "25895285": {
+        "grade": 0,
+        "request": "sha256:901a656415b3953315d36515a565235e1381b12463785e639b92f802a6f37ec7",
+        "rationale": "The passage discusses cancer drug resistance to pazopanib and dasatinib, with no mention of ivermectin or onchocerciasis. It is unrelated to the query."
+      },
+      "32777637": {
+        "grade": 0,
+        "request": "sha256:7224234b4c08d587b41b494d319982d0f88e91e67bf41a4c1d8bf46da95d9d6d",
+        "rationale": "The query concerns ivermectin as a treatment for onchocerciasis. The passage discusses antipsychotic polypharmacy and quality improvement, with no mention of ivermectin, onchocerciasis, or related treatments. Therefore, the passage has nothing to do with the query."
+      }
+    },
+    "684": {
+      "21943141": {
+        "grade": 0,
+        "request": "sha256:291ad98e487d4af78ad32ad421d9174586436c2358be58f8e1e11b4424e64b22",
+        "rationale": "The passage discusses TatC and protein secretion in Bacillus subtilis, not clpC or sporulation efficiency. It is unrelated to the query's specific claim."
+      }
+    },
+    "692": {
+      "7850867": {
+        "grade": 1,
+        "request": "sha256:e387d658b2ba40c44f9de7b37a3185757982a47e3faac28987c5cdebb11f6310",
+        "rationale": "The passage discusses white blood cell margination in blood flow, which is tangentially related to leukocytes and red blood cells, but it does not address transfusion, increased leukocytes, or infectious complications. Therefore, it is related to the topic but does not answer the query."
+      },
+      "21874414": {
+        "grade": 0,
+        "request": "sha256:eb5e7bb1184ddfb1478f12e60099d9c3f6998fedc2e3aa41bf1a0b06846d7296",
+        "rationale": "The passage discusses computational modeling of red blood cell membranes and flow simulations. It does not address leukocytes, increased blood leukocyte content, infectious complications, or red blood cell transfusion outcomes. Therefore, it is unrelated to the query."
+      }
+    },
+    "693": {
+      "21874414": {
+        "grade": 0,
+        "request": "sha256:e64b2c8ca0179998fbc10698e9d25c82a9deff9839b60d02cb69ea798c41a1be",
+        "rationale": "The passage discusses computational modeling of red blood cell membranes and flow simulations. It does not address leuko-reduced blood, transfusion, or infectious complications. Therefore, it is unrelated to the query's intent."
+      }
+    },
+    "700": {
+      "1871230": {
+        "grade": 0,
+        "request": "sha256:71ff3d692272f6c34d5af7e07703c4174e5545d1c219c3333ceebe276092f2a8",
+        "rationale": "The passage discusses leukocyte adhesion and inflammation, which is entirely unrelated to PIN1 localization in the Arabidopsis embryo or VPS9a. It has no relevance to the query."
+      },
+      "2991954": {
+        "grade": 0,
+        "request": "sha256:6fed77e4a883d9a7c6fdf1daee7d11e0883371a30d6f41ff8c4ac36b414decd4",
+        "rationale": "The passage discusses Cdk11 and RanGTP-dependent microtubule stabilization in Xenopus, while the query concerns PIN1 localization in the Arabidopsis embryo and VPS9a. They are unrelated."
+      },
+      "18747744": {
+        "grade": 0,
+        "request": "sha256:d0ef2136f0a360a65220e5f9ffa3ce3c43ae90936d03f6e78830b3f64f701c9f",
+        "rationale": "The passage discusses skeletal myogenesis in mice involving Pax-3, Myf-5, and MyoD. It has no relation to PIN1 localization in the Arabidopsis embryo or VPS9a."
+      },
+      "21170174": {
+        "grade": 0,
+        "request": "sha256:3c4ccc85b30083f603939047d57e93ffd2af05e8f408d823fdcf837c26d03564",
+        "rationale": "The passage discusses mouse meiosis recombination and does not mention PIN1, Arabidopsis, embryo localization, or VPS9a. It is unrelated to the query."
+      }
+    },
+    "716": {
+      "23830488": {
+        "grade": 0,
+        "request": "sha256:1633ec72a22474b94d4c98b37c7210edf1165622b6fac011c78634a51bb7c5d3",
+        "rationale": "The passage discusses circadian gene expression in colorectal cancer and liver metastasis. It does not mention miR7a, low expression of miR7a, or testis. Therefore, it is unrelated to the query."
+      }
+    },
+    "721": {
+      "4465735": {
+        "grade": 0,
+        "request": "sha256:875e23d81f15a1c53cda7cabc3afdf3ec8710985f8ece42714f05a9ed6aee23b",
+        "rationale": "The passage discusses Clostridium difficile resistance and bile acid metabolism, while the query concerns lupus-prone mice, curli-producing bacteria, and autoantibody titers. There is no meaningful overlap or answer in the passage."
+      }
+    },
+    "728": {
+      "11868606": {
+        "grade": 1,
+        "request": "sha256:1199eee1b02737df4be8119c12e528fde870c944a245c88ba4a53d09aa65b5a3",
+        "rationale": "The passage discusses monocyte inflammatory response and endotoxin tolerance in cystic fibrosis patients, which is broadly related to monocyte inflammatory capacity. However, it does not mention Ly6C hi or Ly6C lo monocytes or compare their inflammatory capacities, so it does not answer the query."
+      }
+    },
+    "729": {
+      "7506409": {
+        "grade": 0,
+        "request": "sha256:5c11b95320bc2fc4ac96409d4b2a4f5d575181883ab3a093eb223846cfb06474",
+        "rationale": "The passage discusses mesenchymal stem cell senescence, Wip1, p38 MAPK, p16INK4a, and ROS. It does not mention lymphadenopathy, SHP-2, or a knockin mouse lacking the SHP-2 MAPK pathway. Therefore, it is unrelated to the query."
+      },
+      "39291138": {
+        "grade": 0,
+        "request": "sha256:84a15a759425e2794afdbded311fa59527348d06fce9714b2bcd4f3df9d0e867",
+        "rationale": "The passage discusses Smad and MAPK pathway integration during neural induction, but it does not mention lymphadenopathy, SHP-2, knockin mice, or the specific query context. The only overlap is the general term MAPK, which is insufficient to make it meaningfully related to the query."
+      }
+    },
+    "759": {
+      "374902": {
+        "grade": 0,
+        "request": "sha256:e3fc025074079d41e79b07cec202676ce32ca9dd13bfe49d00ca07bc853d1a43",
+        "rationale": "The query concerns malaria transmission and Artemisinin-based combination therapy, while the passage concerns HIV testing and antiretroviral therapy. The passage is unrelated to the query’s topic and does not answer it."
+      }
+    },
+    "768": {
+      "3831884": {
+        "grade": 0,
+        "request": "sha256:13b942723afb14d7eec4948d6ffe2c31f21d4cc91e5cd2f6b40472c34263dc46",
+        "rationale": "The passage discusses glutamine metabolism in pancreatic cancer and KRAS pathways. It does not mention mercaptopurine, methylmercaptopurine, thiopurine methyltransferase (TPMT), or drug anabolism. Therefore, it has nothing to do with the query."
+      },
+      "4085204": {
+        "grade": 0,
+        "request": "sha256:d74b44a4f32cdec4c441681cb7cb215cdac8b78949e337fae1105e5f542a1307",
+        "rationale": "The passage discusses chicken Z chromosome MHM region, DNA methylation, and DMRT1, which is unrelated to mercaptopurine metabolism or TPMT."
+      }
+    },
+    "783": {
+      "13778710": {
+        "grade": 0,
+        "request": "sha256:3c2bfce40cd5b4293d97b026249c130ef344a0469b6d5f5b3f464215da94a4d5",
+        "rationale": "The passage discusses CMKLR1 and CCRL2 chemokine receptors, chemerin, and immune/inflammatory roles, but it does not mention IFN-γ, its receptor, EAM, α-MyHC/CFA, or resistance in mice. It is not meaningfully related to the specific query."
+      }
+    },
+    "784": {
+      "2547636": {
+        "grade": 1,
+        "request": "sha256:0cc7a9e613a3eb02105aac6c03a07992059977def164233389aed6c6ef8077f1",
+        "rationale": "The passage discusses circadian regulation of human epidermal stem cell proliferation/differentiation and homeostasis, which is broadly related to stem cell regulation. However, it does not mention microRNA or neural stem cells, so it does not answer the query."
+      }
+    },
+    "785": {
+      "14550841": {
+        "grade": 0,
+        "request": "sha256:f23e8f8eaeaac627490c31e741d51b7bcc910bc433569a0a578ea0042f69a30d",
+        "rationale": "The passage discusses hematopoietic stem cells, cell divisions, and fetal liver cultures, while the query concerns microarray results from culture-amplified mixtures of serotypes. There is no topical overlap or answer content."
+      }
+    },
+    "793": {
+      "4701662": {
+        "grade": 0,
+        "request": "sha256:aaa641c872844cd7d802d804a3852e53dad6f773c8fe5200798f65a912ce3375",
+        "rationale": "The passage discusses ER-mitochondria phospholipid transfer and ERMES, not apoptosis or mitochondrial involvement in apoptosis. Although mitochondria are mentioned, the content is unrelated to the query’s specific topic."
+      }
+    },
+    "805": {
+      "27772649": {
+        "grade": 0,
+        "request": "sha256:f6fee447c54ad2d085d100dc9f596cdec51f9ae0b0afbc014eba5ec8c5e7c88b",
+        "rationale": "The passage discusses celiac disease IgA and tissue transglutaminase antibodies affecting intestinal epithelial cell differentiation. It does not address N-cadherin, monoclonal antibody targeting of N-cadherin, or inhibition of metastasis. Therefore, it is unrelated to the query."
+      }
+    },
+    "808": {
+      "24307695": {
+        "grade": 0,
+        "request": "sha256:d74c49e81d629763339e1ef06595cf004dd1c3a73fd75002a9c497e73328d950",
+        "rationale": "The passage discusses ARS elements and origins of DNA replication in yeast, not termination events in Okazaki fragments or their sequence specificity. It is unrelated to the query."
+      }
+    },
+    "811": {
+      "34733465": {
+        "grade": 0,
+        "request": "sha256:2cb2d7933046a5f57aad31ac9340e17d48d5a1837ef6db6d4c39c32f739b5664",
+        "rationale": "The passage discusses cystic fibrosis and fatty acid metabolism, with no mention of SVCT2, ascorbic acid, mutant mice, brain, or adrenals. It is unrelated to the query."
+      }
+    },
+    "814": {
+      "24995939": {
+        "grade": 0,
+        "request": "sha256:54ccf057aa4c6d3b3fa424d5ca93661af8cddac47cdc845ce5fa53a54c0c13f1",
+        "rationale": "The passage discusses CTCF, cohesin complex, SA2, and chromatin insulation, which are unrelated to GNB2 mutations, G-alpha interaction, or AKT pathway activation in cancers. It has nothing to do with the query."
+      }
+    },
+    "821": {
+      "15600979": {
+        "grade": 0,
+        "request": "sha256:d5e2cfc206a0b8d1e5a88f837c8db84994cece3bdc581f185292d40f8e8f8aec",
+        "rationale": "The passage discusses EMSY, BRCA2, DNA-damage response, and transcription regulation, but it does not address N-terminal cleavage or identifying transcription start sites. It is unrelated to the query's specific topic."
+      }
+    },
+    "834": {
+      "7230315": {
+        "grade": 1,
+        "request": "sha256:01bbef890860f59eb6aea65c3639f91dd4ad4fe2abcd487476e0348536cde646",
+        "rationale": "The passage discusses NOS2/iNOS and nitric oxide production in tuberculosis macrophages, which is tangentially related to nitrogen intermediates and nitric oxide pathways. However, it does not mention NOX2-independent pathways, peroxynitrite generation, or the specific reaction described in the query, so it does not answer the query."
+      },
+      "24742375": {
+        "grade": 0,
+        "request": "sha256:a3d611e4775b762b569c7b768db172573eaee713f5139eb4ee752ceb194463ac",
+        "rationale": "The passage discusses transcription factor Msn2 and signal processing in yeast, which is unrelated to NOX2-independent pathways, peroxynitrite, or nitrogen intermediates. It has nothing to do with the query."
+      }
+    },
+    "837": {
+      "23460562": {
+        "grade": 0,
+        "request": "sha256:1a393c2dd7ce0f9c9d7cceffcb9f11182e038ff072d98f0e85c1a3e9cfaf0b28",
+        "rationale": "The passage discusses T cell differentiation and immune regulation in mucosal and lymphoid tissues, with no mention of NR5A2 or endometrial tissue development. It is unrelated to the query."
+      }
+    },
+    "839": {
+      "2810997": {
+        "grade": 0,
+        "request": "sha256:be78612d85a5f18fe31e367a712eacae3e1b739b170917a6272afc6ae8535cd0",
+        "rationale": "The passage discusses CRISPR/Cas9 mitochondrial genome editing and mitoCas9, with no mention of nanoparticles, aptamers, lipid nanoparticles, or targeting specific cell types. It is unrelated to the query."
+      }
+    },
+    "852": {
+      "10749308": {
+        "grade": 0,
+        "request": "sha256:26fc49b804caa51ec8a1dc0464544893f9d7948ad89e5ed40d717ce434047257",
+        "rationale": "The passage discusses placebo-controlled trials, ethics, and active-control trial methodology. It does not mention non-invasive ventilation, inadequate response to conventional treatment, or any related respiratory care recommendation. Therefore, it is unrelated to the query."
+      },
+      "23801039": {
+        "grade": 0,
+        "request": "sha256:ce9f7f3f974ddd0882c67e66dbd556c61bbb4e8f39267f2a7422f09ed71e7edf",
+        "rationale": "The passage discusses immunology of intestinal nematode infections and Th2 responses, which is unrelated to non-invasive ventilation or conventional treatment response."
+      }
+    },
+    "873": {
+      "5922085": {
+        "grade": 0,
+        "request": "sha256:22b9f2528ac034a92d1157793ac68b086cb2c1ad72610043fe286218af8b567d",
+        "rationale": "The passage discusses Crohn's disease and gene-virus-environment interactions, not obesity or whether obesity is determined solely by environmental factors. It is unrelated to the query's topic."
+      },
+      "13441037": {
+        "grade": 1,
+        "request": "sha256:0a6b425a53749ab9b68b2a4375b16469f447cf04b6c55a8c07f34688d57a087c",
+        "rationale": "The query asks whether obesity is determined solely by environmental factors. The passage discusses prevention of childhood obesity and environmental influences such as family, school, television viewing, food choices, and sedentary behavior, but it does not address whether environmental factors are the sole determinant or discuss genetic/biological factors. Thus it is related to the topic but does not answer the query."
+      },
+      "38794814": {
+        "grade": 0,
+        "request": "sha256:d9adc4a2ff77c3901ba030041eb6a959149c3801b5fe7d709410ca39a43b383f",
+        "rationale": "The passage discusses neural entrainment and auditory perception, not obesity or its environmental determinants. It is unrelated to the query."
+      }
+    },
+    "879": {
+      "3829232": {
+        "grade": 0,
+        "request": "sha256:f5059b9806da4f685445197cd116aa71726b77b2792490ea8b0448a7a9fedd05",
+        "rationale": "The passage discusses the structural biology of the MBTD1 protein and histone binding, which is unrelated to the query about ribosomal occupancy by lncRNAs and functional peptide production."
+      },
+      "8570478": {
+        "grade": 0,
+        "request": "sha256:baf28faf693d87080589cd6f4bbff159cf14bac3bd4cf43a9013d5820d4cf531",
+        "rationale": "The passage discusses beta-tubulin isotypes, antibodies, and microtubule composition. It does not address ribosome occupancy by lncRNAs or functional peptide production. Therefore, it is unrelated to the query."
+      },
+      "26495128": {
+        "grade": 0,
+        "request": "sha256:852eb09b5ae0a8230cb1da78f529893d9160c535814f39b62c3eef8724e267fb",
+        "rationale": "The passage discusses B23/NPM and ribosomal protein S9 in ribosome biogenesis and cell proliferation, but it does not mention lncRNAs, ribosome occupancy by lncRNAs, or functional peptide production. It is not meaningfully related to the query."
+      }
+    },
+    "880": {
+      "8925851": {
+        "grade": 0,
+        "request": "sha256:f47984484e3c48ac99c561a6e043d9f8f74fa7e1f250898e88e18fa2e012005b",
+        "rationale": "The passage discusses ribosomopathies, ribosome biogenesis, and related diseases, but it does not address lncRNA occupancy of ribosomes or 5′ UTRs. It is unrelated to the query."
+      }
+    },
+    "887": {
+      "25915873": {
+        "grade": 0,
+        "request": "sha256:d771f2cbe2fab241229d824ba061284f21a21f1533321d36ea8f0217ff5ae70b",
+        "rationale": "The query concerns cell survival during development into stress-resistant spores, while the passage discusses dasatinib, osteoclast differentiation, and prostate cancer bone metastases. The passage does not address spores, stress resistance, or the survival minority described in the query."
+      },
+      "38919140": {
+        "grade": 0,
+        "request": "sha256:a6d35f75d182a5ffeb170179042e1cbb2682c0cd3ef1b2469b2182530d391e1f",
+        "rationale": "The query concerns survival of a minority of cells after differentiation into stress-resistant spores, likely in a microbial/developmental context. The passage discusses Snail, p53, Cdc25b, and mammalian neural precursor development, with no mention of spores, stress resistance, or the queried phenomenon. Thus it is unrelated."
+      }
+    },
+    "903": {
+      "3616843": {
+        "grade": 0,
+        "request": "sha256:2494b7fbf25a1c1e15958cf8e527f454f85bb92c53e5a1ec29a8e1698465554d",
+        "rationale": "The passage discusses TLR-4 expression on monocyte subsets and coronary plaque vulnerability, with no mention of PD-1 triggering or IL-10 production. It is unrelated to the query."
+      },
+      "22890091": {
+        "grade": 0,
+        "request": "sha256:392912b0305c05ae7f41860c60848c55071515430421062cd2542b144e4d3706",
+        "rationale": "The passage discusses Fas antigen, bcl-2 expression, and apoptosis in lymphocytes, monocytes, and neutrophils. It does not mention PD-1 triggering or IL-10 production, so it is unrelated to the query."
+      }
+    },
+    "904": {
+      "6767271": {
+        "grade": 0,
+        "request": "sha256:3f8ac5889ba30251902bd5c7e234d796718ec1d883562100eb1460344b172c36",
+        "rationale": "The passage discusses mycobacteria, cord factor, peptidoglycan, mincle/CARD9 signaling, inflammasome activation, and Th17 differentiation. It does not mention PDPN, dendritic cell motility, stromal surfaces, or actin cytoskeleton rearrangement. Although it mentions a C-type lectin receptor (mincle), the context is unrelated to the query's specific mechanism. Therefore, the passage has essentially nothing to do with the query."
+      }
+    },
+    "907": {
+      "13906892": {
+        "grade": 1,
+        "request": "sha256:5aef50f7aba0a6d993a89316a4dd70a424cc951cb049f5af2d46c5cbea0fb612",
+        "rationale": "The passage discusses DNA repair, DNA methylation, chromatin changes, and gene expression, which overlaps with the query’s mention of DNA repair genes. However, it does not mention PGE2, intestinal tumor growth, or tumor-suppressing genes, and it does not answer the query’s specific claim. Thus it is related to a component of the query but does not answer it."
+      }
+    },
+    "913": {
+      "72159": {
+        "grade": 0,
+        "request": "sha256:dfbdf1f22715bc962847f3663fa21a07e96c0cfe82d1ad3e44d140c01556c30a",
+        "rationale": "The passage discusses TLR7 signaling, plasmacytoid dendritic cells, type I IFN, and immune response to influenza virus. It contains no mention of PPAR-RXRs, PPAR ligands, or their inhibition. Therefore, it is unrelated to the query."
+      },
+      "1616661": {
+        "grade": 0,
+        "request": "sha256:af58af6f846985d6eb3fa72facf383949280867c751438e3bc561a26ec604b10",
+        "rationale": "The passage discusses Wnt signaling and CNS vasculature, with no mention of PPAR-RXRs, PPAR ligands, or inhibition. It is unrelated to the query."
+      },
+      "8453819": {
+        "grade": 0,
+        "request": "sha256:23cb558367aef4a9ff12dd16224f1e2047c3dd43b1dba2291de9a5f967007e58",
+        "rationale": "The passage discusses Fam38A, integrin activation, R-Ras, calpain, and the endoplasmic reticulum. It does not mention PPAR-RXRs, PPAR ligands, or their inhibition. Therefore, it has nothing to do with the query."
+      },
+      "22134353": {
+        "grade": 0,
+        "request": "sha256:1ac2a3c61e32687c2ab0ecd5b1f73c7389349009233e220c1a6257e1d6ea5540",
+        "rationale": "The passage discusses natural killer cell receptors and self-ligands, not PPAR-RXRs or PPAR ligands. It is unrelated to the query."
+      },
+      "35008773": {
+        "grade": 0,
+        "request": "sha256:7843567469758a1a92f7636b00969c29091b159b4d677ed5db853b0637901c3a",
+        "rationale": "The passage discusses neural induction and TGFβ signaling in vertebrate embryos. It does not mention PPAR-RXRs, PPAR ligands, or any related inhibition mechanism. Therefore, it is unrelated to the query."
+      }
+    },
+    "914": {
+      "1616661": {
+        "grade": 0,
+        "request": "sha256:74d351e3bda78f80a2ba99719de94961e74e892339b6e2e32859897ed58230ca",
+        "rationale": "The passage discusses Wnt signaling and CNS vasculature, with no mention of PPAR-RXRs, PPAR ligands, or related activation mechanisms. It is unrelated to the query."
+      },
+      "23938319": {
+        "grade": 0,
+        "request": "sha256:63e1a0235d7955774ee3e2ed0fec36c0dd3fac7a629665ce73edb3c90a513faf",
+        "rationale": "The passage discusses RAR/RXR heterodimers and retinoid ligands, not PPAR-RXRs or PPAR ligands. It shares only general nuclear receptor/RXR terminology and does not address the query's specific claim."
+      },
+      "40667066": {
+        "grade": 1,
+        "request": "sha256:1d3b9c9edb7beb6dce03a78ed0e11b5969b3734ad9f31c38423fb3c8a5d854e5",
+        "rationale": "The passage discusses ligand-dependent activation and dynamics of steroid/nuclear receptors in general, which is related to the query’s topic of PPAR-RXR activation by ligands. However, it does not mention PPAR-RXRs, PPAR ligands, or provide an answer specific to the query. Therefore, it is related but does not answer the query."
+      }
+    },
+    "921": {
+      "17691617": {
+        "grade": 1,
+        "request": "sha256:230816b7cf0d90600df0d573c4b0fd4195adc690bcd684e536bc0e868ca4b6e3",
+        "rationale": "The passage studies exercise effects in older adults with dementia but focuses on ADL independence and balance, not cognitive functioning, and uses a 4-month intervention rather than six months. It is related to physical activity and dementia but does not answer the query."
+      }
+    },
+    "922": {
+      "31562330": {
+        "grade": 0,
+        "request": "sha256:612d7661ace10c5ac01e01987ea4ece434d1cc855db06a3601c08cf25d9e5ce0",
+        "rationale": "The passage discusses nutrition interventions and antiretroviral treatment for people living with HIV, but it does not address stable partnerships or faster progression from HIV to AIDS. It is not relevant to the specific query."
+      }
+    },
+    "936": {
+      "11915280": {
+        "grade": 0,
+        "request": "sha256:0fa43781ac2c20d3bbf9a8dc929c3cffa508f3b67dbdf517d01c68480d64412b",
+        "rationale": "The passage discusses Dnmt3b, DNA methylation, and intestinal tumor formation. It does not mention peroxynitrite, nitration, TCR, or CD8. Therefore, it is unrelated to the query."
+      },
+      "17017465": {
+        "grade": 0,
+        "request": "sha256:bdf207dfeaa4df4793ca65ad06e60499b6e333bd60ae6ef87deab201952b6e46",
+        "rationale": "The passage discusses Rac, Rab5, endocytosis, and cell migration, with no mention of peroxynitrite, nitration, TCR, or CD8. It is unrelated to the query."
+      }
+    },
+    "957": {
+      "12824568": {
+        "grade": 0,
+        "request": "sha256:645058eef33baf494a4affe241a57b0477dd448d52aec2e0b20e116c72f02288",
+        "rationale": "The passage discusses Bacillus subtilis migration and cell collectives, with no mention of podocytes, injury, or related biology. It is unrelated to the query."
+      },
+      "13000926": {
+        "grade": 0,
+        "request": "sha256:1ec9a2fc595692e40c19d2a6712be730a17eeed0f8b57942e5a75d31c2433e30",
+        "rationale": "The passage discusses mechanisms of cold injury and free radicals, with no mention of podocytes, motility, or migration. It is unrelated to the query."
+      }
+    },
+    "960": {
+      "39059143": {
+        "grade": 0,
+        "request": "sha256:222c263f430a6425080599a857dedd7f6a4af4c981dff4b9a3cbaf3f7667e271",
+        "rationale": "The passage discusses tele-ICU interventions and hospital mortality/complications, not Polymeal nutrition or dietary effects on cardiovascular mortality. It is unrelated to the query."
+      }
+    },
+    "982": {
+      "9283422": {
+        "grade": 0,
+        "request": "sha256:75b24b2fa157dcfb5842074d1649dc7c02eaac0166f209bd31490b775ad40e4c",
+        "rationale": "The passage discusses T cell receptor signaling and ubiquitinated membrane protein sorting in immune cells. It does not address proteins synthesized at the growth cone, cell body comparisons, or ubiquitination rates in neurons. Therefore, it is unrelated to the query."
+      },
+      "18078750": {
+        "grade": 0,
+        "request": "sha256:4990e65dcbb860cec631bf5a7a9b225cd649b0dcfcf73d57b38012d64b318916",
+        "rationale": "The passage discusses Golgi export and trafficking of the Kir2.1 potassium channel, not ubiquitination rates of proteins synthesized at the growth cone versus the cell body. It is unrelated to the query."
+      },
+      "86231298": {
+        "grade": 0,
+        "request": "sha256:441651d4dfb504af93512d885f0d8742aaf9d35855ef4784775466c0a001b31c",
+        "rationale": "The passage discusses SUMO isopeptidase Ulp1 in yeast and protein sumoylation, not proteins synthesized at the growth cone, ubiquitination rates, or comparison with the cell body. It is unrelated to the query."
+      }
+    },
+    "985": {
+      "11771811": {
+        "grade": 0,
+        "request": "sha256:660e59ec2303e0aba476a8fa655f1f5b1d0559c8dadeb245f1c312f8939ece3c",
+        "rationale": "The passage discusses FGF/TGF-β signaling and let-7 miRNA in endothelial function, but it does not mention PTENP1, PTEN, pseudogenes, or miRNA decoy regulation. It is unrelated to the query."
+      },
+      "86602746": {
+        "grade": 1,
+        "request": "sha256:03733734743d2523a17995cd721ad19436c1f2427ad96d10584b1996b780c5a5",
+        "rationale": "The passage discusses microRNAs and gene regulation in general, which is related to the query's mention of an miRNA decoy, but it does not mention pseudogenes, PTENP1, PTEN, or decoy function. Therefore, it is somewhat related but does not answer the query."
+      }
+    },
+    "1019": {
+      "19851614": {
+        "grade": 1,
+        "request": "sha256:2d9593cc31af86d52a1d6325552c0a7659e378a69b86e801c192fb670c0f5f1b",
+        "rationale": "The passage discusses two-component systems and signaling in M. tuberculosis, so it is broadly related to the query’s topic. However, it does not address rapid phosphotransfer rates or fidelity in two-component systems, so it does not answer the query."
+      },
+      "46266579": {
+        "grade": 0,
+        "request": "sha256:7bca7d52426a0625da3c344608460d1c6c76ef2e3cbeccea22dc2d486349ffe6",
+        "rationale": "The query concerns rapid phosphotransfer rates and fidelity in two-component systems, while the passage discusses amyloid clearance using anti-SAP antibodies in systemic amyloidosis. The topics are unrelated."
+      }
+    },
+    "1020": {
+      "23305884": {
+        "grade": 0,
+        "request": "sha256:32697e08c707474197e207fe6992c45873ff88f3b44161a3fe43174150455c4e",
+        "rationale": "The query concerns West Nile virus infection, interferon-induced genes, and granule cell neuron survival. The passage concerns Epstein-Barr virus infection and B-cell gene expression/transformation. They are unrelated."
+      }
+    },
+    "1021": {
+      "23305884": {
+        "grade": 0,
+        "request": "sha256:847d3b590ef095d4b688090cac2261422c38bf0ed1ab3f0347be82162baadd19",
+        "rationale": "The passage discusses Epstein-Barr virus and B-cell gene expression, while the query concerns West Nile virus infection of granule cell neurons and interferon-induced genes. The topics are unrelated, so the passage has nothing to do with the query."
+      }
+    },
+    "1029": {
+      "5476778": {
+        "grade": 1,
+        "request": "sha256:103ca8d61897ff12d13ec862ba1f74d2473238400744666962a7743bb073b556",
+        "rationale": "The passage discusses molecular mimicry and autoimmune neurological disease, mentioning diabetes among autoimmune diseases. It is broadly related to autoimmunity but does not address interleukin-2 responsiveness, regulatory T cells, or resistance to autoimmune diseases. Thus it is related to the topic but does not answer the query."
+      }
+    },
+    "1049": {
+      "4380287": {
+        "grade": 0,
+        "request": "sha256:7e7eada273d84819c7645896c3507c42bd5b231972af610110b097b9dd4e4627",
+        "rationale": "The passage discusses immune homeostasis, regulatory T cells, and autoimmune responses. It does not mention ribosomopathies, ribosome-related disorders, or their degree of cell/tissue-specific pathology. Therefore, it is unrelated to the query."
+      },
+      "14657344": {
+        "grade": 0,
+        "request": "sha256:b05e07f2a86ce5a3f4517bb41cf63add3be991dc4cdcdd040a69930408a5e4b6",
+        "rationale": "The passage discusses CD8 T cells and Leishmania infection, not ribosomopathies or their pathology specificity. It is unrelated to the query."
+      },
+      "24414345": {
+        "grade": 0,
+        "request": "sha256:887198c891b8ca3703f4251dfe12566c245c228482541db0c489c747fde835c0",
+        "rationale": "The passage is about lung cancer pathologic classification and has no relation to ribosomopathies or their degree of cell/tissue-specific pathology."
+      }
+    },
+    "1088": {
+      "16086778": {
+        "grade": 0,
+        "request": "sha256:90c3c88d23c3c0451c9d76f48775065c33aaf25fc5d69df30255aa0bae46f5f1",
+        "rationale": "The passage discusses Numb/Notch signaling in breast carcinogenesis and tumor proliferation, but it does not mention Bcl2, Bcl2 silencing, or its role in tumor maintenance/progression. Therefore, it has nothing to do with the specific query."
+      }
+    },
+    "1104": {
+      "4687948": {
+        "grade": 0,
+        "request": "sha256:3a7ab1640202e825f5fa83c03660a8375508e47f80f1fa86b1d53078d274bfd9",
+        "rationale": "The passage discusses statins and hip fracture risk in elderly patients, while the query concerns stroke patients, direct oral anticoagulants versus warfarin, and in-hospital mortality. The topics are unrelated."
+      }
+    },
+    "1121": {
+      "1771079": {
+        "grade": 0,
+        "request": "sha256:53cfc4817d49556b300cb2eaeaa19101ff5e7f42c979c4274662a45c6d126355",
+        "rationale": "The passage discusses astrocyte territories and synaptic islands but does not mention synaptic activity, BDNF, neurotrophic factor, or postsynaptic dendritic release. It is unrelated to the query's specific mechanism."
+      }
+    },
+    "1130": {
+      "10190778": {
+        "grade": 1,
+        "request": "sha256:ed2b1b3fad57170acd20c796c91e6add203679af4436b25b9cfc8d55653dcc7d",
+        "rationale": "The passage discusses regulatory T cells and their suppressive role, so it is topically related. However, it does not mention tTregs lacking αvβ8, pathogenic T-cell responses, or active inflammation, so it does not answer the query."
+      }
+    },
+    "1137": {
+      "4979184": {
+        "grade": 1,
+        "request": "sha256:a5b651c63bfa174aca4ab9a38b571353c65d84ebf02bdd2be3e81f9b3fb19b44",
+        "rationale": "The passage discusses glioblastoma and therapy resistance but does not mention TNFAIP3 or its role as a tumor suppressor. It is related to the general disease context but does not address the specific query claim."
+      }
+    },
+    "1146": {
+      "19464037": {
+        "grade": 0,
+        "request": "sha256:ed9b9b96e5fc759d8a44a1cfc758b31817b66782fe5c5bb681534ffb73fbce5f",
+        "rationale": "The passage discusses COPD ICU outcomes and mortality but does not mention teaching hospitals, non-teaching hospitals, or compare care quality between them. Therefore it has nothing to do with the query."
+      },
+      "24906548": {
+        "grade": 0,
+        "request": "sha256:eb1a80c4afd8059326b3b73e8ce3d38dfafa4436bd8ad78a2cafd9e7a7f1205b",
+        "rationale": "The passage discusses APOE epsilon4 and outcomes in pediatric mild traumatic brain injury. It does not address teaching hospitals, non-teaching hospitals, or quality of care. Therefore, it is unrelated to the query."
+      }
+    },
+    "1163": {
+      "4361990": {
+        "grade": 0,
+        "request": "sha256:ee607a39c29dc22ff659f11875bdff7375bb96da629ef54b01e52c0755cb76b6",
+        "rationale": "The passage discusses β-amyloid precursor protein processing in Alzheimer's disease and has no relation to the DdrB protein from Deinococcus radiodurans or alternative SSB."
+      },
+      "18027063": {
+        "grade": 0,
+        "request": "sha256:1ba6eb0ffeb91b27dd07b78f5f44aaf9947184b30a80b01f512d6e007b8fdea6",
+        "rationale": "The passage discusses phylogenetic substitution models for protein-coding sequences and has no mention or relation to the DdrB protein, Deinococcus radiodurans, or single-stranded DNA-binding proteins. It does not address the query at all."
+      }
+    },
+    "1175": {
+      "4323425": {
+        "grade": 0,
+        "request": "sha256:039fe117c2aa89b47d4c30a4bb53a9534b501765d82ce5eca151f9d4cf8c7527",
+        "rationale": "The passage discusses Bcl-2, BH1/BH2 domains, apoptosis, and Bax. It does not mention PPR, MDA5, CARD domains, or N-terminal domains. Therefore it is unrelated to the query."
+      }
+    },
+    "1179": {
+      "7970974": {
+        "grade": 0,
+        "request": "sha256:18d96cf89c96af5bcef3a6e38ef62afa4876cc3fb367f53d9dde6683b1b03e15",
+        "rationale": "The query asks about the PRR MDA5 and its central DExD/H RNA helicase domain. The passage discusses genomic regions required for growth in Mycobacterium tuberculosis, including genes, domains, and intergenic elements. It does not mention MDA5, PRRs, RNA helicases, or related concepts. Therefore, the passage has nothing to do with the query."
+      }
+    },
+    "1185": {
+      "21377587": {
+        "grade": 0,
+        "request": "sha256:78eee652877c0ef33ec3618df79823fa6b03a480b1c8b85c774a86a95ca7a9f3",
+        "rationale": "The passage discusses patient experience surveys and organizational reliability, not kidney transplants, paired donation, or cost savings. It has nothing to do with the query."
+      },
+      "25121903": {
+        "grade": 0,
+        "request": "sha256:bd7ccf5512c98ee9484f24c4b4a5c43eeaf1478fa7e2ab45c78b8c48c32d78c7",
+        "rationale": "The passage discusses cancer survivorship statistics and treatment patterns, while the query concerns kidney paired donation and transplant cost savings. They are unrelated."
+      }
+    },
+    "1187": {
+      "778436": {
+        "grade": 1,
+        "request": "sha256:d63f4c0668d8c615dd2a9f42ad8ac4f7682ea181a5970e79256d087fa22a9448",
+        "rationale": "The passage discusses GAL4, a yeast transcriptional activator, and its interaction with the transcriptional machinery, which is broadly related to transcription factor/DNA-binding mechanisms. However, it does not mention YAP1, TEAD, their nuclear translocation, or their specific role in modulating target gene transcription. Thus, it is somewhat related to the general topic but does not answer or address the query."
+      },
+      "14191255": {
+        "grade": 0,
+        "request": "sha256:ddd1c1858184006e834924a22599edbb4872824668893da92fb4af9fced645e6",
+        "rationale": "The passage discusses Wdr5, Oct4, Sox2, Nanog, and ES cell transcriptional networks, but it does not mention YAP1, TEAD, their nuclear translocation, or their interaction with DNA-binding proteins to modulate target gene transcription. Therefore, it is unrelated to the query."
+      }
+    },
+    "1194": {
+      "470625": {
+        "grade": 0,
+        "request": "sha256:03c0d2f9465ea23a60a97aa13903ab87749b5c1d7afc030895b2e11797f58137",
+        "rationale": "The passage discusses p18(INK4c) and glioblastoma, with no mention of TatAd complexes, arm density, structural rearrangements, Class1 TatAd complexes, or the charge zipper mechanism. It is unrelated to the query."
+      },
+      "35256900": {
+        "grade": 0,
+        "request": "sha256:a8bc96f0d3f40ce24a9fa5c1782bdb7e9b82f31459c37d16dc2d0f42d54cc221",
+        "rationale": "The query concerns TatAd complexes, arm density, structural rearrangements, Class1 TatAd complexes, and a charge zipper mechanism. The passage concerns B cell encounter with immune complexes, lymph node macrophages, complement-dependent transport, and follicular dendritic cells. The topics are unrelated, so the passage has nothing to do with the query."
+      }
+    },
+    "1197": {
+      "11246427": {
+        "grade": 0,
+        "request": "sha256:08ad5b30f19741c6e18a0167f80e2b217f415793bb089283a71e2c8548ebbea4",
+        "rationale": "The passage is a medical study about alendronate and fracture risk, with no relation to safe places to study or homelessness."
+      }
+    },
+    "1199": {
+      "1522336": {
+        "grade": 0,
+        "request": "sha256:e9d954daa14f5cc58536a04a584f8755aa5577bae1110145a95fd46fcef10bfe",
+        "rationale": "The query concerns colchicine benefits in the context of secondary prevention strategies such as high-dose statins. The passage discusses in vitro anti-tumor effects of statins on head and neck squamous cell carcinoma. Although both mention statins, the passage does not address colchicine, secondary prevention, or the query's underlying intent, so it is not relevant."
+      },
+      "23294314": {
+        "grade": 0,
+        "request": "sha256:0668aa7587e8b815e312956974acdb33193094b26d86744376e2aa900d7309ab",
+        "rationale": "The passage discusses emergency contraception, contraceptive use, and family planning, while the query concerns colchicine benefits and secondary prevention strategies such as high-dose statins. There is no meaningful topical overlap."
+      }
+    },
+    "1200": {
+      "11498670": {
+        "grade": 0,
+        "request": "sha256:128a4b2d5368db649f6c997ec3ee9f8b3e4a86c9c7a70ee4f9088f17b3507a5c",
+        "rationale": "The passage discusses HoxD9 homeodomain binding to nonspecific DNA, while the query concerns ML-SA1 binding orientation at hTRPML2 versus hTRPML1. The topics are unrelated."
+      }
+    },
+    "1202": {
+      "38587347": {
+        "grade": 0,
+        "request": "sha256:43527cd77a592f5fdf02e289f6384449d2ae33a9299e75c030cf901afc476f0d",
+        "rationale": "The query asks about the center of a granuloma in an immune cell inducing a pro-inflammatory immune response. The passage discusses B-cell migration, germinal centers, chemokines, and humoral immune responses, but it does not mention granulomas or pro-inflammatory induction by a granuloma center. It is broadly about immune responses but not related to the specific query topic."
+      }
+    },
+    "1204": {
+      "8891333": {
+        "grade": 1,
+        "request": "sha256:c44105f186f1b28ae094f48730fa9b0511befc09e2078b4576eaa2c6057e0bca",
+        "rationale": "The passage discusses quiescent cancer stem cells and stem cell properties, which is broadly related to quiescent stem cells, but it does not mention H3K4me3, H3K79me2, or hair follicle stem cells. Therefore it is related to the topic but does not answer the query."
+      }
+    },
+    "1213": {
+      "13902570": {
+        "grade": 1,
+        "request": "sha256:f905fb9ae425c1767b0efa7e3fc2433d393363bc85a759b10332595c43a1672b",
+        "rationale": "The query is a statement about the harmful effects of deregulated and prolonged monocyte activation in inflammatory diseases. The passage discusses TGR5 agonism, NO production, and reduced monocyte adhesion in endothelial cells under inflammatory stimuli. It is related to monocytes and inflammation but does not address deregulated/prolonged monocyte activation or its deleterious effects. Thus it is somewhat related but does not answer the query."
+      }
+    },
+    "1216": {
+      "38485364": {
+        "grade": 0,
+        "request": "sha256:0c881044edfb44a14a705bfa69115f5a8fcb6d4cd8d931be758cc436a7c96e41",
+        "rationale": "The passage discusses Tks5/Fish, podosomes, and cancer cell invasion. It does not mention TMEM27, extracellular domain cleavage, or human beta cells. Therefore, it is unrelated to the query."
+      }
+    },
+    "1221": {
+      "33370": {
+        "grade": 0,
+        "request": "sha256:1fca3a0b4292baa3aaf5e475fb11a9adaaca2c3a168852b673e2b2c66562ade7",
+        "rationale": "The passage discusses A20 in glioblastoma stem cells, tumor growth, and glioma genomic data, but it does not address metastases, primary tumors, or compare genomic aberrations between them. Therefore, it is unrelated to the query."
+      },
+      "10247314": {
+        "grade": 0,
+        "request": "sha256:ed9db1dcb40a03fdbbc455c605abf40214fd9984bf47044a26afe97b930c9de0",
+        "rationale": "The passage discusses HIF-1alpha and p53 binding, hypoxia, and protein degradation. It does not address genomic aberrations, metastases, or primary tumors. Therefore, it is unrelated to the query."
+      }
+    },
+    "1225": {
+      "12074066": {
+        "grade": 1,
+        "request": "sha256:7d9ea3961959e161759bde4639405a9bb4563e3e773e849ac0fc630a13cf6815",
+        "rationale": "The passage discusses vitamin D and colorectal cancer risk but does not mention rs647161 or any genetic locus. It is related to colorectal cancer generally but does not answer the query about the specific locus association."
+      }
+    },
+    "1226": {
+      "6327940": {
+        "grade": 0,
+        "request": "sha256:509fe45bb2b7515a638709fe21ce171bf940ddd2536bf5527ab1d3c12a7da788",
+        "rationale": "The passage discusses vegan proteins, glucagon/insulin balance, IGF-I, and cancer risk, but it does not mention TET proteins, TET loss of function, or myeloid cancers. It is unrelated to the query's specific topic."
+      },
+      "19358586": {
+        "grade": 0,
+        "request": "sha256:235e14cb6f6c57c5e157b54214eaaefdcdab947d2645c9f3cb8c0feb63193ba9",
+        "rationale": "The passage discusses Myc, p27, phospho-Rb, miRNAs, and breast/ovarian cancer. It does not mention TET proteins, their loss of function, or myeloid cancers. The only broad connection is cancer biology, which is insufficient to make it meaningfully related to the specific query."
+      }
+    },
+    "1232": {
+      "4427060": {
+        "grade": 1,
+        "request": "sha256:86a433bef5eaaaa285c3d282e3005b91739159c9ea0b60dcc2b9d77b4c48c584",
+        "rationale": "The passage discusses Crohn's disease and genetic variants, but it focuses on NOD2, not FOXO3 or the minor G allele. It is related to the general topic of Crohn's disease genetics but does not answer the query about FOXO3 and symptom severity."
+      }
+    },
+    "1241": {
+      "4421787": {
+        "grade": 0,
+        "request": "sha256:c55fef1f51418a316ce0bdd7435422e5fffee99de2a6ae25d74dbd974c966e58",
+        "rationale": "The passage discusses haematopoietic stem cells and blood cell lineage, not myocardial lineage or cardiac progenitors. It is unrelated to the query."
+      },
+      "28542402": {
+        "grade": 2,
+        "request": "sha256:4f9572acc41b880f36dad5f5041aaa96d95de9ea7689be3343db34e65561ff54",
+        "rationale": "The passage is related to cardiac development and states that P19 cells can differentiate into mesodermal derivatives including cardiac muscle, which supports the query’s claim that myocardial lineage is of mesodermal origin. However, it does not directly discuss myocardial lineage or cardiac progenitors in detail and includes substantial extraneous information about P19 cells. Therefore, it provides some answer but not a dedicated exact answer."
+      },
+      "39164524": {
+        "grade": 0,
+        "request": "sha256:ef0457b273361ce5d978e11167b9bea785c9b84f22ab5dc1258dd8518a4500e9",
+        "rationale": "The passage discusses mesenchymal progenitors in skeletal muscle and fibrosis/adipogenesis, not myocardial lineage or cardiac progenitors of mesodermal origin. It has nothing to do with the query."
+      }
+    },
+    "1245": {
+      "19951373": {
+        "grade": 0,
+        "request": "sha256:100f010eb7c3ee2881ef1d318c2fb319678b89758877ccbdb2a3913233537a6a",
+        "rationale": "The query concerns the one-child policy and population growth, while the passage is about mouse cloning techniques and success rates. They are unrelated."
+      }
+    },
+    "1270": {
+      "20280410": {
+        "grade": 0,
+        "request": "sha256:8334aa7511e29949f835d993cb3b81b191323527c13c810239c7dc9de9c48bed",
+        "rationale": "The passage discusses BRCA2, breast cancer risk, and fetal survival, which is unrelated to the query about male prisoners' self-harm risk compared with female prisoners."
+      }
+    },
+    "1271": {
+      "4460880": {
+        "grade": 0,
+        "request": "sha256:4fa92ac76b7f4cfe504d03ff8e8f07e133f9a621a52e07ffa5f8cd6273d60f66",
+        "rationale": "The passage discusses mesenchymal-to-endothelial transition and cardiac neovascularization after ischemic injury, with no mention of amyloidosis, MRI, late gadolinium enhancement, transmurality, or severity of cardiac involvement. It is unrelated to the query."
+      }
+    },
+    "1272": {
+      "6061927": {
+        "grade": 0,
+        "request": "sha256:446ad256cb45fed9b005bd4fea4747eb7467a146c1079db7cc9482aaf05a7a1f",
+        "rationale": "The passage discusses glucose sensing in L cells and GLP-1 secretion, with no mention of ERG, b-wave, retina, or ON-bipolar cells. It is unrelated to the query."
+      },
+      "9550981": {
+        "grade": 0,
+        "request": "sha256:fa209f7181f049191926506e5fbf09e641f14ccebf0a3e4ef1bd226c00c33a50",
+        "rationale": "The query concerns retinal electrophysiology and ON-bipolar cells, while the passage discusses Drosophila hindgut stem cells and tissue repair. They are unrelated."
+      },
+      "29851836": {
+        "grade": 0,
+        "request": "sha256:7434746adc92a9b84ad57478558c1792dc2160ee16e6c04d65e5700cf501b0d0",
+        "rationale": "The query concerns retinal electrophysiology and ON-bipolar cells generating the ERG b-wave. The passage concerns UV-induced DNA synthesis arrest, DNA replication, and hSSB phosphorylation in HeLa cells. There is no topical or semantic overlap, and the passage does not answer or relate to the query."
+      }
+    },
+    "1278": {
+      "25589047": {
+        "grade": 0,
+        "request": "sha256:f494923b6aec6366c986ebc96c5247a20b6f266ad992d72fc9664da6d656da36",
+        "rationale": "The passage discusses bevacizumab and fatal adverse events in cancer patients, not co-IR blockade or autoimmune events. It is unrelated to the query's specific claim."
+      }
+    },
+    "1279": {
+      "24873253": {
+        "grade": 0,
+        "request": "sha256:f7e1cea04b112a50881e28b9ff1fff3467aebd3059af4361ff52e96827161c8d",
+        "rationale": "The passage discusses bisphosphonates and zoledronic acid for metastatic bone disease, skeletal-related events, bone pain, and survival. It does not address co-IR blockade, cancer immunotherapy, or adverse autoimmune events. Therefore, it is unrelated to the query."
+      }
+    },
+    "1280": {
+      "33387953": {
+        "grade": 0,
+        "request": "sha256:c611aae5fbb94c4d4cf27a66feffc4142eac7ccf762162ff1b0375884bce2498",
+        "rationale": "The query concerns the ureABIEFGH gene cluster and urease maturation proteins, while the passage discusses G protein beta subunit mutations in cancer. The topics are unrelated, so the passage has nothing to do with the query."
+      }
+    },
+    "1281": {
+      "18276599": {
+        "grade": 0,
+        "request": "sha256:9f5587c9bd590ccf7863ebd1c980af56863db286c2ea0004fc081fc76e695b40",
+        "rationale": "The passage discusses chromatin interactions and transcription regulation in human cells, with no mention of the ureABIEFGH gene cluster, nickel(II) ion, or related induction. It is unrelated to the query."
+      },
+      "30208015": {
+        "grade": 0,
+        "request": "sha256:59c1ea2c1690215f99686aaaa01cadccc225c354989864e8edf7a5a8b40515ec",
+        "rationale": "The passage discusses oxysterol binding to the Epstein-Barr virus-induced gene 2 (EBI2/GPR183) receptor, not the ureABIEFGH gene cluster or nickel(II) induction. It is unrelated to the query."
+      }
+    },
+    "1282": {
+      "3308636": {
+        "grade": 0,
+        "request": "sha256:febd437b918fc0d3ffdcc3c3bc479efd7755d36c8fd5f699abaa1fa5a4eb5141",
+        "rationale": "The passage discusses interferons and antiviral immunotherapy, with no mention of Dapsone, pyoderma gangrenosum, or related therapeutic evidence. It is unrelated to the query."
+      },
+      "21767325": {
+        "grade": 0,
+        "request": "sha256:e64f5580d746a8969f5bf67c02085e0ce6032cd7cb7a0b9faa1ddd33d64445a0",
+        "rationale": "The query concerns Dapsone for pyoderma gangrenosum. The passage concerns lifestyle modification and arterial stiffness, with no mention of Dapsone or pyoderma gangrenosum. Thus it is unrelated."
+      },
+      "34481589": {
+        "grade": 0,
+        "request": "sha256:ba4d210d136341318bdd4bfc4762b444e135222504c48d942ffa70a0265948f9",
+        "rationale": "The passage discusses biosimilars in immune-mediated inflammatory diseases and does not mention Dapsone, pyoderma gangrenosum, or anecdotal evidence for its therapeutic use. It is unrelated to the query."
+      }
+    },
+    "1290": {
+      "7613033": {
+        "grade": 0,
+        "request": "sha256:e4029a265804827d2bd4a0070ace75cfa1b04bc0573804610fa24d24bc8a6717",
+        "rationale": "The passage discusses aspirin and colorectal cancer prevention, not statins or hip fractures. It contains no information relevant to the query."
+      },
+      "27449472": {
+        "grade": 0,
+        "request": "sha256:828c633c65ecb6649670ed9ef743183f5fe0c459cd7976029b48d3b52df9cbd1",
+        "rationale": "The passage discusses metabolic syndrome, diabetes risk, and treatments including statins, but it does not mention hip fractures or any inverse relationship between hip fractures and statin use. Therefore, it is unrelated to the query."
+      },
+      "143796742": {
+        "grade": 0,
+        "request": "sha256:5641e7ec310607526caaab31460e28f238fce8ce8fb0b7f40316ae3c906b0fa3",
+        "rationale": "The passage discusses household crowding and subjective crowding, not hip fractures or statin use. It has no relevance to the query."
+      }
+    },
+    "1292": {
+      "1711571": {
+        "grade": 0,
+        "request": "sha256:c4a672c71634a70359b4b22e3db97b5e42dd8a09189c8fcdc8cb701eeb05552a",
+        "rationale": "The query asks about the association between HNF4A mutations and diabetes risks. The passage discusses hyperglycemia, insulin resistance, bone mineral density, and fracture risk in elderly Japanese men with type 2 diabetes, but it does not mention HNF4A mutations or genetic associations with diabetes risk. Therefore, it is unrelated to the query's specific intent."
+      },
+      "15663829": {
+        "grade": 0,
+        "request": "sha256:e3944ee8bc16acdef457ad88d68bdfd3c3e2124f9d84e3cdcc62f5fbffb3c18c",
+        "rationale": "The query asks about the association between HNF4A mutations and diabetes risk. The passage discusses BNP, NT-pro-BNP, rs198389, and type 2 diabetes risk, but it does not mention HNF4A mutations at all. Although it is broadly about diabetes risk, it does not address the specific gene or mutation in the query, so it has nothing to do with the query's core subject."
+      }
+    },
+    "1298": {
+      "4890578": {
+        "grade": 0,
+        "request": "sha256:bb4292bebe8fb9df4845ecc18783cbb92b229c306b2eeffab78686d81264f6f9",
+        "rationale": "The passage discusses atherosclerosis and plaque rupture, mentioning stroke only as an atherosclerosis-related disease. It does not address graduated compression stockings, deep vein thrombosis, immobility, or hospital-admitted stroke patients. Therefore, it is unrelated to the query."
+      }
+    },
+    "1303": {
+      "25822299": {
+        "grade": 0,
+        "request": "sha256:d58ce2981d35813ecab022cd33b6c2a2d7a5fa9c8602446e763f30b824cfedf7",
+        "rationale": "The passage discusses exercise training and vascular endothelial factors (NO and ET-1), with no mention of tirasemtiv or fast-twitch muscle. It is unrelated to the query."
+      }
+    },
+    "1332": {
+      "2647374": {
+        "grade": 1,
+        "request": "sha256:5a1f8357200a41baf164ca82b92df7a1670a1da38bf987392b21e82a199f225c",
+        "rationale": "The passage is related to the query because it mentions TNF-α and IL-6 in the context of sepsis and immune response. However, it does not address the query’s statement about TNF-α and IL-1 inhibiting IL-6 and IL-10, nor does it discuss IL-1 or IL-10. Therefore, it is somewhat related but does not answer the query."
+      }
+    },
+    "1336": {
+      "19511011": {
+        "grade": 1,
+        "request": "sha256:ce560c7f2cd9d4ebd81475d2056fc9aa0a8b1f4b59ffbbbf23ac9de67af1d920",
+        "rationale": "The passage discusses immune reconstitution after hematopoietic stem cell transplantation, including T-cell immunity, but it does not mention UCB T cells or TCR diversity. It is related to the general topic but does not answer the specific query."
+      },
+      "20344442": {
+        "grade": 0,
+        "request": "sha256:e3bb1f1cb50f2021bb6b2d24c09849b0497fee857abbb6c9fca12aa39b53df34",
+        "rationale": "The passage discusses CARMA1-mediated TCR signaling in T-cell development and specific T-cell subsets, but it does not mention UCB T cells, transplantation, or reduced TCR diversity. It is not relevant to the query."
+      }
+    },
+    "1337": {
+      "3874000": {
+        "grade": 0,
+        "request": "sha256:82658d0384cd0145099fc83a2b2cf77dcdc3f3c2d0b63d1416f4bdb41cf1e070",
+        "rationale": "The passage discusses mechanical regulation of Wnt-dependent hESC differentiation and Src-driven ubiquitination of E-cadherin by a Cbl-like ubiquitin ligase. It does not mention UBC13, PCNA, K164, or K63-linked polyubiquitin, and provides no information relevant to the query."
+      }
+    },
+    "1339": {
+      "7986878": {
+        "grade": 0,
+        "request": "sha256:d310d43406886082d3c8613064969eb46b22284358dbe07527759f7b07614acc",
+        "rationale": "The passage discusses cancer therapy and ultrasound imaging of tumor perfusion, not ultrasound guidance for needle insertion or traumatic procedures. It is unrelated to the query."
+      }
+    },
+    "1344": {
+      "28937856": {
+        "grade": 1,
+        "request": "sha256:d31f09d44b5a9a19b54177889dbd4ca2213a3a08894ad4f239036acc3746527f",
+        "rationale": "The passage discusses SIRT1/FOXO regulation and longevity/stress resistance, which is broadly related to aging and cellular stress. However, it does not mention p53 pathway up-regulation, cancer resistance, senescent cells, or shortened lifespan, so it does not answer the query."
+      }
+    },
+    "1362": {
+      "21395936": {
+        "grade": 0,
+        "request": "sha256:f9356ce22003ef86fc19d371b726777e8d1b501ebc6106acffae0aa9844ce169",
+        "rationale": "The passage discusses COPD, neutrophils, macrophages, and small airway inflammation. It does not mention venules, arterioles, or lumen diameter comparisons. Therefore, it is unrelated to the query."
+      }
+    },
+    "1363": {
+      "16375102": {
+        "grade": 0,
+        "request": "sha256:db06c322aa873175304e29f81ec625bce97da0cb74b07423d4aedc914d101a07",
+        "rationale": "The passage discusses direct reprogramming of fibroblasts to neural progenitors and induced pluripotency. It contains no information about venules, arterioles, or smooth muscle layers. Therefore, it is unrelated to the query."
+      }
+    },
+    "1382": {
+      "4303939": {
+        "grade": 0,
+        "request": "sha256:113cf8db75b43e105e2c51c9a676e96b775a95d001436e7e0da6ca78f6491376",
+        "rationale": "The passage discusses inflammasomes, NAFLD/NASH, gut microbiota, and metabolic syndrome. It does not mention aPKCz, glutamine metabolism, or a mechanism of tumour enhancement related to the query. Any overlap with liver cancer or tumour necrosis factor is incidental and not related to the query's specific claim."
+      },
+      "20672596": {
+        "grade": 1,
+        "request": "sha256:81213bccff49504f62daa1f4f2d4443a1331da378c8503c319e41477c1c74ab9",
+        "rationale": "The passage discusses glutamine metabolism in macrophages, which is broadly related to the query's topic, but it does not mention aPKCz, tumour enhancement, or any causal relationship. Therefore, it is related but does not answer the query."
+      }
+    },
+    "1385": {
+      "24496245": {
+        "grade": 0,
+        "request": "sha256:ae390c49591461371da1384242495386ec1c32118ef5c326ea05c0013a3355a0",
+        "rationale": "The passage discusses BMP9/BMPR-II signaling in pulmonary arterial hypertension and does not mention cSMAC formation, weak ligand signaling, or related immunological mechanisms. It is unrelated to the query."
+      }
+    },
+    "1389": {
+      "36838958": {
+        "grade": 0,
+        "request": "sha256:3205f64e7ae29c6b6296107cfe972827d789b6c664dd64400ec4418bf5827fe9",
+        "rationale": "The passage discusses Sestrin2, Ucp1, ROS, and BAT metabolism. It does not mention mTORC2, intracellular cysteine levels, or xCT inhibition, so it is unrelated to the query."
+      }
+    },
+    "1395": {
+      "4387484": {
+        "grade": 0,
+        "request": "sha256:f73cc6590a4cd2995cf57b0e67f550a5fe66400e6b7da0bc3c1ff1888f24b7cd",
+        "rationale": "The passage discusses KSHV G-protein-coupled receptor, Kaposi's sarcoma, angiogenesis, and oncogenesis. It does not mention p16INK4A, abnormal wound response, microinvasive step, advanced Oral Potentially Malignant Lesions (OPMLs), or related concepts. Therefore, it has nothing to do with the query."
+      },
+      "20645538": {
+        "grade": 0,
+        "request": "sha256:15c3a8cf7b856c1558f31673520489349c794c60aff090f1af86a1c7922441aa",
+        "rationale": "The passage discusses pleural effusion in non-small-cell lung cancer and survival, not p16INK4A, wound response, or Oral Potentially Malignant Lesions. It is unrelated to the query."
+      },
+      "21114100": {
+        "grade": 0,
+        "request": "sha256:922018e307a099f042ce6faf965e663fd7cfd77fc971153a0608963a6d31d498",
+        "rationale": "The passage discusses TRPML1 mutations, mucolipidosis type IV, and small-molecule activators. It does not mention p16INK4A, wound response, Oral Potentially Malignant Lesions, or microinvasion. Therefore, it is unrelated to the query."
+      }
+    }
+  },
+  "failed": [],
+  "usage": {
+    "calls": 267,
+    "inputTokens": 162737,
+    "outputTokens": 73846,
+    "cost": 0.016113482999999998
+  }
+}
