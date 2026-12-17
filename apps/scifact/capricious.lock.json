@@ -2,7 +2,7 @@
   "version": 2,
   "stages": {
     "agreement:scifact@test/umbrela-deepseek": {
-      "definition": "sha256:3a57a9d8e6e77e5c4b0b8f4617188374c39d0a6296c34785760e196596c05364",
+      "definition": "sha256:6a2ed1bb5e462f1eb786f9f2729ab44fecdc07842fa450b3e762596e69fbd618",
       "modules": {
         "../../packages/assessor/dist/filling/grade-scale.js": "sha256:ff79ca6c513a615e48a4d9528a95b37b47d9a179a9e79b22f1a7282bfecc3dcd",
         "../../packages/assessor/dist/filling/grades-off-judge-error.js": "sha256:80cb71f38f39671acd07c2e4afb444d06300a1c8627ed01435e29eeacdd46be9",
@@ -36,7 +36,7 @@
         "../../packages/run/dist/run-error.js": "sha256:13d5ae7db50c568d1a78710ffb897d92f88db6c3c13fce9d9df9f5445940575e",
         "../../packages/run/dist/runner.js": "sha256:59e93adb5836a93708a6514f217ba53892259e7c70d9e9bd456f1d68b1f8a176",
         "src/collections/scifact.ts": "sha256:10776aa1757c912436b2118da0661274dd5aa30cea55c2c3ef3020d6fb6e0788",
-        "src/judges/umbrela-deepseek.ts": "sha256:22cfefb25533826e384a5c87fed44d54a2a91f2b72eaddbeaa6b007f99c59fc1"
+        "src/judges/umbrela-deepseek.ts": "sha256:d6ce2e454859d6326079c1036fbac517ac86b9a208a07fd3d073e405e9d0c9f7"
       },
       "packages": {
         "@ai-sdk/anthropic": "sha256:57e1b0e3d1b9910acafcd4944240207c377f76a7fec4520607fd5109f021deff",
@@ -2961,7 +2961,7 @@
         "src/evaluations/scifact-bm25.ts": "sha256:3e04f3970146b4b78b931b9e189e0f6f5cdb17eb70c53d0eb04eb8a8aeafba6a",
         "src/indexing/fts5-index.ts": "sha256:783058bef52a2e8af2d58d1c0a6c1ae588f2735d10c7810507634af2d8f29845",
         "src/indexing/fts5-indexer.ts": "sha256:478cec7cc7c11967680d220de38837f9a54689da3e754b03ed7689baf64c0e21",
-        "src/judges/umbrela-deepseek.ts": "sha256:22cfefb25533826e384a5c87fed44d54a2a91f2b72eaddbeaa6b007f99c59fc1",
+        "src/judges/umbrela-deepseek.ts": "sha256:d6ce2e454859d6326079c1036fbac517ac86b9a208a07fd3d073e405e9d0c9f7",
         "src/systems/sqlite-bm25-unicode61.ts": "sha256:ce9604c689354cb0bcd85c74882a705de0962d0260c1c6fe61b959087b13fc6a",
         "src/systems/sqlite-bm25.ts": "sha256:23258bc84f0a68f6e6e00a085226644a4019ce06a6453729aea229461b422435"
       },
