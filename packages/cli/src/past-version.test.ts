@@ -66,14 +66,15 @@ export default new CollectionLoader(
   { ignoreIdenticalIds: false, splits: ['test'] },
 );
 `,
-  'src/judges/judge.ts': `import { UmbrelaJudge } from '@capricious/assessor';
+  'src/judges/judge.ts': `import { Route, WaitForEnd } from '@zukhruf/batch';
+import { UmbrelaJudge } from '@capricious/assessor';
 
-export default { prompt: new UmbrelaJudge(), provider: { provider: 'none', doStartBatch() {} }, model: 'none', sampling: { kind: 'fixed' } };
+export default { prompt: new UmbrelaJudge(), sending: new WaitForEnd(new Route({ api: { provider: 'none', doStartBatch() {} }, model: 'none' })), sampling: { kind: 'fixed' } };
 `,
   'src/systems/words.ts': `export default async function words(collection) {
   return {
     retrieve: async (query) => ({
-      passages: [...collection.corpus]
+      passages: (await Array.fromAsync(collection.corpus))
         .map(([id, doc]) => ({
           passage: { id, source: id, content: doc.text },
           score: doc.text.includes(query) ? 2 : 1,
@@ -515,12 +516,16 @@ void test('a past run is scored with the judgments added after its commit', asyn
       [
         'q1',
         new Map(
-          judge
-            .prompts(collection, [{ query: 'q1', document: 'd3' }], model)
-            .map(({ document, request }) => [
-              document,
-              { grade: 3 as const, request, rationale: 'It answers q1.' },
-            ]),
+          (
+            await judge.prompts(
+              collection,
+              [{ query: 'q1', document: 'd3' }],
+              [model],
+            )
+          ).map(({ document, requests: [request] }) => [
+            document,
+            { grade: 3 as const, request, rationale: 'It answers q1.' },
+          ]),
         ),
       ],
     ]),
@@ -710,6 +715,7 @@ async function declareJudge(
   await writeFile(
     file,
     `import { appendFileSync } from 'node:fs';
+import { Route, WaitForEnd } from '@zukhruf/batch';
 import { RubricJudge, UmbrelaJudge } from '@capricious/assessor';
 
 globalThis.fetch = async (url) => {
@@ -721,7 +727,7 @@ const replies = ${JSON.stringify(replies)};
 
 export default {
   prompt: ${prompt},
-  provider: {
+  sending: new WaitForEnd(new Route({ api: {
     specificationVersion: 'v4',
     provider: 'anthropic.batch',
     supportedUrls: {},
@@ -756,8 +762,7 @@ export default {
         })),
       );
     },
-  },
-  model: ${JSON.stringify(model)},
+  }, model: ${JSON.stringify(model)} })),
   sampling: ${sampling},
 };
 `,
@@ -798,6 +803,113 @@ void test('judge with a priced model asks the provider for its batch', async () 
   assert.equal(
     await readFile(join(folder.path, 'provider.log'), 'utf8'),
     'batch\n',
+  );
+});
+
+void test('judge prints a line when its batch starts and when it ends, naming the route and its model', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
+
+  // Act
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  const lines = result.stdout.split('\n');
+  assert.ok(
+    lines.includes(
+      'batch fake-batch on route 1 (claude-haiku-5-5) started: 6 requests',
+    ),
+    result.stdout,
+  );
+  assert.ok(
+    lines.includes(
+      'batch fake-batch on route 1 (claude-haiku-5-5) ended completed',
+    ),
+    result.stdout,
+  );
+});
+
+void test('a judge that fails over between two routes loads', async () => {
+  // Arrange
+  await using folder = await root();
+  await writeFile(
+    join(folder.path, 'src/judges/judge.ts'),
+    `import { Failover, NoNewCompletedFor, Route } from '@zukhruf/batch';
+import { UmbrelaJudge } from '@capricious/assessor';
+
+const api = { provider: 'none', doStartBatch() {} };
+
+export default {
+  prompt: new UmbrelaJudge(),
+  sending: new Failover(
+    [new Route({ api, model: 'none' }), new Route({ api, model: 'other' })],
+    new NoNewCompletedFor(60_000),
+  ),
+  sampling: { kind: 'fixed' },
+};
+`,
+  );
+
+  // Act
+  const result = await capricious('list', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+});
+
+void test('a judge whose sending is not a sending of @zukhruf/batch, or whose route has no batch API, is refused at judge.sending', async () => {
+  // Arrange
+  await using folder = await root();
+  await writeFile(
+    join(folder.path, 'src/judges/judge.ts'),
+    `import { Route, WaitForEnd } from '@zukhruf/batch';
+import { UmbrelaJudge } from '@capricious/assessor';
+
+export default {
+  prompt: new UmbrelaJudge(),
+  sending: new WaitForEnd(new Route({ api: { provider: 'none' }, model: 'none' })),
+  sampling: { kind: 'fixed' },
+};
+`,
+  );
+  await writeFile(
+    join(folder.path, 'src/judges/other.ts'),
+    `import { UmbrelaJudge } from '@capricious/assessor';
+
+export default {
+  prompt: new UmbrelaJudge(),
+  sending: { provider: 'none', model: 'none' },
+  sampling: { kind: 'fixed' },
+};
+`,
+  );
+  await writeFile(
+    join(folder.path, 'src/evaluations/other-eval.ts'),
+    files['src/evaluations/tiny-eval.ts']!.replace(
+      "import judge from '../judges/judge.ts';",
+      "import judge from '../judges/other.ts';",
+    ),
+  );
+
+  // Act
+  const result = await capricious('list', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  const lines = result.stderr.split('\n');
+  assert.ok(
+    lines.includes(
+      '- judge.sending.routes.0.api: is not a batch API, such as anthropic.experimental_batch(): it has no doStartBatch method',
+    ),
+    result.stderr,
+  );
+  assert.ok(
+    lines.includes(
+      '- judge.sending: is not a sending of @zukhruf/batch, such as new WaitForEnd(route) or new Failover([route, route], new NoNewCompletedFor(ms)): it has no routes object and no stalled method',
+    ),
+    result.stderr,
   );
 });
 
@@ -1612,7 +1724,7 @@ const language = new MockLanguageModelV4({
 export default async function words(collection) {
   await embedMany({
     model: embedding('openai.embedding', 'text-embedding-3-small', 1000000),
-    values: [...collection.corpus.values()].map(({ text }) => text),
+    values: (await Array.fromAsync(collection.corpus)).map(([, document]) => document).map(({ text }) => text),
   });
   return {
     retrieve: async (query) => {
@@ -1620,7 +1732,7 @@ export default async function words(collection) {
       await generateText({ model: language, prompt: query });
       await embed({ model: embedding('mock', 'mock-' + query, 7), value: query });
       return {
-        passages: [...collection.corpus]
+        passages: (await Array.fromAsync(collection.corpus))
           .map(([id, doc]) => ({
             passage: { id, source: id, content: doc.text },
             score: doc.text.includes(query) ? 2 : 1,
@@ -1847,7 +1959,7 @@ export default async function words(collection) {
       appendFileSync(new URL('asked.txt', root), \`\${query}\\n\`);
       if (dieAt() === query) ${broken};
       return {
-        passages: [...collection.corpus]
+        passages: (await Array.fromAsync(collection.corpus))
           .map(([id, doc]) => ({
             passage: { id, source: id, content: doc.text },
             score: doc.text.includes(query) ? 2 : 1,
@@ -2156,7 +2268,7 @@ export default async function words(collection) {
       }
       if (query === 'banana') await sleep(300);
       return {
-        passages: [...collection.corpus]
+        passages: (await Array.fromAsync(collection.corpus))
           .map(([id, doc]) => ({
             passage: { id, source: id, content: doc.text },
             score: doc.text.includes(query) ? 2 : 1,
@@ -2261,7 +2373,7 @@ export default async function words(collection) {
         return { passages: [], failures: new Map([['index', new Error('busy')]]) };
       }
       return {
-        passages: [...collection.corpus]
+        passages: (await Array.fromAsync(collection.corpus))
           .map(([id, doc]) => ({
             passage: { id, source: id, content: doc.text },
             score: doc.text.includes(query) ? 2 : 1,
@@ -2443,7 +2555,7 @@ export default async function words(collection, scope) {
     retrieve: async (query, { signal }) => {
       await ask(query, signal);
       return {
-        passages: [...collection.corpus]
+        passages: (await Array.fromAsync(collection.corpus))
           .map(([id, doc]) => ({
             passage: { id, source: id, content: doc.text },
             score: doc.text.includes(query) ? 2 : 1,
@@ -2720,23 +2832,23 @@ void test('after a judgments file that grades two pairs of q1 in a collection of
       [
         'q1',
         new Map(
-          judge
-            .prompts(
+          (
+            await judge.prompts(
               topics,
               [
                 { query: 'q1', document: 'd1' },
                 { query: 'q1', document: 'd2' },
               ],
-              model,
+              [model],
             )
-            .map(({ document, request }) => [
-              document,
-              {
-                grade: document === 'd1' ? 3 : 0,
-                request,
-                rationale: 'By hand.',
-              },
-            ]),
+          ).map(({ document, requests: [request] }) => [
+            document,
+            {
+              grade: document === 'd1' ? 3 : 0,
+              request,
+              rationale: 'By hand.',
+            },
+          ]),
         ),
       ],
     ]),
@@ -2884,7 +2996,7 @@ export default new CollectionLoader(
     'src/systems/reverse.ts': `export default async function reverse(collection) {
   return {
     retrieve: async (query) => ({
-      passages: [...collection.corpus]
+      passages: (await Array.fromAsync(collection.corpus))
         .map(([id, doc]) => ({
           passage: { id, source: id, content: doc.text },
           score: doc.text.includes(query) ? 1 : 2,

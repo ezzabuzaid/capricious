@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 
 import type { Clock } from '@zukhruf/async';
-import { JsonQrels, TestCollection, TrecRun } from '@zukhruf/evals/ranking';
+import {
+  JsonQrels,
+  MemoryCorpus,
+  TestCollection,
+  TrecRun,
+} from '@zukhruf/evals/ranking';
 import { test } from '@zukhruf/parameterized-test';
 import {
   type Passage,
@@ -18,8 +23,8 @@ import { Runner } from './index.ts';
 function collection(): TestCollection {
   return new TestCollection({
     ignoreIdenticalIds: false,
-    corpus: new Map(
-      ['d1', 'd2', 'd3'].map((id) => [id, { title: '', text: id }]),
+    corpus: new MemoryCorpus(
+      new Map(['d1', 'd2', 'd3'].map((id) => [id, { title: '', text: id }])),
     ),
     queries: new Map([['q1', 'the query']]),
     qrels: new JsonQrels().parse('{"q1":{"d1":2,"d2":1,"d3":0}}'),
@@ -313,7 +318,7 @@ test('an abort during the wait before a retry stops the wait at once and rejects
 test("an abort while queries remain starts no further retrieve, gives the retrieval in flight the abort, and rejects with the signal's reason once it settles", async () => {
   const topics = new TestCollection({
     ignoreIdenticalIds: false,
-    corpus: new Map([['d1', { title: '', text: 'd1' }]]),
+    corpus: new MemoryCorpus(new Map([['d1', { title: '', text: 'd1' }]])),
     queries: new Map([
       ['q1', 'first'],
       ['q2', 'second'],
@@ -444,8 +449,8 @@ test('a document takes the place of the first passage of its source, and its lat
 test('a query whose answer has no passages has no line in the run file, and the other queries keep theirs', async () => {
   const topics = new TestCollection({
     ignoreIdenticalIds: false,
-    corpus: new Map(
-      ['d1', 'd2', 'd3'].map((id) => [id, { title: '', text: id }]),
+    corpus: new MemoryCorpus(
+      new Map(['d1', 'd2', 'd3'].map((id) => [id, { title: '', text: id }])),
     ),
     queries: new Map([
       ['q1', 'first'],

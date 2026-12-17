@@ -7,9 +7,9 @@
 ## The steps
 
 1. **`new Pool(qrels).select(which)`** gives the pairs to ask about: `'to-grade'` the pairs with a grade below 0 (`-1` in a pool that `DepthPool` makes), `'graded'` the pairs that have a grade (0 or more), or a list of `{ query, document }`. A listed pair that is not in the pool is refused with a `TypeError` that names it. With no pair, the program prints `0 pairs to grade` and ends: no batch, no request and no file.
-2. **`new UmbrelaJudge()`** is the `RubricJudge` of UMBRELA's zero-shot Bing prompt (the `prefix_user` of castorini/umbrela's `qrel_zeroshot_bing.yaml`, less its last line, SHA-256 `b79b0657…a6ea`) and its grades, `[0, 1, 2, 3]`; the answer shape `output` is the AI SDK structured output `{ rationale, score }`, the rationale first so the model writes why before it scores, and the score one of the grades. It holds no model: the host chooses who answers. `umbrela.prompts(collection, pairs, model)` fills the prompt with each pair's query text and passage (the document's title and text joined by a space, as the indexer joins them), with the pair's index as its id, and gives each prompt's `request`: the SHA-256 of the whole batch request, `sha256:<hex>`, the JSON of `{ model, prompt, sampling, settings }` with the keys of each object sorted. `model` is a `JudgeModel`, the judge's model, its sampling and its settings as the judgments file records them (`judgeModel` of `packages/cli/src/stages.ts`), so a change of any of them makes every grade's pair a hole again. The judge stage renders the prompts once, sends them, and gives the same prompts to `read`, so each grade keeps the request of the prompt that was paid for.
-3. **`new ProviderBatch({ provider, counter, model, providerOptions, reference, interval, clock })`** of `@zukhruf/batch` takes the judge's batch API, SciFact's `new OpenRouterBatch({ provider: { only: ['morph'] } })`, and the judge's token counter, when it declares one; SciFact's declares none. Each request carries the judge's `maxOutputTokens` and its sampling: SciFact's `{ kind: 'temperature', temperature: 0 }` sends `temperature: 0`, as UMBRELA does, and a seed when the sampling names one; a `{ kind: 'fixed' }` sampling sends neither. Before it starts, it looks up the batch price of the model with genai-prices and refuses a model that has none with its `UnknownPriceError`, so nothing is paid for a result it cannot price. It then sends every request in one batch to `deepseek/deepseek-v4.1-flash-1017:batch`, waits until the batch ends, and gives one result for each request; an answered result carries its `cost` in US dollars. The running batch is saved at `pending.batch.json` in the judgments folder, so a rerun after a crash attaches to it and pays nothing twice.
-4. **`umbrela.read(prompts, results)`** reads each result by its id among the prompts sent: a reply in the structured output is a grade, kept as `{ grade, request, rationale }` with the rationale trimmed; a refused, cut or expired request, a reply that does not fit the output, or a reply whose rationale is blank, is a failed pair with its request and its reason. It counts the calls that answered and their tokens with `tokenUsage()` of `ai`, and adds up their `cost`. `pending.batch.json` is deleted once the last result is read.
+2. **`new UmbrelaJudge()`** is the `RubricJudge` of UMBRELA's zero-shot Bing prompt (the `prefix_user` of castorini/umbrela's `qrel_zeroshot_bing.yaml`, less its last line, SHA-256 `b79b0657…a6ea`) and its grades, `[0, 1, 2, 3]`; the answer shape `output` is the AI SDK structured output `{ rationale, score }`, the rationale first so the model writes why before it scores, and the score one of the grades. It holds no model: the host chooses who answers. `await umbrela.prompts(collection, pairs, models)` fills the prompt with each pair's query text and passage (the document's title and text joined by a space, as the indexer joins them), with the pair's index as its id, reading each passage from the corpus, and gives each prompt's `requests`, one for each route of the judge in its order: the SHA-256 of the whole batch request on that route, `sha256:<hex>`, the JSON of `{ model, prompt, sampling, settings }` with the keys of each object sorted. `models` holds a `JudgeModel` for each route, the route's model, the judge's sampling and the settings that the route sends (`judgeModels` of `packages/cli/src/stages.ts`), as the judgments file records them, so a change of any of them makes every grade's pair a hole again. The judge stage renders the prompts once, sends them, and gives the same prompts to `read`, so each grade keeps the request of the route that answered it.
+3. **`new ProviderBatch({ sending, progress, reference, interval, clock })`** of `@zukhruf/batch` sends the requests the way the judge's `sending` says: `new WaitForEnd(route)` waits for the one route's batch to end, and `new Failover([route, route, ...], new NoNewCompletedFor(ms))` sends the pairs with no answer yet to the next route when the newest batch completes no new request for ms, and lets the stalled batch run on beside it (`@zukhruf/batch` ADR 0012). Each `Route` is a batch API with its model, its provider options and, where the provider counts, its token counter; SciFact's routes are `new OpenRouterBatch({ provider: { only: [provider] } })` on Morph, then Ambient, then Sail Research, with no counter. `progress` prints a line when a batch starts, stalls or ends, and the counts of a running batch every 20th poll (10 minutes at 30 s), and each result carries the `Route` that answered it. Each request carries the judge's `maxOutputTokens` and its sampling: SciFact's `{ kind: 'temperature', temperature: 0 }` sends `temperature: 0`, as UMBRELA does, and a seed when the sampling names one; a `{ kind: 'fixed' }` sampling sends neither. Before it starts, it looks up the batch price of the model with genai-prices and refuses a model that has none with its `UnknownPriceError`, so nothing is paid for a result it cannot price. It then sends every request in one batch to `deepseek/deepseek-v4.1-flash-1017:batch`, waits until the batch ends, and gives one result for each request; an answered result carries its `cost` in US dollars. The running batch is saved at `pending.batch.json` in the judgments folder, so a rerun after a crash attaches to it and pays nothing twice.
+4. **`umbrela.read(prompts, routes, results)`** reads each result by its id among the prompts sent, with the request of the route that answered it, and gives the grades of each route apart; the judge stage writes one judgments file for each route that answered, with that route's model and settings: a reply in the structured output is a grade, kept as `{ grade, request, rationale }` with the rationale trimmed; a refused, cut or expired request, a reply that does not fit the output, or a reply whose rationale is blank, is a failed pair with its request and its reason. It counts the calls that answered and their tokens with `tokenUsage()` of `ai`, and adds up their `cost`. `pending.batch.json` is deleted once the last result is read.
 5. **`new JudgmentsFile(path).write(judgments)`** writes the grades into `<judgments folder>/<judging id>.json`, with `judge`: the model, its sampling, its settings and the prompt, and the usage that `read` counted. Nothing that can fail runs between the grades and this write, and the write is `atomicWrite` of `@zukhruf/fs`: a crash during it leaves no file or the whole file, never a truncated one, though `pending.batch.json` is already gone.
 
 ## The program
@@ -40,8 +40,8 @@ async function grade(
   const declared = collectionJudge.declared.judge;
   const batch = newBatch(declared, pendingBatch);
   // One rendering: the batch is sent these prompts, and each grade keeps the
-  // request of its own.
-  const model = judgeModel(declared);
+  // request of the route that answered it.
+  const models = judgeModels(declared);
   const options = batchOptions(declared, prompts, signal);
   // The count is free and the batch is not: a budget is kept before the send.
   // A resumed batch is paid already.
@@ -61,21 +61,31 @@ async function grade(
       });
     console.log(estimateLine(estimated(estimate, budget.usd)));
   }
+  const { routes } = declared.sending;
   const results = batch.send(options);
-  const graded = await declared.prompt.read(prompts, results);
+  const graded = await declared.prompt.read(prompts, routes, results);
 
   // The batch's reference is gone once its results are read: nothing that
-  // can fail comes between the grades and their file.
-  const judgments = {
-    id: randomUUID(),
-    judge: { ...model, prompt: declared.prompt.prompt },
-    qrels: graded.qrels,
-    failed: graded.failed,
-    usage: graded.usage,
-  };
-  const path = join(folder, `${judgments.id}.json`);
-  await new JudgmentsFile(path).write(judgments);
-  // (it then prints the counts below)
+  // can fail comes between the grades and their files. A file holds the
+  // grades of one route, as it names the model and the settings they were
+  // sent with.
+  const written = [];
+  for (const [route, grades] of graded) {
+    const model = models[routes.indexOf(route)];
+    if (model === undefined)
+      throw new TypeError(
+        `The judge's grades name a route of ${route.model} that its sending does not have`,
+      );
+    const judgments = {
+      id: randomUUID(),
+      judge: { ...model, prompt: declared.prompt.prompt },
+      ...grades,
+    };
+    const path = join(folder, `${judgments.id}.json`);
+    await new JudgmentsFile(path).write(judgments);
+    written.push({ path, judgments });
+  }
+  // (it then prints the counts of each file below)
 }
 ```
 
@@ -95,9 +105,9 @@ The refusal is the message of `OverBudgetError` (`packages/cli/src/errors.ts`), 
 capricious: The stage "judge:<collection>@<split>/<judge>" failed: <pairs> pairs of <input tokens> input tokens and at most <output tokens> output tokens cost $<low> to $<high>, above the budget of $<budget> that <file> declares; nothing was sent
 ```
 
-A budget beside a judge with no counter never reaches `grade`: the loader refuses it, because the cost of an uncounted batch is not known before it is paid.
+A budget beside a judge with a route that has no counter never reaches `grade`: the loader refuses it, because the cost of an uncounted batch is not known before it is paid.
 
-The judge is declared in `apps/scifact/src/judges/umbrela-deepseek.ts`: `new OpenRouterBatch({ provider: { only: ['morph'] } })` of `@zukhruf/batch/openrouter` (it reads `OPENROUTER_API_KEY` itself), `deepseek/deepseek-v4.1-flash-1017:batch` at `{ kind: 'temperature', temperature: 0 }`, at most 4,096 output tokens a reply, no counter, since OpenRouter has no count endpoint, and `UmbrelaJudge` as its prompt. Its evaluation declares no budget, which needs a counter. `grade` then prints the path of the judgments file, the id, the count of each of the judge's grades and of the failed pairs, the share graded at each grade above the least or more (for UMBRELA's 0 to 3: 1, 2 and 3), the calls, their tokens and their cost.
+The judge is declared in `apps/scifact/src/judges/umbrela-deepseek.ts`: a `Failover` of three routes of `new OpenRouterBatch({ provider: { only: [provider] } })` of `@zukhruf/batch/openrouter` (it reads `OPENROUTER_API_KEY` itself), Morph, then Ambient, then Sail Research, each on `deepseek/deepseek-v4.1-flash-1017:batch`, with `new NoNewCompletedFor(60 * 60_000)`, at `{ kind: 'temperature', temperature: 0 }`, at most 4,096 output tokens a reply, no counter, since OpenRouter has no count endpoint, and `UmbrelaJudge` as its prompt. Its evaluation declares no budget, which needs a counter. `grade` then prints the path of the judgments file, the id, the count of each of the judge's grades and of the failed pairs, the share graded at each grade above the least or more (for UMBRELA's 0 to 3: 1, 2 and 3), the calls, their tokens and their cost.
 
 **Output.** Run once since the judge moved off promptfoo (2026-12-09), on 2026-12-11, for the 40 holes at the end of this paragraph; this recipe does not show its printed lines. At the batch price, the tokens of the last full run (3,624,462 in, 803,650 out) cost $0.382, half of the $0.764 that promptfoo recorded at the normal price. Two older files in `apps/scifact/output/judgments/scifact/test/umbrela-haiku/` and `apps/scifact/output/judge-checks/scifact/test/umbrela-haiku/` were graded by the judge before this one (promptfoo, the full prompt and the reply parser); they were deleted on 2026-12-14 (fa4ace5, #8161), since their prompt can never match the current judge. They had moved from the repository's `judgments/scifact/test/` and `judgments/scifact/test/check/` on 2026-12-10 (#7756 B4), byte for byte, and into `apps/scifact/output/` the same day (47f513a), and into the folder of their collection and judge, `scifact/umbrela-haiku/`, on 2026-12-11 (#7862), byte for byte each time. DeepSeek V4.1 Flash's grades of the 40 pairs Haiku refused were removed on 2026-12-11 (Ezz), so those pairs were holes again (plan: 40 pairs, $0.0023 to $0.0432). On 2026-12-11 (Ezz's go) `judge` graded them: judging `8ba84b30-01a0-4d74-b268-5702a9148992` in `apps/scifact/output/judgments/scifact/test/umbrela-haiku/` (`4bb0218`), 18 pairs graded 0 and 4 graded 1, and 18 failed (`No output generated`: Haiku refused them again), so those 18 stay holes; 40 calls, 45,265 input and 198 output tokens, $0.00231275. The judge stage was then up to date, so `plan` estimated only `judge-check`.
 
@@ -111,6 +121,7 @@ A collection whose relevance UMBRELA's 0 to 3 does not say, such as a clinical o
 
 ```ts
 import { anthropic } from '@ai-sdk/anthropic';
+import { Route, WaitForEnd } from '@zukhruf/batch';
 
 import { RubricJudge } from '@capricious/assessor';
 import type { Judge } from '@capricious/cli';
@@ -128,8 +139,12 @@ export default {
     ].join('\n'),
     grades: [0, 1, 2],
   }),
-  provider: anthropic.experimental_batch(),
-  model: 'claude-haiku-5-5',
+  sending: new WaitForEnd(
+    new Route({
+      api: anthropic.experimental_batch(),
+      model: 'claude-haiku-5-5',
+    }),
+  ),
   // Haiku 5.5 refuses a temperature.
   sampling: { kind: 'fixed' },
 } satisfies Judge;
@@ -139,13 +154,13 @@ export default {
 - **The grades** are the scores the model may answer with, least first: whole numbers of 0 or more, each once, since a pool marks a hole with -1. The answer is `{ rationale, score }`, its score a literal union of the grades, so a reply of 3 to a judge on 0 to 2 does not fit the output and is a failed pair. The judge's type carries them too: this judge is a `RubricJudge<0 | 1 | 2>`, so its `Graded<0 | 1 | 2>` cannot hold 3.
 - **A refusal when it is built.** A template without `{query}` or `{passage}`, or grades that are empty, repeated, negative, not whole numbers or not least first, throw a `RangeError` from the constructor, all problems in one line. The evaluation that imports the judge does not load, and the bin names its file: `capricious: <root>/src/evaluations/<evaluation>.ts has 1 problem:` and `- does not load: RangeError: A RubricJudge is refused: its template has no {passage}`.
 - **Its sampling** is declared: `{ kind: 'temperature', temperature, seed? }` for a model that takes a temperature, the seed only where the provider takes one, or `{ kind: 'fixed' }` for a model that refuses one, such as Claude Haiku 5.5. A judge without it is refused by the loader, `judge.sampling: is missing: …`, so no grade depends on a provider's default temperature.
-- **Its prompt id** is `sha256:<hex>` of the template, and each grade keeps its request, `{ model, prompt, sampling, settings }` with the rendered prompt. A grade fills its hole while the judge sends the same request and can give that grade, so an edit of the template, or a grade the judge's grades no longer hold, makes the pair a hole again.
+- **Its prompt id** is `sha256:<hex>` of the template, and each grade keeps its request, `{ model, prompt, sampling, settings }` with the rendered prompt and the model and settings of the route that answered it. A grade fills its hole while the judge sends the same request on one of its routes and can give that grade, so a route removed from the judge makes its grades holes again, so an edit of the template, or a grade the judge's grades no longer hold, makes the pair a hole again.
 - **The collection's scale reads the judge's grades.** A binary collection's `relevanceLevel` is a grade of the judge above its least; the loader refuses another in the evaluation's file, `collection.grades.scale.relevanceLevel: is 3, not a grade of the judge above its least: 1, 2`. A graded collection's people grade on the judge's grades; `HoleFilling.fill` refuses a human grade the judge cannot give with a `GradesOffJudgeError` that names each pair.
 - **The judge stage prints the judge's grades:** `grades: 0 <n>, 1 <n>, 2 <n>, failed <n>`, then `graded 1 or more: <n>/<all>; graded 2 or more: <n>/<all>`.
 
-## Who answers lives on the batch
+## Who answers lives on the route
 
-`ProviderBatch` takes the model id and its provider options, next to the provider it sends through (`@zukhruf/batch` ADR 0007). A request names its own `model` or `providerOptions` only to replace the batch's for that one request. So the host says who answers in one constructor, and each request is only its question: an id and a prompt.
+A `Route` of `@zukhruf/batch` takes the model id and its provider options, next to the batch API it sends through (`@zukhruf/batch` ADR 0007 and ADR 0012). A request names its own `model` or `providerOptions` only to replace the batch's for that one request. So the host says who answers in one constructor for each route, and each request is only its question: an id and a prompt.
 
 It cannot be one `anthropic('claude-haiku-5-5')` wrapped with `defaultSettingsMiddleware`: a batch request names its model by id and reads its settings from its own fields. In `ai` 7.1.3, `startBatch` builds each provider request as `{ modelId: request.model, options: { …, providerOptions: request.providerOptions } }`, so no `LanguageModel` or middleware takes part, and a middleware's settings would be lost. Anthropic's own API has the same shape: `messages.batches.create({ requests: [{ custom_id, params: { model, … } }] })`.
 

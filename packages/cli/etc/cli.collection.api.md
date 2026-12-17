@@ -19,7 +19,7 @@ import { Topics } from '@zukhruf/evals/ranking';
 // @public (undocumented)
 export interface CollectionGrades<G extends GradesName> {
     // (undocumented)
-    fill<Q extends JudgedQuery>(holeFilling: HoleFilling<number>, split: SplitContents<Q>[G], judgments: readonly Judgments<number>[]): FilledSplit<Q>;
+    fill<Q extends JudgedQuery>(holeFilling: HoleFilling<number>, split: SplitContents<Q>[G], judgments: readonly Judgments<number>[]): Promise<FilledSplit<Q>>;
     // (undocumented)
     judgeProblems(grades: readonly number[]): readonly {
         readonly path: readonly string[];
@@ -78,7 +78,7 @@ export type GradesName = keyof SplitContents<unknown>;
 export class HumanGrades implements CollectionGrades<'HumanGrades'> {
     constructor(scale: GradeScale);
     // (undocumented)
-    fill<Q extends JudgedQuery>(holeFilling: HoleFilling<number>, split: SplitContents<Q>['HumanGrades'], judgments: readonly Judgments<number>[]): FilledSplit<Q>;
+    fill<Q extends JudgedQuery>(holeFilling: HoleFilling<number>, split: SplitContents<Q>['HumanGrades'], judgments: readonly Judgments<number>[]): Promise<FilledSplit<Q>>;
     // (undocumented)
     judgeProblems(grades: readonly number[]): readonly {
         readonly path: readonly string[];
@@ -114,7 +114,7 @@ export type LoadedTopics<Q = string> = LoadedSplit<Q, 'NoGrades'>;
 // @public (undocumented)
 export class NoGrades implements CollectionGrades<'NoGrades'> {
     // (undocumented)
-    fill<Q extends JudgedQuery>(holeFilling: HoleFilling<number>, split: SplitContents<Q>['NoGrades'], judgments: readonly Judgments<number>[]): FilledSplit<Q>;
+    fill<Q extends JudgedQuery>(holeFilling: HoleFilling<number>, split: SplitContents<Q>['NoGrades'], judgments: readonly Judgments<number>[]): Promise<FilledSplit<Q>>;
     // (undocumented)
     judgeProblems(): readonly [];
     // (undocumented)

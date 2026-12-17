@@ -33,13 +33,16 @@ export class Fts5Indexer {
       allowExtension: true,
     });
     this.#passages.apply(database, { rows: 'replace' });
+    // Read before the transaction: a corpus gives its documents from disk,
+    // one await at a time, and the transaction runs in one synchronous call.
+    const documents = await Array.fromAsync(collection.corpus);
     const insert = database.prepare(
       'INSERT INTO passages (id, source, seq, start, "end", text) VALUES (?, ?, 0, 0, ?, ?)',
     );
     transaction(
       database,
       () => {
-        for (const [id, { title, text }] of collection.corpus) {
+        for (const [id, { title, text }] of documents) {
           const body = [title, text].filter(Boolean).join(' ');
           insert.run(id, id, body.length, body);
         }

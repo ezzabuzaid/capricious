@@ -18,13 +18,13 @@ import type { ManyToOneDesign } from '@zukhruf/evals/ranking';
 import type { Measure } from '@zukhruf/evals/ranking';
 import { OutsidePair } from '@capricious/assessor';
 import type { Passage } from '@zukhruf/retrieval';
-import type { ProviderBatch } from '@zukhruf/batch';
-import type { ProviderOptions } from '@zukhruf/batch';
 import type { QueryType } from '@zukhruf/retrieval';
 import type { RankedPassage } from '@zukhruf/retrieval';
 import type { Retriever } from '@zukhruf/retrieval';
+import type { Route } from '@zukhruf/batch';
 import type { RubricJudge } from '@capricious/assessor';
 import type { Sampling } from '@capricious/assessor';
+import type { Sending } from '@zukhruf/batch';
 import { TestCollection } from '@zukhruf/evals/ranking';
 import type { TokenCounter } from '@zukhruf/batch';
 import { Topics } from '@zukhruf/evals/ranking';
@@ -134,12 +134,9 @@ export class EvaluationLoader {
 // @public (undocumented)
 export type Judge = {
     readonly prompt: RubricJudge<number>;
-    readonly provider: ConstructorParameters<typeof ProviderBatch>[0]['provider'];
-    readonly model: string;
+    readonly sending: Sending;
     readonly sampling: Sampling;
-    readonly providerOptions?: ProviderOptions;
     readonly maxOutputTokens?: number;
-    readonly counter?: TokenCounter;
 };
 
 // Warning: (ae-forgotten-export) The symbol "Scored" needs to be exported by the entry point index.d.ts
@@ -256,10 +253,10 @@ export class UnknownEvaluationError extends Error {
 
 // Warnings were encountered during analysis:
 //
-// src/declarations.ts:87:3 - (ae-forgotten-export) The symbol "CollectionLoader" needs to be exported by the entry point index.d.ts
-// src/declarations.ts:96:3 - (ae-forgotten-export) The symbol "Splits" needs to be exported by the entry point index.d.ts
-// src/declarations.ts:154:3 - (ae-forgotten-export) The symbol "SystemOf" needs to be exported by the entry point index.d.ts
-// src/evaluation-loader.ts:38:3 - (ae-forgotten-export) The symbol "DeclaredFile" needs to be exported by the entry point index.d.ts
+// src/declarations.ts:93:3 - (ae-forgotten-export) The symbol "CollectionLoader" needs to be exported by the entry point index.d.ts
+// src/declarations.ts:102:3 - (ae-forgotten-export) The symbol "Splits" needs to be exported by the entry point index.d.ts
+// src/declarations.ts:160:3 - (ae-forgotten-export) The symbol "SystemOf" needs to be exported by the entry point index.d.ts
+// src/evaluation-loader.ts:39:3 - (ae-forgotten-export) The symbol "DeclaredFile" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

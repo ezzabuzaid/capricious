@@ -72,9 +72,10 @@ export default new CollectionLoader(
   { ignoreIdenticalIds: false, splits: ['test'] },
 );
 `,
-    [`${srcDir}/judges/judge.ts`]: `import { UmbrelaJudge } from '@capricious/assessor';
+    [`${srcDir}/judges/judge.ts`]: `import { Route, WaitForEnd } from '@zukhruf/batch';
+import { UmbrelaJudge } from '@capricious/assessor';
 
-export default { prompt: new UmbrelaJudge(), provider: { provider: 'none', doStartBatch() {} }, model: 'none', sampling: { kind: 'fixed' } };
+export default { prompt: new UmbrelaJudge(), sending: new WaitForEnd(new Route({ api: { provider: 'none', doStartBatch() {} }, model: 'none' })), sampling: { kind: 'fixed' } };
 `,
     [`${srcDir}/systems/words.ts`]: system('words', '2 : 1'),
     [`${srcDir}/systems/reverse.ts`]: system('reverse', '1 : 2'),
@@ -108,7 +109,7 @@ function system(name: string, scores: string): string {
   return `export default async function ${name}(collection) {
   return {
     retrieve: async (query) => ({
-      passages: [...collection.corpus]
+      passages: (await Array.fromAsync(collection.corpus))
         .map(([id, doc]) => ({
           passage: { id, source: id, content: doc.text },
           score: doc.text.includes(query) ? ${scores},
@@ -793,7 +794,7 @@ export default new CollectionLoader(
   'src/systems/words.ts': `export default async function target(collection) {
   return {
     retrieve: async (query) => ({
-      passages: [...collection.corpus.keys()]
+      passages: (await Array.fromAsync(collection.corpus)).map(([id]) => id)
         .map((id) => ({
           passage: { id, source: id, content: id },
           score: id === query.target ? 1 : 0,
@@ -1087,6 +1088,30 @@ void test('repro with no stage brings every stale automatic stage up to date wit
   );
 });
 
+void test('the agreement of a judge whose routes send the same request counts each check once, as SciFact fails over between three providers of one model', async () => {
+  // Arrange
+  await using folder = await root({
+    ...declarations('src'),
+    'src/judges/judge.ts': `import { Failover, NoNewCompletedFor, Route } from '@zukhruf/batch';
+import { UmbrelaJudge } from '@capricious/assessor';
+
+const route = () => new Route({ api: { provider: 'none', doStartBatch() {} }, model: 'none' });
+export default { prompt: new UmbrelaJudge(), sending: new Failover([route(), route()], new NoNewCompletedFor(60_000)), sampling: { kind: 'fixed' } };
+`,
+  });
+  await writeCheck(folder.path);
+
+  // Act
+  const result = await capricious('repro', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(
+    result.stdout.split('\n').includes('agreement:tiny@test/judge: done'),
+    result.stdout,
+  );
+});
+
 void test("plan --check after an edit of one system's file exits 1, names each stale automatic stage and the repro of the root that brings them up to date", async () => {
   await using folder = await root(declarations('src'));
   await runEveryAutomaticStage(folder.path);
@@ -1217,11 +1242,11 @@ async function writeCheck(
     })),
   );
   const qrels = new Map<string, Map<string, Graded<number>>>();
-  for (const { query, document, request } of new UmbrelaJudge().prompts(
-    collection,
-    pairs,
-    judge,
-  ))
+  for (const {
+    query,
+    document,
+    requests: [request],
+  } of await new UmbrelaJudge().prompts(collection, pairs, [judge]))
     qrels
       .getOrInsertComputed(query, () => new Map())
       .set(document, {
@@ -1266,23 +1291,26 @@ void test.each<{ readonly change: string; readonly judge: string }>(
   [
     {
       change: 'model',
-      judge: `import { UmbrelaJudge } from '@capricious/assessor';
+      judge: `import { Route, WaitForEnd } from '@zukhruf/batch';
+import { UmbrelaJudge } from '@capricious/assessor';
 
-export default { prompt: new UmbrelaJudge(), provider: { provider: 'none', doStartBatch() {} }, model: 'other', sampling: { kind: 'fixed' } };
+export default { prompt: new UmbrelaJudge(), sending: new WaitForEnd(new Route({ api: { provider: 'none', doStartBatch() {} }, model: 'other' })), sampling: { kind: 'fixed' } };
 `,
     },
     {
       change: 'sampling',
-      judge: `import { UmbrelaJudge } from '@capricious/assessor';
+      judge: `import { Route, WaitForEnd } from '@zukhruf/batch';
+import { UmbrelaJudge } from '@capricious/assessor';
 
-export default { prompt: new UmbrelaJudge(), provider: { provider: 'none', doStartBatch() {} }, model: 'none', sampling: { kind: 'temperature', temperature: 0 } };
+export default { prompt: new UmbrelaJudge(), sending: new WaitForEnd(new Route({ api: { provider: 'none', doStartBatch() {} }, model: 'none' })), sampling: { kind: 'temperature', temperature: 0 } };
 `,
     },
     {
       change: 'prompt',
-      judge: `import { RubricJudge } from '@capricious/assessor';
+      judge: `import { Route, WaitForEnd } from '@zukhruf/batch';
+import { RubricJudge } from '@capricious/assessor';
 
-export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}?', grades: [0, 1, 2, 3] }), provider: { provider: 'none', doStartBatch() {} }, model: 'none', sampling: { kind: 'fixed' } };
+export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}?', grades: [0, 1, 2, 3] }), sending: new WaitForEnd(new Route({ api: { provider: 'none', doStartBatch() {} }, model: 'none' })), sampling: { kind: 'fixed' } };
 `,
     },
   ],
@@ -1514,9 +1542,10 @@ void test("the agreement of a graded collection whose people gave a grade the ju
   await using folder = await root({
     ...declarations('src'),
     'data/qrels.json': '{"q1":{"d1":2},"q2":{"d2":2},"q3":{"d3":3}}\n',
-    'src/judges/judge.ts': `import { RubricJudge } from '@capricious/assessor';
+    'src/judges/judge.ts': `import { Route, WaitForEnd } from '@zukhruf/batch';
+import { RubricJudge } from '@capricious/assessor';
 
-export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}?', grades: [0, 1, 2] }), provider: { provider: 'none', doStartBatch() {} }, model: 'none', sampling: { kind: 'fixed' } };
+export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}?', grades: [0, 1, 2] }), sending: new WaitForEnd(new Route({ api: { provider: 'none', doStartBatch() {} }, model: 'none' })), sampling: { kind: 'fixed' } };
 `,
   });
   await writeCheck(folder.path);

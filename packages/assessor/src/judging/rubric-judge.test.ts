@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { JsonQrels, TestCollection, Topics } from '@zukhruf/evals/ranking';
+import {
+  JsonQrels,
+  MemoryCorpus,
+  TestCollection,
+  Topics,
+} from '@zukhruf/evals/ranking';
 import { TemporaryFiles } from '@zukhruf/fs';
 
 import {
@@ -30,11 +35,13 @@ function qrelsCollection(
 ): TestCollection {
   return new TestCollection({
     ignoreIdenticalIds: false,
-    corpus: new Map([
-      ['d1', { title: 'Aspirin', text: 'lowers fever' }],
-      ['d2', { title: '', text: 'two' }],
-      ['d3', { title: '', text: 'three' }],
-    ]),
+    corpus: new MemoryCorpus(
+      new Map([
+        ['d1', { title: 'Aspirin', text: 'lowers fever' }],
+        ['d2', { title: '', text: 'two' }],
+        ['d3', { title: '', text: 'three' }],
+      ]),
+    ),
     queries: new Map([['q1', 'what lowers fever']]),
     qrels: new JsonQrels().parse(JSON.stringify(qrels)),
   });
@@ -42,15 +49,15 @@ function qrelsCollection(
 
 // The grades of q1's documents, each with the request that judge sends the
 // model for its pair from the collection.
-function q1Judgments<G extends number>(
+async function q1Judgments<G extends number>(
   judge: RubricJudge<G>,
   collection: TestCollection,
   grades: Readonly<Record<string, G>>,
-): Judgments<G> {
-  const prompts = judge.prompts(
+): Promise<Judgments<G>> {
+  const prompts = await judge.prompts(
     collection,
     Object.keys(grades).map((document) => ({ query: 'q1', document })),
-    judgeModel,
+    [judgeModel],
   );
   return {
     id: 'judgments-1',
@@ -59,7 +66,7 @@ function q1Judgments<G extends number>(
       [
         'q1',
         new Map(
-          prompts.map(({ document, request }) => [
+          prompts.map(({ document, requests: [request] }) => [
             document,
             { grade: grades[document]!, request, rationale: 'a rationale' },
           ]),
@@ -71,15 +78,15 @@ function q1Judgments<G extends number>(
   };
 }
 
-test('a RubricJudge renders its template with the query and the passage of each pair', () => {
+test('a RubricJudge renders its template with the query and the passage of each pair', async () => {
   // Arrange
   const judge = new RubricJudge({ template, grades: [0, 1, 2] });
 
   // Act
-  const [prompt] = judge.prompts(
+  const [prompt] = await judge.prompts(
     qrelsCollection({ q1: { d2: 1 } }),
     [{ query: 'q1', document: 'd1' }],
-    judgeModel,
+    [judgeModel],
   );
 
   // Assert
@@ -89,12 +96,14 @@ test('a RubricJudge renders its template with the query and the passage of each 
   );
 });
 
-test("a RubricJudge renders a record query's information need, its query, and no other field", () => {
+test("a RubricJudge renders a record query's information need, its query, and no other field", async () => {
   // Arrange
   const judge = new RubricJudge({ template, grades: [0, 1, 2] });
   const topics = new Topics({
     ignoreIdenticalIds: false,
-    corpus: new Map([['d1', { title: 'Aspirin', text: 'lowers fever' }]]),
+    corpus: new MemoryCorpus(
+      new Map([['d1', { title: 'Aspirin', text: 'lowers fever' }]]),
+    ),
     queries: new Map([
       [
         'q1',
@@ -104,10 +113,10 @@ test("a RubricJudge renders a record query's information need, its query, and no
   });
 
   // Act
-  const [prompt] = judge.prompts(
+  const [prompt] = await judge.prompts(
     topics,
     [{ query: 'q1', document: 'd1' }],
-    judgeModel,
+    [judgeModel],
   );
 
   // Assert
@@ -117,10 +126,12 @@ test("a RubricJudge renders a record query's information need, its query, and no
   );
 });
 
-test("a string query's request is the SHA-256 of the model, its sampling, its settings and the prompt with sorted keys, and a record of the same need sends it too", () => {
+test("a string query's request is the SHA-256 of the model, its sampling, its settings and the prompt with sorted keys, and a record of the same need sends it too", async () => {
   // Arrange
   const judge = new RubricJudge({ template, grades: [0, 1, 2] });
-  const corpus = new Map([['d1', { title: 'Aspirin', text: 'lowers fever' }]]);
+  const corpus = new MemoryCorpus(
+    new Map([['d1', { title: 'Aspirin', text: 'lowers fever' }]]),
+  );
   const pairs = [{ query: 'q1', document: 'd1' }];
   const text = new Topics({
     ignoreIdenticalIds: false,
@@ -134,41 +145,44 @@ test("a string query's request is the SHA-256 of the model, its sampling, its se
   });
 
   // Act
-  const [fromText] = judge.prompts(text, pairs, judgeModel);
-  const [fromRecord] = judge.prompts(record, pairs, judgeModel);
+  const [fromText] = await judge.prompts(text, pairs, [judgeModel]);
+  const [fromRecord] = await judge.prompts(record, pairs, [judgeModel]);
 
   // Assert: the SHA-256 of {"model":"a-model","prompt":…,"sampling":
   // {"kind":"temperature","temperature":0},"settings":{}}. Before ADR 0003
   // the request held no sampling and was sha256:35fc1718…53f7.
   assert.equal(
-    fromText?.request,
+    fromText?.requests[0],
     'sha256:ed4e393d0fb6b5cedd5dca2966e6ae347689856a7907e4957475cd0201f1c192',
   );
-  assert.equal(fromRecord?.request, fromText?.request);
+  assert.equal(fromRecord?.requests[0], fromText?.requests[0]);
 });
 
-test("a pair's request changes with the kind of the judge's sampling, its temperature and its seed", () => {
+test("a pair's request changes with the kind of the judge's sampling, its temperature and its seed", async () => {
   // Arrange
   const judge = new RubricJudge({ template, grades: [0, 1, 2] });
   const collection = qrelsCollection({ q1: { d1: 2 } });
-  const request = (sampling: JudgeModel['sampling']) =>
-    judge.prompts(collection, [{ query: 'q1', document: 'd2' }], {
-      ...judgeModel,
-      sampling,
-    })[0]?.request;
+  const request = async (sampling: JudgeModel['sampling']) =>
+    (
+      await judge.prompts(
+        collection,
+        [{ query: 'q1', document: 'd2' }],
+        [{ ...judgeModel, sampling }],
+      )
+    )[0]?.requests[0];
 
   // Act
   const requests = [
-    request({ kind: 'fixed' }),
-    request({ kind: 'temperature', temperature: 0 }),
-    request({ kind: 'temperature', temperature: 1 }),
-    request({ kind: 'temperature', temperature: 0, seed: 7 }),
-    request({ kind: 'temperature', temperature: 0, seed: 8 }),
+    await request({ kind: 'fixed' }),
+    await request({ kind: 'temperature', temperature: 0 }),
+    await request({ kind: 'temperature', temperature: 1 }),
+    await request({ kind: 'temperature', temperature: 0, seed: 7 }),
+    await request({ kind: 'temperature', temperature: 0, seed: 8 }),
   ];
 
   // Assert
   assert.equal(new Set(requests).size, requests.length);
-  assert.equal(request({ kind: 'fixed' }), requests[0]);
+  assert.equal(await request({ kind: 'fixed' }), requests[0]);
 });
 
 test('a sampling of a fixed kind holds no temperature, and a temperature sampling needs its temperature', () => {
@@ -283,11 +297,11 @@ test('a judgments file of a RubricJudge on 0 to 2 keeps its grades, and a graded
   const judge = new RubricJudge({ template, grades: [0, 1, 2] });
   const collection = qrelsCollection({ q1: { d1: 2 } });
   const file = new JudgmentsFile(join(folder.path, 'judgments.json'));
-  await file.write(q1Judgments(judge, collection, { d2: 0, d3: 2 }));
+  await file.write(await q1Judgments(judge, collection, { d2: 0, d3: 2 }));
 
   // Act
   const read = await file.read();
-  const filled = new HoleFilling(judge, judgeModel).fill(
+  const filled = await new HoleFilling(judge, [judgeModel]).fill(
     { collection, scale: { relevance: 'graded' } },
     [read],
   );
@@ -308,19 +322,19 @@ test('a judgments file of a RubricJudge on 0 to 2 keeps its grades, and a graded
   });
 });
 
-test('a grade that the judge cannot give now is a hole again, though its request is the same', () => {
+test('a grade that the judge cannot give now is a hole again, though its request is the same', async () => {
   // Arrange
   const collection = qrelsCollection({ q1: { d1: 2 } });
-  const judgments = q1Judgments(
+  const judgments = await q1Judgments(
     new RubricJudge({ template, grades: [0, 1, 2, 3] }),
     collection,
     { d2: 3, d3: 1 },
   );
 
   // Act
-  const filled = new HoleFilling(
+  const filled = await new HoleFilling(
     new RubricJudge({ template, grades: [0, 1, 2] }),
-    judgeModel,
+    [judgeModel],
   ).fill({ collection, scale: { relevance: 'graded' } }, [judgments]);
 
   // Assert
@@ -332,34 +346,33 @@ test('a grade that the judge cannot give now is a hole again, though its request
   ]);
 });
 
-test("a graded collection whose people gave a grade that its judge cannot give is refused, and the refusal names the pair and the judge's grades", () => {
+test("a graded collection whose people gave a grade that its judge cannot give is refused, and the refusal names the pair and the judge's grades", async () => {
   // Arrange
   const collection = qrelsCollection({ q1: { d1: 3, d2: 1 } });
 
   // Act
   const fill = () =>
-    new HoleFilling(
-      new RubricJudge({ template, grades: [0, 1, 2] }),
+    new HoleFilling(new RubricJudge({ template, grades: [0, 1, 2] }), [
       judgeModel,
-    ).fill({ collection, scale: { relevance: 'graded' } }, []);
+    ]).fill({ collection, scale: { relevance: 'graded' } }, []);
 
   // Assert
-  assert.throws(fill, {
+  await assert.rejects(fill, {
     name: 'GradesOffJudgeError',
     message:
       'A graded collection\'s people grade on its judge\'s grades, 0, 1, 2: the grade of "d1" for query "q1" is 3',
   });
 });
 
-test("a binary collection's people grade 0 or 1 whatever the judge's grades", () => {
+test("a binary collection's people grade 0 or 1 whatever the judge's grades", async () => {
   // Arrange
   const collection = qrelsCollection({ q1: { d1: 1, d2: 0 } });
   const judge = new RubricJudge({ template, grades: [2, 4, 6] });
 
   // Act
-  const filled = new HoleFilling(judge, judgeModel).fill(
+  const filled = await new HoleFilling(judge, [judgeModel]).fill(
     { collection, scale: { relevance: 'binary', relevanceLevel: 4 } },
-    [q1Judgments(judge, collection, { d3: 4 })],
+    [await q1Judgments(judge, collection, { d3: 4 })],
   );
 
   // Assert

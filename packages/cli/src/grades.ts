@@ -113,7 +113,7 @@ export interface CollectionGrades<G extends GradesName> {
     holeFilling: HoleFilling<number>,
     split: SplitContents<Q>[G],
     judgments: readonly Judgments<number>[],
-  ): FilledSplit<Q>;
+  ): Promise<FilledSplit<Q>>;
 }
 
 // A collection that people graded: each split's layout reads its qrels, and
@@ -178,12 +178,15 @@ export class HumanGrades implements CollectionGrades<'HumanGrades'> {
   }
 
   // Each judge's grade is put on the scale.
-  fill<Q extends JudgedQuery>(
+  async fill<Q extends JudgedQuery>(
     holeFilling: HoleFilling<number>,
     split: SplitContents<Q>['HumanGrades'],
     judgments: readonly Judgments<number>[],
-  ): FilledSplit<Q> {
-    const { qrels, outside, changed } = holeFilling.fill(split, judgments);
+  ): Promise<FilledSplit<Q>> {
+    const { qrels, outside, changed } = await holeFilling.fill(
+      split,
+      judgments,
+    );
     const { corpus, queries, ignoreIdenticalIds } = split.collection;
     const collection = new TestCollection({
       corpus,
@@ -235,12 +238,15 @@ export class NoGrades implements CollectionGrades<'NoGrades'> {
 
   // The judge's grades as given. Score scores only the queries that they
   // judge.
-  fill<Q extends JudgedQuery>(
+  async fill<Q extends JudgedQuery>(
     holeFilling: HoleFilling<number>,
     split: SplitContents<Q>['NoGrades'],
     judgments: readonly Judgments<number>[],
-  ): FilledSplit<Q> {
-    const { grades, outside, changed } = holeFilling.fill(split, judgments);
+  ): Promise<FilledSplit<Q>> {
+    const { grades, outside, changed } = await holeFilling.fill(
+      split,
+      judgments,
+    );
     const { topics } = split;
     // DepthPool keeps the grades of TopicsWithQrels and marks every other
     // pooled pair a hole. Qrels hold one query or more, so before the first

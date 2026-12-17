@@ -4,10 +4,11 @@
 
 ```ts
 
-import type { BatchResult } from '@zukhruf/batch';
 import { Output } from 'ai';
 import type { Pair } from '@zukhruf/evals/ranking';
 import { Qrels } from '@zukhruf/evals/ranking';
+import type { Route } from '@zukhruf/batch';
+import type { RoutedResult } from '@zukhruf/batch';
 import { TestCollection } from '@zukhruf/evals/ranking';
 import { Topics } from '@zukhruf/evals/ranking';
 
@@ -80,11 +81,11 @@ export function gradesOffScale(qrels: Qrels, scale: GradeScale): string[];
 
 // @public (undocumented)
 export class HoleFilling<G extends number> {
-    constructor(judge: RubricJudge<G>, model: JudgeModel);
+    constructor(judge: RubricJudge<G>, models: readonly [JudgeModel, ...JudgeModel[]]);
     // (undocumented)
-    fill(topics: UngradedTopics, judgments: readonly Judgments<number>[]): FilledTopics<G>;
+    fill(topics: UngradedTopics, judgments: readonly Judgments<number>[]): Promise<FilledTopics<G>>;
     // (undocumented)
-    fill(collection: JudgedCollection, judgments: readonly Judgments<number>[]): Filled;
+    fill(collection: JudgedCollection, judgments: readonly Judgments<number>[]): Promise<Filled>;
 }
 
 // @public (undocumented)
@@ -148,7 +149,7 @@ export type Prompt = {
     readonly query: string;
     readonly document: string;
     readonly prompt: string;
-    readonly request: string;
+    readonly requests: readonly [string, ...string[]];
 };
 
 // @public (undocumented)
@@ -167,9 +168,9 @@ export class RubricJudge<const G extends number> {
     // (undocumented)
     readonly prompt: string;
     // (undocumented)
-    prompts(topics: Topics<JudgedQuery>, pairs: readonly Pair[], input: JudgeModel): Prompt[];
+    prompts(topics: Topics<JudgedQuery>, pairs: readonly Pair[], models: readonly [JudgeModel, ...JudgeModel[]]): Promise<Prompt[]>;
     // (undocumented)
-    read(prompts: readonly Prompt[], results: AsyncIterable<BatchResult>): Promise<Grades<G>>;
+    read(prompts: readonly Prompt[], routes: readonly [Route, ...Route[]], results: AsyncIterable<RoutedResult>): Promise<ReadonlyMap<Route, Grades<G>>>;
 }
 
 // @public (undocumented)

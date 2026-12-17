@@ -7,10 +7,10 @@
 ## The steps
 
 1. Pick the **file system**, where the files come from:
-   - `new HfFileSystem({ repo: { type: 'dataset', name }, revision, cacheDir: getHFHubCachePath() })` of `@zukhruf/fs/hugging-face`: a dataset repository on the Hugging Face Hub at one commit. Each file is downloaded once into the cache folder that you give; `getHFHubCachePath()` of `@huggingface/hub` gives the one that Python's `huggingface_hub` uses (`~/.cache/huggingface/hub`, or `HF_HUB_CACHE`), so a later load reads the cache and needs no network. A `revision` that is not a 40-character commit is refused with a `RangeError`, since a branch or a tag moves.
+   - A dataset repository on the Hugging Face Hub at one commit: `hf download <repo> --repo-type dataset --revision <40-character commit> --format quiet` of Python's huggingface_hub downloads the commit into its cache and prints the folder of the commit, which a `DirFileSystem` reads (`@zukhruf/fs` ADR 0018). Download the whole commit, or the same `--include` globs on every machine: the snapshot hashes every file of the folder.
    - `new DirFileSystem(path)` of `@zukhruf/fs`: a folder on disk.
 2. Pick the **layout**, which files the collection is and how the qrels are written, as a function of the split, `(split) => layout`:
-   - `new HfDatasetLayout({ subset, split })`: a Hugging Face dataset repo, whose `README.md` configs name the files of each subset and split; it reads the same through `DirFileSystem` and `HfFileSystem`. Both roots use it.
+   - `new HfDatasetLayout({ subset, split })`: a Hugging Face dataset repo, whose `README.md` configs name the files of each subset and split; it reads a downloaded repository's folder through `DirFileSystem`.
    - `new BeirLayout({ split })`: `corpus.jsonl`, `queries.jsonl` and `qrels/<split>.tsv`, as BEIR and MTEB's copies on the Hub hold them.
    - `new JsonQrelsLayout()`: `corpus.jsonl`, `queries.jsonl` and `qrels.json`, ranx's JSON map of query → document → whole-number grade.
 
@@ -36,19 +36,27 @@
 ## The program
 
 ```ts
-import { getHFHubCachePath } from '@huggingface/hub';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
 import { BeirLayout } from '@zukhruf/evals/ranking';
-import { HfFileSystem } from '@zukhruf/fs/hugging-face';
+import { DirFileSystem } from '@zukhruf/fs';
 
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
 // BEIR SciFact on the Hugging Face Hub, at the commit that MTEB 2.26.28 pins.
+const { stdout } = await promisify(execFile)('hf', [
+  'download',
+  'mteb/scifact',
+  '--repo-type',
+  'dataset',
+  '--revision',
+  'd56462d0e63a25450459c4f213e49ffdb866f7f9',
+  '--format',
+  'quiet',
+]);
 const { snapshot, collection: scifact } = await new CollectionLoader(
-  new HfFileSystem({
-    repo: { type: 'dataset', name: 'mteb/scifact' },
-    revision: 'd56462d0e63a25450459c4f213e49ffdb866f7f9',
-    cacheDir: getHFHubCachePath(),
-  }),
+  new DirFileSystem(stdout.trim()),
   (split) => new BeirLayout({ split }),
   new HumanGrades({ relevance: 'binary', relevanceLevel: 2 }),
   { ignoreIdenticalIds: false, splits: ['test'] },
@@ -78,7 +86,7 @@ Run from the repository root:
 node --conditions=@capricious/source load-a-test-collection.ts
 ```
 
-Output (2026-12-13, a run in the retrieval-eval repo that reads the cache; the first run also prints a `Downloading …` line of `@huggingface/hub` for each file):
+Output (2026-12-13, a run in the retrieval-eval repo through `HfFileSystem`, before #9028 moved the program to `hf download`; the snapshot line is now the `h1:` hash of the folder, the other lines are the same):
 
 ```text
 hf://datasets/mteb/scifact@d56462d0e63a25450459c4f213e49ffdb866f7f9
@@ -201,7 +209,7 @@ A row with more fields than BEIR's, such as `metadata`, loads; the extra fields 
 
 ## Why these parts
 
-- **No own downloader.** `HfFileSystem` downloads through `@huggingface/hub` (Hugging Face's JavaScript client), which pins a revision and caches each file. promptfoo has a Hugging Face loader, but 0.127.0 does not export it, and it gives one test for each row of one config, so it cannot join the qrels to their queries or hold a corpus.
+- **No own downloader.** `hf download` of huggingface_hub, Hugging Face's own CLI, pins a revision, caches each file and locks it while it downloads (`@zukhruf/fs` ADR 0018). promptfoo has a Hugging Face loader, but 0.127.0 does not export it, and it gives one test for each row of one config, so it cannot join the qrels to their queries or hold a corpus.
 - **No own parsers, no own file names and no own collection rules.** The layouts of `@zukhruf/evals/ranking` name BEIR's files and parse them as BEIR's `GenericDataLoader` does, and its `TestCollection` holds `ignoreIdenticalIds` and refuses a judged document that the corpus lacks. The loader adds what is this repository's own: the grade scale, which is the judge's, and the snapshot.
 - **One loaded value, no copied fields.** `LoadedCollection` holds the `TestCollection` beside the snapshot and the scale, not a copy of its fields, so the parts and `ignoreIdenticalIds` that a system scores with are the ones `TestCollection` checked.
 - **File system and layout are separate.** A BEIR download can sit in a local folder, and your own collection can sit on the Hub, so each file system works with each layout.

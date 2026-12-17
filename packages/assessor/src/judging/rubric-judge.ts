@@ -1,6 +1,6 @@
 import { hash } from 'node:crypto';
 
-import type { BatchResult } from '@zukhruf/batch';
+import type { Route, RoutedResult } from '@zukhruf/batch';
 import type { Pair, Topics } from '@zukhruf/evals/ranking';
 import { Output, tokenUsage } from 'ai';
 import { z } from 'zod';
@@ -36,18 +36,21 @@ export type JudgeModel = {
   readonly settings: Readonly<Record<string, unknown>>;
 };
 
-// The prompt of one pair as the judge sends it. request is the SHA-256 of the
-// whole batch request, "sha256:<hex>": the model, its sampling, its settings
-// and the prompt, the judge's template, which its prompt id names, with the
-// query's information need and the passage's text in it. A grade keeps it, so
-// it holds for a collection only while the collection and the judge send the
-// same request for its pair.
+// The prompt of one pair as the judge sends it. A request is the SHA-256 of
+// the whole batch request, "sha256:<hex>": the model, its sampling, its
+// settings and the prompt, the judge's template, which its prompt id names,
+// with the query's information need and the passage's text in it. A judge
+// sends the prompt on each of its routes, each with its own model and
+// settings, so the prompt has a request for each route, in the order of the
+// routes. A grade keeps the request of the route that answered it, so it
+// holds for a collection only while the collection and the judge send the
+// same request for its pair on one of the judge's routes.
 export type Prompt = {
   readonly id: string;
   readonly query: string;
   readonly document: string;
   readonly prompt: string;
-  readonly request: string;
+  readonly requests: readonly [string, ...string[]];
 };
 
 // A grade, the request of the prompt it answers, and the judge's rationale:
@@ -121,15 +124,17 @@ export class RubricJudge<const G extends number> {
 
   // Title and text join with a space, as the indexer joins them. The id is
   // the pair's index: Anthropic request ids take only letters, digits, "_"
-  // and "-".
-  prompts(
+  // and "-". models is the model of each route, in the order of the routes.
+  // One pair at a time: each get of the corpus reads its document from disk.
+  async prompts(
     topics: Topics<JudgedQuery>,
     pairs: readonly Pair[],
-    { model, sampling, settings }: JudgeModel,
-  ): Prompt[] {
-    return pairs.map(({ query, document }, index) => {
+    models: readonly [JudgeModel, ...JudgeModel[]],
+  ): Promise<Prompt[]> {
+    const prompts: Prompt[] = [];
+    for (const [index, { query, document }] of pairs.entries()) {
       const asked = topics.queries.get(query);
-      const found = topics.corpus.get(document);
+      const found = await topics.corpus.get(document);
       if (asked === undefined || found === undefined)
         throw new TypeError(
           `The pair of query ${query} and document ${document} is not in the collection's queries and corpus`,
@@ -137,36 +142,60 @@ export class RubricJudge<const G extends number> {
       const need = typeof asked === 'string' ? asked : asked.query;
       const passage = [found.title, found.text].filter(Boolean).join(' ');
       const prompt = this.#render(need, passage);
-      return {
+      const [first, ...more] = models;
+      prompts.push({
         id: String(index),
         query,
         document,
         prompt,
-        request: `sha256:${hash('sha256', canonical({ model, sampling, settings, prompt }), 'hex')}`,
-      };
-    });
+        requests: [
+          request({ ...first, prompt }),
+          ...more.map((model) => request({ ...model, prompt })),
+        ],
+      });
+    }
+    return prompts;
   }
 
-  // The prompts that the batch was sent, so each grade keeps the request of
-  // the prompt that was paid for. A reply whose score is not one of the
-  // grades fails the output, and a reply whose rationale is blank gives no
-  // why, so its pair is failed.
+  // The prompts that the batch was sent, rendered with the model of each of
+  // routes in its order, so each grade keeps the request that was paid for:
+  // the request of the route that answered it. The grades of each route that
+  // answered are apart, as each route sends its own model and settings. A reply whose
+  // score is not one of the grades fails the output, and a reply whose
+  // rationale is blank gives no why, so its pair is failed.
   async read(
     prompts: readonly Prompt[],
-    results: AsyncIterable<BatchResult>,
-  ): Promise<Grades<G>> {
+    routes: readonly [Route, ...Route[]],
+    results: AsyncIterable<RoutedResult>,
+  ): Promise<ReadonlyMap<Route, Grades<G>>> {
     const sent = new Map(prompts.map((prompt) => [prompt.id, prompt]));
-    const qrels = new Map<string, Map<string, Graded<G>>>();
-    const failed: Grades<G>['failed'][number][] = [];
-    const tokens = tokenUsage();
-    let cost = 0;
+    const answered = new Map<
+      Route,
+      {
+        readonly qrels: Map<string, Map<string, Graded<G>>>;
+        readonly failed: Grades<G>['failed'][number][];
+        readonly tokens: ReturnType<typeof tokenUsage>;
+        cost: number;
+      }
+    >();
     for await (const result of results) {
       const prompt = sent.get(result.id);
       if (prompt === undefined)
         throw new TypeError(`No pair has the request id ${result.id}`);
-      const { query, document, request } = prompt;
+      const request = prompt.requests[routes.indexOf(result.route)];
+      if (request === undefined)
+        throw new TypeError(
+          `The request id ${result.id} was answered on a route of ${result.model} that the prompts were not rendered for`,
+        );
+      const route = answered.getOrInsertComputed(result.route, () => ({
+        qrels: new Map(),
+        failed: [],
+        tokens: tokenUsage(),
+        cost: 0,
+      }));
+      const { query, document } = prompt;
       if (result.status !== 'succeeded') {
-        failed.push({
+        route.failed.push({
           query,
           document,
           request,
@@ -175,10 +204,10 @@ export class RubricJudge<const G extends number> {
         });
         continue;
       }
-      tokens.record(result.usage);
-      cost += result.cost.total_price;
+      route.tokens.record(result.usage);
+      route.cost += result.cost.total_price;
       if (result.outputError !== undefined) {
-        failed.push({
+        route.failed.push({
           query,
           document,
           request,
@@ -189,7 +218,7 @@ export class RubricJudge<const G extends number> {
       const answer = this.#answer.parse(result.output);
       const rationale = answer.rationale.trim();
       if (rationale === '') {
-        failed.push({
+        route.failed.push({
           query,
           document,
           request,
@@ -197,16 +226,28 @@ export class RubricJudge<const G extends number> {
         });
         continue;
       }
-      qrels
+      route.qrels
         .getOrInsertComputed(query, () => new Map())
         .set(document, { grade: answer.score, request, rationale });
     }
-    const { inputTokens, outputTokens } = tokens.totals;
-    return {
-      qrels,
-      failed,
-      usage: { calls: tokens.records.length, inputTokens, outputTokens, cost },
-    };
+    return new Map(
+      answered.entries().map(([route, { qrels, failed, tokens, cost }]) => {
+        const { inputTokens, outputTokens } = tokens.totals;
+        return [
+          route,
+          {
+            qrels,
+            failed,
+            usage: {
+              calls: tokens.records.length,
+              inputTokens,
+              outputTokens,
+              cost,
+            },
+          },
+        ];
+      }),
+    );
   }
 
   // One pass, so a placeholder inside an inserted text stays as it is; a
@@ -235,6 +276,16 @@ function gradeProblems(grades: readonly number[]): string[] {
       ];
     return [];
   });
+}
+
+// "sha256:<hex>" of the request in canonical JSON.
+function request({
+  model,
+  sampling,
+  settings,
+  prompt,
+}: JudgeModel & { readonly prompt: string }): string {
+  return `sha256:${hash('sha256', canonical({ model, sampling, settings, prompt }), 'hex')}`;
 }
 
 // JSON as a judgments file writes it, with the keys of each object sorted, so

@@ -15,8 +15,11 @@ import {
   type BatchEstimate,
   BatchMismatchError,
   type BatchOptions,
+  type BatchProgress,
   type BatchRequest,
   ProviderBatch,
+  type RequestCounts,
+  type Route,
   UnknownPriceError,
 } from '@zukhruf/batch';
 import {
@@ -846,12 +849,14 @@ function judgeStages(
     under(paths.run(system)),
   );
   // What makes the judge send a pair as another request.
+  // Each route sends it as a request of its own model and settings.
   const request = {
-    model: declared.model,
     // JSON already (the loader checks them); the parse gives them JSON's type.
+    routes: judgeModels(declared).map(({ model, settings }) => ({
+      model,
+      settings: z.json().parse(settings),
+    })),
     sampling: z.json().parse(declared.sampling),
-    providerOptions: z.json().parse(declared.providerOptions ?? null),
-    maxOutputTokens: declared.maxOutputTokens ?? null,
     prompt: declared.prompt.prompt,
     collection: collectionKey,
   };
@@ -1010,20 +1015,28 @@ export async function agree(
           .map((document) => ({ query, document }))
       : [],
   );
-  const pairs = declared.prompt
-    .prompts(collection, peopleGraded, judgeModel(declared))
-    .flatMap(({ query, document, request }) => {
-      const human = qrels.case(query).expected.get(document);
-      const [first, second] =
-        checked.get(query)?.get(document)?.get(request) ?? [];
-      if (human === undefined || first === undefined) return [];
-      // One grade for each pair, as one judge for each hole (HoleFilling).
-      if (second !== undefined)
-        throw new TypeError(
-          `The pair of query ${query} and document ${document} is checked with the request the judge sends now by both checks ${first.check} and ${second.check} of ${shown(paths.judgeChecks)}; each pair takes the grade of one check`,
-        );
-      return [{ query, document, human, judge: first.grade }];
-    });
+  const prompts = await declared.prompt.prompts(
+    collection,
+    peopleGraded,
+    judgeModels(declared),
+  );
+  const pairs = prompts.flatMap(({ query, document, requests }) => {
+    const human = qrels.case(query).expected.get(document);
+    const byRequest = checked.get(query)?.get(document);
+    // Routes that send the same model and settings render the same request
+    // (SciFact's three providers of one model), so a check is looked up once
+    // for each distinct request, not once for each route.
+    const [first, second] = [...new Set(requests)].flatMap(
+      (request) => byRequest?.get(request) ?? [],
+    );
+    if (human === undefined || first === undefined) return [];
+    // One grade for each pair, as one judge for each hole (HoleFilling).
+    if (second !== undefined)
+      throw new TypeError(
+        `The pair of query ${query} and document ${document} is checked with the request the judge sends now by both checks ${first.check} and ${second.check} of ${shown(paths.judgeChecks)}; each pair takes the grade of one check`,
+      );
+    return [{ query, document, human, judge: first.grade }];
+  });
   const [firstPair, ...morePairs] = pairs;
   const agreement: Agreement =
     firstPair === undefined
@@ -1555,15 +1568,15 @@ async function readSending(
   loadCollection: LoadCollection,
 ): Promise<Sending> {
   const declared = collectionJudge.declared.judge;
-  const model = judgeModel(declared);
+  const models = judgeModels(declared);
   if (stage === 'judge') {
     const pooled = await poolFilled(collectionJudge, paths, loadCollection);
     return {
       ...pooled,
-      prompts: declared.prompt.prompts(
+      prompts: await declared.prompt.prompts(
         pooled.topics,
         pooled.pool.select('to-grade'),
-        model,
+        models,
       ),
       folder: paths.judgments,
       pendingBatch: paths.pendingBatch,
@@ -1582,12 +1595,12 @@ async function readSending(
   return {
     topics,
     pool,
-    prompts: declared.prompt
-      .prompts(topics, pool.select('graded'), model)
-      .filter(
-        ({ query, document, request }) =>
-          !checked.get(query)?.get(document)?.has(request),
-      ),
+    prompts: (
+      await declared.prompt.prompts(topics, pool.select('graded'), models)
+    ).filter(({ query, document, requests }) => {
+      const byRequest = checked.get(query)?.get(document);
+      return !requests.some((request) => byRequest?.has(request));
+    }),
     folder: paths.judgeChecks,
     pendingBatch: paths.pendingCheckBatch,
   };
@@ -1711,25 +1724,84 @@ export async function judge(
 // it starts, so the refusal costs nothing.
 function newBatch(judge: Judge, pendingBatch: string): ProviderBatch {
   return new ProviderBatch({
-    provider: judge.provider,
-    counter: judge.counter,
-    model: judge.model,
-    providerOptions: judge.providerOptions,
+    sending: judge.sending,
+    progress: progressLines(judge.sending.routes),
     reference: pendingBatch,
-    interval: 30_000,
+    interval: pollInterval,
     clock: globalThis,
   });
 }
 
-// The model, its sampling and the settings that the batch is sent with, as
-// each grade's request and the judgments file hold them.
-function judgeModel(judge: Judge): JudgeModel {
+const pollInterval = 30_000;
+
+// One status line in this many polls of a batch: every 10 minutes, so a wait
+// of an hour for a stall prints six, not 120.
+const pollsPerStatusLine = 20;
+
+// A line for each batch that starts, stalls or ends, and a line of a running
+// batch's counts once in pollsPerStatusLine of its polls. Each route by its
+// place in the judge's sending, from 1, and its model.
+function progressLines(
+  routes: readonly Route[],
+): (progress: BatchProgress) => void {
+  const polls = new Map<string, number>();
+  const route = (of: Route) => `route ${routes.indexOf(of) + 1} (${of.model})`;
+  return (progress) => {
+    const on = `batch ${progress.batch} on ${route(progress.route)}`;
+    switch (progress.kind) {
+      case 'started':
+        console.log(`${on} started: ${progress.requests} requests`);
+        return;
+      case 'status': {
+        const polled = polls.getOrInsert(progress.batch, 0) + 1;
+        polls.set(progress.batch, polled);
+        if (polled % pollsPerStatusLine === 0)
+          console.log(
+            `${on}: ${countsLine(progress.counts)}, no new answer for ${Math.round(progress.sinceProgress / 60_000)} min`,
+          );
+        return;
+      }
+      case 'stalled':
+        console.log(
+          `${on} stalled at ${countsLine(progress.counts)}: batch ${progress.successor} sends the pairs with no answer yet, and the stalled batch runs on beside it`,
+        );
+        return;
+      case 'ended':
+        console.log(`${on} ended ${progress.status.status}`);
+        return;
+    }
+  };
+}
+
+// A provider that gives no counts while a batch runs is a state of its own.
+function countsLine(counts: RequestCounts | undefined): string {
+  if (counts === undefined) return 'no counts from the provider';
+  const { completed, failed, total } = counts;
+  return `${completed} of ${total} completed, ${failed} failed`;
+}
+
+// The model, its sampling and the settings that each route of the judge's
+// sending sends the batch with, in the order of the routes, as each grade's
+// request and the judgments file hold them.
+function judgeModels(judge: Judge): readonly [JudgeModel, ...JudgeModel[]] {
+  const [first, ...more] = judge.sending.routes;
+  return [
+    routeModel(judge, first),
+    ...more.map((route) => routeModel(judge, route)),
+  ];
+}
+
+// The judge's requests name no model or provider options of their own, so
+// each route sends its own: a grade's request holds what its route sent.
+function routeModel(judge: Judge, route: Route): JudgeModel {
+  const { providerOptions } = route;
+  const { maxOutputTokens } = judge;
   return {
-    model: judge.model,
+    model: route.model,
     sampling: judge.sampling,
     settings: {
-      providerOptions: judge.providerOptions,
-      maxOutputTokens: judge.maxOutputTokens,
+      ...(providerOptions === undefined ? {} : { providerOptions }),
+      ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     },
   };
 }
@@ -1782,8 +1854,8 @@ async function grade(
   const declared = collectionJudge.declared.judge;
   const batch = newBatch(declared, pendingBatch);
   // One rendering: the batch is sent these prompts, and each grade keeps the
-  // request of its own.
-  const model = judgeModel(declared);
+  // request of the route that answered it.
+  const models = judgeModels(declared);
   const options = batchOptions(declared, prompts, signal);
   // The count is free and the batch is not: a budget is kept before the send.
   // A resumed batch is paid already.
@@ -1803,21 +1875,39 @@ async function grade(
       });
     console.log(estimateLine(estimated(estimate, budget.usd)));
   }
+  const { routes } = declared.sending;
   const results = batch.send(options);
-  const graded = await declared.prompt.read(prompts, results);
+  const graded = await declared.prompt.read(prompts, routes, results);
 
   // The batch's reference is gone once its results are read: nothing that
-  // can fail comes between the grades and their file.
-  const judgments = {
-    id: randomUUID(),
-    judge: { ...model, prompt: declared.prompt.prompt },
-    qrels: graded.qrels,
-    failed: graded.failed,
-    usage: graded.usage,
-  };
-  const path = join(folder, `${judgments.id}.json`);
-  await new JudgmentsFile(path).write(judgments);
+  // can fail comes between the grades and their files. A file holds the
+  // grades of one route, as it names the model and the settings they were
+  // sent with.
+  const written = [];
+  for (const [route, grades] of graded) {
+    const model = models[routes.indexOf(route)];
+    if (model === undefined)
+      throw new TypeError(
+        `The judge's grades name a route of ${route.model} that its sending does not have`,
+      );
+    const judgments = {
+      id: randomUUID(),
+      judge: { ...model, prompt: declared.prompt.prompt },
+      ...grades,
+    };
+    const path = join(folder, `${judgments.id}.json`);
+    await new JudgmentsFile(path).write(judgments);
+    written.push({ path, judgments });
+  }
+  for (const { path, judgments } of written)
+    judgmentsLines(declared, path, judgments);
+}
 
+function judgmentsLines(
+  declared: Judge,
+  path: string,
+  judgments: Judgments<number>,
+): void {
   const givenGrades = [...judgments.qrels.values()].flatMap((documents) =>
     [...documents.values()].map(({ grade }) => grade),
   );
@@ -1870,10 +1960,15 @@ export type JudgeEstimate =
       readonly inputTokens: number;
       readonly maxOutputTokens: number;
       readonly cost: { readonly low: number; readonly high: number };
+      readonly attempts: number;
       readonly budget?: number;
     }
   | { readonly status: 'resumed'; readonly pairs: number }
-  | { readonly status: 'uncounted'; readonly pairs: number }
+  | {
+      readonly status: 'uncounted';
+      readonly pairs: number;
+      readonly attempts: number;
+    }
   | {
       readonly status: 'not-counted';
       readonly pairs: number;
@@ -1934,11 +2029,17 @@ function estimated(
           low: estimate.cost.low.total_price,
           high: estimate.cost.high.total_price,
         },
+        attempts: estimate.attempts,
         ...(budget === undefined ? {} : { budget }),
       };
     case 'resumed':
-    case 'uncounted':
       return { status: estimate.status, pairs: estimate.requests };
+    case 'uncounted':
+      return {
+        status: estimate.status,
+        pairs: estimate.requests,
+        attempts: estimate.attempts,
+      };
   }
 }
 
@@ -1949,8 +2050,8 @@ export function estimateLine(estimate: JudgeEstimate): string {
     case 'unreadable':
       return `pairs unknown: ${estimate.reason}`;
     case 'counted': {
-      const { pairs, inputTokens, cost, budget } = estimate;
-      const line = `${pairs} pairs, ${inputTokens} input tokens, ${usd(cost.low)} to ${usd(cost.high)}`;
+      const { pairs, inputTokens, cost, attempts, budget } = estimate;
+      const line = `${pairs} pairs, ${inputTokens} input tokens, ${usd(cost.low)} to ${usd(cost.high)} ${attemptsLine(attempts)}`;
       if (budget === undefined) return line;
       return cost.high > budget
         ? `${line}, above the budget of ${usd(budget)}`
@@ -1959,10 +2060,15 @@ export function estimateLine(estimate: JudgeEstimate): string {
     case 'resumed':
       return `${estimate.pairs} pairs in a batch that runs already, nothing new to pay`;
     case 'uncounted':
-      return `${estimate.pairs} pairs, cost unknown: the judge has no counter`;
+      return `${estimate.pairs} pairs ${attemptsLine(estimate.attempts)}, cost unknown: a route of the judge has no counter`;
     case 'not-counted':
       return `${estimate.pairs} pairs, not counted: ${estimate.reason}`;
   }
+}
+
+// low is the first attempt alone, high every route's attempt at every pair.
+function attemptsLine(attempts: number): string {
+  return attempts === 1 ? 'in 1 attempt' : `in up to ${attempts} attempts`;
 }
 
 export async function score(
@@ -3149,9 +3255,9 @@ async function filling(
   const { sources, judgments } = await readJudgments(folder);
   const holeFilling = new HoleFilling(
     evaluation.judge.prompt,
-    judgeModel(evaluation.judge),
+    judgeModels(evaluation.judge),
   );
-  const filled = evaluation.collection.grades.fill(
+  const filled = await evaluation.collection.grades.fill(
     holeFilling,
     await loadCollection(evaluation.collection, split),
     judgments,

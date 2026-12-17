@@ -10,7 +10,7 @@ import type {
 } from './grades.ts';
 import { type Splits, pickSplit } from './splits.ts';
 
-// DirFileSystem and HfFileSystem name their root, which an error names.
+// A DirFileSystem names its root, which an error names.
 export type RootedFileSystem = FileSystem & { readonly root: string };
 
 // One collection of one or more splits, as MTEB's eval_splits. It composes

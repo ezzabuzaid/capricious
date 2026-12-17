@@ -134,7 +134,7 @@ test('load gives each document, query and grade of the folder as written', async
   // Assert
   assert.deepEqual(
     {
-      corpus: collection.corpus,
+      corpus: new Map(await Array.fromAsync(collection.corpus)),
       queries: collection.queries,
       qrels: [...collection.qrels.queries].map((query) => [
         query,

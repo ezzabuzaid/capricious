@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { RubricJudge } from '@capricious/assessor';
 
 import type {
+  CountedJudge,
   Evaluation,
   Judge,
   JudgedEvaluation,
@@ -246,6 +247,43 @@ const collection = members<Evaluation<QueryType>['collection']>(
     });
 });
 
+// A Route of @zukhruf/batch, by its members as a collection loader is: a
+// declaration may load its own install of the package. @zukhruf/batch prices
+// by the batch API's provider string; the AI SDK checks the rest when the
+// judge sends its batch.
+const route = z.object({
+  api: members<Judge['sending']['routes'][number]['api']>(
+    'a batch API, such as anthropic.experimental_batch()',
+    { provider: 'string', doStartBatch: 'function' },
+  ),
+  model: z.string().min(1),
+  request: z.custom<unknown>((value) => typeof value === 'function', {
+    error: 'is missing: a route renders each request with its request method',
+  }),
+  counter: members<TokenCounter>(
+    'a token counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic',
+    { count: 'function' },
+  ).optional(),
+});
+
+// The declared sending itself, not a parse of it: the batch gives each result
+// the route that answered it, and the judge finds the route's request by that
+// same object.
+const sending = members<Judge['sending']>(
+  'a sending of @zukhruf/batch, such as new WaitForEnd(route) or new Failover([route, route], new NoNewCompletedFor(ms))',
+  { routes: 'object', stalled: 'function' },
+).superRefine((declared, context) => {
+  const routes: unknown = Reflect.get(Object(declared), 'routes');
+  if (typeof routes !== 'object' || routes === null) return;
+  const parsed = z.tuple([route], route).safeParse(routes);
+  for (const issue of parsed.error?.issues ?? [])
+    context.addIssue({
+      code: 'custom',
+      path: ['routes', ...issue.path],
+      message: issue.message,
+    });
+});
+
 const judge = z.strictObject({
   prompt: members<RubricJudge<number>>('a RubricJudge', {
     prompt: 'string',
@@ -254,13 +292,7 @@ const judge = z.strictObject({
     prompts: 'function',
     read: 'function',
   }),
-  // @zukhruf/batch prices by the provider string; the AI SDK checks the rest
-  // when the judge sends its batch.
-  provider: members<Judge['provider']>(
-    'a batch API, such as anthropic.experimental_batch()',
-    { provider: 'string', doStartBatch: 'function' },
-  ),
-  model: z.string().min(1),
+  sending,
   // Required: a model's default temperature is the provider's to change, and
   // a change no request holds would keep every grade (ADR 0003 of
   // @capricious/assessor).
@@ -281,14 +313,7 @@ const judge = z.strictObject({
           : undefined,
     },
   ),
-  providerOptions: z
-    .record(z.string(), z.record(z.string(), z.json()))
-    .optional(),
   maxOutputTokens: z.int().min(1).optional(),
-  counter: members<TokenCounter>(
-    'a token counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic',
-    { count: 'function' },
-  ).optional(),
 });
 
 // A collection and a judge each name a folder of outputs
@@ -450,18 +475,16 @@ const evaluation: z.ZodType<Evaluation<QueryType>> = z
           'is missing: a judge grades the pool of the runs, so an evaluation with a judge declares its pool, as { depth }',
         );
       if (budget === undefined) return { ...rest, collection, pool, judge };
-      const { counter } = judge;
-      if (counter !== undefined)
-        return {
-          ...rest,
-          collection,
-          pool,
-          judge: { ...judge, counter },
-          budget,
-        };
+      if (counted(judge)) return { ...rest, collection, pool, judge, budget };
       return refused(
         'budget',
-        'needs a judge with a counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: without one the cost of a batch is not known before it is paid, so the budget cannot be kept',
+        'needs a judge whose every route has a counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: without one the cost of a batch is not known before it is paid, so the budget cannot be kept',
       );
     },
   );
+
+// A send can fail over to any route, so its cost is counted only when every
+// route counts.
+function counted(judge: Judge): judge is CountedJudge {
+  return judge.sending.routes.every(({ counter }) => counter !== undefined);
+}

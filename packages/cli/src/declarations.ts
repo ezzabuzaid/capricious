@@ -1,8 +1,4 @@
-import type {
-  ProviderBatch,
-  ProviderOptions,
-  TokenCounter,
-} from '@zukhruf/batch';
+import type { Route, Sending, TokenCounter } from '@zukhruf/batch';
 import type { DecisionRule } from '@zukhruf/evals';
 import type {
   AllPairsDesign,
@@ -40,22 +36,32 @@ export type System<Q extends QueryType = string> = (
 // RubricJudge<0 | 1 | 2 | 3> of an UmbrelaJudge, holds the judge's.
 export type Judge = {
   readonly prompt: RubricJudge<number>;
-  // The batch API, such as anthropic.experimental_batch(): @zukhruf/batch
-  // prices each result for its provider and model.
-  readonly provider: ConstructorParameters<typeof ProviderBatch>[0]['provider'];
-  readonly model: string;
+  // How the batch is sent, of @zukhruf/batch: new WaitForEnd(route) on one
+  // route, or new Failover([route, route, ...], stall) that sends the pairs
+  // with no answer yet to the next route when an attempt stalls. Each Route
+  // is a batch API with its model, its provider options and, where the
+  // provider counts tokens, its counter (such as AnthropicTokenCounter of
+  // @zukhruf/batch/anthropic). @zukhruf/batch prices each result for the
+  // provider and the model of the route that answered it.
+  readonly sending: Sending;
   // How the model draws its reply, which each grade's request holds: the
   // temperature (and seed) that the batch sends, as UMBRELA sends 0, or fixed
   // for a model that refuses a temperature, such as Claude with its thinking.
   readonly sampling: Sampling;
-  readonly providerOptions?: ProviderOptions;
   // The most tokens of one reply, thinking included; without it the AI SDK
   // asks for the model's maximum, and an estimate's high cost assumes it.
   readonly maxOutputTokens?: number;
-  // Counts each request through the provider's own count endpoint, such as
-  // AnthropicTokenCounter of @zukhruf/batch/anthropic; without it the cost
-  // of a batch is known only once it is paid.
-  readonly counter?: TokenCounter;
+};
+
+// A route whose provider counts each request before the send.
+export type CountedRoute = Route & { readonly counter: TokenCounter };
+
+// A judge whose every route counts: a send can fail over to any route, so
+// its estimate is counted only when each route is.
+export type CountedJudge = Judge & {
+  readonly sending: Sending & {
+    readonly routes: readonly [CountedRoute, ...CountedRoute[]];
+  };
 };
 
 // A budget needs a judge that counts: an uncounted batch's cost is not known
@@ -63,7 +69,7 @@ export type Judge = {
 type Judging =
   | { readonly judge: Judge; readonly budget?: never }
   | {
-      readonly judge: Judge & { readonly counter: TokenCounter };
+      readonly judge: CountedJudge;
       // US dollars: the most that one judge or judge-check batch may cost at
       // its estimate's high bound.
       readonly budget: number;

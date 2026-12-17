@@ -19,8 +19,8 @@ Level 2 matches SciFact's meaning of relevant: an abstract that holds evidence t
 
 ## The steps
 
-1. **`new HoleFilling(judge, model)`** takes the `RubricJudge` (such as `UmbrelaJudge`) that grades the collection's holes now and its `JudgeModel`, the model it sends the prompts to, its sampling and its settings; the loaded collection's `scale` says how a judge grade enters its qrels.
-2. **`.fill({ collection, scale }, judgments)`** gives `{ qrels, outside, changed }`. `qrels` are the filled qrels: it starts from the collection's qrels, then adds each judge grade of a pair that people did not grade, mapped to 1 or 0 at the relevance level of a binary collection, or as given in a graded one. A grade fills its hole only when the judge renders the pair's request from the collection, as it is now, as the request the grade keeps: the SHA-256 of the whole batch request that the judge sent, the model, its sampling, its settings and the prompt, the judge's template with the query's text and the passage's text in it (`RubricJudge.prompts`, the one function that renders the prompts the judge stage sends). A pair whose query text, passage text, or judge model, sampling, settings or prompt changed since its grade, or whose grade is not one of the judge's grades now, is a hole again: it is left out of `qrels` and listed in `changed` as `{ judgments, query, document }`. So a rebuilt collection keeps the grade of each pair whose texts are unchanged, as UMBRELA caches a grade by its pair, and a change of the judge's model, sampling or settings makes every pair a hole again; a judgments file holds no snapshot since #8181, as each grade's request records where it was made (ADR 0002, Changed 2026-12-14). A hole that two judgments files grade is refused with a `TypeError` that names the pair; `judge` grades only holes, so a judge's files never grade one hole twice. A judged pair whose query is not one of the collection's queries, or whose document is not in its corpus, is not part of the evaluation: it is left out of `qrels` and listed in `outside` as `{ judgments, query, document }`, the id of its judgments first. Added to the qrels, such a query scored 0 for every run and lowered each mean.
+1. **`new HoleFilling(judge, models)`** takes the `RubricJudge` (such as `UmbrelaJudge`) that grades the collection's holes now and a `JudgeModel` for each route of its sending, the model the route sends the prompts to, the sampling and the route's settings, so a grade of any route the judge declares fills its hole; the loaded collection's `scale` says how a judge grade enters its qrels.
+2. **`await .fill({ collection, scale }, judgments)`** gives `{ qrels, outside, changed }`. `qrels` are the filled qrels: it starts from the collection's qrels, then adds each judge grade of a pair that people did not grade, mapped to 1 or 0 at the relevance level of a binary collection, or as given in a graded one. A grade fills its hole only when the judge renders the pair's request from the collection, as it is now, as the request the grade keeps: the SHA-256 of the whole batch request that the judge sent, the model, its sampling, its settings and the prompt, the judge's template with the query's text and the passage's text in it (`RubricJudge.prompts`, the one function that renders the prompts the judge stage sends). A pair whose query text, passage text, or judge model, sampling, settings or prompt changed since its grade, or whose grade is not one of the judge's grades now, is a hole again: it is left out of `qrels` and listed in `changed` as `{ judgments, query, document }`. So a rebuilt collection keeps the grade of each pair whose texts are unchanged, as UMBRELA caches a grade by its pair, and a change of the judge's model, sampling or settings makes every pair a hole again; a judgments file holds no snapshot since #8181, as each grade's request records where it was made (ADR 0002, Changed 2026-12-14). A hole that two judgments files grade is refused with a `TypeError` that names the pair; `judge` grades only holes, so a judge's files never grade one hole twice. A judged pair whose query is not one of the collection's queries, or whose document is not in its corpus, is not part of the evaluation: it is left out of `qrels` and listed in `outside` as `{ judgments, query, document }`, the id of its judgments first. Added to the qrels, such a query scored 0 for every run and lowered each mean.
 3. **`new JsonQrels().stringify(filled.qrels)`** gives the text of the filled qrels, to keep them as a file. capricious writes none: its judge and score stages compute them in memory.
 4. The scoring of stage 4 takes the filled qrels in place of the collection's: a new `TestCollection` of `@zukhruf/evals/ranking` with the collection's corpus, queries and `ignoreIdenticalIds`, and `filled.qrels`. Stages 5 and 6 read only scores files and run files, so they run on the filled scores as they are.
 
@@ -38,10 +38,10 @@ async function filling(
   const { sources, judgments } = await readJudgments(folder);
   const holeFilling = new HoleFilling(
     evaluation.judge.prompt,
-    judgeModel(evaluation.judge),
+    judgeModels(evaluation.judge),
   );
   // The grades part of the collection fills its own split.
-  const filled = evaluation.collection.grades.fill(
+  const filled = await evaluation.collection.grades.fill(
     holeFilling,
     await loadCollection(evaluation.collection, split),
     judgments,
@@ -71,12 +71,15 @@ async function filling(
 `fill` of `HumanGrades` (`packages/cli/src/grades.ts`) puts each judge's grade on the scale and gives the filled collection, which the judge stage pools and the score stage scores:
 
 ```ts
-fill<Q extends JudgedQuery>(
+async fill<Q extends JudgedQuery>(
   holeFilling: HoleFilling<number>,
   split: SplitContents<Q>['HumanGrades'],
   judgments: readonly Judgments<number>[],
-): FilledSplit<Q> {
-  const { qrels, outside, changed } = holeFilling.fill(split, judgments);
+): Promise<FilledSplit<Q>> {
+  const { qrels, outside, changed } = await holeFilling.fill(
+    split,
+    judgments,
+  );
   const { corpus, queries, ignoreIdenticalIds } = split.collection;
   const collection = new TestCollection({
     corpus,

@@ -70,18 +70,25 @@ export type FilledTopics<G extends number> = Unfilled & {
 // A grade holds for the pair it answers, not for a version of the
 // collection: it fills a hole while the collection and the judge send the
 // pair as the request the grade keeps, as UMBRELA caches a grade by its pair.
+// A judge sends a pair on each of its routes as the request of that route's
+// model and settings, so a grade of any route it declares fills the hole, and
+// a grade of a route it no longer declares does not.
 // The request holds the rendered prompt and not the grades, so a grade that
 // the judge cannot give now is a hole again too. A judgments file does not
 // name its judge's grades: fill takes any judge's, and a grade that fills a
 // hole is one of G.
 export class HoleFilling<G extends number> {
   readonly #judge: RubricJudge<G>;
-  readonly #model: JudgeModel;
+  readonly #models: readonly [JudgeModel, ...JudgeModel[]];
 
-  // The judge that grades the collection's holes now, and its model.
-  constructor(judge: RubricJudge<G>, model: JudgeModel) {
+  // The judge that grades the collection's holes now, and the model of each
+  // route that it sends its prompts on.
+  constructor(
+    judge: RubricJudge<G>,
+    models: readonly [JudgeModel, ...JudgeModel[]],
+  ) {
     this.#judge = judge;
-    this.#model = model;
+    this.#models = models;
   }
 
   // Each judge's grade is put on the scale of the collection's grades. One
@@ -90,15 +97,15 @@ export class HoleFilling<G extends number> {
   fill(
     topics: UngradedTopics,
     judgments: readonly Judgments<number>[],
-  ): FilledTopics<G>;
+  ): Promise<FilledTopics<G>>;
   fill(
     collection: JudgedCollection,
     judgments: readonly Judgments<number>[],
-  ): Filled;
-  fill(
+  ): Promise<Filled>;
+  async fill(
     fillable: JudgedCollection | UngradedTopics,
     judgments: readonly Judgments<number>[],
-  ): Filled | FilledTopics<G> {
+  ): Promise<Filled | FilledTopics<G>> {
     if ('topics' in fillable) {
       // A TestCollection is Topics with its qrels: as topics, its human
       // grades would be dropped and each judge's grade kept beside none, so
@@ -107,7 +114,7 @@ export class HoleFilling<G extends number> {
         throw new TypeError(
           'A TestCollection holds human grades, so fill takes it with the scale of its grades, as { collection, scale }, not as { topics }',
         );
-      const { grades, outside, changed } = this.#fill(
+      const { grades, outside, changed } = await this.#fill(
         fillable.topics,
         new Map<string, ReadonlyMap<string, G>>(),
         (grade) => grade,
@@ -123,7 +130,7 @@ export class HoleFilling<G extends number> {
       ]),
     );
     if (scale.relevance === 'graded') this.#refuseOffJudge(collection.qrels);
-    const { grades, outside, changed } = this.#fill(
+    const { grades, outside, changed } = await this.#fill(
       collection,
       human,
       (grade) => gradeOnScale(grade, scale),
@@ -133,12 +140,12 @@ export class HoleFilling<G extends number> {
   }
 
   // The human grades, and each judge's grade of a hole on the scale.
-  #fill<S extends number>(
+  async #fill<S extends number>(
     topics: Topics<JudgedQuery>,
     human: Grades<S>,
     scaled: (grade: G) => S,
     judgments: readonly Judgments<number>[],
-  ): Unfilled & { readonly grades: Grades<S> } {
+  ): Promise<Unfilled & { readonly grades: Grades<S> }> {
     const qrels = new Map(
       human.entries().map(([query, grades]) => [query, new Map(grades)]),
     );
@@ -157,12 +164,13 @@ export class HoleFilling<G extends number> {
           holes.push({ query, document, graded });
         }
       }
-      const prompts = this.#judge.prompts(topics, holes, this.#model);
+      const prompts = await this.#judge.prompts(topics, holes, this.#models);
       for (const [at, { query, document, graded }] of holes.entries()) {
         const grade = this.#judge.grades.find(
           (given) => given === graded.grade,
         );
-        if (prompts[at]?.request !== graded.request || grade === undefined) {
+        const sent = prompts[at]?.requests.includes(graded.request);
+        if (sent !== true || grade === undefined) {
           changed.push({ judgments: judged.id, query, document });
           continue;
         }
