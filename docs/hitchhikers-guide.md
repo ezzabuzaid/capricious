@@ -385,6 +385,20 @@ One collection can have both. An evaluation with no judge, beside a judged one, 
 
 **What is the judge check for? Is it like LLM evals?** It evaluates the judge, not the people. The industry names this _judge validation_ or _meta-evaluation_, and in LLM evals it is called "aligning the judge with human labels". `judge-check` has the judge grade the pairs that people graded, and `agreement` measures how far the two agree (Cohen's kappa, Krippendorff's alpha, or recall at each grade when people gave one grade only). There is one difference from a typical LLM eval. There, the judge grades each new output of a system, so it is the metric. Here, the judge grades (query, document) pairs from a fixed corpus, so it is a source of qrels, and its grades are reused by every system. The agreement blocks nothing: `score` and `compare` do not read it. Read it yourself before you trust a judge.
 
+**How do the judge check and the agreement work together?** Like run and score: one stage pays for grades, and the next reads them for free.
+
+1. `judge-check` (manual, paid) takes the pool's pairs that people graded, the opposite of `judge`, which takes the holes. It skips each pair that an earlier check holds with the same request, sends the rest in one batch, and writes `judge-checks/<collection>/<split>/<judge>/<id>.json`.
+2. `agreement` (automatic, free) runs right after. It reads every check file of that folder, keeps only the grades that the judge gives with the request it sends now, compares them with the people's grades of the same pairs, and writes `agreements/<collection>/<split>/<judge>.json`. Before the first check, `plan` shows it as blocked.
+
+SciFact's people graded every pair 1, so its agreement is `one-class`: the share of the pairs that the judge graded at each level or more.
+
+```text
+$ jq -c '{kind, pairs, judgeGrades, recallAt}' apps/scifact/output/agreements/scifact/test/umbrela-deepseek.json
+{"kind":"one-class","pairs":278,"judgeGrades":{"0":1,"1":102,"2":46,"3":129},"recallAt":{"1":0.9964028776978417,"2":0.6294964028776978,"3":0.46402877697841727}}
+```
+
+SciFact counts a judge grade of 2 or more as relevant, so the judge agrees with the people on 63% of the pairs that they called relevant. With no human "not relevant" grade, the check cannot show how often the judge calls a non-relevant document relevant.
+
 **What is deep human pooling?** It is a general IR term, not a capricious term. It means a depth-k pool with a large k, such as TREC's depth 100, in which people grade every pair. The qrels are then almost complete, but the cost in human time is high. An LLM judge is the cheaper option: people grade a small part, and the judge grades the rest.
 
 ## Mostly harmless: the errors you will meet
