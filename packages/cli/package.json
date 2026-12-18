@@ -41,7 +41,7 @@
     "@capricious/assessor": "^0.1.0",
     "@capricious/report": "^0.1.0",
     "@capricious/run": "^0.1.0",
-    "@zukhruf/batch": "^0.8.653",
+    "@zukhruf/batch": "^0.8.654",
     "@zukhruf/evals": "^0.8.654",
     "@zukhruf/fs": "^0.8.654",
     "@zukhruf/incremental": "^0.8.654",
