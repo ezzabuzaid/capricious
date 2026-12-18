@@ -29,7 +29,7 @@
   },
   "dependencies": {
     "@capricious/run": "^0.1.0",
-    "@zukhruf/evals": "^0.8.669"
+    "@zukhruf/evals": "^0.8.672"
   },
   "devDependencies": {
     "@types/node": "26.6.11"
