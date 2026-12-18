@@ -12,7 +12,7 @@
 
 ## The program
 
-`score` of `packages/cli/src/stages.ts`, the work of the `score:<evaluation>@<split>` stage. It scores the run file of each system of the evaluation against the filled qrels and writes each run's per-query scores as `output/scores/<evaluation>/<split>/<system>.txt`, and each run's coverage as `output/scores/<evaluation>/<split>/unjudged/<system>.txt`. The filled qrels are computed in memory, never written: the collection's qrels filled with every judgments file of `output/judgments/<collection>/<split>/<judge>/`, each judge grade put on the collection's grade scale (`HoleFilling` of `@capricious/assessor`, `filledCollection`). The human qrels are not scored: they leave about 91% of each run's top 10 ungraded (`docs/adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md`). The measures are the evaluation's, declared in `apps/scifact/src/evaluations/scifact-bm25.ts`:
+`score` of `packages/stages/src/score-stage.ts`, the work of the `score:<evaluation>@<split>` stage. It scores the run file of each system of the evaluation against the filled qrels and writes each run's per-query scores as `output/scores/<evaluation>/<split>/<system>.txt`, and each run's coverage as `output/scores/<evaluation>/<split>/unjudged/<system>.txt`. The filled qrels are computed in memory, never written: the collection's qrels filled with every judgments file of `output/judgments/<collection>/<split>/<judge>/`, each judge grade put on the collection's grade scale (`HoleFilling` of `@capricious/assessor`, `filledCollection`). The human qrels are not scored: they leave about 91% of each run's top 10 ungraded (`docs/adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md`). The measures are the evaluation's, declared in `apps/scifact/src/evaluations/scifact-bm25.ts`:
 
 ```ts
   measures: [
@@ -114,7 +114,7 @@ function coverageDepth(evaluation: Evaluation<QueryType>): number {
 }
 ```
 
-A scores file is the text of `TrecRes` (`writeScores`, `packages/cli/src/files.ts`):
+A scores file is the text of `TrecRes` (`writeScores`, `packages/stages/src/files.ts`):
 
 ```ts
 // A scores file holds trec_eval -q text, each value a full double.
@@ -207,6 +207,6 @@ pytrec_eval 0.5.11 gives the same numbers for `sqlite-bm25` on the human qrels. 
 | the files    | `new TrecRes().stringify(scores)`: `runid all <run>`, then each measure's `measure query value` lines, under the measure's own name, and its `all` line, each value a full double where trec_eval prints 4 decimals                                                                                                                                                                                                                                                                                |
 | the coverage | the stage's own `Unjudged@<pool depth>` (`new Unjudged({ k: pool.depth })`, `unjudgedCoverage`), or `Unjudged@<depth>` of an evaluation with no judge (`coverageDepth`), scored whether or not the evaluation declares it, into the coverage file; a past version's score stage writes `unjudged/<system>@<blob>.txt`. `compare` shows it beside the verdicts ([compare recipe](./compare-the-runs-of-a-comparison.md))                                                                            |
 | the warning  | one stderr line for each run whose coverage mean is above 0, `<system>: Unjudged@<pool depth> <mean> > 0: the top holds pairs no one graded; run capricious judge <evaluation>`, or `…; they count as not relevant, as <evaluation> declares no judge` of an evaluation with no judge; the stage still writes the scores, since the judge can fail a pair for good                                                                                                                                 |
-| a bad file   | `compare` and `report` read a scores file with `new TrecRes().parse`; a line it refuses fails the command with one line, `capricious: <file>: <problem>`, exit 1 (`readScores` wraps the refusal in a `FileContentError` through `fromFile`, `packages/cli/src/files.ts`)                                                                                                                                                                                                                          |
+| a bad file   | `compare` and `report` read a scores file with `new TrecRes().parse`; a line it refuses fails the command with one line, `capricious: <file>: <problem>`, exit 1 (`readScores` wraps the refusal in a `FileContentError` through `fromFile`, `packages/stages/src/files.ts`)                                                                                                                                                                                                                       |
 
 Significance is not part of scoring: `compare` compares the runs with `@zukhruf/evals`' `PairedComparison`.

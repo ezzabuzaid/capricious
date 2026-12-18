@@ -17,7 +17,7 @@ import {
   filledCollection,
   scoredRemedy,
   unjudgedWarnings,
-} from './stages.ts';
+} from './score-stage.ts';
 import { declaredSystemModule } from './system-module.ts';
 
 // A smoke run, as lm-eval's and inspect's --limit, HELM's

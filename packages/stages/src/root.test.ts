@@ -40,7 +40,7 @@ const files: Record<string, string> = {
   'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
 import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
-import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
+import { CollectionLoader, HumanGrades } from '@capricious/declarations/collection';
 
 export default new CollectionLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),

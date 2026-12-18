@@ -1,0 +1,35 @@
+# The engine is @capricious/stages; the bin parses, renders and exits
+
+Status: Accepted 2026-12-18 (backlog #9220, step C5, commit C5.3).
+
+Decision-makers: Ezz, on the design of the C5 split (2026-12-18, through the coordinating session): the package's name `@capricious/stages`, its API (the factories `openRoot(folder)` and `surveyRoot(folder)`, the `Root` type and its methods, the events and the errors), and `@capricious/cli` no longer exporting `ChangeNotSetError` and `SpentSplitError`; the implementer session, on the split of `stages.ts` into modules from the evidence below.
+
+Until this change the engine was a part of the bin. `packages/cli/src` held the stage graph and the stage bodies (`stages.ts`), the plan, run and check policy (`root.ts`, `commands.ts` before C5.2), the output layout (`paths.ts`), the held-out rule (`held-out.ts`), the readers of the stages' files (`files.ts`), the smoke run and the module that each worker loads, beside the argv parser (`cli.ts`) and the lines it prints (`render.ts`). A host that wanted to plan or run a root, a CI script, an Nx executor or a notebook, had only the bin's command line to drive it, and the output lines to read. Since C5.2 the engine prints nothing: `Root` returns values or a stream of `StagesEvent` data, and the bin renders every line. What was left to decide was where the engine lives.
+
+## Decision
+
+1. **The engine is the public package `@capricious/stages`.** It holds every module of the engine: `root.ts` (`openRoot`, `surveyRoot` and the `Root` they give), the stage graph (`stages.ts`, which declares every stage and is the code that every stage lists), the stage bodies (`run-stage.ts`, `judge-stage.ts`, `agreement-stage.ts`, `score-stage.ts`, `operands.ts`, `compare-stage.ts`, `confirm-stage.ts`), their parts (`stage-names.ts`, `declared.ts`, `collection-judge.ts`, `files.ts`, `paths.ts`, `held-out.ts`, `git.ts`), the smoke run, the system module that each worker imports by its URL (`system-module.ts`, `declared-system.ts`), the events (`events.ts`) and the errors (`errors.ts`, under `new ErrorScope('@capricious/stages')`).
+2. **Its index exports what a host needs to drive a root and tell its outcomes apart, and nothing else.** `openRoot`, `surveyRoot`, the type `Root`; `Scope`, `Target`, `Reproduction`, `Parallelism`; `EstimatedPlan`, `CheckedPlan`, `Check`, `Failing`, `Blocked`, `Survey`, `FilledQrels`; `StagesEvent`, `SmokeEvent`, `Decided` and the member types a renderer reads (`Warning`, `Means`, `Pair`, `Remedy`, `JudgeEstimate`, `Confirmed`, `Place`, `ConfirmationRecord`); and the error classes of a fixable problem. The stage names, the output layout, `CollectionJudge`, the operands, `fromFile` and the git helper stay inside: no host needs them if no bin exists.
+3. **The bin parses, renders and exits.** `@capricious/cli` keeps `cli.ts` (one `parseArgs` per command, the mapping to `Root` calls, `--env-file`, the exit codes), `render.ts` (every line of every event, the plan text and JSON, the list rows), `startup.ts`, its re-exports of the declarations and `StaleStagesError`, the verdict of a failing `plan --check`. It depends on `@capricious/stages`; no package depends on the cli. Its index re-exports nothing of the engine, so a declared file that imports `@capricious/cli` loads no engine module.
+4. **The lock's boundary moves with the engine.** The import graph of `stages.ts`, the code of every stage, reaches neither `root.ts` (an edit of the plan and run policy would stale every stage) nor `declared-system.ts` (#8241). `packages/stages/eslint.config.mjs` refuses both imports in every module of the package but `root.ts` and `index.ts`.
+
+This amends [ADR 0002](./0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)'s "The runner only orders them and adds no behaviour": the runner is now a package of its own, `@capricious/stages`, which orders the public pieces; the bin adds no behaviour to it.
+
+## Considered Options
+
+- **DVC's layers in one package.** DVC keeps its `Repo` (reproduce, status, dag, metrics diff) and its command classes in the one Python package `dvc`. It would have kept the bin and the engine in `@capricious/cli`, and a host would still import the package whose bin it does not run, with its argv and rendering code.
+- **The Jest shape (chosen).** `jest-cli` parses the command line and exits; `@jest/core` runs the tests and gives the reporters their events. The engine is a package that a host drives with values, and the bin is a thin package over it. With C5.2 the engine already gave data only, so the split moves code and changes no behaviour.
+- **The names `pipeline`, `engine` and `core` (refused).** `Pipeline` is the class of `@zukhruf/incremental` that the package builds, and `engine` and `core` name a role, not what the package holds. `stages` is the glossary's word for what a root declares and the package plans and runs.
+
+## Consequences
+
+- Every stage of a root is stale once: the lock fingerprints the modules of each stage's code by their paths, which move from `packages/cli/dist/` to `packages/stages/dist/`, and `stages.ts` is now several modules. A `repro` reruns the automatic stages; the manual judge stages run in no-send mode at 0 requests.
+- The brand of each engine error is `@capricious/stages/<name>`, not `@capricious/cli/<name>`. No host caught them by brand.
+- `@capricious/cli` no longer exports `ChangeNotSetError` and `SpentSplitError`; a host imports them from `@capricious/stages`.
+- Three helpers that name a file, a cost and a blocked stage (`shown`, `usd`, `blockedLine`) are copied in both packages (strike 2, `packages/stages/docs/copied-code.md`).
+
+## Confirmation
+
+- The bin's black-box tests, `packages/cli/src/config.test.ts` and `packages/cli/src/past-version.test.ts`, pass unchanged on the split.
+- `packages/stages/src/root.test.ts` drives a root through `openRoot` only, and `packages/stages/src/errors.test.ts` checks that each engine error of another copy of the package is one of this copy.
+- `capricious repro --root apps/scifact` with the built bin sends no request, and `capricious plan --check --root apps/scifact` exits 0 after it; the lock's diff changes only module paths and their hashes.

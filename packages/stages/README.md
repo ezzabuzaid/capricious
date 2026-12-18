@@ -1,0 +1,119 @@
+# @capricious/stages
+
+This package is the engine of capricious. A root declares its evaluations, comparisons and decisions in files ([`@capricious/declarations`](../declarations)); this package loads and checks them, derives the stages of each one, the runs, the judges, the agreements, the scores, the comparisons, the reports and the confirmations, and plans, draws, runs and reproduces them with `@zukhruf/incremental`, which records each stage in the root's lock, `capricious.lock.json`. It prints nothing: a plan is a value, and each run gives its events as data for a host to show. The `capricious` bin of [`@capricious/cli`](../cli) is one such host ([ADR 0013](../../docs/adr/0013-the-engine-is-capricious-stages-the-bin-parses-renders-and-exits.md)).
+
+The words in these documents have one meaning each. See the glossary in [GLOSSARY.md](../../GLOSSARY.md).
+
+## Use it
+
+```sh
+npm install @capricious/stages
+```
+
+```ts
+import { openRoot } from '@capricious/stages';
+
+const root = await openRoot('apps/scifact');
+const plan = await root.plan({ kind: 'root' }, 'check');
+if (!plan.check.ok) process.exitCode = 1;
+for await (const event of root.reproduce(
+  { kind: 'every' },
+  { workers: 1, concurrency: 4 },
+  AbortSignal.timeout(3_600_000),
+))
+  console.log(event.type);
+```
+
+`openRoot(folder)` loads every declaration of the root and finds the held-out and confirmed splits; it rejects with an `AggregateError` of each `DeclarationError` when a file does not load. `surveyRoot(folder)` loads what it can and gives the failures of the rest, as `capricious list` shows them.
+
+## Plan and run
+
+- `plan(scope, 'estimate')` gives the steps that a run would take, each held judge stage with its `JudgeEstimate` once its runs are up to date (a free count of the provider), the stages that cannot run now (`Blocked`, [ADR 0014](../../docs/adr/0014-a-stage-that-cannot-run-now-is-left-out-and-named-in-the-plan.md)) and the confirmed splits. `plan(scope, 'check')` reads no collection and gives the verdict of the lock, `Check`, failing on each stale or blocked automatic stage ([ADR 0010](../../docs/adr/0010-plan-check-fails-when-an-automatic-stage-is-stale.md)). The scope is the root or one declaration by its name.
+- `graph(scope)` is the stage graph, `qrels(evaluation, split)` the filled qrels that a score computes.
+- `run(target, parallelism, signal)` brings the stages of one kind of one declaration up to date (`Target`); only a `judge` or `judge-check` target sends a paid batch. `reproduce(selection, parallelism, signal)` brings one stage, or every stale automatic stage, up to date, and runs a judge stage only when it sends no request. `confirm(decision, …)` confirms a decision's change on each held-out split and ends with `Decided`. `diff(comparison, at, …)` compares each system as it runs now with its run file at a revision, outside the lock. `smoke(evaluation, limit, …)` runs a few queries and writes nothing.
+- Each run method returns an object-mode `Readable` of `StagesEvent` (or `SmokeEvent`) for `for await`. Every path in an event is absolute. A host that stops reading early is not crashed by a later failure of the run.
+
+## Errors
+
+The errors that a person can fix, each with one line of message, under `ErrorScope('@capricious/stages')`, so an error of another copy of the package is one of this copy.
+
+| Error                     | When                                                                                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UnknownNameError`        | No evaluation, comparison or decision of the root has the name.                                                                                          |
+| `UnknownStageError`       | `reproduce` names a stage that the root does not declare.                                                                                                |
+| `BlockedStageError`       | A run targets a stage that cannot run now; it lists each `Blocked`.                                                                                      |
+| `PaidStageError`          | `reproduce` names a judge stage that would send a paid batch.                                                                                            |
+| `PendingRequestsError`    | A judge stage in no-send mode has requests to send.                                                                                                      |
+| `NoJudgeError`            | `judge` or `judge-check` of an evaluation that declares no judge ([ADR 0011](../../docs/adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md)). |
+| `OverBudgetError`         | A batch's high estimate is above the lowest budget of its evaluations; nothing is sent.                                                                  |
+| `UngradedTopicsError`     | A score of a collection that no one graded, before the judge graded a pair.                                                                              |
+| `ChangeNotSetError`       | Why a decision whose `confirm.change` is not set has no confirm stage.                                                                                   |
+| `SpentSplitError`         | A held-out split some of whose queries a record of another declaration confirmed.                                                                        |
+| `UnresolvedOperandError`  | A comparison's past operand names a revision that lacks its run file.                                                                                    |
+| `MissingSpeedRecordError` | A report of a past revision that lacks the speed record.                                                                                                 |
+| `NothingToDiffError`      | `diff` of a comparison whose every operand is a past run file: no system runs now to compare.                                                            |
+| `FileContentError`        | A file that its format refuses; it names the file and keeps the refusal as its cause.                                                                    |
+
+## API
+
+`etc/stages.api.md` is the full report. In short:
+
+```ts
+export function openRoot(folder: string): Promise<Root>;
+export function surveyRoot(folder: string): Promise<Survey>;
+export type Root = {
+  plan(scope: Scope, mode: 'estimate'): Promise<EstimatedPlan>;
+  plan(scope: Scope, mode: 'check'): Promise<CheckedPlan>;
+  graph(scope: Scope): Promise<StageGraph>;
+  qrels(evaluation: string, split: string | undefined): Promise<FilledQrels>;
+  run(
+    target: Target,
+    parallelism: Parallelism,
+    signal: AbortSignal,
+  ): AsyncIterable<StagesEvent>;
+  reproduce(
+    selection: Reproduction,
+    parallelism: Parallelism,
+    signal: AbortSignal,
+  ): AsyncIterable<StagesEvent>;
+  confirm(
+    decision: string,
+    parallelism: Parallelism,
+    signal: AbortSignal,
+  ): AsyncIterable<StagesEvent | Decided>;
+  diff(
+    comparison: string,
+    at: string,
+    parallelism: Parallelism,
+    signal: AbortSignal,
+  ): AsyncIterable<StagesEvent>;
+  smoke(
+    evaluation: string,
+    limit: number,
+    parallelism: Parallelism,
+    signal: AbortSignal,
+  ): AsyncIterable<SmokeEvent>;
+};
+export type Scope = { kind: 'root' } | { kind: 'declaration'; name: string };
+export type Parallelism = { workers: number; concurrency: number };
+```
+
+## Documentation
+
+**Recipes of the stages**
+
+- [Pool the runs to judge](./docs/recipes/pool-the-runs-to-judge.md)
+- [Score the runs of an evaluation](./docs/recipes/score-the-runs-of-an-evaluation.md)
+- [Compare the runs of a comparison](./docs/recipes/compare-the-runs-of-a-comparison.md)
+- [Run a declared evaluation](../../docs/recipes/run-a-declared-evaluation.md)
+
+**Decisions**
+
+- [ADR 0002](../../docs/adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md): a declared evaluation is evaluations and comparisons, run by a runner that only orders public pieces.
+- [ADR 0010](../../docs/adr/0010-plan-check-fails-when-an-automatic-stage-is-stale.md): `plan --check` fails when an automatic stage is stale.
+- [ADR 0013](../../docs/adr/0013-the-engine-is-capricious-stages-the-bin-parses-renders-and-exits.md): the engine is `@capricious/stages`; the bin parses, renders and exits.
+- [ADR 0014](../../docs/adr/0014-a-stage-that-cannot-run-now-is-left-out-and-named-in-the-plan.md): a stage that cannot run now is left out and named in the plan.
+
+**Copied code**
+
+- [Copied code](./docs/copied-code.md)

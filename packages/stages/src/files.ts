@@ -1,5 +1,5 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, relative } from 'node:path';
+import { glob, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, relative } from 'node:path';
 
 import {
   type ComparisonResult,
@@ -15,6 +15,7 @@ import { isErrno } from '@zukhruf/fs';
 import type { JsonValue } from '@zukhruf/incremental';
 import { z } from 'zod';
 
+import { type Judgments, JudgmentsFile } from '@capricious/assessor';
 import { timedLog } from '@capricious/report';
 import { type RunSpeed, SpeedRecord } from '@capricious/run';
 
@@ -179,5 +180,37 @@ export function parseConfirmation(
       return { ...result, confirmation: fields.data.confirmation };
     },
     SyntaxError,
+  );
+}
+
+// Each judgments file of a folder, but the running batch's reference, in the
+// order of the names that the working directory gives them, which a refusal
+// to read one names.
+export async function readJudgments(folder: string): Promise<{
+  readonly sources: readonly string[];
+  readonly judgments: readonly Judgments<number>[];
+}> {
+  const sources = (
+    await Array.fromAsync(
+      glob(join(folder, '*.json'), {
+        exclude: [join(folder, '*.batch.json')],
+      }),
+    )
+  ).toSorted((one, other) => (shown(one) < shown(other) ? -1 : 1));
+  const judgments = await Promise.all(
+    sources.map((source) => new JudgmentsFile(shown(source)).read()),
+  );
+  return { sources, judgments };
+}
+
+// The runs of the systems named, not every file of
+// runs/<collection>/<split>/: the evaluations of a collection share that
+// folder.
+export async function readRuns(
+  systems: readonly string[],
+  paths: { run(system: string): string },
+): Promise<Run[]> {
+  return Promise.all(
+    systems.map((system) => readRun(paths.run(system), system)),
   );
 }

@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 import type {
   LoadedComparison,
@@ -191,3 +191,9 @@ export const DecisionPaths = {
   // confirmed it.
   anyRecord: '**/decisions/*/*.json',
 };
+
+// A path from a folder with / on every platform, as the lock and git name a
+// file.
+export function posixPath(from: string, path: string): string {
+  return relative(from, path).split(sep).join('/');
+}

@@ -308,7 +308,7 @@ Since 2026-12-16 (#8777) the two `-vs-head` comparisons are gone, and `list` pri
 
 - One line for each evaluation: its name, its collection, its splits, its judge, or `no judge`, and its systems; `--json` gives the judge of an evaluation with no judge as `null`. The name of an evaluation is the name of its file in `evaluations/`. The name of the collection is the name of its file in `collections/`, and the name of the judge is the name of its file in `judges/`.
 - One line for each comparison: its name, its evaluation, its design and its systems by label. A past version shows as its label, such as `sqlite-bm25@v1`.
-- `list` loads and checks each file, and runs no stage (`Root.survey`, `packages/cli/src/root.ts`). When a file does not load, `list` prints the files that load, then fails with each problem. `--json` prints the same rows as JSON.
+- `list` loads and checks each file, and runs no stage (`surveyRoot(folder)`, `packages/stages/src/root.ts`). When a file does not load, `list` prints the files that load, then fails with each problem. `--json` prints the same rows as JSON.
 
 ## What the loaders refuse
 
@@ -376,7 +376,7 @@ A file that throws while Node loads it, such as a file with a syntax error, is a
 
 ## Where the outputs go
 
-Each output is under the outDir, in a folder of the declarations that it depends on (`packages/cli/src/paths.ts`):
+Each output is under the outDir, in a folder of the declarations that it depends on (`packages/stages/src/paths.ts`):
 
 | Output                   | Depends on                           | Path                                                                                             |
 | ------------------------ | ------------------------------------ | ------------------------------------------------------------------------------------------------ |
@@ -392,7 +392,7 @@ Each output is under the outDir, in a folder of the declarations that it depends
 | Report page              | a comparison                         | `reports/<comparison>.html`                                                                      |
 | Decision record          | a held-out split of a decision       | `decisions/<decision>/<split>.json`                                                              |
 
-So two evaluations of one collection and one judge read one folder of judgments for each split, and one judge stage of the split grades the pool of both: a grade belongs to a (query, document) pair, not to an evaluation (`CollectionJudgePaths.from`, `packages/cli/src/paths.ts`; [Run a declared evaluation](./run-a-declared-evaluation.md#the-stages-and-the-lock)). An evaluation with another judge of the same collection has its own folder. Each split has its own folder beside the others', since the engine refuses an output inside another stage's output ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)). The filled qrels are no output: the judge and score stages compute them in memory ([Export an evaluation's filled qrels](./export-filled-qrels.md)).
+So two evaluations of one collection and one judge read one folder of judgments for each split, and one judge stage of the split grades the pool of both: a grade belongs to a (query, document) pair, not to an evaluation (`CollectionJudgePaths.from`, `packages/stages/src/paths.ts`; [Run a declared evaluation](./run-a-declared-evaluation.md#the-stages-and-the-lock)). An evaluation with another judge of the same collection has its own folder. Each split has its own folder beside the others', since the engine refuses an output inside another stage's output ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)). The filled qrels are no output: the judge and score stages compute them in memory ([Export an evaluation's filled qrels](./export-filled-qrels.md)).
 
 ## Things to know
 

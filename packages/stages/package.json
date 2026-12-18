@@ -1,0 +1,50 @@
+{
+  "name": "@capricious/stages",
+  "version": "0.1.0",
+  "description": "The stages of the evaluations, comparisons and decisions that a root declares: planned, run and reproduced as a lock records them, with each run's events as data for a host to show.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ezzabuzaid/capricious",
+    "directory": "packages/stages"
+  },
+  "type": "module",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "@capricious/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/spec/**",
+    "!**/*.tsbuildinfo",
+    "!**/*.test.*"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@capricious/assessor": "^0.1.0",
+    "@capricious/declarations": "^0.1.0",
+    "@capricious/report": "^0.1.0",
+    "@capricious/run": "^0.1.0",
+    "@zukhruf/batch": "^0.8.672",
+    "@zukhruf/errors": "^0.8.672",
+    "@zukhruf/evals": "^0.8.672",
+    "@zukhruf/fs": "^0.8.672",
+    "@zukhruf/incremental": "^0.8.672",
+    "@zukhruf/process": "^0.8.672",
+    "@zukhruf/retrieval": "^0.8.672",
+    "ai": "^7.1.5",
+    "canonicalize": "5.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@zukhruf/parameterized-test": "^0.8.672"
+  }
+}

@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-18 (#9220 step C3; Ezz approved the design on 2026-12-18: "Go as shown").
 
+Changed 2026-12-18 (#9220 steps C5.2 and C5, Ezz approved the design on 2026-12-18): the engine prints nothing. The stages emit `StagesEvent` data and `@capricious/cli` renders every line (`packages/cli/src/render.ts`), so in Pooling, folders and printing the lines are the bin's, rendered from the engine's events; the engine is `@capricious/stages` ([the repository's ADR 0013](../../../../docs/adr/0013-the-engine-is-capricious-stages-the-bin-parses-renders-and-exits.md)), and its `JudgeStage` strategy, `grading` and `checking`, is in `packages/stages/src/judge-stage.ts`.
+
 Until 2026-12-18 the knowledge of a judge's request lived in `packages/cli/src/stages.ts`: the model of each route (`judgeModels`, `routeModel`), the batch's input for the judge's sampling (`batchOptions`, `callSampling`), the judgments of each route that answered, the selection of the judge check (`readSending`, `checkedGrades`) and the agreement of a check with people (`agree`, `packages/cli/src/agreement.ts`). `Judge` was a type of `@capricious/declarations`. The rule that keeps a grade, its request and a grade the judge can give, had two copies: `HoleFilling`'s and `checkedGrades`, with no ledger. ADR 0003's "the batch sends it" pointed into the bin, and the recipe [Judge the pool](../recipes/judge-the-pool.md) quoted its code.
 
 ## Decision
@@ -15,7 +17,7 @@ Until 2026-12-18 the knowledge of a judge's request lived in `packages/cli/src/s
 
 ## What stays in the program
 
-- **The estimate.** `JudgeEstimate`, `estimateJudging`, `estimated` and `pendingRequests` stay in `packages/cli/src/stages.ts`: their states (`runs-stale`, `unreadable`, `not-counted`) and `plan --json` are the plan's, and `BatchEstimate` of `@zukhruf/batch` is the estimate itself.
+- **The estimate.** `JudgeEstimate`, `estimateJudging`, `estimated` and `pendingRequests` stay in `packages/stages/src/judge-stage.ts`: their states (`runs-stale`, `unreadable`, `not-counted`) and `plan --json` are the plan's, and `BatchEstimate` of `@zukhruf/batch` is the estimate itself.
 - **Pooling, folders and printing.** `DepthPool`, the stage's folders, the pending batch, the budget and the lines the stages print are the engine's. Its two judge stages are a `JudgeStage` strategy, `grading` and `checking`, each composing these pieces.
 
 ## Consequences

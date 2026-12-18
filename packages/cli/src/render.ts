@@ -1,3 +1,5 @@
+import { relative } from 'node:path';
+
 import type { BatchProgress, RequestCounts, Route } from '@zukhruf/batch';
 import {
   type AdjustedVerdict,
@@ -22,12 +24,31 @@ import {
   rankingFloor,
 } from '@capricious/assessor';
 import { operandLabel } from '@capricious/declarations';
+import type {
+  CheckedPlan,
+  ConfirmationRecord,
+  Confirmed,
+  EstimatedPlan,
+  JudgeEstimate,
+  SmokeEvent,
+  StagesEvent,
+  Survey,
+  Warning,
+} from '@capricious/stages';
 
-import { blockedLine, usd } from './errors.ts';
-import type { SmokeEvent, StagesEvent, Warning } from './events.ts';
-import { type ConfirmationRecord, shown } from './files.ts';
-import type { CheckedPlan, EstimatedPlan, Survey } from './root.ts';
-import type { Confirmed, JudgeEstimate } from './stages.ts';
+import { blockedLine } from './errors.ts';
+
+// A path as the cwd names it. A copy of the engine's, which names a file in
+// its errors (docs/copied-code.md).
+function shown(path: string): string {
+  return relative(process.cwd(), path);
+}
+
+// US dollars as every line of the bin prints them. A copy of the engine's,
+// whose OverBudgetError prints them (docs/copied-code.md).
+function usd(amount: number): string {
+  return `$${amount.toFixed(4)}`;
+}
 
 // Each event of a run as the lines it prints: a warning on stderr, as
 // console.warn writes it, every other line on stdout. One renderer per

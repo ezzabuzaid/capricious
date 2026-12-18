@@ -1,0 +1,339 @@
+import { ErrorScope } from '@zukhruf/errors';
+import type { Stage } from '@zukhruf/incremental';
+
+const errors = new ErrorScope('@capricious/stages');
+
+export class UnknownNameError extends Error {
+  override readonly name = 'UnknownNameError';
+  static {
+    errors.brand(this, 'UnknownNameError');
+  }
+  readonly declaration: string;
+  readonly known: readonly string[];
+
+  constructor(srcDir: string, name: string, known: readonly string[]) {
+    super(
+      `${srcDir} has no evaluation, no comparison and no decision "${name}"; it has: ${known.length === 0 ? 'none' : known.join(', ')}`,
+    );
+    this.declaration = name;
+    this.known = known;
+  }
+}
+
+// An evaluation of a collection that no one graded, whose judge has graded
+// none of its pairs yet: trec_eval and BEIR score only the queries that the
+// qrels judge, and there is none.
+export class UngradedTopicsError extends Error {
+  override readonly name = 'UngradedTopicsError';
+  static {
+    errors.brand(this, 'UngradedTopicsError');
+  }
+  readonly evaluation: string;
+
+  constructor(folder: string, evaluation: string) {
+    super(
+      `${folder} holds no grade, and the collection of ${evaluation} has no human grade: a score needs one graded query or more; capricious judge ${evaluation} grades the pool`,
+    );
+    this.evaluation = evaluation;
+  }
+}
+
+// judge or judge-check of an evaluation with no judge: its score reads its
+// collection's qrels as they are (ADR 0011), so it has nothing to grade.
+export class NoJudgeError extends Error {
+  override readonly name = 'NoJudgeError';
+  static {
+    errors.brand(this, 'NoJudgeError');
+  }
+  readonly evaluation: string;
+
+  constructor(evaluation: string) {
+    super(`${evaluation} declares no judge`);
+    this.evaluation = evaluation;
+  }
+}
+
+// A file whose text its format refuses: the refusal names the line or the
+// JSON path, this error names the file, by the path the CLI shows or as
+// <revision>:<path> for a file that git holds. A decision's record is read in
+// full only to be printed, so a record that this version cannot read leaves
+// its split final.
+export class FileContentError extends Error {
+  override readonly name = 'FileContentError';
+  static {
+    errors.brand(this, 'FileContentError');
+  }
+  readonly file: string;
+
+  constructor(file: string, options: { readonly cause: Error }) {
+    super(`${file}: ${options.cause.message}`, options);
+    this.file = file;
+  }
+}
+
+// A past operand whose revision has no run file of its system.
+export type UnresolvedOperand = {
+  readonly label: string;
+  readonly at: string;
+  readonly path: string;
+};
+
+// The error of a comparison's stages when the revision of a past operand
+// lacks its run file. Only those stages fail: a revision that gains the file
+// resolves them at the next call.
+export class UnresolvedOperandError extends Error {
+  override readonly name = 'UnresolvedOperandError';
+  static {
+    errors.brand(this, 'UnresolvedOperandError');
+  }
+  readonly file: string;
+  readonly operands: readonly [UnresolvedOperand, ...UnresolvedOperand[]];
+
+  constructor(
+    file: string,
+    operands: readonly [UnresolvedOperand, ...UnresolvedOperand[]],
+  ) {
+    super(
+      `${file}: ${operands.map(({ at, path }) => `the revision ${at} has no ${path}`).join('; ')}`,
+    );
+    this.file = file;
+    this.operands = operands;
+  }
+}
+
+// Runs with no speed record, which report reads (ADR 0003): a run file made
+// before runs wrote one, or a past revision that did not commit it. Each
+// entry names the file, or the revision and the path.
+export class MissingSpeedRecordError extends Error {
+  override readonly name = 'MissingSpeedRecordError';
+  static {
+    errors.brand(this, 'MissingSpeedRecordError');
+  }
+  readonly missing: readonly [string, ...string[]];
+
+  constructor(missing: readonly [string, ...string[]], evaluation: string) {
+    super(
+      `${missing.join('; ')}: report reads the speed record of each run, which capricious run ${evaluation} writes beside its run file; a past revision needs it committed with its run file`,
+    );
+    this.missing = missing;
+  }
+}
+
+// US dollars as every line of the bin prints them.
+export function usd(amount: number): string {
+  return `$${amount.toFixed(4)}`;
+}
+
+// A judge or judge-check batch whose estimate's high cost is above the
+// evaluation's budget: nothing is sent.
+export class OverBudgetError extends Error {
+  override readonly name = 'OverBudgetError';
+  static {
+    errors.brand(this, 'OverBudgetError');
+  }
+  readonly file: string;
+  readonly budget: number;
+
+  constructor(
+    file: string,
+    budget: number,
+    estimate: {
+      readonly pairs: number;
+      readonly inputTokens: number;
+      readonly maxOutputTokens: number;
+      readonly low: number;
+      readonly high: number;
+    },
+  ) {
+    super(
+      `${estimate.pairs} pairs of ${estimate.inputTokens} input tokens and at most ${estimate.maxOutputTokens} output tokens cost ${usd(estimate.low)} to ${usd(estimate.high)}, above the budget of ${usd(budget)} that ${file} declares; nothing was sent`,
+    );
+    this.file = file;
+    this.budget = budget;
+  }
+}
+
+// A name that `repro` gets and that no stage of the root has.
+export class UnknownStageError extends Error {
+  override readonly name = 'UnknownStageError';
+  static {
+    errors.brand(this, 'UnknownStageError');
+  }
+  readonly stage: string;
+
+  constructor(stage: string) {
+    super(`no stage is named "${stage}"; capricious plan prints every stage`);
+    this.stage = stage;
+  }
+}
+
+// A comparison that `diff` gets whose every operand is a past run file: diff
+// compares a system as it runs now with its run file at a revision.
+export class NothingToDiffError extends Error {
+  override readonly name = 'NothingToDiffError';
+  static {
+    errors.brand(this, 'NothingToDiffError');
+  }
+  readonly file: string;
+
+  constructor(file: string) {
+    super(
+      `${file}: names no system as it runs now, so capricious diff has none to compare with a revision`,
+    );
+    this.file = file;
+  }
+}
+
+// A held-out split of a decision whose change is not set yet: no stage runs a
+// system on the split before the change is picked on the selection split, so
+// the error names the leader there, or how to score it.
+export class ChangeNotSetError extends Error {
+  override readonly name = 'ChangeNotSetError';
+  static {
+    errors.brand(this, 'ChangeNotSetError');
+  }
+  readonly decision: string;
+
+  constructor(
+    decision: string,
+    selection: string,
+    leader:
+      | {
+          readonly kind: 'scored';
+          readonly measure: string;
+          readonly system: string;
+        }
+      | { readonly kind: 'unscored'; readonly evaluation: string },
+  ) {
+    super(
+      leader.kind === 'scored'
+        ? `confirm.change is not set; on ${selection} the leader on ${leader.measure} is ${leader.system}`
+        : `confirm.change is not set; ${selection} has no scores yet: capricious score ${leader.evaluation} scores it`,
+    );
+    this.decision = decision;
+  }
+}
+
+// A held-out split some of whose queries the record of another declaration
+// confirmed: a held-out query confirms one change once, so a new rule or a
+// new change needs a new held-out split (ADR 0007). The record names its own
+// collection and split, which can differ from this one's; where names the
+// commit that holds it, or its file.
+export class SpentSplitError extends Error {
+  override readonly name = 'SpentSplitError';
+  static {
+    errors.brand(this, 'SpentSplitError');
+  }
+  readonly collection: string;
+  readonly split: string;
+  readonly decision: string;
+
+  constructor(
+    collection: string,
+    split: string,
+    confirmed: {
+      readonly decision: string;
+      readonly collection: string;
+      readonly split: string;
+      readonly where: string;
+    },
+  ) {
+    super(
+      `split '${split}' of ${collection} is spent: decision ${confirmed.decision} confirmed ${confirmed.collection}@${confirmed.split} ${confirmed.where}; add a new held-out split`,
+    );
+    this.collection = collection;
+    this.split = split;
+    this.decision = confirmed.decision;
+  }
+}
+
+// A judge or judge-check stage that `repro` gets: it sends a paid batch, so
+// only its own command runs it.
+export class PaidStageError extends Error {
+  override readonly name = 'PaidStageError';
+  static {
+    errors.brand(this, 'PaidStageError');
+  }
+  readonly stage: string;
+
+  constructor(
+    stage: string,
+    {
+      command,
+      evaluation,
+    }: {
+      readonly command: string;
+      readonly evaluation: string;
+    },
+  ) {
+    super(
+      `${stage} sends a paid batch, which repro never does; run capricious ${command} ${evaluation}`,
+    );
+    this.stage = stage;
+  }
+}
+
+// A judge or judge-check stage that would send one request or more where
+// nothing may be sent: repro, or any command but its own, which builds it in
+// no-send mode. It is refused before any request is sent (#8387).
+export class PendingRequestsError extends Error {
+  override readonly name = 'PendingRequestsError';
+  static {
+    errors.brand(this, 'PendingRequestsError');
+  }
+  readonly stage: string;
+  readonly requests: number;
+
+  constructor(
+    stage: string,
+    requests: number,
+    {
+      command,
+      evaluation,
+    }: {
+      readonly command: string;
+      readonly evaluation: string;
+    },
+  ) {
+    super(
+      `${stage} would send ${requests} ${requests === 1 ? 'request' : 'requests'}, which repro never does; run capricious ${command} ${evaluation}`,
+    );
+    this.stage = stage;
+    this.requests = requests;
+  }
+}
+
+// A stage that cannot run in the root's state: the root declares no stage
+// for it, and the plan names it with the error that keeps it out (ADR 0014).
+export type Blocked = {
+  readonly stage: string;
+  readonly trigger: Stage['trigger'];
+  readonly reason:
+    ChangeNotSetError | UnresolvedOperandError | MissingSpeedRecordError;
+};
+
+// The line of a blocked stage, as plan prints it.
+export function blockedLine({ stage, trigger, reason }: Blocked): string {
+  return `${stage}: blocked (${trigger}): ${reason.message}`;
+}
+
+// A stage that a command targets and that is blocked: the command refuses
+// before it runs anything.
+export class BlockedStageError extends Error {
+  override readonly name = 'BlockedStageError';
+  static {
+    errors.brand(this, 'BlockedStageError');
+  }
+  readonly blocked: readonly [Blocked, ...Blocked[]];
+
+  constructor(blocked: readonly [Blocked, ...Blocked[]]) {
+    super(blocked.map(blockedLine).join('; '));
+    this.blocked = blocked;
+  }
+}
+
+// What fails `plan --check`: an automatic stage that the lock does not hold as
+// up to date, or one that is blocked.
+export type Failing =
+  | { readonly kind: 'stale'; readonly stage: string }
+  | { readonly kind: 'blocked'; readonly blocked: Blocked };

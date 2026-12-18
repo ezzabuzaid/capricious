@@ -21,10 +21,10 @@
       "path": "../run/tsconfig.lib.json"
     },
     {
-      "path": "../report/tsconfig.lib.json"
+      "path": "../declarations/tsconfig.lib.json"
     },
     {
-      "path": "../declarations/tsconfig.lib.json"
+      "path": "../stages/tsconfig.lib.json"
     }
   ]
 }

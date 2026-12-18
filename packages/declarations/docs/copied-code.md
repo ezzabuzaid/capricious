@@ -29,14 +29,14 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 
 **A git command run through `@zukhruf/process` (source code).**
 
-- Places: `git` in `packages/cli/src/git.ts`, which the stages call, and its copy `git` in `src/git.ts` of this package, which `movingRef` of `src/comparison-loader.ts` calls (#9220 step C1, 2026-12-18, when the loaders left `@capricious/cli`).
+- Places: `git` in `packages/stages/src/git.ts`, which the stages call, and its copy `git` in `src/git.ts` of this package, which `movingRef` of `src/comparison-loader.ts` calls (#9220 step C1, 2026-12-18, when the loaders left `@capricious/cli`; the first copy moved from `packages/cli/src/git.ts` with the engine in #9220 step C5).
 - Same: `new Command('git', args, { env: { ...process.env, ...environment }, clock: globalThis, cwd }).run()`, giving the `Completed` for the caller to check.
-- Changed: nothing. This package is a leaf and imports no module of `@capricious/cli`, and the helper is no part of either package's API.
+- Changed: nothing. This package is a leaf and imports no module of `@capricious/stages`, and the helper is no part of either package's API.
 - A fix to one copy is made in both, and the commit names both files. A third place that runs git moves the helper into one module, designed from `@zukhruf/process`' `Command`, not from these copies.
 
 **The test that an error of another copy of the package is one of this copy (test code).**
 
-- Places: `src/errors.test.ts` of `@capricious/cli` and its copy `src/errors.test.ts` of this package (#9220 step C1, 2026-12-18, when the loader errors moved here with their own `ErrorScope('@capricious/declarations')`).
+- Places: `src/errors.test.ts` of `@capricious/stages` and its copy `src/errors.test.ts` of this package (#9220 step C1, 2026-12-18, when the loader errors moved here with their own `ErrorScope('@capricious/declarations')`; the first copy moved from `@capricious/cli` with the engine's errors in #9220 step C5).
 - Same: `otherCopy`, a second module record of `errors.ts` through a `?copy` query, and the three tests of each case: an error of either copy is an instance of the class of the other, of no other class of the package, and a plain `Error` with its name and fields is none.
 - Changed: the cases, one for each error class of the package.
 - A fix to one copy is made in both, and the commit names both files. A third package with branded errors moves the tests into one test helper, designed from `@zukhruf/errors`' `ErrorScope`, not from these copies.

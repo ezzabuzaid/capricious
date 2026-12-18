@@ -29,4 +29,3 @@ export type {
   LoadedEvaluation,
   UnjudgedLoadedEvaluation,
 } from '@capricious/declarations/loaders';
-export { ChangeNotSetError, SpentSplitError } from './errors.ts';

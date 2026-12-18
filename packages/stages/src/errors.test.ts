@@ -7,8 +7,7 @@ import * as errors from './errors.ts';
 type Errors = typeof errors;
 
 // A second module record of errors.ts: the classes of another copy of the
-// package, as the bin from src beside a declaration whose
-// @capricious/cli/collection resolves to dist holds (#8552).
+// package, as a host holds that loads it from src and from dist (#8552).
 async function otherCopy(): Promise<Errors> {
   const copy: Errors = await import(
     `${import.meta.url.replace('.test.ts', '.ts')}?copy`
@@ -102,14 +101,6 @@ const cases = [
     name: 'PendingRequestsError',
     build: (m: Errors) =>
       new m.PendingRequestsError('judge:scifact', 2, command),
-  },
-  {
-    name: 'StaleStagesError',
-    build: (m: Errors) =>
-      new m.StaleStagesError(
-        [{ kind: 'stale', stage: 'score:scifact' }],
-        'apps/x',
-      ),
   },
 ] as const satisfies readonly {
   name: keyof Errors;

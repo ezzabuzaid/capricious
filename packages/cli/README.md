@@ -1,6 +1,6 @@
 # @capricious/cli
 
-This package is the `capricious` bin. The declarations and their loaders are in [`@capricious/declarations`](../declarations), which it re-exports, so a root imports them from `@capricious/cli` and `@capricious/cli/collection`. A root declares its evaluations, comparisons and decisions in files: the collections, the systems, the judges, the evaluations, the comparisons and the decisions, one file for each, in the `collections/`, `systems/`, `judges/`, `evaluations/`, `comparisons/` and `decisions/` folders of its srcDir. The bin loads and checks each file, derives the stages of each evaluation, comparison and decision, and runs the stale ones with `@zukhruf/incremental`, which records each stage in the root's lock. It never runs a paid judge by itself ([ADR 0002](../../docs/adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
+This package is the `capricious` bin. The declarations and their loaders are in [`@capricious/declarations`](../declarations), which it re-exports, so a root imports them from `@capricious/cli` and `@capricious/cli/collection`. A root declares its evaluations, comparisons and decisions in files: the collections, the systems, the judges, the evaluations, the comparisons and the decisions, one file for each, in the `collections/`, `systems/`, `judges/`, `evaluations/`, `comparisons/` and `decisions/` folders of its srcDir. The bin parses the command line, prints each line and sets the exit code; the engine is [`@capricious/stages`](../stages), which loads and checks each file, derives the stages of each evaluation, comparison and decision, and runs the stale ones with `@zukhruf/incremental`, which records each stage in the root's lock, and gives each run's events as data that the bin renders ([ADR 0013](../../docs/adr/0013-the-engine-is-capricious-stages-the-bin-parses-renders-and-exits.md)). It never runs a paid judge by itself ([ADR 0002](../../docs/adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
 
 The words in these documents have one meaning each. See the glossary in [GLOSSARY.md](../../GLOSSARY.md).
 
@@ -35,18 +35,16 @@ The recipe [Load a test collection](./docs/recipes/load-a-test-collection.md) gi
 
 ## Errors
 
-| Error                    | When                                                                                                                                                                                                                                                                      |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DeclarationError`       | A declared file does not load, or its default export does not have the declared shape. It lists each problem of the file.                                                                                                                                                 |
-| `UnknownEvaluationError` | No file of `evaluations/` has the name. `known` lists the names that the folder has.                                                                                                                                                                                      |
-| `UnknownComparisonError` | No file of `comparisons/` has the name. `known` lists the names that the folder has.                                                                                                                                                                                      |
-| `UnknownDecisionError`   | No file of `decisions/` has the name. `known` lists the names that the folder has.                                                                                                                                                                                        |
-| `ChangeNotSetError`      | Why a decision whose `confirm.change` is not set has no confirm stage: `plan` names each one blocked, and `confirm` refuses with that line. It names the leader on the selection split, or the command that scores it.                                                    |
-| `SpentSplitError`        | A confirm stage of a held-out split some of whose queries the record of another declaration, of any decision of the repository, in git (any branch, reflog included) or on disk, confirmed: it names the record's decision, collection and split, and its commit or file. |
-| `TestCollectionError`    | The parts of a collection do not agree, or a file of its layout is missing. It lists each problem, and names the file system.                                                                                                                                             |
-| `UnknownSplitError`      | A loader's `load(split)`, or `qrels --split`, names a split that the collection does not declare, or `qrels` names none of a collection of more than one. `known` lists the splits.                                                                                       |
+| Error                    | When                                                                                                                                                                                |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DeclarationError`       | A declared file does not load, or its default export does not have the declared shape. It lists each problem of the file.                                                           |
+| `UnknownEvaluationError` | No file of `evaluations/` has the name. `known` lists the names that the folder has.                                                                                                |
+| `UnknownComparisonError` | No file of `comparisons/` has the name. `known` lists the names that the folder has.                                                                                                |
+| `UnknownDecisionError`   | No file of `decisions/` has the name. `known` lists the names that the folder has.                                                                                                  |
+| `TestCollectionError`    | The parts of a collection do not agree, or a file of its layout is missing. It lists each problem, and names the file system.                                                       |
+| `UnknownSplitError`      | A loader's `load(split)`, or `qrels --split`, names a split that the collection does not declare, or `qrels` names none of a collection of more than one. `known` lists the splits. |
 
-The bin exits 1 with one `capricious: <message>` line for an error that a person can fix (also a stale or blocked automatic stage under `plan --check`, and a blocked automatic stage under `repro`), 2 for a wrong command line, 3 when `confirm` decides that a held-out split does not ship, and it dies by SIGINT after Ctrl-C ([Exit codes](../../docs/recipes/run-a-declared-evaluation.md#exit-codes)).
+The errors of the engine, such as `ChangeNotSetError` (a decision whose `confirm.change` is not set) and `SpentSplitError` (a held-out split that another declaration confirmed), are `@capricious/stages`'s ([its errors](../stages/README.md#errors)). The bin exits 1 with one `capricious: <message>` line for an error that a person can fix (also a stale or blocked automatic stage under `plan --check`, and a blocked automatic stage under `repro`), 2 for a wrong command line, 3 when `confirm` decides that a held-out split does not ship, and it dies by SIGINT after Ctrl-C ([Exit codes](../../docs/recipes/run-a-declared-evaluation.md#exit-codes)).
 
 ## API
 
@@ -87,8 +85,6 @@ export class DeclarationError extends Error {}
 export class UnknownEvaluationError extends Error {}
 export class UnknownComparisonError extends Error {}
 export class UnknownDecisionError extends Error {}
-export class ChangeNotSetError extends Error {}
-export class SpentSplitError extends Error {}
 
 // @capricious/cli/collection
 type Splits = readonly [string, ...string[]];
@@ -141,9 +137,9 @@ export class UnknownSplitError extends Error {}
 **Recipes of the stages**
 
 - [Load a test collection](./docs/recipes/load-a-test-collection.md)
-- [Pool the runs to judge](./docs/recipes/pool-the-runs-to-judge.md)
-- [Score the runs of an evaluation](./docs/recipes/score-the-runs-of-an-evaluation.md)
-- [Compare the runs of a comparison](./docs/recipes/compare-the-runs-of-a-comparison.md)
+- [Pool the runs to judge](../stages/docs/recipes/pool-the-runs-to-judge.md)
+- [Score the runs of an evaluation](../stages/docs/recipes/score-the-runs-of-an-evaluation.md)
+- [Compare the runs of a comparison](../stages/docs/recipes/compare-the-runs-of-a-comparison.md)
 
 **Decisions**
 
@@ -159,6 +155,8 @@ export class UnknownSplitError extends Error {}
 - [ADR 0010](../../docs/adr/0010-plan-check-fails-when-an-automatic-stage-is-stale.md): `plan --check` fails when an automatic stage is stale.
 - [ADR 0011](../../docs/adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md): an evaluation of complete qrels declares no judge (superseded in part by ADR 0012).
 - [ADR 0012](../../docs/adr/0012-a-collection-loader-composes-its-file-system-its-layout-and-its-grades.md): a collection loader composes its file system, its layout and its grades.
+- [ADR 0013](../../docs/adr/0013-the-engine-is-capricious-stages-the-bin-parses-renders-and-exits.md): the engine is `@capricious/stages`; the bin parses, renders and exits.
+- [ADR 0014](../../docs/adr/0014-a-stage-that-cannot-run-now-is-left-out-and-named-in-the-plan.md): a stage that cannot run now is left out and named in the plan.
 
 **Copied code**
 

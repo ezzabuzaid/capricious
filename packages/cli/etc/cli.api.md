@@ -30,22 +30,6 @@ import { UnknownEvaluationError } from '@capricious/declarations';
 
 export { AllPairs }
 
-// @public (undocumented)
-export class ChangeNotSetError extends Error {
-    constructor(decision: string, selection: string, leader: {
-        readonly kind: 'scored';
-        readonly measure: string;
-        readonly system: string;
-    } | {
-        readonly kind: 'unscored';
-        readonly evaluation: string;
-    });
-    // (undocumented)
-    readonly decision: string;
-    // (undocumented)
-    readonly name = "ChangeNotSetError";
-}
-
 export { Comparison }
 
 export { ComparisonLoader }
@@ -75,24 +59,6 @@ export { LoadedDecision }
 export { LoadedEvaluation }
 
 export { ManyToOne }
-
-// @public (undocumented)
-export class SpentSplitError extends Error {
-    constructor(collection: string, split: string, confirmed: {
-        readonly decision: string;
-        readonly collection: string;
-        readonly split: string;
-        readonly where: string;
-    });
-    // (undocumented)
-    readonly collection: string;
-    // (undocumented)
-    readonly decision: string;
-    // (undocumented)
-    readonly name = "SpentSplitError";
-    // (undocumented)
-    readonly split: string;
-}
 
 export { System }
 

@@ -8,9 +8,10 @@ import type { RunEvent } from '@zukhruf/incremental';
 
 import type { Agreement, Judgments } from '@capricious/assessor';
 
+import type { Confirmed } from './declared.ts';
 import type { Blocked } from './errors.ts';
 import type { ConfirmationRecord } from './files.ts';
-import type { Confirmed, JudgeEstimate } from './stages.ts';
+import type { JudgeEstimate } from './judge-stage.ts';
 
 // Data only: the engine prints nothing, and a host renders each event. Every
 // path is absolute.

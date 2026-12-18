@@ -1,0 +1,30 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "emitDeclarationOnly": false,
+    "rewriteRelativeImportExtensions": true,
+    "importHelpers": false,
+    "types": ["node"],
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/tsconfig.lib.tsbuildinfo"
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/**/*.test.ts", "src/testing/**"],
+  "references": [
+    {
+      "path": "../assessor/tsconfig.lib.json"
+    },
+    {
+      "path": "../run/tsconfig.lib.json"
+    },
+    {
+      "path": "../report/tsconfig.lib.json"
+    },
+    {
+      "path": "../declarations/tsconfig.lib.json"
+    }
+  ]
+}

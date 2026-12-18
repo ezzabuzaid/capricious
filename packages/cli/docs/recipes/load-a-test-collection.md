@@ -112,7 +112,7 @@ const { collection } = await new CollectionLoader(
 
 ## A collection that no one graded yet
 
-A folder with the corpus and the queries and no qrels file, pooled first and then judged, as TREC pools its runs before its assessors judge ([Pool the runs to judge](./pool-the-runs-to-judge.md#pool-first-then-judge)). Declare it with the grades part `NoGrades` of `@capricious/cli/collection`: the same `CollectionLoader`, file system, layout of each split, and `{ ignoreIdenticalIds, splits }`, but no scale, since no person gave a grade for a judge's grade to be put beside; the judge's grades stay as given.
+A folder with the corpus and the queries and no qrels file, pooled first and then judged, as TREC pools its runs before its assessors judge ([Pool the runs to judge](../../../stages/docs/recipes/pool-the-runs-to-judge.md#pool-first-then-judge)). Declare it with the grades part `NoGrades` of `@capricious/cli/collection`: the same `CollectionLoader`, file system, layout of each split, and `{ ignoreIdenticalIds, splits }`, but no scale, since no person gave a grade for a judge's grade to be put beside; the judge's grades stay as given.
 
 ```ts
 import { fileURLToPath } from 'node:url';

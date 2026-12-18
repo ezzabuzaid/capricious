@@ -31,6 +31,18 @@ import {
 } from '@capricious/declarations/loaders';
 
 import {
+  type CollectionJudge,
+  groupCollectionJudges,
+} from './collection-judge.ts';
+import { comparedVerdicts, diffSystem } from './compare-stage.ts';
+import { confirmedRecord, findConfirmed } from './confirm-stage.ts';
+import {
+  type Confirmed,
+  type Declared,
+  evaluationSplits,
+  splitRuns,
+} from './declared.ts';
+import {
   type Blocked,
   BlockedStageError,
   type Failing,
@@ -51,33 +63,23 @@ import type {
 import { type ConfirmationRecord, readConfirmation } from './files.ts';
 import { type HeldOut, findHeldOut } from './held-out.ts';
 import {
+  type JudgeEstimate,
+  type JudgeStage,
+  type Judging,
+  checking,
+  estimateJudging,
+  grading,
+  pendingRequests,
+} from './judge-stage.ts';
+import {
   CollectionJudgePaths,
   ComparisonPaths,
   DecisionPaths,
 } from './paths.ts';
+import { filledCollection } from './score-stage.ts';
 import { smokeRun } from './smoke-run.ts';
-import {
-  type CollectionJudge,
-  type Confirmed,
-  type Declared,
-  type JudgeEstimate,
-  type JudgeStage,
-  type Judging,
-  Stages,
-  checking,
-  comparedVerdicts,
-  confirmedRecord,
-  diffSystem,
-  estimateJudging,
-  evaluationSplits,
-  filledCollection,
-  findConfirmed,
-  grading,
-  groupCollectionJudges,
-  pendingRequests,
-  splitRuns,
-  stageNames,
-} from './stages.ts';
+import { stageNames } from './stage-names.ts';
+import { Stages } from './stages.ts';
 
 const lock = 'capricious.lock.json';
 

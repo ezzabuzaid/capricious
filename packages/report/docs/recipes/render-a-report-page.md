@@ -6,13 +6,13 @@
 
 ## The steps
 
-1. **Stage 5 writes the verdicts file**, `output/verdicts/porter-vs-unicode61.json` ([compare recipe](../../../cli/docs/recipes/compare-the-runs-of-a-comparison.md)), and `new JsonVerdicts().parse` reads it back.
+1. **Stage 5 writes the verdicts file**, `output/verdicts/porter-vs-unicode61.json` ([compare recipe](../../../stages/docs/recipes/compare-the-runs-of-a-comparison.md)), and `new JsonVerdicts().parse` reads it back.
 2. **`timedLog` turns each system's scores, run and speed record into its run log** (`RunLog` of `@zukhruf/evals`, the input of its report sections), named by the scores' run: one sample for each query, from `RunScorecards` of `@zukhruf/evals/ranking`, its scorecard the query's measures, its answer the documents the run returned. The run's speed record, `output/runs/<collection>/<split>/<system>.json`, which `new SpeedRecord().parse` of `@capricious/run` reads, gives each sample its `call` (the ms of the query's retrieve) and its `calls` (the model calls of the query's retrieve, #8119) and the log its speed: for a whole run, `kind: 'whole'` with its `build` and its `wall` time at its concurrency; for a resumed run, `kind: 'resumed'` with the `build`, the `wall` time and the `answers` of each segment ([ADR 0003](../../../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md), [ADR 0009](../../../../docs/adr/0009-a-run-resumes-from-a-journal-keyed-by-its-stage-fingerprint.md)).
 3. **`ReportPage` composes the page** from the logs, the evaluation's measures (for the direction of each) and the verdicts file, whose verdicts it shows as they are, each run's coverage under them: the `Verdicts` of every change first, then the speed and the cost of every run (`Build`, `Latency`, `Cost` and `Throughput` of `@zukhruf/evals/report`, one row per run; `Build` and `Throughput` hold the whole runs, and `Resumed` of this package each segment of each resumed run), then the detail of each change's pair. `HtmlRenderer` writes it as one HTML file, `output/reports/<comparison>.html`.
 
 ## The program
 
-`report` in `packages/cli/src/stages.ts`, the work of the `report:<comparison>` stage, which the `capricious report <comparison>` command runs on `@zukhruf/incremental` (#7756). Its operands are the design's systems, each a system as it runs now, read from its run file and its speed record, or a past version `{ system, at }`, both read from git at that revision and named by its label `<system>@<at>` (#7762). The engine reads the files and names them in its errors; `timedLog` builds each log from the values:
+`report` in `packages/stages/src/compare-stage.ts`, the work of the `report:<comparison>` stage, which the `capricious report <comparison>` command runs on `@zukhruf/incremental` (#7756). Its operands are the design's systems, each a system as it runs now, read from its run file and its speed record, or a past version `{ system, at }`, both read from git at that revision and named by its label `<system>@<at>` (#7762). The engine reads the files and names them in its errors; `timedLog` builds each log from the values:
 
 ```ts
 export async function report(
@@ -40,7 +40,7 @@ export async function report(
 }
 ```
 
-Each operand is a `RecordedOperand` of the comparison, now or a past version (`Now` or `RecordedPast` in `packages/cli/src/stages.ts`), and gives its run and its speed record; `SpeedFile` in `packages/cli/src/files.ts` holds the record with its file, so `timedLog`'s refusal names the file:
+Each operand is a `RecordedOperand` of the comparison, now or a past version (`Now` or `RecordedPast` in `packages/stages/src/operands.ts`), and gives its run and its speed record; `SpeedFile` in `packages/stages/src/files.ts` holds the record with its file, so `timedLog`'s refusal names the file:
 
 ```ts
 // A run's speed record, and the file that names it in an error.

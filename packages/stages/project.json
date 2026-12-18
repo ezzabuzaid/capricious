@@ -1,0 +1,7 @@
+{
+  "name": "stages",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/stages/src",
+  "projectType": "library",
+  "tags": ["npm:public"]
+}

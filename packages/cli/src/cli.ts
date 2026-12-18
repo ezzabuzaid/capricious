@@ -26,7 +26,6 @@ import {
   UnknownSplitError,
 } from '@capricious/declarations/collection';
 import { RunError } from '@capricious/run';
-
 import {
   BlockedStageError,
   FileContentError,
@@ -35,17 +34,22 @@ import {
   NothingToDiffError,
   OverBudgetError,
   PaidStageError,
+  type Parallelism,
   PendingRequestsError,
+  type Scope,
+  type SmokeEvent,
   SpentSplitError,
-  StaleStagesError,
+  type StagesEvent,
   UngradedTopicsError,
   UnknownNameError,
   UnknownStageError,
   UnresolvedOperandError,
-} from './errors.ts';
-import type { SmokeEvent, StagesEvent } from './events.ts';
+  openRoot,
+  surveyRoot,
+} from '@capricious/stages';
+
+import { StaleStagesError } from './errors.ts';
 import { planText, renderer, surveyText, warningLine } from './render.ts';
-import { type Parallelism, type Scope, openRoot, surveyRoot } from './root.ts';
 
 import './startup.ts';
 
