@@ -1,6 +1,6 @@
 # @capricious/report
 
-This package renders the report page of a comparison. `ReportPage` takes the run log of each compared system, the comparison's result and the direction of each measure, and gives a `Page` of `@zukhruf/evals/report`, made of that package's report parts: the verdicts with both runs' means and each run's coverage, each run's build time, latency at p50, p95 and p99 and queries per second (each segment's build and wall time for a run that resumed after a failure), each query's score in both runs, the queries that moved most, and the query whose removal moves each measure most. An all-pairs comparison gets one section for each measure, then the same speed sections.
+This package builds the run log of each compared system from its scores, its run and its speed record, and renders the report page of a comparison. `timedLog` gives a system's log. `ReportPage` takes the run log of each compared system, the comparison's result and the direction of each measure, and gives a `Page` of `@zukhruf/evals/report`, made of that package's report parts: the verdicts with both runs' means and each run's coverage, each run's build time, latency at p50, p95 and p99 and queries per second (each segment's build and wall time for a run that resumed after a failure), each query's score in both runs, the queries that moved most, and the query whose removal moves each measure most. An all-pairs comparison gets one section for each measure, then the same speed sections.
 
 The words in these documents have one meaning each. See the glossary in [GLOSSARY.md](../../GLOSSARY.md).
 
@@ -10,19 +10,34 @@ The words in these documents have one meaning each. See the glossary in [GLOSSAR
 npm install @capricious/report
 ```
 
-`new ReportPage().page(logs, result, measures)` gives the page. `RunScorecards` of `@zukhruf/evals/ranking` builds the samples of each run log from a run file and a scores file, and the run's speed record gives each sample its `call` and its `calls` (the model calls of its retrieve) and the log its speed, a `WholeSpeed` or a `ResumedSpeed`, `JsonVerdicts` reads the comparison's result from its verdicts file, and `HtmlRenderer` of `@zukhruf/evals/report` writes the page as HTML. The recipe [Render a report page](./docs/recipes/render-a-report-page.md) gives the full program.
+`timedLog(scores, run, speed, createdAt)` builds each run log: the samples of the run that its scores are of (`RunScorecards` of `@zukhruf/evals/ranking`), each with its query's `call` and `calls` (the model calls of its retrieve) from the run's speed record, which `SpeedRecord` of `@capricious/run` parses, and the log's speed, a `WholeSpeed` or a `ResumedSpeed`. The log's id and label are the scores' run, the name the verdicts give it. `new ReportPage().page(logs, result, measures)` gives the page. `JsonVerdicts` reads the comparison's result from its verdicts file, and `HtmlRenderer` of `@zukhruf/evals/report` writes the page as HTML. The recipe [Render a report page](./docs/recipes/render-a-report-page.md) gives the full program.
 
 ## Errors
 
-| Error       | When                                                                                                                                                                                           |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TypeError` | The result names a system that has no run log in `logs`. It is a bug of the caller.                                                                                                            |
-| `TypeError` | The design names a measure, primary or secondary, that is not in `measures`. It is a bug of the caller.                                                                                        |
-| `TypeError` | The coverage has no entry for a run the page shows. `compareRuns` and `JsonVerdicts.parse` of `@zukhruf/evals` never give such a result, so only a result the caller builds itself reaches it. |
+| Error        | When                                                                                                                                                                                                                                                                                                                  |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TypeError`  | The result names a system that has no run log in `logs`. It is a bug of the caller.                                                                                                                                                                                                                                   |
+| `TypeError`  | The design names a measure, primary or secondary, that is not in `measures`. It is a bug of the caller.                                                                                                                                                                                                               |
+| `TypeError`  | The coverage has no entry for a run the page shows. `compareRuns` and `JsonVerdicts.parse` of `@zukhruf/evals` never give such a result, so only a result the caller builds itself reaches it.                                                                                                                        |
+| `RangeError` | `timedLog`: the speed record holds no time, or no model calls, of a query that the scores hold, so the record is of another run: `the speed record of <run> holds no time of query <query>, which its scores hold: the record is of another run`. The message names no file; the caller that read the record adds it. |
+| `TypeError`  | `timedLog`: the run's name is not the scores' run (`RunScorecards` of `@zukhruf/evals/ranking`). It is a bug of the caller.                                                                                                                                                                                           |
 
 ## API
 
 ```ts
+// The log of the run that its scores are of, named by the scores' run, with
+// each query's time and model calls and the run's speed from its speed
+// record (capricious ADRs 0003, 0009): a whole run's concurrency, and each
+// segment's, is its workers times the concurrency of each, and a segment's
+// answers are its queries. createdAt is the log's date, which the page does
+// not show.
+export function timedLog(
+  scores: RunScores,
+  run: Run,
+  speed: RunSpeed,
+  createdAt: Date,
+): TimedLog<readonly ScoredDocument[], Weighted>;
+
 export class ReportPage {
   // measures: the evaluation's measures (Score of @zukhruf/evals; a Measure
   // of @zukhruf/evals/ranking is one), each looked up by its name, which the

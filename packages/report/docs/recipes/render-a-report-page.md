@@ -2,17 +2,17 @@
 
 **Use case.** Stage 5 says that the plain `unicode61` tokenizer is worse than porter on SciFact, in a few lines of a terminal. A reader then asks which queries it lost, by how much, and whether one query alone makes the difference. The report page answers these questions in one HTML file: the verdicts of each change with both runs' means and coverage, each query's score in both runs, the queries that moved most, and the query whose removal moves each measure most.
 
-**What you need.** A comparison, many-to-one or all pairs, and the files of the stages before: the run file and the speed record of each of its systems (stage 2), their scores files (stage 4) and the comparison's verdicts file (stage 5). Then `ReportPage` of `@capricious/report`, `RunScorecards` and `JsonVerdicts` of `@zukhruf/evals/ranking`, `RunLog` of `@zukhruf/evals` and `HtmlRenderer` of `@zukhruf/evals/report`. The example is SciFact, this repo's example root (`apps/scifact`); its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
+**What you need.** A comparison, many-to-one or all pairs, and the files of the stages before: the run file and the speed record of each of its systems (stage 2), their scores files (stage 4) and the comparison's verdicts file (stage 5). Then `timedLog` and `ReportPage` of `@capricious/report`, `SpeedRecord` of `@capricious/run`, `TrecRun` and `JsonVerdicts` of `@zukhruf/evals/ranking` and `HtmlRenderer` of `@zukhruf/evals/report`. The example is SciFact, this repo's example root (`apps/scifact`); its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
 
 ## The steps
 
 1. **Stage 5 writes the verdicts file**, `output/verdicts/porter-vs-unicode61.json` ([compare recipe](../../../cli/docs/recipes/compare-the-runs-of-a-comparison.md)), and `new JsonVerdicts().parse` reads it back.
-2. **`RunScorecards` turns each system's scores and run into the samples of a run log** (`RunLog` of `@zukhruf/evals`, the input of its report sections): one sample for each query, its scorecard the query's measures, its answer the documents the run returned. The run's speed record, `output/runs/<collection>/<split>/<system>.json`, gives each sample its `call` (the ms of the query's retrieve) and its `calls` (the model calls of the query's retrieve, #8119) and the log its speed: for a whole run, `kind: 'whole'` with its `build` and its `wall` time at its concurrency; for a resumed run, `kind: 'resumed'` with the `build`, the `wall` time and the `answers` of each segment ([ADR 0003](../../../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md), [ADR 0009](../../../../docs/adr/0009-a-run-resumes-from-a-journal-keyed-by-its-stage-fingerprint.md)).
+2. **`timedLog` turns each system's scores, run and speed record into its run log** (`RunLog` of `@zukhruf/evals`, the input of its report sections), named by the scores' run: one sample for each query, from `RunScorecards` of `@zukhruf/evals/ranking`, its scorecard the query's measures, its answer the documents the run returned. The run's speed record, `output/runs/<collection>/<split>/<system>.json`, which `new SpeedRecord().parse` of `@capricious/run` reads, gives each sample its `call` (the ms of the query's retrieve) and its `calls` (the model calls of the query's retrieve, #8119) and the log its speed: for a whole run, `kind: 'whole'` with its `build` and its `wall` time at its concurrency; for a resumed run, `kind: 'resumed'` with the `build`, the `wall` time and the `answers` of each segment ([ADR 0003](../../../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md), [ADR 0009](../../../../docs/adr/0009-a-run-resumes-from-a-journal-keyed-by-its-stage-fingerprint.md)).
 3. **`ReportPage` composes the page** from the logs, the evaluation's measures (for the direction of each) and the verdicts file, whose verdicts it shows as they are, each run's coverage under them: the `Verdicts` of every change first, then the speed and the cost of every run (`Build`, `Latency`, `Cost` and `Throughput` of `@zukhruf/evals/report`, one row per run; `Build` and `Throughput` hold the whole runs, and `Resumed` of this package each segment of each resumed run), then the detail of each change's pair. `HtmlRenderer` writes it as one HTML file, `output/reports/<comparison>.html`.
 
 ## The program
 
-`report` in `packages/cli/src/stages.ts`, the work of the `report:<comparison>` stage, which the `capricious report <comparison>` command runs on `@zukhruf/incremental` (#7756). Its operands are the design's systems, each a system as it runs now, read from its run file and its speed record, or a past version `{ system, at }`, both read from git at that revision and named by its label `<system>@<at>` (#7762):
+`report` in `packages/cli/src/stages.ts`, the work of the `report:<comparison>` stage, which the `capricious report <comparison>` command runs on `@zukhruf/incremental` (#7756). Its operands are the design's systems, each a system as it runs now, read from its run file and its speed record, or a past version `{ system, at }`, both read from git at that revision and named by its label `<system>@<at>` (#7762). The engine reads the files and names them in its errors; `timedLog` builds each log from the values:
 
 ```ts
 export async function report(
@@ -25,44 +25,24 @@ export async function report(
   const result = await readVerdicts(paths.verdicts);
   const logs = await Promise.all(
     operands.map(async (operand) => {
-      const scores = operandScoresPath(paths, operand);
+      const scoresPath = operandScoresPath(paths, operand);
       const { file, record } =
         operand.kind === 'now'
           ? await readSpeed(paths.speed(operand.system), evaluation.name)
           : await pastSpeed(root, operand, pastSpeeds);
-      const samples = new RunScorecards({
-        ...(await readScores(scores)),
-        run: operand.label,
-      }).samples(
+      const run =
         operand.kind === 'now'
           ? await readRun(paths.run(operand.system), operand.system)
-          : renamed(await pastRun(root, operand), operand.label),
-      );
-      return new RunLog(
-        {
-          id: operand.label,
-          label: operand.label,
-          createdAt: (await stat(scores)).mtime,
-          ...reportedSpeed(record),
-        },
-        samples.map((sample) => {
-          const latencyMs = record.latencyMs[sample.test];
-          if (latencyMs === undefined)
-            throw new RangeError(
-              `${file} holds no time of query ${sample.test}, which the scores of its run hold: the record is of another run`,
-            );
-          const calls = record.calls[sample.test];
-          if (calls === undefined)
-            throw new RangeError(
-              `${file} holds no model calls of query ${sample.test}, which the scores of its run hold: the record is of another run`,
-            );
-          return {
-            ...sample,
-            call: { replayed: false, latencyMs } as const,
-            calls,
-          };
-        }),
-      );
+          : renamed(await pastRun(root, operand), operand.label);
+      const scores = { ...(await readScores(scoresPath)), run: operand.label };
+      const createdAt = (await stat(scoresPath)).mtime;
+      try {
+        return timedLog(scores, run, record, createdAt);
+      } catch (error) {
+        if (error instanceof RangeError)
+          throw new RangeError(`${file}: ${error.message}`, { cause: error });
+        throw error;
+      }
     }),
   );
   const html = new HtmlRenderer().render(
@@ -73,30 +53,15 @@ export async function report(
   console.log(shown(paths.report));
 }
 
-// The speed of a run as the report shows it: the calls in flight at once are
-// @zukhruf/evals' concurrency.
-function reportedSpeed(record: SpeedRecord): WholeSpeed | ResumedSpeed {
-  const wall = ({
-    wallMs,
-    workers,
-    concurrency,
-  }: {
-    readonly wallMs: number;
-    readonly workers: number;
-    readonly concurrency: number;
-  }) => ({ ms: wallMs, concurrency: workers * concurrency });
-  if (record.kind === 'whole')
-    return { kind: 'whole', build: record.build, wall: wall(record) };
-  const toSegment = (segment: Segment) => ({
-    build: segment.build,
-    wall: wall(segment),
-    answers: segment.queries,
-  });
-  const [first, second, ...more] = record.segments;
-  return {
-    kind: 'resumed',
-    segments: [toSegment(first), toSegment(second), ...more.map(toSegment)],
-  };
+// The error of a text that is no speed record names the file.
+function parseSpeedRecord(file: string, text: string): RunSpeed {
+  try {
+    return new SpeedRecord().parse(text);
+  } catch (error) {
+    if (error instanceof SyntaxError)
+      throw new SyntaxError(`${file}: ${error.message}`, { cause: error });
+    throw error;
+  }
 }
 
 async function readRun(path: string, system: string): Promise<Run> {
@@ -114,6 +79,72 @@ function parseRun(file: string, trec: string, system: string): Run {
       throw new RunFileError(file, { cause: error });
     throw error;
   }
+}
+```
+
+`timedLog` in `packages/report/src/timed-log.ts`:
+
+```ts
+// The log is named by the scores' run, the name its verdicts give it, so a
+// log the page cannot find by its verdicts cannot be built. A speed record
+// that lacks a query the scores hold is of another run (ADR 0003).
+export function timedLog(
+  scores: RunScores,
+  run: Run,
+  speed: RunSpeed,
+  createdAt: Date,
+): TimedLog<readonly ScoredDocument[], Weighted> {
+  return new RunLog(
+    {
+      id: scores.run,
+      label: scores.run,
+      createdAt,
+      ...reportedSpeed(speed),
+    },
+    new RunScorecards(scores).samples(run).map((sample) => {
+      const latencyMs = speed.latencyMs[sample.test];
+      if (latencyMs === undefined)
+        throw new RangeError(
+          `the speed record of ${scores.run} holds no time of query ${sample.test}, which its scores hold: the record is of another run`,
+        );
+      const calls = speed.calls[sample.test];
+      if (calls === undefined)
+        throw new RangeError(
+          `the speed record of ${scores.run} holds no model calls of query ${sample.test}, which its scores hold: the record is of another run`,
+        );
+      return {
+        ...sample,
+        call: { replayed: false, latencyMs } as const,
+        calls,
+      };
+    }),
+  );
+}
+
+// The speed of a run as the report shows it: the calls in flight at once are
+// @zukhruf/evals' concurrency.
+function reportedSpeed(record: RunSpeed): WholeSpeed | ResumedSpeed {
+  const wall = ({
+    wallMs,
+    workers,
+    concurrency,
+  }: {
+    readonly wallMs: number;
+    readonly workers: number;
+    readonly concurrency: number;
+  }) => ({ ms: wallMs, concurrency: workers * concurrency });
+  if (record.kind === 'whole')
+    return { kind: 'whole', build: record.build, wall: wall(record) };
+  const toSegment = (segment: RunSegment) => ({
+    build: segment.build,
+    wall: wall(segment),
+    answers: segment.queries,
+  });
+  const [first, second, ...more] = record.segments;
+  return {
+    kind: 'resumed',
+    segments: [toSegment(first), toSegment(second), ...more.map(toSegment)],
+  };
 }
 ```
 
@@ -182,6 +213,14 @@ The coverage changes no verdict and adds no warning: the scores count a hole as 
 ## The API
 
 ```ts
+// The log of the run that its scores are of, named by the scores' run, with
+// each query's time and model calls and the run's speed from its speed record.
+function timedLog(
+  scores: RunScores,
+  run: Run,
+  speed: RunSpeed,
+  createdAt: Date,
+): TimedLog<readonly ScoredDocument[], Weighted>;
 class ReportPage {
   // The logs of the design's systems, each found by its info.id (the
   // system's key), a verdicts file of either design (ComparisonResult of

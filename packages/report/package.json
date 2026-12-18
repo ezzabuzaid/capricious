@@ -1,7 +1,7 @@
 {
   "name": "@capricious/report",
   "version": "0.1.0",
-  "description": "Renders the report page of a comparison from its systems' scores and run files and its verdicts file with @zukhruf/evals' report parts.",
+  "description": "Builds the run log of each system of a comparison from its scores, its run and its speed record, and renders the comparison's report page from those logs and its verdicts with @zukhruf/evals' report parts.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -28,6 +28,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@capricious/run": "^0.1.0",
     "@zukhruf/evals": "^0.8.669"
   },
   "devDependencies": {

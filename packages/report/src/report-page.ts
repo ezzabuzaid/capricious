@@ -29,25 +29,7 @@ import {
 } from '@zukhruf/evals/report';
 
 import { Resumed, type ResumedSpeed } from './resumed.ts';
-
-// The speed of a run of one process: its build and its wall time at its
-// concurrency.
-export type WholeSpeed = {
-  readonly kind: 'whole';
-  readonly build: Call;
-  readonly wall: { readonly ms: number; readonly concurrency: number };
-};
-
-// A run's log with its speed and cost (@zukhruf/evals ADRs 0016, 0017,
-// 0018): the time of each query's retrieve with the model calls it made, and
-// the build and the wall time of the run, or of each segment of a resumed
-// run (capricious ADR 0009).
-export type TimedLog<Answer, C extends Weighted> = RunLog<
-  Answer,
-  C,
-  Calls<Call>,
-  WholeSpeed | ResumedSpeed
->;
+import type { TimedLog, WholeSpeed } from './timed-log.ts';
 
 export class ReportPage {
   page<Answer, C extends Weighted>(

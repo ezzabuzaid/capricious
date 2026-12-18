@@ -23,7 +23,6 @@ import {
 import {
   type AdjustedVerdict,
   type ModelCall,
-  RunLog,
   type SimultaneousInterval,
   type TestedVerdict,
   byName,
@@ -43,7 +42,6 @@ import {
   RelevanceEvaluator,
   Run,
   type RunEvaluation,
-  RunScorecards,
   type RunScores,
   TestCollection,
   Topics,
@@ -104,11 +102,7 @@ import type {
   LoadedEvaluation,
   ResolvedConfig,
 } from '@capricious/declarations/loaders';
-import {
-  ReportPage,
-  type ResumedSpeed,
-  type WholeSpeed,
-} from '@capricious/report';
+import { ReportPage, timedLog } from '@capricious/report';
 import {
   type Answering,
   InThread,
@@ -2818,44 +2812,24 @@ export async function report(
   const result = await readVerdicts(paths.verdicts);
   const logs = await Promise.all(
     operands.map(async (operand) => {
-      const scores = operandScoresPath(paths, operand);
+      const scoresPath = operandScoresPath(paths, operand);
       const { file, record } =
         operand.kind === 'now'
           ? await readSpeed(paths.speed(operand.system), evaluation.name)
           : await pastSpeed(root, operand, pastSpeeds);
-      const samples = new RunScorecards({
-        ...(await readScores(scores)),
-        run: operand.label,
-      }).samples(
+      const run =
         operand.kind === 'now'
           ? await readRun(paths.run(operand.system), operand.system)
-          : renamed(await pastRun(root, operand), operand.label),
-      );
-      return new RunLog(
-        {
-          id: operand.label,
-          label: operand.label,
-          createdAt: (await stat(scores)).mtime,
-          ...reportedSpeed(record),
-        },
-        samples.map((sample) => {
-          const latencyMs = record.latencyMs[sample.test];
-          if (latencyMs === undefined)
-            throw new RangeError(
-              `${file} holds no time of query ${sample.test}, which the scores of its run hold: the record is of another run`,
-            );
-          const calls = record.calls[sample.test];
-          if (calls === undefined)
-            throw new RangeError(
-              `${file} holds no model calls of query ${sample.test}, which the scores of its run hold: the record is of another run`,
-            );
-          return {
-            ...sample,
-            call: { replayed: false, latencyMs } as const,
-            calls,
-          };
-        }),
-      );
+          : renamed(await pastRun(root, operand), operand.label);
+      const scores = { ...(await readScores(scoresPath)), run: operand.label };
+      const createdAt = (await stat(scoresPath)).mtime;
+      try {
+        return timedLog(scores, run, record, createdAt);
+      } catch (error) {
+        if (error instanceof RangeError)
+          throw new RangeError(`${file}: ${error.message}`, { cause: error });
+        throw error;
+      }
     }),
   );
   const html = new HtmlRenderer().render(
@@ -2927,32 +2901,6 @@ function atRevision(
     : { ...design, systems: [past, past.system] };
 }
 
-// The speed of a run as the report shows it: the calls in flight at once are
-// @zukhruf/evals' concurrency.
-function reportedSpeed(record: RunSpeed): WholeSpeed | ResumedSpeed {
-  const wall = ({
-    wallMs,
-    workers,
-    concurrency,
-  }: {
-    readonly wallMs: number;
-    readonly workers: number;
-    readonly concurrency: number;
-  }) => ({ ms: wallMs, concurrency: workers * concurrency });
-  if (record.kind === 'whole')
-    return { kind: 'whole', build: record.build, wall: wall(record) };
-  const toSegment = (segment: Segment) => ({
-    build: segment.build,
-    wall: wall(segment),
-    answers: segment.queries,
-  });
-  const [first, second, ...more] = record.segments;
-  return {
-    kind: 'resumed',
-    segments: [toSegment(first), toSegment(second), ...more.map(toSegment)],
-  };
-}
-
 // A run's speed record, and the file it names in an error.
 type ReadSpeed = { readonly file: string; readonly record: RunSpeed };
 
@@ -3015,7 +2963,7 @@ function labelled(
   };
 }
 
-// RunScorecards gives the samples of the run that its scores are of, by name.
+// timedLog takes the samples of the run that its scores are of, by name.
 function renamed(run: Run, name: string): Run {
   return new Run(
     new Map([...run.queries].map((query) => [query, run.ranked(query)])),

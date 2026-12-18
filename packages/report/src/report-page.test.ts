@@ -42,9 +42,10 @@ function runScores(run: string, step: number): RunScores {
   };
 }
 
-// The log of a run as the report stage builds it: the samples of its scores
-// over its TREC run, each query timed with no model call, and its speed.
-function timedLog(
+// A log built by hand, not by timedLog, so a page test gives each run any
+// label and a WholeSpeed or ResumedSpeed directly: the samples of its scores
+// over its TREC run, each query timed with no model call.
+function pageLog(
   scores: RunScores,
   label: string,
   speed: WholeSpeed | ResumedSpeed,
@@ -105,7 +106,7 @@ void test('a design that names a system with no log throws a TypeError naming th
     [base, c1],
     { base: 0.1, c1: 0.2 },
   );
-  const logs = [timedLog(base, 'base run', whole)];
+  const logs = [pageLog(base, 'base run', whole)];
 
   assert.throws(() => new ReportPage().page(logs, result, [ndcg, recall]), {
     name: 'TypeError',
@@ -127,10 +128,7 @@ void test('a design whose primary measure is not declared throws a TypeError nam
     [base, c1],
     { base: 0.1, c1: 0.2 },
   );
-  const logs = [
-    timedLog(base, 'base run', whole),
-    timedLog(c1, 'c1 run', whole),
-  ];
+  const logs = [pageLog(base, 'base run', whole), pageLog(c1, 'c1 run', whole)];
 
   assert.throws(() => new ReportPage().page(logs, result, [recall]), {
     name: 'TypeError',
@@ -153,10 +151,7 @@ void test('a design whose secondary measure is not declared throws a TypeError n
     [base, c1],
     { base: 0.1, c1: 0.2 },
   );
-  const logs = [
-    timedLog(base, 'base run', whole),
-    timedLog(c1, 'c1 run', whole),
-  ];
+  const logs = [pageLog(base, 'base run', whole), pageLog(c1, 'c1 run', whole)];
 
   assert.throws(() => new ReportPage().page(logs, result, [ndcg]), {
     name: 'TypeError',
@@ -183,10 +178,7 @@ void test('a result with no coverage of a run throws a TypeError naming the run 
   // both refuse a coverage without c1, but the type of ComparisonResult does
   // not, so ReportPage checks it.
   const result = { ...full, coverage: { k: 10, unjudged: { base: 0.1 } } };
-  const logs = [
-    timedLog(base, 'base run', whole),
-    timedLog(c1, 'c1 run', whole),
-  ];
+  const logs = [pageLog(base, 'base run', whole), pageLog(c1, 'c1 run', whole)];
 
   assert.throws(() => new ReportPage().page(logs, result, [ndcg, recall]), {
     name: 'TypeError',
@@ -236,9 +228,9 @@ void test("a many-to-one page shows each change against the baseline, each verdi
     { base: 0.1236, c1: 0.2, c2: 0.05 },
   );
   const logs = [
-    timedLog(c2, 'c2 run', whole),
-    timedLog(base, 'base run', whole),
-    timedLog(c1, 'c1 run', whole),
+    pageLog(c2, 'c2 run', whole),
+    pageLog(base, 'base run', whole),
+    pageLog(c1, 'c1 run', whole),
   ];
 
   const html = new HtmlRenderer().render(
@@ -347,10 +339,7 @@ void test('a page whose primary measure is lower-is-better counts a test whose s
     [lowerNdcg, recall],
     { k: 10, unjudged: { base: 0.1, c1: 0.2 } },
   );
-  const logs = [
-    timedLog(base, 'base run', whole),
-    timedLog(c1, 'c1 run', whole),
-  ];
+  const logs = [pageLog(base, 'base run', whole), pageLog(c1, 'c1 run', whole)];
 
   const html = new HtmlRenderer().render(
     new ReportPage().page(logs, result, [lowerNdcg, recall]),
@@ -376,10 +365,7 @@ void test('a run with no unjudged documents shows its Unjudged@k as 0.000', () =
     [base, c1],
     { base: 0, c1: 0.2 },
   );
-  const logs = [
-    timedLog(base, 'base run', whole),
-    timedLog(c1, 'c1 run', whole),
-  ];
+  const logs = [pageLog(base, 'base run', whole), pageLog(c1, 'c1 run', whole)];
 
   const html = new HtmlRenderer().render(
     new ReportPage().page(logs, result, [ndcg, recall]),
@@ -406,9 +392,9 @@ void test('an all-pairs page names every run in the order of the design, and eac
     { a: 0.3, b: 0.0004, c: 0.25 },
   );
   const logs = [
-    timedLog(a, 'a run', whole),
-    timedLog(c, 'c run', whole),
-    timedLog(b, 'b run', whole),
+    pageLog(a, 'a run', whole),
+    pageLog(c, 'c run', whole),
+    pageLog(b, 'b run', whole),
   ];
 
   const html = new HtmlRenderer().render(
@@ -468,10 +454,7 @@ void test('a page of whole runs shows the build, latency, cost and throughput of
     [base, c1],
     { base: 0.1, c1: 0.2 },
   );
-  const logs = [
-    timedLog(base, 'base run', whole),
-    timedLog(c1, 'c1 run', whole),
-  ];
+  const logs = [pageLog(base, 'base run', whole), pageLog(c1, 'c1 run', whole)];
 
   const html = new HtmlRenderer().render(
     new ReportPage().page(logs, result, [ndcg, recall]),
@@ -523,9 +506,9 @@ void test('a page of whole and resumed runs shows the build and throughput of th
     ],
   };
   const logs = [
-    timedLog(base, 'base run', whole),
-    timedLog(c1, 'c1 run', resumed),
-    timedLog(c2, 'c2 run', whole),
+    pageLog(base, 'base run', whole),
+    pageLog(c1, 'c1 run', resumed),
+    pageLog(c2, 'c2 run', whole),
   ];
 
   const html = new HtmlRenderer().render(
@@ -566,8 +549,8 @@ void test('the resumed section of one resumed run shows each segment with its bu
     { base: 0.1, c1: 0.2 },
   );
   const logs = [
-    timedLog(base, 'base run', whole),
-    timedLog(c1, 'c1 run', {
+    pageLog(base, 'base run', whole),
+    pageLog(c1, 'c1 run', {
       kind: 'resumed',
       segments: [
         {
@@ -614,7 +597,7 @@ void test('the resumed section of several resumed runs shows the segments of eac
     { base: 0.1, c1: 0.2 },
   );
   const logs = [
-    timedLog(c1, 'c1 run', {
+    pageLog(c1, 'c1 run', {
       kind: 'resumed',
       segments: [
         {
@@ -629,7 +612,7 @@ void test('the resumed section of several resumed runs shows the segments of eac
         },
       ],
     }),
-    timedLog(base, 'base run', {
+    pageLog(base, 'base run', {
       kind: 'resumed',
       segments: [
         {
@@ -683,8 +666,8 @@ void test('a resumed segment of exactly one second shows its wall time in second
     { base: 0.1, c1: 0.2 },
   );
   const logs = [
-    timedLog(base, 'base run', whole),
-    timedLog(c1, 'c1 run', {
+    pageLog(base, 'base run', whole),
+    pageLog(c1, 'c1 run', {
       kind: 'resumed',
       segments: [
         {

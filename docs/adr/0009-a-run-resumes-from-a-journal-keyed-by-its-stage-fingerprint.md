@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-15 (backlog #8429, plan step 4).
 
+Changed 2026-12-18 (#9220 step C4, Ezz approved the design on 2026-12-18): the mapping of a resumed record onto the page's `ResumedSpeed` of decision 10, each segment's `answers` its `queries` and its concurrency its workers times the concurrency of each, is `timedLog` of `@capricious/report` (`packages/report/src/timed-log.ts`), not the report stage of `@capricious/cli`, which reads the record and gives it to `timedLog`.
+
 Changed 2026-12-18 (#9220 step C2, Ezz approved the design on 2026-12-18): the journal is `RunJournal` of `@capricious/run` (`packages/run/src/run-journal.ts`), keyed by a fingerprint, not by the engine's stage identity: `new RunJournals({ folder, system })` are a system's journals: `open(fingerprint)` deletes those of other keys and gives the journal, and `prune()` deletes them all. The run stage of `@capricious/cli` opens it with the stage's fingerprint, or discards them for an untracked stage, and writes the `.gitignore` of decision 2 itself. A `RunJournal` is the `Progress` of the run's `Answering`, so `InThread` and `OnWorkers` append its lines in the order of decision 4; a segment starts at its process's first answer, so a rerun that asks no query adds none, and the record of a run whose journal holds every answer has the journal's segments alone; `CallScopedRunner` and the callbacks of `answerOnWorkers` are gone.
 
 Decision-makers: Ezz, on retrying and keeping a journal of a run ("Both now", 2026-12-14), on keying the journal by the stage's fingerprint, and on the speed record as a union of a whole and a resumed run (the approved plan of #8429); the implementer session of step 4, on the rest from the evidence below.

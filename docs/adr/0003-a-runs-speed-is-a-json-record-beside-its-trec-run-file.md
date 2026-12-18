@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-13 (backlog #8093).
 
+Changed 2026-12-18 (#9220 step C4, Ezz approved the design on 2026-12-18): `timedLog(scores, run, speed, createdAt)` of `@capricious/report` (`packages/report/src/timed-log.ts`) builds each `RunLog` of decision 4 from the values: its samples with `call: { replayed: false, latencyMs }` and `calls` from the record, and its `build` and `wall` at the workers times the concurrency of each. The report stage of `@capricious/cli` still reads the record of each system now and of each past version from its git blob, parses it with `SpeedRecord`, and composes the log; a record that lacks a query of the scores is refused as before, with the file the engine read.
+
 Changed 2026-12-18 (#9220 step C2, Ezz approved the design on 2026-12-18): the record's format is `SpeedRecord` of `@capricious/run` (`packages/run/src/speed-record.ts`), as `TrecRun` of `@zukhruf/evals` is the run file's: `parse(text)` gives a `RunSpeed` and refuses text that is no JSON, or JSON of another shape, with a `SyntaxError`; `stringify(speed)` gives the JSON. The run stage of `@capricious/cli` still builds the record and writes it beside the run file; `report` reads it with `parse`. The file is unchanged.
 
 Decision-makers: Ezz, on the unit (milliseconds, as `Call.latencyMs` of `@zukhruf/evals`), on the place (`runs/<collection>/<system>.json` beside the unchanged TREC run file) and on the readers (`score` never reads it, `report` does) (2026-12-13, #8093); the implementer session of #8093, on the rest from the evidence below.

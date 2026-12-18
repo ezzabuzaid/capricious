@@ -5,12 +5,16 @@
 ```ts
 
 import { Call } from '@zukhruf/evals';
-import type { Calls } from '@zukhruf/evals';
+import { Calls } from '@zukhruf/evals';
 import { ComparisonResult } from '@zukhruf/evals/ranking';
 import { Page } from '@zukhruf/evals/report';
-import type { RunLog } from '@zukhruf/evals';
+import { Run } from '@zukhruf/evals/ranking';
+import { RunLog } from '@zukhruf/evals';
+import { RunScores } from '@zukhruf/evals/ranking';
+import type { RunSpeed } from '@capricious/run';
 import type { Score } from '@zukhruf/evals';
-import type { Weighted } from '@zukhruf/evals';
+import { ScoredDocument } from '@zukhruf/evals/ranking';
+import { Weighted } from '@zukhruf/evals';
 
 // @public (undocumented)
 export class ReportPage {
@@ -36,6 +40,9 @@ export type Segment = {
 
 // @public (undocumented)
 export type TimedLog<Answer, C extends Weighted> = RunLog<Answer, C, Calls<Call>, WholeSpeed | ResumedSpeed>;
+
+// @public (undocumented)
+export function timedLog(scores: RunScores, run: Run, speed: RunSpeed, createdAt: Date): TimedLog<readonly ScoredDocument[], Weighted>;
 
 // @public (undocumented)
 export type WholeSpeed = {
