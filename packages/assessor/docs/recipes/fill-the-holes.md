@@ -68,7 +68,7 @@ async function filling(
 }
 ```
 
-`fill` of `HumanGrades` (`packages/cli/src/grades.ts`) puts each judge's grade on the scale and gives the filled collection, which the judge stage pools and the score stage scores:
+`fill` of `HumanGrades` (`packages/declarations/src/grades.ts`) puts each judge's grade on the scale and gives the filled collection, which the judge stage pools and the score stage scores:
 
 ```ts
 async fill<Q extends JudgedQuery>(
@@ -145,7 +145,7 @@ jq -c '.verdicts[] | (.primary, .secondaries[]) | {name: .verdict.name, result, 
 
 Since 2026-12-15 each measure names itself ([ADR 0002](../../../../docs/adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)): the scores and verdicts above name `RR` where they name `MRR`, and `Unjudged@10` where they name `unjudged@10`, with the same scores; each verdict's bootstrap is seeded by its measure's name, so the `RR` verdict's interval and p move ([Compare the runs of a comparison](../../../cli/docs/recipes/compare-the-runs-of-a-comparison.md#the-program)).
 
-On the human qrels the verdict was nDCG@10 -0.0289 [-0.0472, -0.0112], p 0.0006. Filling the holes raises both systems' scores and keeps the verdict: unicode61 is worse than porter on nDCG@10, beyond chance. MRR and R@100 are inconclusive although their raw p is below 0.05: the primary measure is worse, so the gate stays closed and their adjusted p is 1 (rule (c), evals ADR 0013). On DeepSeek's grades of 2026-12-16 nDCG@10 was -0.0304 [-0.0498, -0.0116], p 0.0016: the same verdict. On the reranked runs and DeepSeek's judgings `cd9ad259` and `4d9a9b56` (2026-12-17) it is -0.0306 [-0.0495, -0.0124], p 0.0016, with 38 improved, 58 regressed and 204 tied: the same verdict again. Every top-10 result of both runs now has a grade: `unjudged@10` falls from 0.91 to 0. On Haiku's grades it fell to 0.0047, and the 14 holes left in each run's top 10 were pairs that Haiku refused to grade.
+On the human qrels the verdict was nDCG@10 -0.0289 [-0.0472, -0.0112], p 0.0006. Filling the holes raises both systems' scores and keeps the verdict: unicode61 is worse than porter on nDCG@10, beyond chance. MRR and R@100 are inconclusive although their raw p is below 0.05: the primary measure is worse, so the gate stays closed and their adjusted p is 1 (rule (c), evals ADR 0013). On DeepSeek's grades of 2026-12-16 nDCG@10 was -0.0304 [-0.0498, -0.0116], p 0.0016: the same verdict. On the reranked runs and DeepSeek's judgings `cd9ad259` and `4d9a9b56` (2026-12-17) it is -0.0306, p 0.0016 (its interval [-0.0495, -0.0124] then, a percentile cut; [-0.0506, -0.0134] since the BCa interval of @zukhruf 0.8.661, evals ADR 0023), with 38 improved, 58 regressed and 204 tied: the same verdict again. Every top-10 result of both runs now has a grade: `unjudged@10` falls from 0.91 to 0. On Haiku's grades it fell to 0.0047, and the 14 holes left in each run's top 10 were pairs that Haiku refused to grade.
 
 ## The API
 
