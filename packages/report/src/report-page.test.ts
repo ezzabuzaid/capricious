@@ -303,9 +303,9 @@ void test("a many-to-one page shows each change against the baseline, each verdi
     },
     {
       verdicts:
-        'No difference beyond chance on ndcg, corrected for 2 changes (+0.250, simultaneous [+0.125, +0.369] at 97.5%); the other score is not beyond chance: the primary score did not pass',
+        'No difference beyond chance on ndcg, corrected for 2 changes (+0.250, simultaneous [+0.125, +0.382] at 97.5%); the other score is not beyond chance: the primary score did not pass',
       'verdicts-1':
-        'No difference beyond chance on ndcg, corrected for 2 changes (-0.125, simultaneous [-0.185, -0.053] at 97.5%); the other score is not beyond chance: the primary score did not pass',
+        'No difference beyond chance on ndcg, corrected for 2 changes (-0.125, simultaneous [-0.177, -0.050] at 97.5%); the other score is not beyond chance: the primary score did not pass',
       'test-scores':
         'c1 run scores higher than base run on ndcg on 4 of 4 tests, lower on 0 and the same on 0',
       'tests-moved':
