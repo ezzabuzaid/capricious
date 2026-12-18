@@ -3,5 +3,13 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "packages/cli/src",
   "projectType": "library",
-  "tags": ["npm:public"]
+  "tags": ["npm:public"],
+  "targets": {
+    "test": {
+      "inputs": [
+        "...",
+        "{workspaceRoot}/docs/recipes/run-a-declared-evaluation.md"
+      ]
+    }
+  }
 }

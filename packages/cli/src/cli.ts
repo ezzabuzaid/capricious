@@ -1,5 +1,4 @@
 import { relative, resolve } from 'node:path';
-import { parseArgs } from 'node:util';
 
 import { UnknownPriceError } from '@zukhruf/batch';
 import { JsonQrels } from '@zukhruf/evals/ranking';
@@ -12,7 +11,6 @@ import {
   UnknownTargetError,
 } from '@zukhruf/incremental';
 import { ExitError } from '@zukhruf/process';
-import { Shutdown } from '@zukhruf/shutdown';
 
 import { GradesOffJudgeError, JudgmentsFileError } from '@capricious/assessor';
 import {
@@ -34,7 +32,6 @@ import {
   NothingToDiffError,
   OverBudgetError,
   PaidStageError,
-  type Parallelism,
   PendingRequestsError,
   type Scope,
   type SmokeEvent,
@@ -44,97 +41,180 @@ import {
   UnknownNameError,
   UnknownStageError,
   UnresolvedOperandError,
-  openRoot,
-  surveyRoot,
 } from '@capricious/stages';
 
+import {
+  type Command,
+  OneName,
+  OptionalName,
+  UsageError,
+  count,
+  noName,
+  opened,
+  options,
+  parallel,
+  staged,
+  surveyed,
+} from './command.ts';
 import { StaleStagesError } from './errors.ts';
+import { type Ended, type Refused, exit } from './exit.ts';
 import { planText, renderer, surveyText, warningLine } from './render.ts';
+import { usage } from './usage.ts';
 
 import './startup.ts';
 
-const usage = `Usage: capricious <command> [name] [options]
-
-Commands:
-  list                 every evaluation, comparison and decision under the
-                       root
-  plan [name]          the stages an evaluation, a comparison or a decision
-                       needs, or
-                       every stage, in order, and why each will run; a
-                       stale judge stage with its pairs and their
-                       estimated cost; then each stage that cannot run
-                       now, and why
-  dag [name]           a Mermaid graph of the same stages and their files
-  run <evaluation>     run the systems on each split of the collection
-                       that no decision holds out
-  judge <evaluation>   grade the new holes in one paid batch: the holes of
-                       the evaluation's collection by its judge, pooled
-                       from every evaluation that declares both, and of a
-                       held-out split, from a decision's baseline and
-                       change
-  judge-check <evaluation>
-                       grade the pairs people graded of the same pool, but
-                       those a check holds with the same request, in one
-                       paid batch, then the agreement of the judge with
-                       them
-  score <evaluation>   score the runs of each split that no decision holds
-                       out
-  compare <comparison> compare the scores as the comparison's design says
-  report <comparison>  render the comparison's report page
-  diff <comparison>    compare each system that the comparison names as it
-                       runs now with its run file at a revision, under the
-                       comparison's measures and test; not a stage: the
-                       lock records none of its files
-  confirm <decision>   confirm the decision's change against its baseline
-                       once on each held-out split, under its rule; exit 0
-                       when every split ships, 3 when one does not; never
-                       a judge stage, which sends a paid batch
-  repro [stage]        bring one stage that plan names up to date: its
-                       stale upstream stages, then it, then each stale
-                       judge or judge-check stage upstream that would
-                       send no request; a judge or judge-check stage that
-                       would send one is refused; or, with no stage,
-                       every stale automatic stage, then each stale judge
-                       or judge-check stage that would send no request,
-                       and name the manual stages held stale and the
-                       stages that cannot run now; exit 1 when one of
-                       them is automatic
-  qrels <evaluation>   print the filled qrels that score uses on one split,
-                       as ranx's qrels JSON
-
-Options:
-  --root <folder>      the folder of capricious.config.ts and the lock;
-                       srcDir and outDir are relative to it (default: .)
-  --concurrency <n>    retrievals of one system at once on each worker:
-                       run, judge, judge-check, score, compare, report,
-                       diff, confirm, repro (default: 1)
-  --workers <n>        worker threads that answer one system's queries,
-                       each building its own system: run, judge,
-                       judge-check, score, compare, report, diff, confirm,
-                       repro (default: 1)
-  --limit <n>          run: a smoke run, of each system on the first n
-                       queries of each split, scored with the grades so far
-                       and printed; not a result, and it writes no file
-  --env-file <file>    load the variables of a file, such as a provider's
-                       key, before the declared files load: every command
-  --at <revision>      diff: the git revision, such as HEAD, a branch or
-                       a sha (default: HEAD)
-  --split <split>      the split of the collection: qrels, needed when the
-                       collection has more than one
-  --json               print JSON: list, plan
-  --check              plan: exit 1 when an automatic stage is stale or
-                       cannot run now;
-                       a stale manual stage is only named, with no
-                       estimate
-  -h, --help           print this help`;
-
-class UsageError extends Error {}
-
-const help = { type: 'boolean', short: 'h', default: false } as const;
-const root = { type: 'string', default: '.' } as const;
 const json = { type: 'boolean', default: false } as const;
-const concurrency = { type: 'string', default: '1' } as const;
-const workers = { type: 'string', default: '1' } as const;
+
+const list = surveyed(options({ json }), {
+  operand: noName,
+  parse:
+    ({ json }) =>
+    async (survey) => {
+      for (const line of surveyText(survey, json)) console.log(line);
+      if (survey.failed !== undefined) throw survey.failed;
+      return exit.done;
+    },
+});
+
+const plan = opened(
+  options({ json, check: { type: 'boolean', default: false } }),
+  {
+    operand: new OptionalName('name'),
+    parse: ({ json, check, root }, name) => {
+      const scope = parseScope(name);
+      if (!check)
+        return async (loaded) => {
+          const estimated = await loaded.plan(scope, 'estimate');
+          for (const warning of estimated.warnings)
+            console.warn(warningLine(warning));
+          console.log(planText(estimated, json));
+          return exit.done;
+        };
+      return async (loaded) => {
+        const checked = await loaded.plan(scope, 'check');
+        console.log(planText(checked, json));
+        if (!checked.check.ok)
+          // The root as a path from the current folder, as prettier --check
+          // and nx format:check name a file, so a CI log reads --root
+          // apps/scifact.
+          throw new StaleStagesError(
+            checked.check.failing,
+            relative(process.cwd(), resolve(root)) || '.',
+          );
+        return exit.done;
+      };
+    },
+  },
+);
+
+const dag = opened(options({}), {
+  operand: new OptionalName('name'),
+  parse: (_, name) => async (loaded) => {
+    console.log((await loaded.graph(parseScope(name))).toMermaid());
+    return exit.done;
+  },
+});
+
+const qrels = opened(options({ split: { type: 'string' } }), {
+  operand: new OneName('evaluation'),
+  parse:
+    ({ split }, evaluation) =>
+    async (loaded) => {
+      const { qrels, warnings } = await loaded.qrels(evaluation, split);
+      for (const warning of warnings) console.warn(warningLine(warning));
+      process.stdout.write(new JsonQrels().stringify(qrels));
+      return exit.done;
+    },
+});
+
+const run = staged(options({ ...parallel, limit: { type: 'string' } }), {
+  operand: new OneName('evaluation'),
+  parse: ({ limit }, evaluation) => {
+    if (limit === undefined)
+      return async ({ root, parallelism, signal }) =>
+        await show(root.run({ stage: 'run', evaluation }, parallelism, signal));
+    const queries = count('--limit', limit);
+    return async ({ root, parallelism, signal }) =>
+      await show(root.smoke(evaluation, queries, parallelism, signal));
+  },
+});
+
+function evaluationStage(stage: 'score' | 'judge' | 'judge-check'): Command {
+  return staged(options(parallel), {
+    operand: new OneName('evaluation'),
+    parse:
+      (_, evaluation) =>
+      async ({ root, parallelism, signal }) =>
+        await show(root.run({ stage, evaluation }, parallelism, signal)),
+  });
+}
+
+function comparisonStage(stage: 'compare' | 'report'): Command {
+  return staged(options(parallel), {
+    operand: new OneName('comparison'),
+    parse:
+      (_, comparison) =>
+      async ({ root, parallelism, signal }) =>
+        await show(root.run({ stage, comparison }, parallelism, signal)),
+  });
+}
+
+const diff = staged(
+  options({ ...parallel, at: { type: 'string', default: 'HEAD' } }),
+  {
+    operand: new OneName('comparison'),
+    parse:
+      ({ at }, comparison) =>
+      async ({ root, parallelism, signal }) =>
+        await show(root.diff(comparison, at, parallelism, signal)),
+  },
+);
+
+const confirm = staged(options(parallel), {
+  operand: new OneName('decision'),
+  parse:
+    (_, decision) =>
+    async ({ root, parallelism, signal }) => {
+      const render = renderer();
+      let ended: Ended = exit.done;
+      for await (const event of root.confirm(decision, parallelism, signal))
+        if (event.type !== 'decided') render(event);
+        // Not an error: the command did its work, and its answer is no.
+        else if (event.decision === 'dont-ship') ended = exit.dontShip;
+      return ended;
+    },
+});
+
+const repro = staged(options(parallel), {
+  operand: new OptionalName('stage'),
+  parse:
+    (_, stage) =>
+    async ({ root, parallelism, signal }) =>
+      await show(
+        root.reproduce(
+          stage === undefined ? { kind: 'every' } : { kind: 'stage', stage },
+          parallelism,
+          signal,
+        ),
+      ),
+});
+
+// A Map, so a name such as toString is an unknown command.
+const commands = new Map<string, Command>([
+  ['list', list],
+  ['plan', plan],
+  ['dag', dag],
+  ['qrels', qrels],
+  ['run', run],
+  ['score', evaluationStage('score')],
+  ['judge', evaluationStage('judge')],
+  ['judge-check', evaluationStage('judge-check')],
+  ['compare', comparisonStage('compare')],
+  ['report', comparisonStage('report')],
+  ['diff', diff],
+  ['confirm', confirm],
+  ['repro', repro],
+]);
 
 export async function cli(argv: readonly string[]): Promise<void> {
   // A reader that quits early (`| head`) closes the pipe, and the next write
@@ -143,385 +223,40 @@ export async function cli(argv: readonly string[]): Promise<void> {
   // SIGPIPE. Any other error of stdout stays unhandled, so it keeps its stack.
   process.stdout.on('error', (error: NodeJS.ErrnoException) => {
     if (error.code !== 'EPIPE') throw error;
-    process.exit(0);
+    process.exit(exit.done);
   });
   try {
-    await main(argv);
+    process.exitCode = await main(argv);
   } catch (error) {
     process.exitCode = exitCode(error);
   }
 }
 
-if (import.meta.main) await cli(process.argv.slice(2));
-
-// One strict parseArgs per command, so parseArgs refuses another command's
-// option.
-async function main([command, ...args]: readonly string[]): Promise<void> {
-  switch (command) {
-    case 'list': {
-      const { values } = parseArgs({
-        args,
-        options: { root, json, 'env-file': { type: 'string' }, help },
-        strict: true,
-        allowPositionals: false,
-      });
-      if (values.help) return console.log(usage);
-      if (values['env-file'] !== undefined)
-        process.loadEnvFile(values['env-file']);
-      const survey = await surveyRoot(resolve(values.root));
-      for (const line of surveyText(survey, values.json)) console.log(line);
-      if (survey.failed !== undefined) throw survey.failed;
-      return;
-    }
-    case 'plan': {
-      const { values, positionals } = parseArgs({
-        args,
-        options: {
-          root,
-          json,
-          check: { type: 'boolean', default: false },
-          'env-file': { type: 'string' },
-          help,
-        },
-        strict: true,
-        allowPositionals: true,
-      });
-      if (values.help) return console.log(usage);
-      if (values['env-file'] !== undefined)
-        process.loadEnvFile(values['env-file']);
-      const folder = resolve(values.root);
-      const scope = parseScope(optionalName(command, positionals, 'name'));
-      const loaded = await openRoot(folder);
-      if (!values.check) {
-        const plan = await loaded.plan(scope, 'estimate');
-        for (const warning of plan.warnings) console.warn(warningLine(warning));
-        return console.log(planText(plan, values.json));
-      }
-      const plan = await loaded.plan(scope, 'check');
-      console.log(planText(plan, values.json));
-      if (!plan.check.ok)
-        // The root as a path from the current folder, as prettier --check and
-        // nx format:check name a file, so a CI log reads --root apps/scifact.
-        throw new StaleStagesError(
-          plan.check.failing,
-          relative(process.cwd(), folder) || '.',
-        );
-      return;
-    }
-    case 'dag': {
-      const { values, positionals } = parseArgs({
-        args,
-        options: { root, 'env-file': { type: 'string' }, help },
-        strict: true,
-        allowPositionals: true,
-      });
-      if (values.help) return console.log(usage);
-      if (values['env-file'] !== undefined)
-        process.loadEnvFile(values['env-file']);
-      const folder = resolve(values.root);
-      const scope = parseScope(optionalName(command, positionals, 'name'));
-      const graph = await (await openRoot(folder)).graph(scope);
-      return console.log(graph.toMermaid());
-    }
-    case 'qrels': {
-      const { values, positionals } = parseArgs({
-        args,
-        options: {
-          root,
-          split: { type: 'string' },
-          'env-file': { type: 'string' },
-          help,
-        },
-        strict: true,
-        allowPositionals: true,
-      });
-      if (values.help) return console.log(usage);
-      const evaluation = oneName(command, positionals, 'evaluation');
-      if (values['env-file'] !== undefined)
-        process.loadEnvFile(values['env-file']);
-      const { qrels, warnings } = await (
-        await openRoot(resolve(values.root))
-      ).qrels(evaluation, values.split);
-      for (const warning of warnings) console.warn(warningLine(warning));
-      process.stdout.write(new JsonQrels().stringify(qrels));
-      return;
-    }
-    case 'run': {
-      const { values, positionals } = parseArgs({
-        args,
-        options: {
-          root,
-          concurrency,
-          workers,
-          limit: { type: 'string' },
-          'env-file': { type: 'string' },
-          help,
-        },
-        strict: true,
-        allowPositionals: true,
-      });
-      if (values.help) return console.log(usage);
-      const evaluation = oneName(command, positionals, 'evaluation');
-      const limit =
-        values.limit === undefined ? undefined : count('--limit', values.limit);
-      if (values['env-file'] !== undefined)
-        process.loadEnvFile(values['env-file']);
-      using shutdown = new Shutdown();
-      const parallelism = parseParallelism(values);
-      const loaded = await openRoot(resolve(values.root));
-      return await show(
-        limit === undefined
-          ? loaded.run(
-              { stage: command, evaluation },
-              parallelism,
-              shutdown.signal,
-            )
-          : loaded.smoke(evaluation, limit, parallelism, shutdown.signal),
-      );
-    }
-    case 'score': {
-      const { values, positionals } = parseArgs({
-        args,
-        options: {
-          root,
-          concurrency,
-          workers,
-          'env-file': { type: 'string' },
-          help,
-        },
-        strict: true,
-        allowPositionals: true,
-      });
-      if (values.help) return console.log(usage);
-      const evaluation = oneName(command, positionals, 'evaluation');
-      if (values['env-file'] !== undefined)
-        process.loadEnvFile(values['env-file']);
-      using shutdown = new Shutdown();
-      const parallelism = parseParallelism(values);
-      const loaded = await openRoot(resolve(values.root));
-      return await show(
-        loaded.run(
-          { stage: command, evaluation },
-          parallelism,
-          shutdown.signal,
-        ),
-      );
-    }
-    case 'judge':
-    case 'judge-check': {
-      const { values, positionals } = parseArgs({
-        args,
-        options: {
-          root,
-          concurrency,
-          workers,
-          'env-file': { type: 'string' },
-          help,
-        },
-        strict: true,
-        allowPositionals: true,
-      });
-      if (values.help) return console.log(usage);
-      const evaluation = oneName(command, positionals, 'evaluation');
-      if (values['env-file'] !== undefined)
-        process.loadEnvFile(values['env-file']);
-      using shutdown = new Shutdown();
-      const parallelism = parseParallelism(values);
-      const loaded = await openRoot(resolve(values.root));
-      return await show(
-        loaded.run(
-          { stage: command, evaluation },
-          parallelism,
-          shutdown.signal,
-        ),
-      );
-    }
-    case 'compare':
-    case 'report': {
-      const { values, positionals } = parseArgs({
-        args,
-        options: {
-          root,
-          concurrency,
-          workers,
-          'env-file': { type: 'string' },
-          help,
-        },
-        strict: true,
-        allowPositionals: true,
-      });
-      if (values.help) return console.log(usage);
-      const comparison = oneName(command, positionals, 'comparison');
-      if (values['env-file'] !== undefined)
-        process.loadEnvFile(values['env-file']);
-      using shutdown = new Shutdown();
-      const parallelism = parseParallelism(values);
-      const loaded = await openRoot(resolve(values.root));
-      return await show(
-        loaded.run(
-          { stage: command, comparison },
-          parallelism,
-          shutdown.signal,
-        ),
-      );
-    }
-    case 'diff': {
-      const { values, positionals } = parseArgs({
-        args,
-        options: {
-          root,
-          at: { type: 'string', default: 'HEAD' },
-          concurrency,
-          workers,
-          'env-file': { type: 'string' },
-          help,
-        },
-        strict: true,
-        allowPositionals: true,
-      });
-      if (values.help) return console.log(usage);
-      const comparison = oneName(command, positionals, 'comparison');
-      if (values['env-file'] !== undefined)
-        process.loadEnvFile(values['env-file']);
-      using shutdown = new Shutdown();
-      const parallelism = parseParallelism(values);
-      const loaded = await openRoot(resolve(values.root));
-      return await show(
-        loaded.diff(comparison, values.at, parallelism, shutdown.signal),
-      );
-    }
-    case 'confirm': {
-      const { values, positionals } = parseArgs({
-        args,
-        options: {
-          root,
-          concurrency,
-          workers,
-          'env-file': { type: 'string' },
-          help,
-        },
-        strict: true,
-        allowPositionals: true,
-      });
-      if (values.help) return console.log(usage);
-      const decision = oneName(command, positionals, 'decision');
-      if (values['env-file'] !== undefined)
-        process.loadEnvFile(values['env-file']);
-      using shutdown = new Shutdown();
-      const parallelism = parseParallelism(values);
-      const loaded = await openRoot(resolve(values.root));
-      const render = renderer();
-      for await (const event of loaded.confirm(
-        decision,
-        parallelism,
-        shutdown.signal,
-      ))
-        if (event.type !== 'decided') render(event);
-        // Not an error: the command did its work, and its answer is no.
-        else if (event.decision === 'dont-ship') process.exitCode = 3;
-      return;
-    }
-    case 'repro': {
-      const { values, positionals } = parseArgs({
-        args,
-        options: {
-          root,
-          concurrency,
-          workers,
-          'env-file': { type: 'string' },
-          help,
-        },
-        strict: true,
-        allowPositionals: true,
-      });
-      if (values.help) return console.log(usage);
-      const stage = optionalName(command, positionals, 'stage');
-      if (values['env-file'] !== undefined)
-        process.loadEnvFile(values['env-file']);
-      using shutdown = new Shutdown();
-      const parallelism = parseParallelism(values);
-      const loaded = await openRoot(resolve(values.root));
-      return await show(
-        loaded.reproduce(
-          stage === undefined ? { kind: 'every' } : { kind: 'stage', stage },
-          parallelism,
-          shutdown.signal,
-        ),
-      );
-    }
-    case '-h':
-    case '--help':
-      return console.log(usage);
-    case undefined:
-      throw new UsageError('give a command');
-    default:
-      throw new UsageError(`unknown command "${command}"`);
+async function main([command, ...args]: readonly string[]): Promise<Ended> {
+  if (command === '-h' || command === '--help') {
+    console.log(usage);
+    return exit.done;
   }
+  if (command === undefined) throw new UsageError('give a command');
+  const declared = commands.get(command);
+  if (declared === undefined)
+    throw new UsageError(`unknown command "${command}"`);
+  return await declared(command, args);
 }
 
 async function show(
   events: AsyncIterable<StagesEvent | SmokeEvent>,
-): Promise<void> {
+): Promise<typeof exit.done> {
   const render = renderer();
   for await (const event of events) render(event);
+  return exit.done;
 }
 
 function parseScope(name: string | undefined): Scope {
   return name === undefined ? { kind: 'root' } : { kind: 'declaration', name };
 }
 
-function parseParallelism(values: {
-  readonly concurrency: string;
-  readonly workers: string;
-}): Parallelism {
-  return {
-    concurrency: count('--concurrency', values.concurrency),
-    workers: count('--workers', values.workers),
-  };
-}
-
-function oneName(
-  command: string,
-  positionals: readonly string[],
-  noun: 'evaluation' | 'comparison' | 'decision',
-): string {
-  const [name, ...extra] = positionals;
-  if (name === undefined || extra.length > 0)
-    throw new UsageError(
-      `${command}: give one ${noun}, as in capricious ${command} <${noun}>`,
-    );
-  return name;
-}
-
-// What the placeholder of an optional name in a usage line names.
-const optionalNouns = {
-  name: 'evaluation, comparison or decision',
-  stage: 'stage',
-} as const;
-
-function optionalName(
-  command: string,
-  positionals: readonly string[],
-  placeholder: keyof typeof optionalNouns,
-): string | undefined {
-  const [name, ...extra] = positionals;
-  if (extra.length > 0)
-    throw new UsageError(
-      `${command}: give one ${optionalNouns[placeholder]}, or none, as in capricious ${command} [${placeholder}]`,
-    );
-  return name;
-}
-
-function count(option: string, given: string): number {
-  const value = Number(given);
-  if (!Number.isSafeInteger(value) || value < 1 || given.trim() !== given)
-    throw new UsageError(
-      `${option} is "${given}", not a whole number of 1 or more`,
-    );
-  return value;
-}
-
-function exitCode(error: unknown): 1 | 2 {
+function exitCode(error: unknown): Refused {
   if (
     error instanceof UsageError ||
     error instanceof UnknownTargetError ||
@@ -531,13 +266,13 @@ function exitCode(error: unknown): 1 | 2 {
       error.code.startsWith('ERR_PARSE_ARGS_'))
   ) {
     console.error(`capricious: ${error.message}\n\n${usage}`);
-    return 2;
+    return exit.usage;
   }
   // The abort of a Shutdown: the process dies by its signal after the
   // cleanup, whatever code this returns.
   if (error instanceof DOMException && error.name === 'AbortError') {
     console.error(`capricious: ${error.message}`);
-    return 1;
+    return exit.failed;
   }
   if (
     error instanceof AggregateError &&
@@ -545,7 +280,7 @@ function exitCode(error: unknown): 1 | 2 {
   ) {
     for (const each of error.errors) console.error(each.message);
     console.error(`capricious: ${error.message}`);
-    return 1;
+    return exit.failed;
   }
   const failed = error instanceof StageFailedError ? `${error.message}: ` : '';
   // Along the cause chain: StageFailedError wraps the stage's own error.
@@ -553,11 +288,43 @@ function exitCode(error: unknown): 1 | 2 {
     const line = userErrorLine(link);
     if (line !== undefined) {
       console.error(`capricious: ${failed}${line}`);
-      return 1;
+      return exit.failed;
     }
   }
   throw error;
 }
+
+// The errors a user causes, whose message is their one line; the recipe's
+// list of exit 1 is checked against this one (docs.test.ts).
+export const userErrors = [
+  DeclarationError,
+  UnknownEvaluationError,
+  UnknownComparisonError,
+  UnknownDecisionError,
+  UnknownNameError,
+  UnknownSplitError,
+  UnknownStageError,
+  PaidStageError,
+  PendingRequestsError,
+  StaleStagesError,
+  BlockedStageError,
+  SpentSplitError,
+  UnknownPriceError,
+  OverBudgetError,
+  UnresolvedOperandError,
+  NothingToDiffError,
+  MissingSpeedRecordError,
+  FileContentError,
+  JudgmentsFileError,
+  TestCollectionError,
+  UngradedTopicsError,
+  NoJudgeError,
+  GradesOffJudgeError,
+  RunError,
+  MissingOutputError,
+  LockFileError,
+  PipelineBusyError,
+] as const;
 
 // The one line of an error that a user causes, or undefined for an unknown
 // cause: a bug, which keeps its stack.
@@ -570,35 +337,9 @@ function userErrorLine(error: Error): string | undefined {
     const [first] = error.message.split('\n', 1);
     return first;
   }
-  if (
-    error instanceof DeclarationError ||
-    error instanceof UnknownEvaluationError ||
-    error instanceof UnknownComparisonError ||
-    error instanceof UnknownDecisionError ||
-    error instanceof UnknownNameError ||
-    error instanceof UnknownSplitError ||
-    error instanceof UnknownStageError ||
-    error instanceof PaidStageError ||
-    error instanceof PendingRequestsError ||
-    error instanceof StaleStagesError ||
-    error instanceof BlockedStageError ||
-    error instanceof SpentSplitError ||
-    error instanceof UnknownPriceError ||
-    error instanceof OverBudgetError ||
-    error instanceof UnresolvedOperandError ||
-    error instanceof NothingToDiffError ||
-    error instanceof MissingSpeedRecordError ||
-    error instanceof FileContentError ||
-    error instanceof JudgmentsFileError ||
-    error instanceof TestCollectionError ||
-    error instanceof UngradedTopicsError ||
-    error instanceof NoJudgeError ||
-    error instanceof GradesOffJudgeError ||
-    error instanceof RunError ||
-    error instanceof MissingOutputError ||
-    error instanceof LockFileError ||
-    error instanceof PipelineBusyError
-  )
-    return error.message;
+  if (userErrors.some((each) => error instanceof each)) return error.message;
   return undefined;
 }
+
+// Last, so every command above is initialized before the bin runs one.
+if (import.meta.main) await cli(process.argv.slice(2));

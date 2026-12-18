@@ -678,6 +678,8 @@ void test.each<StageCommand>(
     { command: 'report', name: 'words-vs-reverse' },
     { command: 'dag', name: 'tiny-eval' },
     { command: 'qrels', name: 'tiny-eval' },
+    { command: 'plan', name: 'tiny-eval' },
+    { command: 'repro', name: 'run:tiny@test/words' },
   ],
   ({ command, name }) =>
     test(`${command} loads --env-file before it imports a system file that reads a key from it`, async () => {
@@ -2421,6 +2423,282 @@ void test('compare --limit is a usage error: only run takes it', async () => {
 
   assert.equal(result.code, 2, result.stdout);
   assert.match(result.stderr, /^capricious: Unknown option '--limit'/);
+});
+
+void test.each<{ readonly args: readonly string[] }>(
+  [
+    { args: ['--help'] },
+    { args: ['-h'] },
+    { args: ['run', '--help'] },
+    { args: ['run', '--help', '--limit', '0'] },
+  ],
+  ({ args }) =>
+    test(`capricious ${args.join(' ')} prints the usage on stdout and exits 0`, async () => {
+      // Arrange
+      const help = await capricious('--help');
+
+      // Act
+      const result = await capricious(...args);
+
+      // Assert
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.stderr, '');
+      assert.match(
+        result.stdout,
+        /^Usage: capricious <command> \[name\] \[options\]\n\nCommands:\n/,
+      );
+      assert.equal(result.stdout, help.stdout);
+    }),
+);
+
+void test.each<{ readonly args: readonly string[]; readonly message: string }>(
+  [
+    { args: [], message: 'give a command' },
+    { args: ['nope'], message: 'unknown command "nope"' },
+    { args: ['toString'], message: 'unknown command "toString"' },
+  ],
+  ({ args, message }) =>
+    test(`capricious ${args.join(' ')} is a usage error: ${message}`, async () => {
+      // Arrange
+      const help = await capricious('--help');
+
+      // Act
+      const result = await capricious(...args);
+
+      // Assert
+      assert.equal(result.code, 2, result.stdout);
+      assert.equal(result.stdout, '');
+      assert.equal(result.stderr, `capricious: ${message}\n\n${help.stdout}`);
+    }),
+);
+
+void test.each<{ readonly args: readonly string[]; readonly message: string }>(
+  [
+    {
+      args: ['run'],
+      message: 'run: give one evaluation, as in capricious run <evaluation>',
+    },
+    {
+      args: ['run', 'a', 'b'],
+      message: 'run: give one evaluation, as in capricious run <evaluation>',
+    },
+    {
+      args: ['qrels'],
+      message:
+        'qrels: give one evaluation, as in capricious qrels <evaluation>',
+    },
+    {
+      args: ['score', 'a', 'b'],
+      message:
+        'score: give one evaluation, as in capricious score <evaluation>',
+    },
+    {
+      args: ['judge'],
+      message:
+        'judge: give one evaluation, as in capricious judge <evaluation>',
+    },
+    {
+      args: ['judge-check'],
+      message:
+        'judge-check: give one evaluation, as in capricious judge-check <evaluation>',
+    },
+    {
+      args: ['compare'],
+      message:
+        'compare: give one comparison, as in capricious compare <comparison>',
+    },
+    {
+      args: ['report', 'a', 'b'],
+      message:
+        'report: give one comparison, as in capricious report <comparison>',
+    },
+    {
+      args: ['diff'],
+      message: 'diff: give one comparison, as in capricious diff <comparison>',
+    },
+    {
+      args: ['confirm', 'a', 'b'],
+      message:
+        'confirm: give one decision, as in capricious confirm <decision>',
+    },
+    {
+      args: ['plan', 'a', 'b'],
+      message:
+        'plan: give one evaluation, comparison or decision, or none, as in capricious plan [name]',
+    },
+    {
+      args: ['dag', 'a', 'b'],
+      message:
+        'dag: give one evaluation, comparison or decision, or none, as in capricious dag [name]',
+    },
+    {
+      args: ['repro', 'a', 'b'],
+      message: 'repro: give one stage, or none, as in capricious repro [stage]',
+    },
+    {
+      args: ['list', 'x'],
+      message:
+        "Unexpected argument 'x'. This command does not take positional arguments",
+    },
+  ],
+  ({ args, message }) =>
+    test(`capricious ${args.join(' ')} is a usage error: ${message}`, async () => {
+      // Arrange
+      await using folder = await new TemporaryFiles().directory('capricious-');
+      const help = await capricious('--help');
+
+      // Act
+      const result = await capricious(...args, '--root', folder.path);
+
+      // Assert
+      assert.equal(result.code, 2, result.stdout);
+      assert.equal(result.stdout, '');
+      assert.equal(result.stderr, `capricious: ${message}\n\n${help.stdout}`);
+    }),
+);
+
+// Each command that runs stages, with the name it needs.
+const stagedCommands = [
+  ['run', 'tiny-eval'],
+  ['score', 'tiny-eval'],
+  ['judge', 'tiny-eval'],
+  ['judge-check', 'tiny-eval'],
+  ['compare', 'words-vs-reverse'],
+  ['report', 'words-vs-reverse'],
+  ['diff', 'words-vs-reverse'],
+  ['confirm', 'held-out'],
+  ['repro'],
+] as const;
+
+void test.each<{
+  readonly args: readonly string[];
+  readonly option: string;
+  readonly given: string;
+}>(
+  stagedCommands.flatMap((command) => [
+    { args: command, option: '--concurrency', given: 'abc' },
+    { args: command, option: '--workers', given: '0' },
+  ]),
+  ({ args, option, given }) =>
+    test(`${args.join(' ')} ${option} ${given} is a usage error, and runs nothing`, async () => {
+      // Arrange
+      await using folder = await root(declarations('src'));
+      const help = await capricious('--help');
+
+      // Act
+      const result = await capricious(
+        ...args,
+        option,
+        given,
+        '--root',
+        folder.path,
+      );
+
+      // Assert
+      assert.equal(result.code, 2, result.stdout);
+      assert.equal(
+        result.stderr,
+        `capricious: ${option} is "${given}", not a whole number of 1 or more\n\n${help.stdout}`,
+      );
+      assert.ok(!(await files(folder.path)).has('capricious.lock.json'));
+    }),
+);
+
+void test.each<{
+  readonly args: readonly string[];
+  readonly option: string;
+  readonly given: string;
+}>(
+  [
+    {
+      args: ['run', 'tiny-eval', '--workers', '0', '--limit', '0'],
+      option: '--limit',
+      given: '0',
+    },
+    {
+      args: ['run', 'tiny-eval', '--concurrency', 'abc', '--limit', '0'],
+      option: '--limit',
+      given: '0',
+    },
+    {
+      args: ['score', 'tiny-eval', '--workers', '0', '--concurrency', 'abc'],
+      option: '--concurrency',
+      given: 'abc',
+    },
+  ],
+  ({ args, option, given }) =>
+    test(`${args.join(' ')} names ${option} first: --limit, then --concurrency, then --workers`, async () => {
+      // Arrange
+      await using folder = await root(declarations('src'));
+      const help = await capricious('--help');
+
+      // Act
+      const result = await capricious(...args, '--root', folder.path);
+
+      // Assert
+      assert.equal(result.code, 2, result.stdout);
+      assert.equal(
+        result.stderr,
+        `capricious: ${option} is "${given}", not a whole number of 1 or more\n\n${help.stdout}`,
+      );
+    }),
+);
+
+void test.each<{ readonly args: readonly string[]; readonly option: string }>(
+  [
+    { args: ['list', '--split', 'x'], option: '--split' },
+    { args: ['plan', '--workers', '1'], option: '--workers' },
+    { args: ['dag', '--json'], option: '--json' },
+    { args: ['qrels', 'tiny-eval', '--check'], option: '--check' },
+    { args: ['run', 'tiny-eval', '--at', 'HEAD'], option: '--at' },
+    { args: ['score', 'tiny-eval', '--limit', '1'], option: '--limit' },
+    { args: ['judge', 'tiny-eval', '--split', 'x'], option: '--split' },
+    { args: ['judge-check', 'tiny-eval', '--json'], option: '--json' },
+    { args: ['compare', 'words-vs-reverse', '--check'], option: '--check' },
+    { args: ['report', 'words-vs-reverse', '--split', 'x'], option: '--split' },
+    { args: ['diff', 'words-vs-reverse', '--limit', '1'], option: '--limit' },
+    { args: ['confirm', 'held-out', '--at', 'HEAD'], option: '--at' },
+    { args: ['repro', '--json'], option: '--json' },
+  ],
+  ({ args, option }) =>
+    test(`${args.join(' ')} is a usage error: only another command takes ${option}`, async () => {
+      // Arrange
+      await using folder = await new TemporaryFiles().directory('capricious-');
+      const help = await capricious('--help');
+
+      // Act
+      const result = await capricious(...args, '--root', folder.path);
+
+      // Assert
+      assert.equal(result.code, 2, result.stdout);
+      assert.equal(result.stdout, '');
+      assert.ok(
+        result.stderr.startsWith(`capricious: Unknown option '${option}'`),
+        result.stderr,
+      );
+      assert.ok(result.stderr.endsWith(`\n\n${help.stdout}`), result.stderr);
+    }),
+);
+
+void test('a reader that closes stdout before qrels writes ends the bin with exit 0 and nothing on stderr', async () => {
+  // Arrange
+  await using folder = await root(declarations('src'));
+  const child = spawn(
+    process.execPath,
+    [cli, 'qrels', 'tiny-eval', '--root', folder.path],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+
+  // Act
+  child.stdout.destroy();
+  const [stderr, [code]] = await Promise.all([
+    text(child.stderr),
+    once(child, 'close'),
+  ]);
+
+  // Assert
+  assert.equal(stderr, '');
+  assert.equal(code, 0);
 });
 
 void test('run --limit 2 --workers 2 prints the means of one thread', async () => {
