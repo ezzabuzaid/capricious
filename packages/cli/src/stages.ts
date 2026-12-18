@@ -3177,7 +3177,7 @@ function unreachable(
   interval: SimultaneousInterval,
 ): string | undefined {
   if (interval.bounds !== 'both') return undefined;
-  const alpha = Number((1 - interval.level).toFixed(10));
+  const { alpha } = interval;
   if (smallestP <= alpha) return undefined;
   return `${label}: this test cannot give a p below ${smallestP.toFixed(4)}, above this hypothesis's local level ${alpha.toFixed(4)}, so it cannot reject: it needs more queries, or more resamples when its p is drawn`;
 }
