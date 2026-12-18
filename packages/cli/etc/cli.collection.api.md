@@ -157,6 +157,8 @@ export type SplitFiles<Q> = {
 export class TestCollectionError extends Error {
     constructor(location: string, problems: readonly string[], options?: ErrorOptions);
     // (undocumented)
+    readonly name = "TestCollectionError";
+    // (undocumented)
     readonly problems: readonly string[];
 }
 
@@ -165,6 +167,8 @@ export class UnknownSplitError extends Error {
     constructor(split: string | undefined, known: readonly string[]);
     // (undocumented)
     readonly known: readonly string[];
+    // (undocumented)
+    readonly name = "UnknownSplitError";
     // (undocumented)
     readonly split: string | undefined;
 }

@@ -53,6 +53,8 @@ export class ChangeNotSetError extends Error {
     });
     // (undocumented)
     readonly decision: string;
+    // (undocumented)
+    readonly name = "ChangeNotSetError";
 }
 
 // Warning: (ae-forgotten-export) The symbol "SplitField" needs to be exported by the entry point index.d.ts
@@ -113,6 +115,8 @@ export class DeclarationError extends Error {
     });
     // (undocumented)
     readonly file: string;
+    // (undocumented)
+    readonly name = "DeclarationError";
     // (undocumented)
     readonly problems: readonly string[];
 }
@@ -199,6 +203,8 @@ export class SpentSplitError extends Error {
     // (undocumented)
     readonly decision: string;
     // (undocumented)
+    readonly name = "SpentSplitError";
+    // (undocumented)
     readonly split: string;
 }
 
@@ -231,6 +237,8 @@ export class UnknownComparisonError extends Error {
     readonly comparison: string;
     // (undocumented)
     readonly known: readonly string[];
+    // (undocumented)
+    readonly name = "UnknownComparisonError";
 }
 
 // @public (undocumented)
@@ -240,6 +248,8 @@ export class UnknownDecisionError extends Error {
     readonly decision: string;
     // (undocumented)
     readonly known: readonly string[];
+    // (undocumented)
+    readonly name = "UnknownDecisionError";
 }
 
 // @public (undocumented)
@@ -249,6 +259,8 @@ export class UnknownEvaluationError extends Error {
     readonly evaluation: string;
     // (undocumented)
     readonly known: readonly string[];
+    // (undocumented)
+    readonly name = "UnknownEvaluationError";
 }
 
 // Warnings were encountered during analysis:
