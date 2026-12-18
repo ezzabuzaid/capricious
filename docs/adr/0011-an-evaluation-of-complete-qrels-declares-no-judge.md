@@ -46,6 +46,6 @@ Through the bin on temporary roots, 2026-12-16:
 
 - `packages/cli/src/config.test.ts`: an evaluation of the tiny collection with no pool and no judge plans run, score, compare and report stages and no judge stage, `report` writes the same outputs as the judged root, each query's nDCG@10 is 1, and the coverage file holds `Unjudged@3`; `list` shows `no judge`, and `--json` `null`; `judge` and `judge-check` exit 1 with `capricious: tiny-eval declares no judge` and write no output; a judge with no pool, a pool with no judge, a budget with no judge and a `TopicsLoader` with no judge are each refused with the field's line.
 - `packages/cli/src/past-version.test.ts`: a decision of an evaluation with no judge plans its run and confirm stages and no judge stage, and `confirm` ships `words` against `reverse`.
-- `packages/cli/src/declarations.test.ts`: `satisfies Evaluation` refuses each of the four declarations above, by `@ts-expect-error`.
+- `packages/declarations/src/declarations.test.ts`: `satisfies Evaluation` refuses each of the four declarations above, by `@ts-expect-error`.
 
 Two mutations, each run against these tests and reverted: letting `judge`/`judge-check` through on an evaluation with no judge fails both refusal tests (exit 0 for 1); an unjudged coverage depth of `depth - 1` fails the score test (`Unjudged@2` for `Unjudged@3`).
