@@ -77,7 +77,7 @@ report:porter-vs-unicode61: up to date
 
 Since 2026-12-15 ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)) the same stages are named `run:<collection>@<split>/<system>` and `score:<evaluation>@<split>`, and their files sit under `<split>/` folders.
 
-Every stage was up to date, so no stage ran. The lines that `compare` prints when its stage runs are in [Compare the runs of a comparison](../../packages/cli/docs/recipes/compare-the-runs-of-a-comparison.md#the-program). The verdicts file is 2,708 bytes. This view of it, made with jq on 2026-12-15, gives the family of the one change and each measure's result, p and adjusted p:
+Every stage was up to date, so no stage ran. The lines that `compare` prints when its stage runs are in [Compare the runs of a comparison](../../packages/cli/docs/recipes/compare-the-runs-of-a-comparison.md#the-program). The verdicts file is 3,549 bytes. This view of it, made with jq on 2026-12-18 after `@zukhruf` 0.8.654, gives the family of the one change and each measure's result, p and adjusted p:
 
 ```sh
 jq -c '.verdicts[] | {change, gate, family}, (.primary, .secondaries[] | {name: .verdict.name, result, p: .verdict.p, adjusted})' apps/scifact/output/verdicts/porter-vs-unicode61.json
@@ -85,9 +85,22 @@ jq -c '.verdicts[] | {change, gate, family}, (.primary, .secondaries[] | {name: 
 
 ```text
 {"change":"sqlite-bm25-unicode61","gate":"closed","family":1}
-{"name":"nDCG@10","result":"worse","p":0.0027997200279972004,"adjusted":0.0027997200279972004}
-{"name":"RR","result":"inconclusive","p":0.0027997200279972004,"adjusted":1}
-{"name":"R@100","result":"inconclusive","p":0.0015998400159984002,"adjusted":1}
+{"name":"nDCG@10","result":"worse","p":0.0015998400159984002,"adjusted":0.0015998400159984002}
+{"name":"RR","result":"inconclusive","p":0.0023997600239976003,"adjusted":1}
+{"name":"R@100","result":"inconclusive","p":0.00039996000399960006,"adjusted":1}
+```
+
+Since 2026-12-18 (zukhruf #8365, evals [ADR 0022](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/0022-a-verdicts-record-carries-its-means-its-effect-size-and-its-intervals-method.md)) the file reads on its own: `test` names its marginal interval, and each tested verdict holds each run's mean and a paired effect size. `compare` prints neither:
+
+```sh
+jq -c '.test, (.verdicts[] | .primary, .secondaries[] | {name: .verdict.name, means: .verdict.means, effectSize: .verdict.effectSize})' apps/scifact/output/verdicts/porter-vs-unicode61.json
+```
+
+```text
+{"resamples":10000,"seed":42,"interval":{"method":"percentile","level":0.95,"quantile":"linear"}}
+{"name":"nDCG@10","means":{"baseline":0.7286987945003878,"change":0.6980890204692265},"effectSize":{"kind":"standardized","value":-0.18587040789860554}}
+{"name":"RR","means":{"baseline":0.7179942643767087,"change":0.684074721796198},"effectSize":{"kind":"standardized","value":-0.17363660219746976}}
+{"name":"R@100","means":{"baseline":0.9362777777777778,"change":0.9017222222222222},"effectSize":{"kind":"standardized","value":-0.19689479024933074}}
 ```
 
 Since 2026-12-15 (#8188, evals [ADR 0019](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/0019-a-verdict-carries-a-simultaneous-interval-compatible-with-its-graph.md)) each tested verdict in the file also holds `simultaneous`, its interval in the family, and `compare` prints it after the adjusted p, beside the marginal interval ([a run that prints it](../../packages/cli/docs/recipes/compare-the-runs-of-a-comparison.md#the-program)).
