@@ -3165,9 +3165,8 @@ function renamed(run: Run, name: string): Run {
 
 // A tested verdict that its graph does not reject, whose permutation test
 // could not give a p at or below its local level α_j whatever the data: its
-// smallest p is above α_j. α_j is known where the interval is two-sided, as
-// 1 − level (evals ADR 0019), rounded to 10 decimals to undo the float error
-// of 1 − (1 − α_j). A rejected verdict reached its level, and a level of 0 (a
+// smallest p is above α_j. α_j is known where the interval is two-sided: the
+// interval carries it as alpha (evals ADR 0019). A rejected verdict reached its level, and a level of 0 (a
 // secondary measure behind a closed gate) is the graph's, which no resample
 // count changes, so neither is named. The line holds whether the test drew
 // its sign patterns or enumerated them all, which evals does not say.
