@@ -353,6 +353,40 @@ export default {
 
 The full walk-through is [Confirm a decision](./recipes/confirm-a-decision.md).
 
+## Questions you will ask
+
+These are the questions that real first sessions asked. Each answer was checked in the code.
+
+**Does the evaluation run, or does the comparison run it?** The evaluation's stages run. All three kinds of file are declarations, and the bin derives stages from each. The evaluation's stages run the systems, judge the pool and write the scores. The comparison's stages only read those scores and write verdicts. `compare` first brings its evaluation's stages up to date, so it looks as if the comparison runs everything. See [The map](#the-map).
+
+**How do the pool and the judge work together?** The pool picks the pairs, and the judge grades them. For each query, the pool takes the top `pool.depth` documents of every run. A pair that people graded keeps its grade. Every other pair is a hole, and `capricious judge` sends only the holes. The score stage then reads the filled qrels: the people's grades plus the judge's grades of the holes.
+
+**If people graded a pair, does the judge grade it too?** Not when you run `judge`, because it sends only the holes. The rule that a human grade stays, and a judge grade of the same pair is skipped, is only a guard for grades that the bin keeps from earlier batches. Suppose the judge grades a hole today, and later a new version of the dataset adds a human grade for the same pair. The judgments file still holds the old judge grade, and the score skips it (`packages/assessor/src/filling/hole-filling.ts`). `judge-check` grades human-graded pairs on purpose, but it writes to `judge-checks/`, and the score never reads those grades.
+
+**Why does the evaluation declare the judge, when the judge is in its own file?** The judge file says _how_ to grade: the prompt, the model, the sampling. The evaluation says _which_ judge its scores use, because its systems make the holes, and the judge's grades change its scores. The paid work is not the evaluation's, though. One judge stage serves each collection, split and judge (`judge:scifact@test/umbrela-deepseek`). It pools the runs of every evaluation that declares that collection and judge, at the deepest `pool.depth` of them, and keeps the grades in `judgments/<collection>/<split>/<judge>/`.
+
+**Does a hole graded for one evaluation count for another?** Yes, when both evaluations declare the same collection, split and judge, and the request of the pair is the same: the same query text, document text, model, sampling, settings and prompt. The judge stage pools against the filled qrels, so a new evaluation pays only for the pairs that are new to it.
+
+**Can one evaluation have two judges?** No. `judge` takes one judge, so that the score reads one set of grades. To compare two judges, declare two evaluations with the same collection and systems and a different judge. They share the runs. Each one gets its own judge stage, its own grades and its own scores.
+
+**What does `Unjudged@10` count, and must I declare it?** It counts the share of a run's top 10 that has _no grade at all_, from people or from the judge, because it reads the filled qrels. It does not count "no human grade". The score stage always checks it, with no declaration, at the pool depth of a judged evaluation or at the run depth of one with no judge, and warns above 0. Declare `new Unjudged({ k: 10 })` as a measure only when you want a verdict on coverage in a comparison. To see how many pairs have no human grade, look at `plan`: it shows the pairs that a stale judge stage would send.
+
+**Judged or unjudged: which one do I write?** It depends on what an ungraded pair means in your qrels:
+
+|                     | Judged (SciFact)                          | Unjudged (the towel)                 |
+| ------------------- | ----------------------------------------- | ------------------------------------ |
+| An ungraded pair is | unknown: people graded only some pairs    | not relevant: the qrels are complete |
+| You declare         | `pool` and `judge` (`budget` is optional) | neither: the type refuses them       |
+| Paid stages         | `judge`, `judge-check`                    | none                                 |
+| The score reads     | the filled qrels                          | the qrels as they are                |
+| Coverage depth      | `pool.depth`                              | `depth`                              |
+
+One collection can have both. An evaluation with no judge, beside a judged one, reuses the same runs and shows how much the judge moves the scores.
+
+**What is the judge check for? Is it like LLM evals?** It evaluates the judge, not the people. The industry names this _judge validation_ or _meta-evaluation_, and in LLM evals it is called "aligning the judge with human labels". `judge-check` has the judge grade the pairs that people graded, and `agreement` measures how far the two agree (Cohen's kappa, Krippendorff's alpha, or recall at each grade when people gave one grade only). There is one difference from a typical LLM eval. There, the judge grades each new output of a system, so it is the metric. Here, the judge grades (query, document) pairs from a fixed corpus, so it is a source of qrels, and its grades are reused by every system. The agreement blocks nothing: `score` and `compare` do not read it. Read it yourself before you trust a judge.
+
+**What is deep human pooling?** It is a general IR term, not a capricious term. It means a depth-k pool with a large k, such as TREC's depth 100, in which people grade every pair. The qrels are then almost complete, but the cost in human time is high. An LLM judge is the cheaper option: people grade a small part, and the judge grades the rest.
+
 ## Mostly harmless: the errors you will meet
 
 | You see                                                  | It means                                                                                               | Do this                                                                                   |
