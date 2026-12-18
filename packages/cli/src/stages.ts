@@ -2937,6 +2937,15 @@ export async function compare(
   console.log(shown(paths.verdicts));
 }
 
+// The verdicts of a compare stage that is up to date, as its run printed them,
+// read from its file: a cached result is shown, not recomputed.
+export async function printComparedVerdicts(
+  paths: ComparisonPaths,
+): Promise<void> {
+  printVerdicts(await readVerdicts(paths.verdicts));
+  console.log(shown(paths.verdicts));
+}
+
 // The page holds no date: only Trend renders createdAt, and the page has no
 // Trend.
 export async function report(

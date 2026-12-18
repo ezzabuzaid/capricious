@@ -2161,6 +2161,79 @@ void test('compare of an all-pairs family prints each pair its simultaneous inte
   ]);
 });
 
+// What the compare stage's lines are followed by, up to the next stage's: the
+// verdicts and the file that holds them.
+function verdictLines(stdout: string): string[] {
+  const stage = /^[a-z-]+:\S+: (running|done|up to date)/;
+  const lines = stdout.split('\n');
+  const from =
+    lines.findIndex((line) => /^compare:\S+: (running|up to date)/.test(line)) +
+    1;
+  const to = lines.findIndex((line, at) => at >= from && stage.test(line));
+  return lines
+    .slice(from, to === -1 ? undefined : to)
+    .filter((line) => line !== '');
+}
+
+void test('compare of a root with a fresh compare stage prints its verdicts once', async () => {
+  await using folder = await root({
+    ...declarations('src'),
+    ...twelveQueries(
+      `{ kind: 'many-to-one', baseline: 'words', changes: ['reverse', 'near'], primary: 'nDCG@10', secondaries: [] }`,
+    ),
+  });
+
+  const result = await capricious(
+    'compare',
+    'three-systems',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(eventLines(result.stdout).includes('compare:three-systems: done'));
+  assert.deepEqual(
+    result.stdout.split('\n').filter((line) => line.includes(': gate ')),
+    [
+      'reverse against words: gate closed, family of 2',
+      'near against words: gate closed, family of 2',
+    ],
+  );
+});
+
+void test('compare of a root whose compare stage is up to date prints the verdicts of the run that wrote them and exits 0 on a worse primary', async () => {
+  await using folder = await root({
+    ...declarations('src'),
+    ...twelveQueries(
+      `{ kind: 'many-to-one', baseline: 'words', changes: ['reverse', 'near'], primary: 'nDCG@10', secondaries: [] }`,
+    ),
+  });
+  const fresh = await capricious(
+    'compare',
+    'three-systems',
+    '--root',
+    folder.path,
+  );
+  assert.equal(fresh.code, 0, fresh.stderr);
+
+  const cached = await capricious(
+    'compare',
+    'three-systems',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(cached.code, 0, cached.stderr);
+  assert.ok(
+    eventLines(cached.stdout).includes('compare:three-systems: up to date'),
+  );
+  assert.deepEqual(verdictLines(cached.stdout), verdictLines(fresh.stdout));
+  assert.deepEqual(simultaneousIntervals(cached.stdout), [
+    ['nDCG@10: worse (primary)', '(−∞, 0]'],
+    ['nDCG@10: inconclusive (primary)', 'holds 0'],
+  ]);
+});
+
 void test('compare of a better verdict on a lower-is-better measure prints the half-line below 0, the side of change − baseline', async () => {
   await using folder = await root({
     ...declarations('src'),

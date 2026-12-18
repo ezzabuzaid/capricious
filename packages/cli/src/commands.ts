@@ -39,7 +39,11 @@ import {
   type LoadCollection,
   loadEachCollectionOnce,
 } from './load-collection.ts';
-import { CollectionJudgePaths, DecisionPaths } from './paths.ts';
+import {
+  CollectionJudgePaths,
+  ComparisonPaths,
+  DecisionPaths,
+} from './paths.ts';
 import { pickSplit } from './splits.ts';
 import {
   type CollectionJudge,
@@ -59,6 +63,7 @@ import {
   findConfirmed,
   groupCollectionJudges,
   pendingRequests,
+  printComparedVerdicts,
   readConfirmation,
   splitRuns,
   stageNames,
@@ -433,8 +438,25 @@ export async function run(
         ? 'send'
         : 'no-send',
   });
-  for await (const event of pipeline.run({ targets: [first, ...rest], signal }))
+  const upToDate = new Set<string>();
+  for await (const event of pipeline.run({
+    targets: [first, ...rest],
+    signal,
+  })) {
+    if (event.type === 'skip' || event.type === 'cutoff')
+      upToDate.add(event.stage);
     console.log(eventLine(event));
+  }
+  // A compare stage that ran printed its verdicts; one up to date prints those
+  // of its file, as dvc metrics show prints metrics without a rerun. A stage
+  // that gave no event (held behind a manual stage) has no current file.
+  if (given.command === 'compare' && upToDate.has(first))
+    await printComparedVerdicts(
+      ComparisonPaths.from(
+        config.outDir,
+        comparisonNamed(config, declared, given.comparison),
+      ),
+    );
 }
 
 function commandTargets(

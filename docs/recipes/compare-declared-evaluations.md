@@ -77,7 +77,25 @@ report:porter-vs-unicode61: up to date
 
 Since 2026-12-15 ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)) the same stages are named `run:<collection>@<split>/<system>` and `score:<evaluation>@<split>`, and their files sit under `<split>/` folders.
 
-Every stage was up to date, so no stage ran. The lines that `compare` prints when its stage runs are in [Compare the runs of a comparison](../../packages/cli/docs/recipes/compare-the-runs-of-a-comparison.md#the-program). The verdicts file is 3,549 bytes. This view of it, made with jq on 2026-12-18 after `@zukhruf` 0.8.654, gives the family of the one change and each measure's result, p and adjusted p:
+Every stage was up to date, so no stage ran. The lines that `compare` prints when its stage runs are in [Compare the runs of a comparison](../../packages/cli/docs/recipes/compare-the-runs-of-a-comparison.md#the-program). Since 2026-12-18 (#8014 change 10) a `compare` whose stage is up to date prints the same lines, read from the verdicts file, under its stage's line (`printComparedVerdicts`, `packages/cli/src/stages.ts`). Output of the second `compare` on 2026-12-18:
+
+```text
+run:scifact@test/sqlite-bm25: up to date
+run:scifact@test/sqlite-bm25-unicode61: up to date
+score:scifact-bm25@test: up to date
+compare:porter-vs-unicode61: up to date
+sqlite-bm25-unicode61 against sqlite-bm25: gate closed, family of 1
+  nDCG@10: worse (primary), difference -0.0306, marginal interval [-0.0495, -0.0124], p 0.0016, adjusted p 0.0016, simultaneous interval (−∞, 0]
+    38 improved, 58 regressed, 204 tied of 300 queries
+  RR: inconclusive, difference -0.0339, marginal interval [-0.0569, -0.0128], p 0.0024, adjusted p 1.0000, simultaneous interval (−∞, ∞)
+    32 improved, 53 regressed, 215 tied of 300 queries
+  R@100: inconclusive, difference -0.0346, marginal interval [-0.0551, -0.0158], p 0.0004, adjusted p 1.0000, simultaneous interval (−∞, ∞)
+    2 improved, 16 regressed, 282 tied of 300 queries
+  coverage Unjudged@10: sqlite-bm25-unicode61 0.0000, sqlite-bm25 0.0000
+apps/scifact/output/verdicts/porter-vs-unicode61.json
+```
+
+It exits 0, as it does for any verdict: only `confirm` sets an exit code by the verdict ([ADR 0010](../adr/0010-plan-check-fails-when-an-automatic-stage-is-stale.md)). The verdicts file is 3,549 bytes. This view of it, made with jq on 2026-12-18 after `@zukhruf` 0.8.654, gives the family of the one change and each measure's result, p and adjusted p:
 
 ```sh
 jq -c '.verdicts[] | {change, gate, family}, (.primary, .secondaries[] | {name: .verdict.name, result, p: .verdict.p, adjusted})' apps/scifact/output/verdicts/porter-vs-unicode61.json
@@ -121,7 +139,7 @@ These views read the files in `apps/scifact/output/verdicts/` at the time of the
 
 - **A comparison's plan is the whole chain**, from the runs of its systems to its page. `plan <name>` takes an evaluation or a comparison. For a comparison, it plans up to `report:<comparison>` (`plan` and `lastStageNames`, `packages/cli/src/commands.ts`).
 - **`compare` and `report` run the automatic stages that make their inputs, and never the judge.** `compare` targets `compare:<comparison>` and `report` targets `report:<comparison>` (`commandTargets`, `packages/cli/src/commands.ts`). The judge stage is manual. The engine runs a manual stage only when it is the target, so `plan` shows it as `hold` and `compare` prints no line for it ([`@zukhruf/incremental`'s README](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/incremental/README.md)). When the score stage warns that a run's top holds pairs that no one graded, run `capricious judge <evaluation>` yourself, then `compare` again.
-- **A stage that is up to date does not run.** An up-to-date `compare` prints no verdicts and writes no file. To see the verdicts, read the verdicts file.
+- **A stage that is up to date does not run.** An up-to-date `compare` writes no file and prints the verdicts that its file holds, once: a `compare` whose stage runs prints them from its stage alone (`run`, `packages/cli/src/commands.ts`).
 - **The family of the porter comparison has one change, and its gate is closed.** nDCG@10, the primary measure, is worse beyond chance. RR and R@100 have a raw p below 0.05, but their adjusted p is 1, so they are inconclusive: a primary measure that is worse gives no share of alpha to its own secondary measures ([Primary measure](../../GLOSSARY.md), evals [ADR 0013](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/0013-many-changes-are-compared-with-one-baseline-as-one-family-whose-secondary-scores-wait-for-their-primary.md)).
 - **A system against a past version with the same run file ties on every query**, so each measure is inconclusive. When every query ties on every measure, `compare` and `diff` print `<change> against <baseline>: unchanged (<n> of <n> queries tied on every measure)` in place of the verdict lines (`printVerdicts` in `packages/cli/src/stages.ts`).
 - **Each compared run shows its coverage beside its verdicts:** its `Unjudged@<pool depth>`, the share of its top documents that no one graded (trec_eval's `unj`, the complement of Judged@10). On SciFact it is 0 for both runs (2026-12-17): DeepSeek V4.1 Flash, SciFact's judge since 2026-12-12, graded the 3,664 holes of the pool in judging `cd9ad259` (`6d15376`), then the 267 pairs that the Lucene BM25 rerank (`7be5978`) brought into the top 10s in judging `4d9a9b56` (`9296827`). It changes no verdict, and `compare` neither warns nor refuses. The scores use the filled qrels, so a hole counts as not relevant, and a run that the judge never pooled, such as a past version or a new system before `judge`, can have many holes. When the value is high, run `capricious judge <evaluation>`, then `compare` again. An evaluation with no judge has no pool, so its coverage is `Unjudged@<depth>` of the whole run, the share that its collection's qrels do not grade, and `capricious judge` refuses it with `capricious: <evaluation> declares no judge` ([ADR 0011](../adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md)). trec_eval prints `unj` in its table of measures, and Anserini's TREC-COVID tables put J@10 beside nDCG@10; neither warns about coverage or holds a verdict back. `compare` prints the coverage as `coverage Unjudged@10: <change> <value>, <baseline> <value>` under each change's verdicts. For all-pairs it prints one line before the families (`printVerdicts` in `stages.ts`).
