@@ -204,9 +204,10 @@ void test('a revision that does not hold the run file is a problem of the compar
   );
 
   assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.stdout, '');
   assert.equal(
     result.stderr,
-    `words: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\ncapricious: The stage "compare:words-vs-first" failed: ${file}: the revision first has no output/runs/tiny/test/words.txt\n`,
+    `capricious: compare:words-vs-first: blocked (automatic): ${file}: the revision first has no output/runs/tiny/test/words.txt\n`,
   );
 });
 
@@ -264,7 +265,7 @@ void test('a run of an evaluation succeeds while a comparison names a revision t
   );
 });
 
-void test('a comparison whose revision lacks the run file fails in one line that names the comparison file, the revision and the path', async () => {
+void test('a comparison whose revision lacks the run file is refused in one line that names the comparison file, the revision and the path, and runs nothing', async () => {
   await using folder = await root();
   const file = await declareNewSystem(folder.path);
   await git(folder.path, 'tag', 'v1');
@@ -277,13 +278,14 @@ void test('a comparison whose revision lacks the run file fails in one line that
   );
 
   assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.stdout, '');
   assert.equal(
     result.stderr,
-    `words: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\nnew-system: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\ncapricious: The stage "compare:new-system-vs-v1" failed: ${file}: the revision v1 has no output/runs/tiny/test/new-system.txt\n`,
+    `capricious: compare:new-system-vs-v1: blocked (automatic): ${file}: the revision v1 has no output/runs/tiny/test/new-system.txt\n`,
   );
 });
 
-void test('plan shows the stages of a comparison whose revision lacks the run file as blocked, and every other stage as it plans it', async () => {
+void test('plan shows the stages of a comparison whose revision lacks the run file as blocked, after every other stage as it plans it', async () => {
   await using folder = await root();
   const file = await declareNewSystem(folder.path);
   await git(folder.path, 'tag', 'v1');
@@ -300,7 +302,7 @@ void test('plan shows the stages of a comparison whose revision lacks the run fi
     'run:tiny@test/new-system: run (automatic)',
     'judge:tiny@test/judge: hold (manual)',
     'judge-check:tiny@test/judge: hold (manual)',
-    'agreement:tiny@test/judge: blocked (automatic)',
+    'agreement:tiny@test/judge: run (automatic)',
     'score:tiny-eval@test: run (automatic)',
     'compare:new-system-vs-v1: blocked (automatic)',
     'report:new-system-vs-v1: blocked (automatic)',
@@ -309,10 +311,108 @@ void test('plan shows the stages of a comparison whose revision lacks the run fi
   assert.deepEqual(
     result.lines.filter((line) => line.includes(': blocked (')),
     [
-      `agreement:tiny@test/judge: blocked (automatic): no judge-check yet, ${relative(process.cwd(), join(folder.path, 'output/judge-checks/tiny/test/judge'))} does not exist: run capricious judge-check tiny-eval`,
       `compare:new-system-vs-v1: blocked (automatic): ${reason}`,
       `report:new-system-vs-v1: blocked (automatic): ${reason}`,
     ],
+  );
+});
+
+void test('repro with no stage runs every stage that is not blocked, then names each blocked stage and exits 1 for a blocked automatic one', async () => {
+  // Arrange
+  await using folder = await root();
+  const file = await declareNewSystem(folder.path);
+  await git(folder.path, 'tag', 'v1');
+  const reason = `${file}: the revision v1 has no output/runs/tiny/test/new-system.txt`;
+
+  // Act
+  const result = await capricious('repro', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  for (const stage of [
+    'run:tiny@test/words',
+    'run:tiny@test/new-system',
+    'agreement:tiny@test/judge',
+    'score:tiny-eval@test',
+  ])
+    assert.ok(result.lines.includes(`${stage}: done`), result.stdout);
+  assert.deepEqual(result.lines.filter(Boolean).slice(-2), [
+    `compare:new-system-vs-v1: blocked (automatic): ${reason}`,
+    `report:new-system-vs-v1: blocked (automatic): ${reason}`,
+  ]);
+  // The score's warnings come first on stderr.
+  assert.equal(
+    result.stderr.trimEnd().split('\n').at(-1),
+    `capricious: compare:new-system-vs-v1: blocked (automatic): ${reason}; report:new-system-vs-v1: blocked (automatic): ${reason}`,
+  );
+});
+
+void test('plan --check after repro of a root with a blocked automatic stage exits 1 and names only the blocked stages', async () => {
+  // Arrange
+  await using folder = await root();
+  const file = await declareNewSystem(folder.path);
+  await git(folder.path, 'tag', 'v1');
+  const reason = `${file}: the revision v1 has no output/runs/tiny/test/new-system.txt`;
+  const reproduced = await capricious('repro', '--root', folder.path);
+  assert.equal(reproduced.code, 1, reproduced.stdout);
+
+  // Act
+  const checked = await capricious('plan', '--check', '--root', folder.path);
+  const json = await capricious(
+    'plan',
+    '--check',
+    '--json',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(checked.code, 1, checked.stdout);
+  assert.equal(
+    checked.stderr,
+    `capricious: compare:new-system-vs-v1: blocked (automatic): ${reason}; report:new-system-vs-v1: blocked (automatic): ${reason}\n`,
+  );
+  assert.equal(json.code, 1, json.stdout);
+  const { check } = z
+    .object({
+      check: z.object({
+        ok: z.boolean(),
+        stale: z.array(z.string()),
+        blocked: z.array(z.string()),
+      }),
+    })
+    .parse(JSON.parse(json.stdout));
+  assert.deepEqual(check, {
+    ok: false,
+    stale: [],
+    blocked: ['compare:new-system-vs-v1', 'report:new-system-vs-v1'],
+  });
+});
+
+void test('repro of a blocked stage runs nothing and exits 1 with its line', async () => {
+  // Arrange
+  await using folder = await root();
+  const file = await declareNewSystem(folder.path);
+  await git(folder.path, 'tag', 'v1');
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'report:new-system-vs-v1',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.stdout, '');
+  assert.equal(
+    result.stderr,
+    `capricious: report:new-system-vs-v1: blocked (automatic): ${file}: the revision v1 has no output/runs/tiny/test/new-system.txt\n`,
+  );
+  await assert.rejects(
+    readFile(join(folder.path, 'output/runs/tiny/test/words.txt')),
+    { code: 'ENOENT' },
   );
 });
 
@@ -1808,7 +1908,7 @@ void test('the report shows the build, the latency, the cost and the throughput 
   assert.ok(html.includes('answers/s'));
 });
 
-void test('a revision with the run file and no speed record blocks the report with an error that names the revision, the path and the command, and compares', async () => {
+void test('a revision with the run file and no speed record blocks the report with an error that names the revision, the path and the command, and runs nothing', async () => {
   await using folder = await root();
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
   assert.equal(ran.code, 0, ran.stderr);
@@ -1829,12 +1929,10 @@ void test('a revision with the run file and no speed record blocks the report wi
   );
 
   assert.equal(result.code, 1, result.stdout);
-  assert.ok(result.lines.includes('compare:words-vs-v1: done'), result.stdout);
-  assert.ok(
-    result.stderr.endsWith(
-      'capricious: The stage "report:words-vs-v1" failed: the revision v1 has no output/runs/tiny/test/words.json: report reads the speed record of each run, which capricious run tiny-eval writes beside its run file; a past revision needs it committed with its run file\n',
-    ),
+  assert.equal(result.stdout, '');
+  assert.equal(
     result.stderr,
+    'capricious: report:words-vs-v1: blocked (automatic): the revision v1 has no output/runs/tiny/test/words.json: report reads the speed record of each run, which capricious run tiny-eval writes beside its run file; a past revision needs it committed with its run file\n',
   );
 });
 
@@ -3508,6 +3606,25 @@ void test('plan holds every stage of a held-out split while the change is not se
   assert.deepEqual(result.lines.filter(Boolean), [
     'confirm:pick@test: blocked (manual): confirm.change is not set; on dev the leader on nDCG@10 is words',
   ]);
+});
+
+void test('confirm while the change is not set runs nothing and exits 1 with the line of each blocked confirm stage', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareDecision(folder.path, unset);
+  const scored = await capricious('score', 'tiny-eval', '--root', folder.path);
+  assert.equal(scored.code, 0, scored.stderr);
+
+  // Act
+  const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.stdout, '');
+  assert.equal(
+    result.stderr,
+    'capricious: confirm:pick@test: blocked (manual): confirm.change is not set; on dev the leader on nDCG@10 is words\n',
+  );
 });
 
 void test.each<{

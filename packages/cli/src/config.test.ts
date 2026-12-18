@@ -1207,6 +1207,7 @@ void test('plan --check --json prints the plan with the check: the stale automat
         'compare:words-vs-reverse',
         'report:words-vs-reverse',
       ],
+      blocked: [],
       manual: ['judge:tiny@test/judge', 'judge-check:tiny@test/judge'],
     },
   );
@@ -1672,14 +1673,9 @@ function agreementStep(stdout: string): string | undefined {
     .find((line) => line.startsWith('agreement:tiny@test/judge: '));
 }
 
-void test('plan shows the agreement of a judge that no check ran for as blocked, with the judge-check command, and repro of it is refused with the same line', async () => {
+void test('plan shows the agreement of a judge that no check ran for as a stage to run, and repro of it writes no pairs and names the judge-check command', async () => {
   // Arrange
   await using folder = await root(declarations('src'));
-  const checks = relative(
-    process.cwd(),
-    join(folder.path, 'output/judge-checks/tiny/test/judge'),
-  );
-  const reason = `no judge-check yet, ${checks} does not exist: run capricious judge-check tiny-eval`;
 
   // Act
   const planned = await capricious('plan', '--root', folder.path);
@@ -1692,15 +1688,38 @@ void test('plan shows the agreement of a judge that no check ran for as blocked,
 
   // Assert
   assert.equal(planned.code, 0, planned.stderr);
-  assert.equal(
-    agreementStep(planned.stdout),
-    `agreement:tiny@test/judge: blocked (automatic): ${reason}`,
+  assert.match(
+    agreementStep(planned.stdout) ?? planned.stdout,
+    /^agreement:tiny@test\/judge: run \(automatic\): /,
   );
-  assert.equal(reproduced.code, 1, reproduced.stdout);
-  assert.equal(
-    reproduced.stderr,
-    `capricious: The stage "agreement:tiny@test/judge" failed: ${reason}\n`,
+  assert.equal(reproduced.code, 0, reproduced.stderr);
+  assert.ok(
+    reproduced.stdout
+      .split('\n')
+      .includes('no judge-check yet: run capricious judge-check tiny-eval'),
+    reproduced.stdout,
   );
+  assert.doesNotMatch(reproduced.stdout, /^no pair: /m);
+  assert.deepEqual(await readAgreement(folder.path), { kind: 'no-pairs' });
+});
+
+void test('repro with no stage before any judge-check writes the agreement with no pairs, and plan --check then exits 0', async () => {
+  // Arrange
+  await using folder = await root(declarations('src'));
+
+  // Act
+  const reproduced = await capricious('repro', '--root', folder.path);
+  const checked = await capricious('plan', '--check', '--root', folder.path);
+
+  // Assert
+  assert.equal(reproduced.code, 0, reproduced.stderr);
+  assert.ok(
+    eventLines(reproduced.stdout).includes('agreement:tiny@test/judge: done'),
+    reproduced.stdout,
+  );
+  assert.deepEqual(await readAgreement(folder.path), { kind: 'no-pairs' });
+  assert.equal(checked.code, 0, checked.stderr);
+  assert.equal(checked.stderr, '');
 });
 
 void test('plan shows the agreement of a judge that a check ran for as a stage to run, also when the check folder holds no file', async () => {

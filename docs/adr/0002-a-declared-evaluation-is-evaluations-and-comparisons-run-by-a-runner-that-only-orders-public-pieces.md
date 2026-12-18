@@ -4,6 +4,8 @@ Moved 2026-12-13 (#8014) from the retrieval-eval repo at a057a68, where it was r
 
 Status: Accepted 2026-12-10 (backlog #7756).
 
+Changed 2026-12-18 (#9220 step C0, Ezz approved the design on 2026-12-18): the #7846 note below no longer holds for the unresolved operand's stages. A comparison whose past operand does not resolve declares no compare and no report stage ([ADR 0014](./0014-a-stage-that-cannot-run-now-is-left-out-and-named-in-the-plan.md)): `Stages.from` names both as blocked with the `UnresolvedOperandError`, `plan` prints their lines after the planned steps, `compare` and `report` refuse with them before anything runs, and the definitions no longer hold `{ unresolved: '<at>:<run file>' }`.
+
 Changed 2026-12-18 (#9220 step C4, Ezz approved the design on 2026-12-18): `timedLog` of `@capricious/report` is a public piece beside `ReportPage` (Two layers): it builds a run's log from its scores, its run and its speed record, which the report stage reads from the files or from git and gives to it, so a hand script that reads the same records wires the page with the same two pieces.
 
 Changed 2026-12-18 (#9220 step C3, Ezz approved the design on 2026-12-18): the judge's routes (`RoutedJudge`), the judge check's selection (`JudgeCheck.unchecked`), the rule that keeps a grade and the agreement of a check with people (`JudgeCheck.agreement`) are public pieces of `@capricious/assessor`, and `Judge` is its type, which `@capricious/cli` re-exports. The engine orders them: its judge and judge-check stages are the `JudgeStage` strategy `grading` and `checking` of `packages/cli/src/stages.ts`, and `agreement.ts` is gone (assessor ADR 0004).

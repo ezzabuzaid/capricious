@@ -39,9 +39,8 @@ import {
   smoke,
 } from './commands.ts';
 import {
-  ChangeNotSetError,
+  BlockedStageError,
   MissingSpeedRecordError,
-  NoJudgeCheckError,
   NoJudgeError,
   NothingToDiffError,
   OverBudgetError,
@@ -66,9 +65,10 @@ Commands:
                        root
   plan [name]          the stages an evaluation, a comparison or a decision
                        needs, or
-                       every stage, in order, and why each will run or
-                       what blocks it; a stale judge stage with its pairs
-                       and their estimated cost
+                       every stage, in order, and why each will run; a
+                       stale judge stage with its pairs and their
+                       estimated cost; then each stage that cannot run
+                       now, and why
   dag [name]           a Mermaid graph of the same stages and their files
   run <evaluation>     run the systems on each split of the collection
                        that no decision holds out
@@ -101,7 +101,9 @@ Commands:
                        would send one is refused; or, with no stage,
                        every stale automatic stage, then each stale judge
                        or judge-check stage that would send no request,
-                       and name the manual stages held stale
+                       and name the manual stages held stale and the
+                       stages that cannot run now; exit 1 when one of
+                       them is automatic
   qrels <evaluation>   print the filled qrels that score uses on one split,
                        as ranx's qrels JSON
 
@@ -125,7 +127,8 @@ Options:
   --split <split>      the split of the collection: qrels, needed when the
                        collection has more than one
   --json               print JSON: list, plan
-  --check              plan: exit 1 when an automatic stage is stale;
+  --check              plan: exit 1 when an automatic stage is stale or
+                       cannot run now;
                        a stale manual stage is only named, with no
                        estimate
   -h, --help           print this help`;
@@ -546,7 +549,7 @@ function userErrorLine(error: Error): string | undefined {
     error instanceof PaidStageError ||
     error instanceof PendingRequestsError ||
     error instanceof StaleStagesError ||
-    error instanceof ChangeNotSetError ||
+    error instanceof BlockedStageError ||
     error instanceof SpentSplitError ||
     error instanceof UnknownPriceError ||
     error instanceof OverBudgetError ||
@@ -558,7 +561,6 @@ function userErrorLine(error: Error): string | undefined {
     error instanceof JudgmentsFileError ||
     error instanceof TestCollectionError ||
     error instanceof UngradedTopicsError ||
-    error instanceof NoJudgeCheckError ||
     error instanceof NoJudgeError ||
     error instanceof GradesOffJudgeError ||
     error instanceof RunError ||

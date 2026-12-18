@@ -388,7 +388,7 @@ One collection can have both. An evaluation with no judge, beside a judged one, 
 **How do the judge check and the agreement work together?** Like run and score: one stage pays for grades, and the next reads them for free.
 
 1. `judge-check` (manual, paid) takes the pool's pairs that people graded, the opposite of `judge`, which takes the holes. It skips each pair that an earlier check holds with the same request, refuses two checks that hold one pair, sends the rest in one batch, and writes `judge-checks/<collection>/<split>/<judge>/<id>.json`. Both rules are `JudgeCheck` of `@capricious/assessor`, the rule that `HoleFilling` keeps a judge's grade by.
-2. `agreement` (automatic, free) runs right after. It reads every check file of that folder, keeps only the grades that the judge gives with the request it sends now, compares them with the people's grades of the same pairs, and writes `agreements/<collection>/<split>/<judge>.json`. Before the first check, `plan` shows it as blocked.
+2. `agreement` (automatic, free) runs right after. It reads every check file of that folder, keeps only the grades that the judge gives with the request it sends now, compares them with the people's grades of the same pairs, and writes `agreements/<collection>/<split>/<judge>.json`. Before the first check it writes `{ "kind": "no-pairs" }` and prints `no judge-check yet: run capricious judge-check <evaluation>`.
 
 SciFact's people graded every pair 1, so its agreement is `one-class`: the share of the pairs that the judge graded at each level or more.
 
@@ -408,15 +408,16 @@ SciFact counts a judge grade of 2 or more as relevant, so the judge agrees with 
 | `Unjudged@10 0.3 > 0: the top holds pairs no one graded` | The runs return documents that the qrels do not grade.                                                 | With a judge: `capricious judge <evaluation>`, then `score` again. Without one: expected. |
 | `this test cannot give a p below …, so it cannot reject` | Too few queries for any verdict.                                                                       | More queries. More resamples helps only when its p is drawn.                              |
 | `N automatic stages are stale … capricious repro`        | `plan --check` found work to do.                                                                       | `capricious repro --root <root>`, then commit the lock.                                   |
+| `<stage>: blocked (automatic): <reason>`                 | A comparison's revision lacks a run file or a speed record, so its stage cannot run.                   | Commit the file at that revision, or name another one.                                    |
 | `hold (manual)` in `plan`                                | A paid judge stage. The bin never runs it alone.                                                       | Run `judge` or `judge-check` yourself, when you choose to pay.                            |
 | `TestCollectionError`                                    | The collection's files do not agree, such as a qrels row for a document that the corpus does not hold. | Fix the data. The error lists each problem.                                               |
 | `DeclarationError`                                       | A declared file does not load, or its default export has the wrong shape.                              | The error lists each problem of the file.                                                 |
 | `UnknownEvaluationError` / `UnknownComparisonError`      | No file of that name.                                                                                  | `known` lists the names. `capricious list` too.                                           |
-| `ChangeNotSetError`                                      | `confirm` on a decision with no `change`.                                                              | It names the leader on the selection split. Set `confirm.change`.                         |
+| `blocked (manual): confirm.change is not set`            | `confirm` on a decision with no `change`.                                                              | It names the leader on the selection split. Set `confirm.change`.                         |
 | `SpentSplitError`                                        | The held-out split was already confirmed under another declaration.                                    | Add a new held-out split. Do not edit the record.                                         |
 | `<evaluation> declares no judge`                         | `judge` on an evaluation of complete qrels.                                                            | Nothing to judge.                                                                         |
 
-Exit codes: 0 is done, 1 is an error that you can fix (also a stale stage under `plan --check`), 2 is a wrong command line, and 3 is a `dont-ship` from `confirm`.
+Exit codes: 0 is done, 1 is an error that you can fix (also a stale or blocked automatic stage under `plan --check`, and a blocked automatic stage under `repro`), 2 is a wrong command line, and 3 is a `dont-ship` from `confirm`.
 
 ## The Babel fish
 

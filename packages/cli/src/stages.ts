@@ -4,7 +4,6 @@ import {
   mkdir,
   opendir,
   readFile,
-  readdir,
   stat,
   writeFile,
 } from 'node:fs/promises';
@@ -75,7 +74,6 @@ import {
   JudgmentsFile,
   JudgmentsFileError,
   type Prompt,
-  type Ranking,
   type RankingAgreement,
   RoutedJudge,
   rankingFloor,
@@ -119,9 +117,9 @@ import {
 } from '@capricious/run';
 
 import {
+  type Blocked,
   ChangeNotSetError,
   MissingSpeedRecordError,
-  NoJudgeCheckError,
   OverBudgetError,
   PendingRequestsError,
   RecordFileError,
@@ -158,10 +156,10 @@ export type Operand =
       readonly blob: string;
     };
 
-// The operands of a comparison that resolved, whole or in part. When the revision of a past
-// operand lacks its run file, the comparison is unresolved: its stages are
-// declared and fail with the error when they run, so every other stage of
-// the root still plans and runs.
+// The operands of a comparison that resolved, whole or in part. When the
+// revision of a past operand lacks its run file, the comparison is
+// unresolved: its compare and report stages are blocked, and every other
+// stage of the root still plans and runs.
 type Operands =
   | { readonly kind: 'resolved'; readonly operands: readonly Operand[] }
   | {
@@ -437,11 +435,11 @@ export function groupCollectionJudges(
     .toArray();
 }
 
-// Every stage of a root, and the error of each stage that fails when it
-// runs, which the engine plans as stale.
+// Every stage of a root that can run in its state, and each one that cannot:
+// the engine plans only the first (ADR 0014).
 export type Stages = {
   readonly stages: readonly Stage[];
-  readonly blocked: ReadonlyMap<string, Error>;
+  readonly blocked: readonly Blocked[];
 };
 
 // Whether a judge or judge-check stage that runs may send its requests: only
@@ -506,7 +504,7 @@ export const Stages = {
       }
     >();
     const stages: Stage[] = [];
-    const blocked = new Map<string, Error>();
+    const blocked: Blocked[] = [];
     const ran = splitRuns(declared);
     const collectionJudges = groupCollectionJudges(ran);
     for (const splitRun of ran) {
@@ -575,20 +573,6 @@ export const Stages = {
             judging,
           }),
         );
-        // The agreement of a judge that no check ran for fails when it
-        // runs; plan shows it blocked, with the command that checks.
-        if (
-          evaluation.collection.peopleGraded().length > 0 &&
-          !(await judgeChecked(judgePaths.judgeChecks))
-        )
-          blocked.set(
-            stageNames.agreement(
-              collection.name,
-              split,
-              collectionJudge.judge.name,
-            ),
-            new NoJudgeCheckError(shown(judgePaths.judgeChecks), name),
-          );
       }
 
       const scoring = {
@@ -638,26 +622,18 @@ export const Stages = {
       });
     }
 
-    // Before its change is set, a decision has a confirm stage for each held-out
-    // split and no other: no system runs on a held-out split before the change
-    // is picked on the selection split.
+    // Before its change is set, a decision's confirm stage of each held-out
+    // split is blocked, and the split has no other stage: no system runs on a
+    // held-out split before the change is picked on the selection split.
     for (const decision of declared.decisions) {
       if (decision.decision.confirm.change !== undefined) continue;
-      const error = await changeNotSet(outDir, decision);
-      const records = DecisionPaths.from(outDir, decision);
-      for (const split of decision.decision.confirm.splits) {
-        const name = stageNames.confirm(decision.name, split);
-        blocked.set(name, error);
-        stages.push({
-          name,
+      const reason = await changeNotSet(outDir, decision);
+      for (const split of decision.decision.confirm.splits)
+        blocked.push({
+          stage: stageNames.confirm(decision.name, split),
           trigger: 'manual',
-          inputs: [],
-          outputs: [under(records.record(split))],
-          definition: { change: null },
-          code: [stagesModule],
-          run: () => Promise.reject(error),
+          reason,
         });
-      }
     }
 
     const pastScores = new Set<string>();
@@ -702,111 +678,96 @@ export const Stages = {
             ),
         });
       }
+      if (resolution.kind === 'unresolved') {
+        for (const stage of [stageNames.compare(name), stageNames.report(name)])
+          blocked.push({
+            stage,
+            trigger: 'automatic',
+            reason: resolution.error,
+          });
+        continue;
+      }
       const scoresFiles = operands.map((operand) =>
         under(operandScoresPath(paths, operand)),
       );
       const coverageFiles = operands.map((operand) =>
         under(operandCoveragePath(paths, operand)),
       );
-      // The label of each past operand with its blob, or with the revision and
-      // the path that did not resolve: a revision that moves with no change of
-      // the run file changes nothing, and one that gains the file makes the
-      // stages stale.
-      const past: { readonly [label: string]: JsonValue } = Object.fromEntries([
-        ...operands.flatMap((operand) =>
+      // The label of each past operand with its blob: a revision that moves
+      // with no change of the run file changes nothing.
+      const past: { readonly [label: string]: JsonValue } = Object.fromEntries(
+        operands.flatMap((operand) =>
           operand.kind === 'past'
             ? [[operand.label, operand.blob] as const]
             : [],
         ),
-        ...(resolution.kind === 'unresolved'
-          ? resolution.error.operands.map(
-              ({ label, at, path }) =>
-                [label, { unresolved: `${at}:${path}` }] as const,
-            )
-          : []),
-      ]);
-      // A stage of an unresolved comparison fails with its error when it runs.
-      if (resolution.kind === 'unresolved')
-        for (const stage of [stageNames.compare(name), stageNames.report(name)])
-          blocked.set(stage, resolution.error);
-      const speeds = await resolvePastSpeeds(root, operands, (system) =>
-        under(paths.speed(system)),
       );
-      const [missingSpeed, ...moreMissingSpeeds] = speeds.missing;
-      const speedError =
-        missingSpeed === undefined
-          ? undefined
-          : new MissingSpeedRecordError(
-              [unrecorded(missingSpeed), ...moreMissingSpeeds.map(unrecorded)],
-              evaluation.name,
-            );
-      if (resolution.kind === 'resolved' && speedError !== undefined)
-        blocked.set(stageNames.report(name), speedError);
-      const failsIfUnresolved =
-        (work: (operands: readonly Operand[]) => Promise<void>) => async () => {
-          if (resolution.kind === 'unresolved') throw resolution.error;
-          await work(operands);
-        };
       const verdicts = under(paths.verdicts);
       // Both stages compare each measure in its own direction, which the
       // evaluation's file declares and neither stage's code holds.
       const higherIsBetter = directions(evaluation.evaluation.measures);
       // The comparison's file is data, all of it in the definition: its code
       // would make the verdicts stale with each edit of a system.
-      stages.push(
-        {
-          name: stageNames.compare(name),
-          trigger: 'automatic',
-          inputs: [...scoresFiles, ...coverageFiles],
-          outputs: [verdicts],
-          definition: {
-            design: comparison.design,
-            test: comparison.test,
-            past,
-            higherIsBetter,
-            ...coverageEntry(evaluation.evaluation),
-          },
-          code: [stagesModule],
-          run: failsIfUnresolved((each) => compare(loaded, paths, each)),
+      stages.push({
+        name: stageNames.compare(name),
+        trigger: 'automatic',
+        inputs: [...scoresFiles, ...coverageFiles],
+        outputs: [verdicts],
+        definition: {
+          design: comparison.design,
+          test: comparison.test,
+          past,
+          higherIsBetter,
+          ...coverageEntry(evaluation.evaluation),
         },
-        {
-          name: stageNames.report(name),
-          trigger: 'automatic',
-          inputs: [
-            ...scoresFiles,
-            ...operands.flatMap((operand) =>
-              operand.kind === 'now'
-                ? [
-                    under(paths.run(operand.system)),
-                    under(paths.speed(operand.system)),
-                  ]
-                : [],
-            ),
-            verdicts,
-          ],
-          outputs: [under(paths.report)],
-          // The verdicts file holds the design and the coverage that the page
-          // renders; a past run and its speed record are read from their blobs.
-          definition: {
-            past,
-            speeds: Object.fromEntries([
-              ...speeds.blobs
-                .entries()
-                .map(([label, { blob }]) => [label, blob] as const),
-              ...speeds.missing.map(
-                ({ label, at, path }) =>
-                  [label, { unrecorded: `${at}:${path}` }] as const,
-              ),
-            ]),
-            higherIsBetter,
-          },
-          code: [stagesModule],
-          run: failsIfUnresolved(async (each) => {
-            if (speedError !== undefined) throw speedError;
-            await report(root, loaded, paths, each, speeds.blobs);
-          }),
-        },
+        code: [stagesModule],
+        run: () => compare(loaded, paths, operands),
+      });
+      const speeds = await resolvePastSpeeds(root, operands, (system) =>
+        under(paths.speed(system)),
       );
+      const [missingSpeed, ...moreMissingSpeeds] = speeds.missing;
+      if (missingSpeed !== undefined) {
+        blocked.push({
+          stage: stageNames.report(name),
+          trigger: 'automatic',
+          reason: new MissingSpeedRecordError(
+            [unrecorded(missingSpeed), ...moreMissingSpeeds.map(unrecorded)],
+            evaluation.name,
+          ),
+        });
+        continue;
+      }
+      stages.push({
+        name: stageNames.report(name),
+        trigger: 'automatic',
+        inputs: [
+          ...scoresFiles,
+          ...operands.flatMap((operand) =>
+            operand.kind === 'now'
+              ? [
+                  under(paths.run(operand.system)),
+                  under(paths.speed(operand.system)),
+                ]
+              : [],
+          ),
+          verdicts,
+        ],
+        outputs: [under(paths.report)],
+        // The verdicts file holds the design and the coverage that the page
+        // renders; a past run and its speed record are read from their blobs.
+        definition: {
+          past,
+          speeds: Object.fromEntries(
+            speeds.blobs
+              .entries()
+              .map(([label, { blob }]) => [label, blob] as const),
+          ),
+          higherIsBetter,
+        },
+        code: [stagesModule],
+        run: () => report(root, loaded, paths, operands, speeds.blobs),
+      });
     }
     return { stages, blocked };
   },
@@ -992,29 +953,35 @@ export async function agree(
   },
 ): Promise<void> {
   const { split, pooledSystems, evaluations } = collectionJudge;
-  if (!(await judgeChecked(paths.judgeChecks)))
-    throw new NoJudgeCheckError(shown(paths.judgeChecks), evaluations[0].name);
-  const collection = await loadCollection(loader, split);
   const { sources, judgments } = await readJudgments(paths.judgeChecks);
-  const ranking: Ranking =
-    pooledSystems.length < rankingFloor
-      ? { kind: 'too-few', systems: pooledSystems }
-      : {
-          kind: 'ranked',
-          runs: await readRuns(pooledSystems, paths),
-          measures,
-        };
-  const agreement = await new JudgeCheck(collectionJudge.routed).agreement(
-    collection,
-    judgments,
-    ranking,
-  );
+  // Before the first judge-check no check holds a grade, as when none holds
+  // a current one, so the agreement has no pair and reads no collection.
+  const agreement: Agreement =
+    sources.length === 0
+      ? { kind: 'no-pairs' }
+      : await new JudgeCheck(collectionJudge.routed).agreement(
+          await loadCollection(loader, split),
+          judgments,
+          pooledSystems.length < rankingFloor
+            ? { kind: 'too-few', systems: pooledSystems }
+            : {
+                kind: 'ranked',
+                runs: await readRuns(pooledSystems, paths),
+                measures,
+              },
+        );
   await mkdir(dirname(paths.agreement), { recursive: true });
   await writeFile(paths.agreement, `${JSON.stringify(agreement, null, 2)}\n`);
-  console.log(
-    `${sources.length} checks: ${agreement.kind === 'no-pairs' ? 0 : agreement.pairs} of their grades are of pairs that people graded, with the request the judge sends now`,
-  );
-  for (const line of agreementLines(agreement)) console.log(line);
+  if (sources.length === 0)
+    console.log(
+      `no judge-check yet: run capricious judge-check ${evaluations[0].name}`,
+    );
+  else {
+    console.log(
+      `${sources.length} checks: ${agreement.kind === 'no-pairs' ? 0 : agreement.pairs} of their grades are of pairs that people graded, with the request the judge sends now`,
+    );
+    for (const line of agreementLines(agreement)) console.log(line);
+  }
   console.log(shown(paths.agreement));
 }
 
@@ -1072,18 +1039,6 @@ function fixed(value: number): string {
 
 function percent(share: number): string {
   return `${(share * 100).toFixed(1)}%`;
-}
-
-// Whether a judge-check ran: it makes its folder before it grades, so a
-// check that pooled no pair that people graded leaves the folder empty.
-async function judgeChecked(folder: string): Promise<boolean> {
-  try {
-    await readdir(folder);
-    return true;
-  } catch (error) {
-    if (isErrno(error, 'ENOENT')) return false;
-    throw error;
-  }
 }
 
 // Each past operand resolves to the blob of its run file at its revision,

@@ -8,7 +8,7 @@
 
 1. Write one file in the srcDir's `decisions/`. It imports its evaluation and declares the selection split, the held-out splits, the baseline, the rule and the test, and no change yet. From then on, no evaluation runs the held-out splits and no comparison compares them.
 2. Run `npx capricious score <evaluation> --root <root>`. It scores the splits that no decision holds out; the selection split is one of them.
-3. Run `npx capricious plan <decision> --root <root>`. While the change is not set, the confirm stage of each held-out split is blocked, and names the leader on the selection split.
+3. Run `npx capricious plan <decision> --root <root>`. While the change is not set, the confirm stage of each held-out split is blocked: the root does not declare it, `plan` names it with the leader on the selection split, and `confirm` refuses with the same line.
 4. Set `confirm.change` to the system you picked. When the judge grades the pool, run `npx capricious judge <evaluation> --root <root>` now: the record is final, and a later grade changes nothing in it. Then run `npx capricious confirm <decision> --root <root>`. It runs the baseline and the change on each held-out split, decides, and writes `<outDir>/decisions/<decision>/<split>.json`. It exits 0 when every split ships and 3 when one does not.
 5. Commit the record with the decision file. The split is confirmed: `confirm` prints its record from then on, and another declaration, of this decision or of any other on a split that shares a query, is refused.
 
@@ -211,7 +211,7 @@ exit 3
 
 ## What the output shows
 
-- **Nothing ran on `test` before the change was set.** `list`, `plan` and `score` touch `dev` only; the decision's only stage was its blocked confirm stage, which named the leader on `dev` by the rule's first success measure.
+- **Nothing ran on `test` before the change was set.** `list`, `plan` and `score` touch `dev` only; the decision had no stage, only the blocked line of its confirm stage, which named the leader on `dev` by the rule's first success measure.
 - **`test` ran the two systems of the decision only**: `by-id` and `exact`, not `reverse`. Their runs are the split's runs, `runs/fruit/test/`, and the confirm stage scored them in memory: no scores file of `test` exists.
 - **`exact` won on nDCG@10**: its superiority test reads the low end of a one-sided cut of the bootstrap differences, 0.6017 on 2026-12-16 (a percentile cut then; a BCa cut since @zukhruf 0.8.661, evals ADR 0023), above 0 at 1 − 0.05 / 1, one success measure. RR is reported and never decides. The rule, the tests and the statuses are `@zukhruf/evals`' (`decideRuns`, evals ADR 0020); capricious prints them as the record holds them.
 - **`reverse` lost on nDCG@10**: its deterioration test's high end of a one-sided cut of change − baseline, −0.0198 on 2026-12-16, lies below 0, so the decision is `dont-ship` and the bin exits 3.

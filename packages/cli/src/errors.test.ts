@@ -29,8 +29,15 @@ const cases = [
     build: (m: Errors) => new m.UngradedTopicsError('judged', 'scifact'),
   },
   {
-    name: 'NoJudgeCheckError',
-    build: (m: Errors) => new m.NoJudgeCheckError('check', 'scifact'),
+    name: 'BlockedStageError',
+    build: (m: Errors) =>
+      new m.BlockedStageError([
+        {
+          stage: 'compare:old-vs-new',
+          trigger: 'automatic',
+          reason: new m.UnresolvedOperandError('c.ts', [operand]),
+        },
+      ]),
   },
   {
     name: 'NoJudgeError',
@@ -105,7 +112,11 @@ const cases = [
   },
   {
     name: 'StaleStagesError',
-    build: (m: Errors) => new m.StaleStagesError(['score:scifact'], 'apps/x'),
+    build: (m: Errors) =>
+      new m.StaleStagesError(
+        [{ kind: 'stale', stage: 'score:scifact' }],
+        'apps/x',
+      ),
   },
 ] as const satisfies readonly {
   name: keyof Errors;

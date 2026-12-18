@@ -1,4 +1,5 @@
 import { ErrorScope } from '@zukhruf/errors';
+import type { Stage } from '@zukhruf/incremental';
 
 const errors = new ErrorScope('@capricious/cli');
 
@@ -32,23 +33,6 @@ export class UngradedTopicsError extends Error {
   constructor(folder: string, evaluation: string) {
     super(
       `${folder} holds no grade, and the collection of ${evaluation} has no human grade: a score needs one graded query or more; capricious judge ${evaluation} grades the pool`,
-    );
-    this.evaluation = evaluation;
-  }
-}
-
-// The agreement of a judge that no judge-check ran for yet: the check's
-// folder, which judge-check makes before it grades, does not exist.
-export class NoJudgeCheckError extends Error {
-  override readonly name = 'NoJudgeCheckError';
-  static {
-    errors.brand(this, 'NoJudgeCheckError');
-  }
-  readonly evaluation: string;
-
-  constructor(folder: string, evaluation: string) {
-    super(
-      `no judge-check yet, ${folder} does not exist: run capricious judge-check ${evaluation}`,
     );
     this.evaluation = evaluation;
   }
@@ -340,20 +324,63 @@ export class PendingRequestsError extends Error {
   }
 }
 
-// What `plan --check` fails with: automatic stages that the lock does not
-// hold as up to date, and the repro of the root, which brings every one of
-// them up to date.
+// A stage that cannot run in the root's state: the root declares no stage
+// for it, and the plan names it with the error that keeps it out (ADR 0014).
+export type Blocked = {
+  readonly stage: string;
+  readonly trigger: Stage['trigger'];
+  readonly reason:
+    ChangeNotSetError | UnresolvedOperandError | MissingSpeedRecordError;
+};
+
+// The line of a blocked stage, as plan prints it.
+export function blockedLine({ stage, trigger, reason }: Blocked): string {
+  return `${stage}: blocked (${trigger}): ${reason.message}`;
+}
+
+// A stage that a command targets and that is blocked: the command refuses
+// before it runs anything.
+export class BlockedStageError extends Error {
+  override readonly name = 'BlockedStageError';
+  static {
+    errors.brand(this, 'BlockedStageError');
+  }
+  readonly blocked: readonly [Blocked, ...Blocked[]];
+
+  constructor(blocked: readonly [Blocked, ...Blocked[]]) {
+    super(blocked.map(blockedLine).join('; '));
+    this.blocked = blocked;
+  }
+}
+
+// What fails `plan --check`: an automatic stage that the lock does not hold as
+// up to date, or one that is blocked.
+export type Failing =
+  | { readonly kind: 'stale'; readonly stage: string }
+  | { readonly kind: 'blocked'; readonly blocked: Blocked };
+
+// What `plan --check` fails with: the stale automatic stages, with the repro
+// of the root that brings every one of them up to date, then the blocked
+// automatic stages, which no repro runs.
 export class StaleStagesError extends Error {
   override readonly name = 'StaleStagesError';
   static {
     errors.brand(this, 'StaleStagesError');
   }
-  readonly stages: readonly [string, ...string[]];
+  readonly failing: readonly [Failing, ...Failing[]];
 
-  constructor(stages: readonly [string, ...string[]], root: string) {
-    super(
-      `${stages.length} automatic ${stages.length === 1 ? 'stage is' : 'stages are'} stale: ${stages.join(', ')}; bring ${stages.length === 1 ? 'it' : 'them'} up to date with capricious repro --root ${root}`,
+  constructor(failing: readonly [Failing, ...Failing[]], root: string) {
+    const lines: string[] = [];
+    const stale = failing.flatMap((each) =>
+      each.kind === 'stale' ? [each.stage] : [],
     );
-    this.stages = stages;
+    if (stale.length > 0)
+      lines.push(
+        `${stale.length} automatic ${stale.length === 1 ? 'stage is' : 'stages are'} stale: ${stale.join(', ')}; bring ${stale.length === 1 ? 'it' : 'them'} up to date with capricious repro --root ${root}`,
+      );
+    for (const each of failing)
+      if (each.kind === 'blocked') lines.push(blockedLine(each.blocked));
+    super(lines.join('; '));
+    this.failing = failing;
   }
 }

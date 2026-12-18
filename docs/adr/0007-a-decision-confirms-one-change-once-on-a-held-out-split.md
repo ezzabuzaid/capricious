@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-15 (backlog #8014, plan steps D3 and D4).
 
+Changed 2026-12-18 (#9220 step C0, Ezz approved the design on 2026-12-18): point 5's confirm stages are not declared while the change is not set ([ADR 0014](./0014-a-stage-that-cannot-run-now-is-left-out-and-named-in-the-plan.md)): `plan` names each as `confirm:<decision>@<split>: blocked (manual): confirm.change is not set; …` after the planned steps, and `confirm <decision>` refuses with the same line before it runs anything, exit 1.
+
 Changed 2026-12-18 (#9276, Ezz: "no exception. be strict and let everything adhere"): a committed decision record follows the current format of `@zukhruf/evals`'s `JsonDecision` like every other file, with no migration. When that format changes (since zukhruf ca12c538 a record must name its BCa interval, evals ADR 0023), an older record is refused, also the record of a spent split, which then cannot be decided again; that loss is accepted over keeping an old format readable.
 
 Changed 2026-12-15 (#8014 change 6): a rule names its measures by the names that the evaluation's measures give themselves, ir_measures' ([ADR 0002](./0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)), so agent-backlog's S@5 below is `Success@5` in a decision. A decision's declaration hash holds its rule, so it holds those names.

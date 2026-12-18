@@ -32,6 +32,9 @@ import {
 } from '@capricious/declarations/loaders';
 
 import {
+  type Blocked,
+  BlockedStageError,
+  type Failing,
   NoJudgeError,
   NothingToDiffError,
   PaidStageError,
@@ -39,6 +42,7 @@ import {
   StaleStagesError,
   UnknownNameError,
   UnknownStageError,
+  blockedLine,
 } from './errors.ts';
 import { type HeldOut, findHeldOut } from './held-out.ts';
 import {
@@ -156,29 +160,39 @@ export async function plan({
   const config = await loadConfig(root);
   const declared = await loadEvery(config);
   const each = name === undefined ? undefined : named(config, declared, name);
-  const targets =
-    each === undefined ? undefined : lastStageNames(declared, each);
   // The stage keys parse no collection; the estimates of held judges parse
   // each of theirs once, and only without --check.
   const loadCollection = loadEachCollectionOnce();
-  const { pipeline, blocked } = await buildPipeline(config, declared, {
-    concurrency: 1,
-    workers: 1,
-    loadCollection,
-    judging: 'no-send',
-  });
-  const [first, ...rest] = targets ?? [];
-  // A decision whose every held-out split is confirmed has no stage left.
+  const { pipeline, blocked: everyBlocked } = await buildPipeline(
+    config,
+    declared,
+    {
+      concurrency: 1,
+      workers: 1,
+      loadCollection,
+      judging: 'no-send',
+    },
+  );
+  const stages = each === undefined ? undefined : namedStages(declared, each);
+  const blocked =
+    stages === undefined
+      ? everyBlocked
+      : everyBlocked.filter(({ stage }) => stages.includes(stage));
+  const blockedStages = new Set(blocked.map(({ stage }) => stage));
+  const [first, ...rest] = (stages ?? []).filter(
+    (stage) => !blockedStages.has(stage),
+  );
+  // A decision whose every held-out split is confirmed or blocked has no
+  // stage to plan.
   const planned: readonly PlanStep[] =
-    targets === undefined
+    stages === undefined
       ? (await pipeline.plan({})).steps
       : first === undefined
         ? []
         : (await pipeline.plan({ targets: [first, ...rest] })).steps;
-  // The engine plans a stage that fails when it runs as stale; the plan
-  // shows it blocked, with the error it fails with. A manual stage never
-  // fails --check, so the check reads no collection to estimate one, and
-  // needs no network for a collection on the Hugging Face Hub (ADR 0010).
+  // A manual stage never fails --check, so the check reads no collection to
+  // estimate one, and needs no network for a collection on the Hugging Face
+  // Hub (ADR 0010).
   const estimates = check
     ? new Map<string, JudgeEstimate>()
     : await estimateHeldJudges(config, declared, {
@@ -195,39 +209,33 @@ export async function plan({
   const confirmedSteps = confirmed.map(
     ({ stage, place }) => ({ action: 'confirmed', stage, place }) as const,
   );
+  const blockedSteps = blocked.map(
+    ({ stage, trigger, reason }) =>
+      ({ action: 'blocked', stage, trigger, reason: reason.message }) as const,
+  );
   const steps = planned.map((step) => {
-    const error = blocked.get(step.stage);
-    if (error !== undefined)
-      return {
-        action: 'blocked',
-        stage: step.stage,
-        trigger: step.trigger,
-        reason: error.message,
-      } as const;
     const estimate = estimates.get(step.stage);
     return estimate === undefined ? step : { ...step, estimate };
   });
-  // From the engine's steps: a blocked stage is stale or not as the lock says.
-  const checked = check ? checkPlan(planned) : undefined;
+  const checked = check ? checkPlan(planned, blocked) : undefined;
   console.log(
     json
       ? JSON.stringify(
           {
-            steps: [...steps, ...confirmedSteps],
-            ...(checked === undefined ? {} : { check: checked }),
+            steps: [...steps, ...blockedSteps, ...confirmedSteps],
+            ...(checked === undefined ? {} : { check: checkJson(checked) }),
           },
           null,
           2,
         )
       : [
           ...steps.map((step) => {
-            if (step.action === 'blocked')
-              return `${step.stage}: blocked (${step.trigger}): ${step.reason}`;
             const line = `${new Plan([step])}`;
             return 'estimate' in step
               ? `${line}; ${estimateLine(step.estimate)}`
               : line;
           }),
+          ...blocked.map(blockedLine),
           ...confirmed.map(confirmedLine),
           ...(checked === undefined || checked.manual.length === 0
             ? []
@@ -238,7 +246,7 @@ export async function plan({
     // The root as a path from the current folder, as prettier --check and nx
     // format:check name a file, so a CI log reads --root apps/scifact.
     throw new StaleStagesError(
-      checked.stale,
+      checked.failing,
       relative(process.cwd(), root) || '.',
     );
 }
@@ -247,28 +255,58 @@ type Check =
   | { readonly ok: true; readonly manual: readonly string[] }
   | {
       readonly ok: false;
-      readonly stale: readonly [string, ...string[]];
+      readonly failing: readonly [Failing, ...Failing[]];
       readonly manual: readonly string[];
     };
 
 // The verdict of plan --check, as `dvc status -q` and `terraform plan
-// -detailed-exitcode` give one: an automatic stage that would run fails it; a
-// manual stage sends a paid batch or confirms a decision once, so a person
-// runs it, and it is only named.
-function checkPlan(steps: readonly PlanStep[]): Check {
-  const manual = steps
-    .filter(
-      (step) =>
-        step.trigger === 'manual' &&
-        (step.action === 'run' ||
-          (step.action === 'hold' && step.status.state === 'stale')),
-    )
-    .map(({ stage }) => stage);
-  const [first, ...rest] = steps
-    .filter((step) => step.action === 'run' && step.trigger === 'automatic')
-    .map(({ stage }) => stage);
+// -detailed-exitcode` give one: an automatic stage that would run or is
+// blocked fails it; a manual stage sends a paid batch or confirms a decision
+// once, so a person runs it, and it is only named.
+function checkPlan(
+  steps: readonly PlanStep[],
+  blocked: readonly Blocked[],
+): Check {
+  const manual = [
+    ...steps
+      .filter(
+        (step) =>
+          step.trigger === 'manual' &&
+          (step.action === 'run' ||
+            (step.action === 'hold' && step.status.state === 'stale')),
+      )
+      .map(({ stage }) => stage),
+    ...blocked
+      .filter(({ trigger }) => trigger === 'manual')
+      .map(({ stage }) => stage),
+  ];
+  const [first, ...rest] = [
+    ...steps
+      .filter((step) => step.action === 'run' && step.trigger === 'automatic')
+      .map(({ stage }) => ({ kind: 'stale', stage }) as const),
+    ...blocked
+      .filter(({ trigger }) => trigger === 'automatic')
+      .map((each) => ({ kind: 'blocked', blocked: each }) as const),
+  ];
   if (first === undefined) return { ok: true, manual };
-  return { ok: false, stale: [first, ...rest], manual };
+  return { ok: false, failing: [first, ...rest], manual };
+}
+
+// The check as --json prints it: the stale stages and the blocked ones by
+// name.
+function checkJson(check: Check) {
+  if (check.ok) return check;
+  const { failing, manual } = check;
+  return {
+    ok: false,
+    stale: failing.flatMap((each) =>
+      each.kind === 'stale' ? [each.stage] : [],
+    ),
+    blocked: failing.flatMap((each) =>
+      each.kind === 'blocked' ? [each.blocked.stage] : [],
+    ),
+    manual,
+  } as const;
 }
 
 // The estimate of each stale judge stage that plan holds: what the judge
@@ -433,7 +471,7 @@ export async function run(
   const [first, ...rest] = commandTargets(config, declared, given);
   // An evaluation with no system has no run to target.
   if (first === undefined) return;
-  const { pipeline } = await buildPipeline(config, declared, {
+  const { pipeline, blocked } = await buildPipeline(config, declared, {
     concurrency,
     workers,
     loadCollection: loadEachCollectionOnce(),
@@ -443,6 +481,7 @@ export async function run(
         ? 'send'
         : 'no-send',
   });
+  refuseBlocked(blocked, [first, ...rest]);
   const upToDate = new Set<string>();
   for await (const event of pipeline.run({
     targets: [first, ...rest],
@@ -498,6 +537,18 @@ export async function smoke({
   });
 }
 
+// A command that targets a blocked stage runs nothing: its upstream stages
+// would run for a stage that cannot.
+function refuseBlocked(
+  blocked: readonly Blocked[],
+  targets: readonly string[],
+): void {
+  const [first, ...rest] = blocked.filter(({ stage }) =>
+    targets.includes(stage),
+  );
+  if (first !== undefined) throw new BlockedStageError([first, ...rest]);
+}
+
 function commandTargets(
   config: ResolvedConfig,
   declared: Declared,
@@ -512,7 +563,7 @@ function commandTargets(
       ];
     }
     case 'confirm':
-      return lastStageNames(declared, {
+      return namedStages(declared, {
         kind: 'decision',
         loaded: decisionNamed(config, declared, given.decision),
       });
@@ -631,17 +682,20 @@ function named(
   ]);
 }
 
-// An evaluation's last stages are the score stages of the splits that no
-// decision holds out, which loadAll leaves one or more; a decision's are the
-// confirm stages of its held-out splits that no record confirmed, none when
-// each is confirmed.
-function lastStageNames(
-  { heldOut, confirmed }: Declared,
-  each: Named,
-): string[] {
+// An evaluation's stages are the score stages of the splits that no decision
+// holds out, which loadAll leaves one or more; a comparison's are its
+// evaluation's score stage on its split, its compare and its report; a
+// decision's are the confirm stages of its held-out splits that no record
+// confirmed, none when each is confirmed. plan plans those that are not
+// blocked, with what they read.
+function namedStages({ heldOut, confirmed }: Declared, each: Named): string[] {
   switch (each.kind) {
     case 'comparison':
-      return [stageNames.report(each.loaded.name)];
+      return [
+        stageNames.score(each.loaded.evaluation.name, each.loaded.split),
+        stageNames.compare(each.loaded.name),
+        stageNames.report(each.loaded.name),
+      ];
     case 'decision':
       return each.loaded.decision.confirm.splits
         .filter((split) => confirmed.of(each.loaded, split) === undefined)
@@ -877,12 +931,13 @@ export async function repro({
     return;
   }
   const loadCollection = loadEachCollectionOnce();
-  const { pipeline } = await buildPipeline(config, declared, {
+  const { pipeline, blocked } = await buildPipeline(config, declared, {
     concurrency,
     workers,
     loadCollection,
     judging: 'no-send',
   });
+  refuseBlocked(blocked, [stage]);
   const paid = paidStages(declared).get(stage);
   // Counted before anything runs: a stage that would send is refused with
   // the command that sends, and its pairs are known only from runs that are
@@ -917,9 +972,10 @@ export async function repro({
 
 // Every stale automatic stage of the root, as `dvc repro` with no target
 // reproduces the whole pipeline; then each stale judge and judge-check stage
-// that would send no request, as for one stage. A manual stage is held, and
-// the last line names each held one that is still stale, so after it plan
-// --check exits 0.
+// that would send no request, as for one stage. A manual stage is held, and a
+// line names each held one that is still stale; then each blocked stage gets
+// its line. So after it plan --check exits 0, unless an automatic stage is
+// blocked, which fails it as it fails the check.
 export async function reproEvery({
   root,
   concurrency,
@@ -934,7 +990,7 @@ export async function reproEvery({
   const config = await loadConfig(root);
   const declared = await loadEvery(config);
   const loadCollection = loadEachCollectionOnce();
-  const { pipeline } = await buildPipeline(config, declared, {
+  const { pipeline, blocked } = await buildPipeline(config, declared, {
     concurrency,
     workers,
     loadCollection,
@@ -952,6 +1008,11 @@ export async function reproEvery({
     .filter((step) => step.action === 'hold' && step.status.state === 'stale')
     .map(({ stage }) => stage);
   if (held.length > 0) console.log(`manual stages held: ${held.join(', ')}`);
+  for (const each of blocked) console.log(blockedLine(each));
+  const [first, ...rest] = blocked.filter(
+    ({ trigger }) => trigger === 'automatic',
+  );
+  if (first !== undefined) throw new BlockedStageError([first, ...rest]);
 }
 
 // Each stale judge and judge-check stage that the selection runs or holds
@@ -1109,12 +1170,13 @@ export async function confirm({
     decision,
   });
   if (first !== undefined) {
-    const { pipeline } = await buildPipeline(config, declared, {
+    const { pipeline, blocked } = await buildPipeline(config, declared, {
       concurrency,
       workers,
       loadCollection: loadEachCollectionOnce(),
       judging: 'no-send',
     });
+    refuseBlocked(blocked, [first, ...rest]);
     for await (const event of pipeline.run({
       targets: [first, ...rest],
       signal,
