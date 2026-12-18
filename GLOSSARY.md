@@ -86,6 +86,10 @@ What a root's optional `capricious.config.ts` default-exports (`Config`, `packag
 **Run**:
 What a retrieval system returned for every query of a test collection: for each query, the documents that its passages come from (each passage's `source`), each once, in the order of their first passages (MaxP), each scored by its place: the document in place `i` of `n` (from 0) scores `n - i`, so the run keeps the system's order, its ties too (`Run` of `@zukhruf/evals/ranking`, which `Runner` of `packages/run/src/runner.ts` builds). The run has the system's name.
 
+**Smoke run**:
+A run of each system of an evaluation on only the first `n` queries of each split, in the split's order, by `capricious run <evaluation> --limit <n>`: each system answers them whether or not any is graded, then a table prints its means under the evaluation's measures and the coverage `Unjudged@k` over those of them graded so far, or a line that nothing is scored when none is, and it writes no file and no lock entry, as it is no stage (`smokeRun`, `packages/cli/src/smoke-run.ts`). Its numbers are not a result.
+_Avoid_: Dry run (a smoke run asks the systems), sample (the queries are the first, not drawn)
+
 **Retry**:
 One more ask of a query after a transient failure, by `Runner.answer` of `@capricious/run`: at most 2 for each query, the wait before retry `n` (from 0) a random time from 0 to `min(60 s, 10 s · 2^n)` on the runner's clock, which an abort stops (ADR 0008). A transient failure is an answer with `failures`, a thrown `RetrieverUnavailableError`, a thrown `APICallError` whose `isRetryable` is true, or a thrown `RetryError` whose AI SDK retries ran out; any other failure, and any failure after the abort, fails at once. The outcome counts its retries in `retries`. The AI SDK's own retries of each model call run under it.
 _Avoid_: Rerun (a stage run again), attempt (the first ask is an attempt and no retry)

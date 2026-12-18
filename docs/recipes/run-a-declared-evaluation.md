@@ -182,6 +182,7 @@ The options:
 | `--root <folder>`   | all                                                                                     | The folder of `capricious.config.ts` and the lock. The srcDir and the outDir are relative to it. Default `.`                                                                                                                                                                                                                                                                      |
 | `--concurrency <n>` | `run`, `judge`, `judge-check`, `score`, `compare`, `report`, `diff`, `confirm`, `repro` | How many queries one system answers at once on each worker, when a run stage runs. A whole number of 1 or more. Default `1`                                                                                                                                                                                                                                                       |
 | `--workers <n>`     | `run`, `judge`, `judge-check`, `score`, `compare`, `report`, `diff`, `confirm`, `repro` | How many worker threads answer one system's queries, when a run stage runs. Each worker loads the collection and calls the system's factory again, so it pays the build again; the run file is the same at any count ([ADR 0004](../adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md)). A whole number of 1 or more. Default `1`, the main thread |
+| `--limit <n>`       | `run`                                                                                   | A smoke run: each system on the first `n` queries of each split, its means printed and no file written (see [A smoke run](#a-smoke-run)). A whole number of 1 or more                                                                                                                                                                                                             |
 | `--env-file <file>` | every command                                                                           | Loads the file's variables, such as the provider's key, with `process.loadEnvFile`, before the bin loads the declared files                                                                                                                                                                                                                                                       |
 | `--at <revision>`   | `diff`                                                                                  | The git revision whose run files `diff` compares with, such as `HEAD`, a branch or a sha (default: `HEAD`).                                                                                                                                                                                                                                                                       |
 | `--split <split>`   | `qrels`                                                                                 | The split of the evaluation's collection. Needed when the collection has more than one; with one, its only split. Any other is an `UnknownSplitError` that names the splits                                                                                                                                                                                                       |
@@ -346,6 +347,31 @@ The speed record of the second run holds both processes; `latencyMs`, `retries` 
     "q3": []
   }
 }
+```
+
+## A smoke run
+
+`capricious run <evaluation> --limit <n>` checks that the systems, the collection and the measures work together before a whole run, as lm-evaluation-harness's and inspect's `--limit`, HELM's `--max-eval-instances` and promptfoo's `--filter-first-n` do. Its numbers are not a result.
+
+- **Each system answers the first `n` queries of each split**, in the split's own order, of each split that no decision holds out, as `run` runs, whether or not any of them is graded yet. Each system is built as the run stage builds it, on the whole split, in this thread one system at a time, or on `--workers` threads. A system that fails fails the command, as it fails `run`. An evaluation with no system prints nothing, as `run` does.
+- **The means print as a table under the evaluation's measures and the coverage `Unjudged@k`**, `k` the pool's depth (with no judge, the run's depth), over those of the first `n` queries that the qrels grade: of an evaluation with a judge, the grades its judge has given so far. The judge never runs, so a run's top that holds a hole prints the same warning as `score`, after the table.
+- **When none of the first `n` queries is graded**, as on a collection that only the judge grades before its first `judge`, nothing is scored, and the command exits 0. Each system prints a line, `<split>: <system> answered <n> queries, <depth> documents deep at most`, then the split prints `<split>: nothing is scored, as none of its first <n> queries is graded`.
+- **It writes nothing.** It is no stage: no run file, speed record, journal, scores file or lock entry, and nothing under the outDir.
+- **It pays what its systems pay.** A system that calls a paid model pays for its answers to the first `n` queries, and a system whose build calls a paid model (an embedding index of the whole split) pays for that build on every smoke run, on each of the `--workers` threads. The smoke run records no model call, so it prints no cost.
+- **`n` is a whole number of 1 or more.** Any other value, and `--limit` on any other command, is a usage error, exit 2.
+
+The two SciFact systems on the first 5 queries of its test split (2026-12-18, after `npx nx run cli:build`); `git status` and a hash of each file of `apps/scifact` were the same before and after:
+
+```text
+$ npx capricious run scifact-bm25 --limit 5 --root apps/scifact
+smoke run of the first 5 queries of each split: its means are not a result, and it writes no file
+test: means over 5 queries
+┌───────────────────────┬─────────┬────────┬───────┬─────────────┐
+│ (index)               │ nDCG@10 │ RR     │ R@100 │ Unjudged@10 │
+├───────────────────────┼─────────┼────────┼───────┼─────────────┤
+│ sqlite-bm25           │ 0.4513  │ 0.5022 │ 0.8   │ 0           │
+│ sqlite-bm25-unicode61 │ 0.4096  │ 0.4524 │ 0.8   │ 0           │
+└───────────────────────┴─────────┴────────┴───────┴─────────────┘
 ```
 
 ## Bring one stage up to date
@@ -544,7 +570,7 @@ capricious: The stage "judge:<collection>@<split>/<judge>" failed: <pairs> pairs
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0    | The command did its work. Also when `score` warns about holes, when `judge` finds 0 pairs to grade, when the agreement after `judge-check` finds no pair that people graded (`no-pairs`), and when a reader closes stdout early, such as `capricious qrels <evaluation> \| head`.                                         |
 | 1    | A declared file, a stage or the pipeline failed with an error that a person can fix. stderr has one line: `capricious: <message>`, or `capricious: The stage "<stage>" failed: <message>` when a stage failed. Also `plan --check` when an automatic stage is stale. Any other error is a bug, and Node prints its stack. |
-| 2    | The command line is wrong: no command, an unknown command, an unknown option, a missing or an extra name, or a `--concurrency` or `--workers` that is not a whole number of 1 or more. stderr has the message, then the usage.                                                                                            |
+| 2    | The command line is wrong: no command, an unknown command, an unknown option, a missing or an extra name, or a `--concurrency`, `--workers` or `--limit` that is not a whole number of 1 or more. stderr has the message, then the usage.                                                                                 |
 | 3    | `confirm` did its work, and a held-out split does not ship: its record's decision is `dont-ship`. stdout has each split's decision and each measure's status.                                                                                                                                                             |
 
 - **The errors of exit 1 are a list** (`userErrorLine` in `cli.ts`): `DeclarationError`, `UnknownEvaluationError`, `UnknownComparisonError`, `UnknownDecisionError`, `UnknownNameError`, `UnknownStageError`, `PaidStageError`, `PendingRequestsError`, `StaleStagesError`, `ChangeNotSetError`, `SpentSplitError`, `RecordFileError`, `UnknownPriceError`, `OverBudgetError`, `UnresolvedOperandError`, `RunFileError`, `JudgmentsFileError`, `TestCollectionError`, `UngradedTopicsError`, `NoJudgeCheckError`, `GradesOffJudgeError`, `RunError`, `MissingOutputError`, `LockFileError` and `PipelineBusyError`. The engine's `InvalidPipelineError` prints `the stages cannot form a pipeline: <problems>`. A process that failed, such as `git` outside a repository, prints the first line of its `ExitError`. The bin looks for them along the cause chain, because the engine wraps a stage's error in a `StageFailedError` (`exitCode` in `cli.ts`).

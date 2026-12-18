@@ -43,6 +43,7 @@ import {
   ComparisonPaths,
   DecisionPaths,
 } from './paths.ts';
+import { smokeRun } from './smoke-run.ts';
 import { pickSplit } from './splits.ts';
 import {
   type CollectionJudge,
@@ -456,6 +457,40 @@ export async function run(
         comparisonNamed(config, declared, given.comparison),
       ),
     );
+}
+
+// run --limit: the systems of the evaluation on the first queries of each
+// split that no decision holds out, outside the pipeline, so the lock and the
+// outDir stay as they are.
+export async function smoke({
+  root,
+  evaluation,
+  limit,
+  concurrency,
+  workers,
+  signal,
+}: {
+  readonly root: string;
+  readonly evaluation: string;
+  readonly limit: number;
+  readonly concurrency: number;
+  readonly workers: number;
+  readonly signal: AbortSignal;
+}): Promise<void> {
+  const config = await loadConfig(root);
+  const declared = await loadEvery(config);
+  const loaded = evaluationNamed(config, declared, evaluation);
+  // An evaluation with no system has no run to target.
+  if (Object.keys(loaded.evaluation.systems).length === 0) return;
+  await smokeRun(loaded, evaluationSplits(loaded, declared.heldOut), {
+    srcDir: config.srcDir,
+    outDir: config.outDir,
+    limit,
+    concurrency,
+    workers,
+    loadCollection: loadEachCollectionOnce(),
+    signal,
+  });
 }
 
 function commandTargets(

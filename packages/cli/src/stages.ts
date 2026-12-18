@@ -2097,55 +2097,88 @@ export async function score(
   { outDir, paths }: { readonly outDir: string; readonly paths: Paths },
   loadCollection: LoadCollection,
 ): Promise<void> {
-  const { name, evaluation } = loaded;
   const collection = await filledCollection(
     loaded,
     split,
     outDir,
     loadCollection,
   );
-  const runs = await readRuns(Object.keys(evaluation.systems), paths);
+  const runs = await readRuns(Object.keys(loaded.evaluation.systems), paths);
   const names = runs.map((run) => run.name);
   const repeated = names.filter((run, index) => names.indexOf(run) !== index);
   if (repeated.length > 0)
     throw new TypeError(
       `Each run of a scoring has its own name, which names its scores file; repeated: ${[...new Set(repeated)].join(', ')}`,
     );
-  const evaluator = new RelevanceEvaluator(collection, evaluation.measures);
-  const evaluated = runs.map((run) => evaluator.evaluate(run));
-  console.table(
-    Object.fromEntries(
-      evaluated.map(({ run, meanScores }) => [
-        run,
-        Object.fromEntries(
-          [...meanScores].map(([measure, mean]) => [
-            measure,
-            Number(mean.toFixed(4)),
-          ]),
-        ),
-      ]),
-    ),
+  const { evaluated, coverage, unjudged } = evaluateRuns(
+    loaded.evaluation,
+    collection,
+    runs,
   );
+  printMeans(evaluated);
   for (const scores of evaluated) {
     const path = paths.scores(scores.run);
     await writeScores(path, scores);
     console.log(`${shown(path)}: ${scores.scores.size} measures`);
   }
-
   // Each run's coverage, in its own file, which compare puts beside the
-  // verdicts. A warning, not a refusal: the judge can fail a pair for good,
-  // and a hole of an evaluation with no judge counts as not relevant.
-  const coverage = unjudgedCoverage(coverageDepth(evaluation));
-  const coverageEvaluator = new RelevanceEvaluator(collection, [coverage]);
-  const unjudged = runs.map((run) => coverageEvaluator.evaluate(run));
+  // verdicts.
   for (const scores of unjudged) {
     const path = paths.coverage(scores.run);
     await writeScores(path, scores);
     console.log(`${shown(path)}: ${coverage.name}`);
   }
+  warnScoredUnjudged(loaded, unjudged);
+}
+
+// What score scores, and what a smoke run prints and writes nowhere: each
+// run under the evaluation's measures, and its coverage.
+export function evaluateRuns(
+  evaluation: Evaluation<QueryType>,
+  collection: TestCollection<QueryType>,
+  runs: readonly Run[],
+): {
+  readonly evaluated: readonly RunEvaluation[];
+  readonly coverage: Measure;
+  readonly unjudged: readonly RunEvaluation[];
+} {
+  const evaluator = new RelevanceEvaluator(collection, evaluation.measures);
+  const coverage = unjudgedCoverage(coverageDepth(evaluation));
+  const coverageEvaluator = new RelevanceEvaluator(collection, [coverage]);
+  return {
+    evaluated: runs.map((run) => evaluator.evaluate(run)),
+    coverage,
+    unjudged: runs.map((run) => coverageEvaluator.evaluate(run)),
+  };
+}
+
+// The means of each run, a row each, under the measures of every evaluation
+// of it.
+export function printMeans(
+  ...evaluations: readonly (readonly RunEvaluation[])[]
+): void {
+  const rows = new Map<string, Record<string, number>>();
+  for (const evaluated of evaluations)
+    for (const { run, meanScores } of evaluated)
+      rows.set(run, {
+        ...rows.get(run),
+        ...Object.fromEntries(
+          [...meanScores].map(([measure, mean]) => [
+            measure,
+            Number(mean.toFixed(4)),
+          ]),
+        ),
+      });
+  console.table(Object.fromEntries(rows));
+}
+
+export function warnScoredUnjudged(
+  { name, judge }: LoadedEvaluation,
+  unjudged: readonly RunEvaluation[],
+): void {
   warnUnjudged(
     unjudged,
-    loaded.judge === undefined
+    judge === undefined
       ? `they count as not relevant, as ${name} declares no judge`
       : `run capricious judge ${name}`,
   );

@@ -3,7 +3,9 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
   appendFile,
+  glob,
   mkdir,
+  open,
   readFile,
   readdir,
   stat,
@@ -13,6 +15,7 @@ import {
 import { join, relative } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 
 import {
   JsonQrels,
@@ -2309,4 +2312,206 @@ void test('compare of an all-pairs family at 100 resamples says of each pair tha
         `nDCG@10: ${pair}: this test cannot give a p below 0.0198, above this hypothesis's local level 0.0167, so it cannot reject: it needs more queries, or more resamples when its p is drawn`,
     ),
   );
+});
+
+// Each file under a root but its node_modules link, with its text.
+async function files(folder: string): Promise<Map<string, string>> {
+  const found = await Array.fromAsync(
+    glob('**', { cwd: folder, exclude: ['node_modules'], withFileTypes: true }),
+  );
+  const each = found
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name))
+    .toSorted();
+  return new Map(
+    await Promise.all(
+      each.map(
+        async (path) =>
+          [relative(folder, path), await readFile(path, 'utf8')] as const,
+      ),
+    ),
+  );
+}
+
+void test('run --limit 2 prints a smoke run of each system on the first 2 queries and writes no file under the root', async () => {
+  await using folder = await root(declarations('src'));
+  const before = await files(folder.path);
+
+  const result = await capricious(
+    'run',
+    'tiny-eval',
+    '--limit',
+    '2',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  const [first, second] = result.stdout.split('\n');
+  assert.equal(
+    first,
+    'smoke run of the first 2 queries of each split: its means are not a result, and it writes no file',
+  );
+  assert.equal(second, 'test: means over 2 queries');
+  // words ranks the one graded document of q1 and of q2 first, reverse last
+  // of three. console.table colors a number when the test runs with
+  // FORCE_COLOR set, as under Nx.
+  const table = stripVTControlCharacters(result.stdout);
+  assert.match(table, /│ words\s+│ 1\s+│/);
+  assert.match(table, /│ reverse\s+│ 0\.5\s+│/);
+  assert.deepEqual(await files(folder.path), before);
+});
+
+void test.each<{ readonly given: string }>(
+  [{ given: '0' }, { given: '-1' }, { given: 'abc' }, { given: '1.5' }],
+  ({ given }) =>
+    test(`run --limit ${given} is a usage error`, async () => {
+      await using folder = await root(declarations('src'));
+
+      const result = await capricious(
+        'run',
+        'tiny-eval',
+        `--limit=${given}`,
+        '--root',
+        folder.path,
+      );
+
+      assert.equal(result.code, 2, result.stdout);
+      assert.match(
+        result.stderr,
+        new RegExp(
+          `^capricious: --limit is "${RegExp.escape(given)}", not a whole number of 1 or more\n`,
+        ),
+      );
+      assert.ok(!(await files(folder.path)).has('capricious.lock.json'));
+    }),
+);
+
+void test('compare --limit is a usage error: only run takes it', async () => {
+  await using folder = await root(declarations('src'));
+
+  const result = await capricious(
+    'compare',
+    'words-vs-reverse',
+    '--limit',
+    '2',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 2, result.stdout);
+  assert.match(result.stderr, /^capricious: Unknown option '--limit'/);
+});
+
+void test('run --limit 2 --workers 2 prints the means of one thread', async () => {
+  await using folder = await root(declarations('src'));
+
+  const thread = await capricious(
+    'run',
+    'tiny-eval',
+    '--limit',
+    '2',
+    '--root',
+    folder.path,
+  );
+  const workers = await capricious(
+    'run',
+    'tiny-eval',
+    '--limit',
+    '2',
+    '--workers',
+    '2',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(thread.code, 0, thread.stderr);
+  assert.equal(workers.code, 0, workers.stderr);
+  assert.equal(workers.stdout, thread.stdout);
+});
+
+void test('run --limit 2 puts Unjudged@k, the coverage at the pool depth, beside the declared measures', async () => {
+  await using folder = await root(declarations('src'));
+
+  const result = await capricious(
+    'run',
+    'tiny-eval',
+    '--limit',
+    '2',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  // Each system ranks all 3 documents, and the qrels grade 1 of each query.
+  const table = stripVTControlCharacters(result.stdout);
+  assert.match(table, /│ \(index\) │ nDCG@10 │ Unjudged@2 │/);
+  assert.match(table, /│ words\s+│ 1\s+│ 0\.5\s+│/);
+  assert.match(
+    result.stderr,
+    /^words: Unjudged@2 0\.5 > 0: the top holds pairs no one graded; run capricious judge tiny-eval\n/,
+  );
+});
+
+void test('run --limit 2 of an evaluation with no system prints nothing, as run does', async () => {
+  await using folder = await root({
+    ...Object.fromEntries(
+      Object.entries(declarations('src')).filter(
+        ([path]) => !path.startsWith('src/comparisons/'),
+      ),
+    ),
+    'src/evaluations/tiny-eval.ts': `import { NormalizedDcg } from '@zukhruf/evals/ranking';
+import tiny from '../collections/tiny.ts';
+import judge from '../judges/judge.ts';
+
+export default {
+  collection: tiny,
+  systems: {},
+  depth: 3,
+  pool: { depth: 2 },
+  judge,
+  measures: [new NormalizedDcg({ k: 10 })],
+};
+`,
+  });
+
+  const result = await capricious(
+    'run',
+    'tiny-eval',
+    '--limit',
+    '2',
+    '--root',
+    folder.path,
+  );
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, '');
+});
+
+void test("score warns of each run's unjudged coverage after it names the scores and coverage files", async () => {
+  await using folder = await root(declarations('src'));
+  const path = join(folder.path, 'score.log');
+
+  // stdout and stderr into one file, so the lines keep the order they were
+  // written in.
+  {
+    await using log = await open(path, 'w');
+    const child = spawn(
+      process.execPath,
+      [cli, 'score', 'tiny-eval', '--root', folder.path],
+      { stdio: ['ignore', log.fd, log.fd] },
+    );
+    const [code] = await once(child, 'close');
+    assert.equal(code, 0, await readFile(path, 'utf8'));
+  }
+
+  const lines = (await readFile(path, 'utf8')).split('\n');
+  const coverageFile = lines.findLastIndex((line) =>
+    line.endsWith('/unjudged/reverse.txt: Unjudged@2'),
+  );
+  const warning = lines.findIndex((line) =>
+    line.startsWith('words: Unjudged@2 0.5 > 0'),
+  );
+  assert.ok(coverageFile >= 0 && warning > coverageFile, lines.join('\n'));
 });

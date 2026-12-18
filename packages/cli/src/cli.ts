@@ -26,6 +26,7 @@ import {
   repro,
   reproEvery,
   run,
+  smoke,
 } from './commands.ts';
 import {
   ChangeNotSetError,
@@ -110,6 +111,9 @@ Options:
                        each building its own system: run, judge,
                        judge-check, score, compare, report, diff, confirm,
                        repro (default: 1)
+  --limit <n>          run: a smoke run, of each system on the first n
+                       queries of each split, scored with the grades so far
+                       and printed; not a result, and it writes no file
   --env-file <file>    load the variables of a file, such as a provider's
                        key, before the declared files load: every command
   --at <revision>      diff: the git revision, such as HEAD, a branch or
@@ -227,7 +231,38 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
         split: values.split,
       });
     }
-    case 'run':
+    case 'run': {
+      const { values, positionals } = parseArgs({
+        args,
+        options: {
+          root,
+          concurrency,
+          workers,
+          limit: { type: 'string' },
+          'env-file': { type: 'string' },
+          help,
+        },
+        strict: true,
+        allowPositionals: true,
+      });
+      if (values.help) return console.log(usage);
+      const evaluation = oneName(command, positionals, 'evaluation');
+      const limit =
+        values.limit === undefined ? undefined : count('--limit', values.limit);
+      if (values['env-file'] !== undefined)
+        process.loadEnvFile(values['env-file']);
+      using shutdown = new Shutdown();
+      const options = {
+        evaluation,
+        root: resolve(values.root),
+        concurrency: count('--concurrency', values.concurrency),
+        workers: count('--workers', values.workers),
+        signal: shutdown.signal,
+      };
+      return await (limit === undefined
+        ? run({ command, ...options })
+        : smoke({ limit, ...options }));
+    }
     case 'score': {
       const { values, positionals } = parseArgs({
         args,

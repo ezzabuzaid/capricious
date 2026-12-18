@@ -3047,6 +3047,131 @@ void test('score of a collection of topics that no judge graded yet is refused i
   );
 });
 
+// words, which appends a line to <root>/built-words each time it is built.
+const markedWords = `import { appendFile } from 'node:fs/promises';
+
+export default async function words(collection) {
+  await appendFile(new URL('../../built-words', import.meta.url), 'built\\n');
+  return {
+    retrieve: async (query) => ({
+      passages: (await Array.fromAsync(collection.corpus))
+        .map(([id, doc]) => ({
+          passage: { id, source: id, content: doc.text },
+          score: doc.text.includes(query) ? 2 : 1,
+        }))
+        .toSorted((a, b) => b.score - a.score),
+      failures: new Map(),
+    }),
+  };
+}
+`;
+
+void test('run --limit 2 on a collection of topics that no judge graded yet runs each system on the first 2 queries and says nothing is scored', async () => {
+  // Arrange
+  await using folder = await topicsRoot();
+  await writeFile(join(folder.path, 'src/systems/words.ts'), markedWords);
+
+  // Act
+  const result = await capricious(
+    'run',
+    'tiny-eval',
+    '--limit',
+    '2',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(
+    await readFile(join(folder.path, 'built-words'), 'utf8'),
+    'built\n',
+  );
+  assert.deepEqual(result.lines.slice(1), [
+    'test: words answered 2 queries, 3 documents deep at most',
+    'test: nothing is scored, as none of its first 2 queries is graded',
+    '',
+  ]);
+});
+
+void test('run --limit 2 on a collection of topics whose judge graded only its third query runs each system and says nothing is scored; --limit 3 scores the third', async () => {
+  // Arrange
+  await using folder = await topicsRoot();
+  await writeFile(join(folder.path, 'src/systems/words.ts'), markedWords);
+  // Copied from the judgments file of the test 'after a judgments file that
+  // grades two pairs of q1 ...' above: it grades q3's d3 in place of q1's d1
+  // and d2.
+  const { topics } = await new CollectionLoader(
+    new DirFileSystem(join(folder.path, 'data')),
+    () => new JsonQrelsLayout(),
+    new NoGrades(),
+    { ignoreIdenticalIds: false, splits: ['test'] },
+  ).load('test');
+  const judge = new UmbrelaJudge();
+  const model: JudgeModel = {
+    model: 'none',
+    sampling: { kind: 'fixed' },
+    settings: {},
+  };
+  await new JudgmentsFile(
+    join(folder.path, 'output/judgments/tiny/test/judge/by-hand.json'),
+  ).write({
+    id: 'by-hand',
+    judge: { ...model, prompt: judge.prompt },
+    qrels: new Map([
+      [
+        'q3',
+        new Map(
+          (
+            await judge.prompts(
+              topics,
+              [{ query: 'q3', document: 'd3' }],
+              [model],
+            )
+          ).map(({ document, requests: [request] }) => [
+            document,
+            { grade: 3, request, rationale: 'By hand.' },
+          ]),
+        ),
+      ],
+    ]),
+    failed: [],
+    usage: { calls: 1, inputTokens: 0, outputTokens: 0, cost: 0 },
+  });
+
+  // Act
+  const two = await capricious(
+    'run',
+    'tiny-eval',
+    '--limit',
+    '2',
+    '--root',
+    folder.path,
+  );
+  const three = await capricious(
+    'run',
+    'tiny-eval',
+    '--limit',
+    '3',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(two.code, 0, two.stderr);
+  assert.deepEqual(two.lines.slice(1), [
+    'test: words answered 2 queries, 3 documents deep at most',
+    'test: nothing is scored, as none of its first 2 queries is graded',
+    '',
+  ]);
+  assert.equal(three.code, 0, three.stderr);
+  assert.equal(three.lines[1], 'test: means over 1 queries');
+  assert.equal(
+    await readFile(join(folder.path, 'built-words'), 'utf8'),
+    'built\nbuilt\n',
+  );
+});
+
 void test('a CollectionLoader of a folder with no qrels file is refused, and the refusal names the file', async () => {
   // Arrange
   await using folder = await root();
