@@ -27,6 +27,13 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Changed: the message of a missing sampling. The loader asks the declaration for one (`judge.sampling: is missing: declare …`); the file reader names a file written before judges declared their sampling and the fix (`judge.sampling: missing: … delete it and judge its pairs again`).
 - A fix to one copy is made in both, and the commit names both files. A third place that parses a sampling moves the schema into `@capricious/assessor` beside its `Sampling` type, designed from the leaders' sampling parameters (OpenAI's `sampling_params`, the AI SDK's call settings), not from these copies.
 
+**A judgments file written by hand for a collection of topics (test code).**
+
+- Places: the test 'after a judgments file that grades two pairs of q1 in a collection of topics, …' in `src/past-version.test.ts` and the test 'run --limit 2 on a collection of topics whose judge graded only its third query …' in the same file (#8014 Tier 3 change 11, 2026-12-18).
+- Same: a judgments file of the topics collection's judge, written as JSON under the judge's output path with the request each grade keeps, so the collection's filled qrels hold grades before any `judge` runs.
+- Changed: the pairs it grades (q1's d1 and d2 in the first; q3's d3 in the second).
+- A fix to one copy is made in both, and the commit names both tests. A third test that writes a judgments file by hand moves it into one test helper of this package (backlog #9263), designed from the judgments file's own writer (`packages/assessor/src/judging/judgments-file.ts`), not from these copies.
+
 **The brand that makes an error class recognize an error of another copy of its package (source code).**
 
 - Places: `brand` in `packages/pool/src/errors.ts` of `@zukhruf/pool` (the source, pool ADR 0027, after Temporal's `SymbolBasedInstanceOfError`) and `brand` in `src/errors.ts` (#8552): the bin from src beside a declaration whose `@capricious/cli/collection` resolves to dist held two copies of `TestCollectionError`, and its `exitCode` printed a stack trace in place of the one line.
