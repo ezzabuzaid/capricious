@@ -3627,6 +3627,27 @@ void test('confirm while the change is not set runs nothing and exits 1 with the
   );
 });
 
+void test('a scores file that the trec_eval reader refuses fails the command in one line that names the file and the line, with no stack', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareDecision(folder.path, unset);
+  const scored = await capricious('score', 'tiny-eval', '--root', folder.path);
+  assert.equal(scored.code, 0, scored.stderr);
+  const scores = join(folder.path, 'output/scores/tiny-eval/dev/words.txt');
+  // A merge conflict committed in the scores file.
+  await writeFile(scores, `<<<<<<< HEAD\n${await readFile(scores, 'utf8')}`);
+
+  // Act
+  const result = await capricious('plan', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    `capricious: ${relative(process.cwd(), scores)}: Line 1 of the trec_eval -q scores has 3 fields, measure query value, not 2: "<<<<<<< HEAD"\n`,
+  );
+});
+
 void test.each<{
   readonly name: string;
   readonly baseline: string;

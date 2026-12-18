@@ -16,33 +16,19 @@
 
 ```ts
 export async function report(
-  root: string,
   { evaluation }: LoadedComparison,
   paths: ComparisonPaths,
-  operands: readonly Operand[],
-  pastSpeeds: ReadonlyMap<string, PastSpeed>,
+  operands: readonly RecordedOperand[],
 ): Promise<void> {
   const result = await readVerdicts(paths.verdicts);
   const logs = await Promise.all(
     operands.map(async (operand) => {
-      const scoresPath = operandScoresPath(paths, operand);
-      const { file, record } =
-        operand.kind === 'now'
-          ? await readSpeed(paths.speed(operand.system), evaluation.name)
-          : await pastSpeed(root, operand, pastSpeeds);
-      const run =
-        operand.kind === 'now'
-          ? await readRun(paths.run(operand.system), operand.system)
-          : renamed(await pastRun(root, operand), operand.label);
+      const scoresPath = operand.scoresFile(paths);
+      const speed = await operand.speed(paths, evaluation.name);
+      const run = await operand.run(paths);
       const scores = { ...(await readScores(scoresPath)), run: operand.label };
       const createdAt = (await stat(scoresPath)).mtime;
-      try {
-        return timedLog(scores, run, record, createdAt);
-      } catch (error) {
-        if (error instanceof RangeError)
-          throw new RangeError(`${file}: ${error.message}`, { cause: error });
-        throw error;
-      }
+      return speed.log(scores, run, createdAt);
     }),
   );
   const html = new HtmlRenderer().render(
@@ -52,32 +38,40 @@ export async function report(
   await writeFile(paths.report, html);
   console.log(shown(paths.report));
 }
+```
 
-// The error of a text that is no speed record names the file.
-function parseSpeedRecord(file: string, text: string): RunSpeed {
-  try {
-    return new SpeedRecord().parse(text);
-  } catch (error) {
-    if (error instanceof SyntaxError)
-      throw new SyntaxError(`${file}: ${error.message}`, { cause: error });
-    throw error;
+Each operand is a `RecordedOperand` of the comparison, now or a past version (`Now` or `RecordedPast` in `packages/cli/src/stages.ts`), and gives its run and its speed record; `SpeedFile` in `packages/cli/src/files.ts` holds the record with its file, so `timedLog`'s refusal names the file:
+
+```ts
+// A run's speed record, and the file that names it in an error.
+export class SpeedFile {
+  readonly #file: string;
+  readonly #record: RunSpeed;
+
+  private constructor(file: string, record: RunSpeed) {
+    this.#file = file;
+    this.#record = record;
   }
-}
 
-async function readRun(path: string, system: string): Promise<Run> {
-  return parseRun(shown(path), await readFile(path, 'utf8'), system);
-}
+  static parse(file: string, text: string): SpeedFile {
+    return new SpeedFile(
+      file,
+      fromFile(file, () => new SpeedRecord().parse(text), SyntaxError),
+    );
+  }
 
-// The run stage tags each line with the system's key, so TrecRun refuses a
-// line of another tag, as it refuses a bad line, with a RangeError or a
-// SyntaxError that names the line; the error names the file too.
-function parseRun(file: string, trec: string, system: string): Run {
-  try {
-    return new TrecRun().parse(trec, { name: system });
-  } catch (error) {
-    if (error instanceof RangeError || error instanceof SyntaxError)
-      throw new RunFileError(file, { cause: error });
-    throw error;
+  // The log of the run that the record times, with its scores; timedLog
+  // refuses a record that does not fit the run.
+  log(
+    scores: RunScores,
+    run: Run,
+    createdAt: Date,
+  ): ReturnType<typeof timedLog> {
+    return fromFile(
+      this.#file,
+      () => timedLog(scores, run, this.#record, createdAt),
+      RangeError,
+    );
   }
 }
 ```

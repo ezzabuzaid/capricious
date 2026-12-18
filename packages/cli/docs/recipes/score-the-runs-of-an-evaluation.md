@@ -117,26 +117,21 @@ function coverageDepth(evaluation: Evaluation<QueryType>): number {
 }
 ```
 
-A scores file is the text of `TrecRes` (`writeScores`, `packages/cli/src/stages.ts`):
+A scores file is the text of `TrecRes` (`writeScores`, `packages/cli/src/files.ts`):
 
 ```ts
 // A scores file holds trec_eval -q text, each value a full double.
-async function writeScores(path: string, scores: RunScores): Promise<void> {
+export async function writeScores(
+  path: string,
+  scores: RunScores,
+): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, new TrecRes().stringify(scores));
 }
 
-// TrecRes refuses a line with a RangeError that names the line; the error
-// names the file too.
-async function readScores(path: string): Promise<RunScores> {
+export async function readScores(path: string): Promise<RunScores> {
   const text = await readFile(path, 'utf8');
-  try {
-    return new TrecRes().parse(text);
-  } catch (error) {
-    if (error instanceof RangeError)
-      throw new SyntaxError(`${path}: ${error.message}`, { cause: error });
-    throw error;
-  }
+  return fromFile(shown(path), () => new TrecRes().parse(text), RangeError);
 }
 ```
 

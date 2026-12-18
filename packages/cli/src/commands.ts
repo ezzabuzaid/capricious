@@ -44,6 +44,7 @@ import {
   UnknownStageError,
   blockedLine,
 } from './errors.ts';
+import { type ConfirmationRecord, readConfirmation } from './files.ts';
 import { type HeldOut, findHeldOut } from './held-out.ts';
 import {
   CollectionJudgePaths,
@@ -53,7 +54,6 @@ import {
 import { smokeRun } from './smoke-run.ts';
 import {
   type CollectionJudge,
-  type ConfirmationRecord,
   type Declared,
   type JudgeEstimate,
   type JudgeStage,
@@ -72,7 +72,6 @@ import {
   groupCollectionJudges,
   pendingRequests,
   printComparedVerdicts,
-  readConfirmation,
   splitRuns,
   stageNames,
 } from './stages.ts';

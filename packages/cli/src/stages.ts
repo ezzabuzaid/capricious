@@ -44,7 +44,6 @@ import {
   type RunScores,
   TestCollection,
   Topics,
-  TrecRes,
   TrecRun,
   Unjudged,
   compareRuns,
@@ -100,7 +99,7 @@ import type {
   LoadedEvaluation,
   ResolvedConfig,
 } from '@capricious/declarations/loaders';
-import { ReportPage, timedLog } from '@capricious/report';
+import { ReportPage } from '@capricious/report';
 import {
   type Answering,
   InThread,
@@ -122,14 +121,24 @@ import {
   MissingSpeedRecordError,
   OverBudgetError,
   PendingRequestsError,
-  RecordFileError,
-  RunFileError,
   SpentSplitError,
   UngradedTopicsError,
   type UnresolvedOperand,
   UnresolvedOperandError,
   usd,
 } from './errors.ts';
+import {
+  type ConfirmationRecord,
+  SpeedFile,
+  parseConfirmation,
+  parseRun,
+  readRun,
+  readScores,
+  readSpeed,
+  readVerdicts,
+  shown,
+  writeScores,
+} from './files.ts';
 import { git } from './git.ts';
 import { type HeldOut, splitKey } from './held-out.ts';
 import {
@@ -141,32 +150,6 @@ import {
   Paths,
 } from './paths.ts';
 import { declaredSystemModule } from './system-module.ts';
-
-// A comparison's operand: a system as it runs now, or its run file at a git
-// revision, by the hash of the blob that the revision resolved to. The
-// revision and the run file's path from the root name the blob in an error.
-export type Operand =
-  | { readonly kind: 'now'; readonly label: string; readonly system: string }
-  | {
-      readonly kind: 'past';
-      readonly label: string;
-      readonly system: string;
-      readonly at: string;
-      readonly path: string;
-      readonly blob: string;
-    };
-
-// The operands of a comparison that resolved, whole or in part. When the
-// revision of a past operand lacks its run file, the comparison is
-// unresolved: its compare and report stages are blocked, and every other
-// stage of the root still plans and runs.
-type Operands =
-  | { readonly kind: 'resolved'; readonly operands: readonly Operand[] }
-  | {
-      readonly kind: 'unresolved';
-      readonly operands: readonly Operand[];
-      readonly error: UnresolvedOperandError;
-    };
 
 // Each stage loads the collection itself: the pipeline may skip any other.
 
@@ -646,38 +629,7 @@ export const Stages = {
         throw new TypeError(
           `The comparison ${name} is declared without its evaluation ${evaluation.name}`,
         );
-      const resolution = await resolveOperands(root, loaded, (system) =>
-        under(paths.run(system)),
-      );
-      const { operands } = resolution;
-      // Two comparisons that name one past run share its stage, as two
-      // evaluations share a run.
-      for (const operand of operands) {
-        if (operand.kind === 'now') continue;
-        const stage = `${scoreStage}:${operand.system}@${operand.blob.slice(0, 12)}`;
-        if (pastScores.has(stage)) continue;
-        pastScores.add(stage);
-        stages.push({
-          name: stage,
-          trigger: 'automatic',
-          inputs: [...scoring.judgments],
-          outputs: [
-            under(paths.pastScores(operand.system, operand.blob)),
-            under(paths.pastCoverage(operand.system, operand.blob)),
-          ],
-          definition: { blob: operand.blob, ...scoring.definition },
-          code: [stagesModule, url(evaluation.file)],
-          run: () =>
-            scorePast(
-              root,
-              evaluation,
-              split,
-              { outDir, paths },
-              operand,
-              loadCollection,
-            ),
-        });
-      }
+      const resolution = await resolveOperands(root, loaded, paths, under);
       if (resolution.kind === 'unresolved') {
         for (const stage of [stageNames.compare(name), stageNames.report(name)])
           blocked.push({
@@ -687,20 +639,32 @@ export const Stages = {
           });
         continue;
       }
-      const scoresFiles = operands.map((operand) =>
-        under(operandScoresPath(paths, operand)),
+      const { operands } = resolution;
+      // Two comparisons that name one past run share its stage, as two
+      // evaluations share a run.
+      for (const operand of operands.past) {
+        const stage = `${scoreStage}:${operand.system}@${operand.blob.slice(0, 12)}`;
+        if (pastScores.has(stage)) continue;
+        pastScores.add(stage);
+        stages.push({
+          name: stage,
+          trigger: 'automatic',
+          inputs: [...scoring.judgments],
+          outputs: [
+            under(operand.scoresFile(paths)),
+            under(operand.coverageFile(paths)),
+          ],
+          definition: { blob: operand.blob, ...scoring.definition },
+          code: [stagesModule, url(evaluation.file)],
+          run: () =>
+            operand.score(evaluation, split, { outDir, paths }, loadCollection),
+        });
+      }
+      const scoresFiles = operands.all.map((operand) =>
+        under(operand.scoresFile(paths)),
       );
-      const coverageFiles = operands.map((operand) =>
-        under(operandCoveragePath(paths, operand)),
-      );
-      // The label of each past operand with its blob: a revision that moves
-      // with no change of the run file changes nothing.
-      const past: { readonly [label: string]: JsonValue } = Object.fromEntries(
-        operands.flatMap((operand) =>
-          operand.kind === 'past'
-            ? [[operand.label, operand.blob] as const]
-            : [],
-        ),
+      const coverageFiles = operands.all.map((operand) =>
+        under(operand.coverageFile(paths)),
       );
       const verdicts = under(paths.verdicts);
       // Both stages compare each measure in its own direction, which the
@@ -716,25 +680,19 @@ export const Stages = {
         definition: {
           design: comparison.design,
           test: comparison.test,
-          past,
+          past: operands.pins,
           higherIsBetter,
           ...coverageEntry(evaluation.evaluation),
         },
         code: [stagesModule],
-        run: () => compare(loaded, paths, operands),
+        run: () => compare(loaded, paths, operands.all),
       });
-      const speeds = await resolvePastSpeeds(root, operands, (system) =>
-        under(paths.speed(system)),
-      );
-      const [missingSpeed, ...moreMissingSpeeds] = speeds.missing;
-      if (missingSpeed !== undefined) {
+      const { recording } = operands;
+      if (recording.kind === 'unrecorded') {
         blocked.push({
           stage: stageNames.report(name),
           trigger: 'automatic',
-          reason: new MissingSpeedRecordError(
-            [unrecorded(missingSpeed), ...moreMissingSpeeds.map(unrecorded)],
-            evaluation.name,
-          ),
+          reason: recording.error,
         });
         continue;
       }
@@ -743,30 +701,22 @@ export const Stages = {
         trigger: 'automatic',
         inputs: [
           ...scoresFiles,
-          ...operands.flatMap((operand) =>
-            operand.kind === 'now'
-              ? [
-                  under(paths.run(operand.system)),
-                  under(paths.speed(operand.system)),
-                ]
-              : [],
-          ),
+          ...operands.now.flatMap(({ system }) => [
+            under(paths.run(system)),
+            under(paths.speed(system)),
+          ]),
           verdicts,
         ],
         outputs: [under(paths.report)],
         // The verdicts file holds the design and the coverage that the page
         // renders; a past run and its speed record are read from their blobs.
         definition: {
-          past,
-          speeds: Object.fromEntries(
-            speeds.blobs
-              .entries()
-              .map(([label, { blob }]) => [label, blob] as const),
-          ),
+          past: operands.pins,
+          speeds: recording.pins,
           higherIsBetter,
         },
         code: [stagesModule],
-        run: () => report(root, loaded, paths, operands, speeds.blobs),
+        run: () => report(loaded, paths, recording.all),
       });
     }
     return { stages, blocked };
@@ -1041,122 +991,296 @@ function percent(share: number): string {
   return `${(share * 100).toFixed(1)}%`;
 }
 
+// A comparison's operand: the scores and the coverage of one system that
+// compare reads, by the label that the comparison gives it.
+interface Operand {
+  readonly label: string;
+  readonly system: string;
+  scoresFile(paths: Paths): string;
+  coverageFile(paths: Paths): string;
+}
+
+// An operand whose run file and speed record a report reads beside its scores.
+interface RecordedOperand extends Operand {
+  run(paths: Paths): Promise<Run>;
+  speed(paths: Paths, evaluation: string): Promise<SpeedFile>;
+}
+
+// A system as it runs now: its own run and score stages write its files.
+class Now implements RecordedOperand {
+  readonly label: string;
+  readonly system: string;
+
+  constructor(system: string) {
+    this.label = system;
+    this.system = system;
+  }
+
+  scoresFile(paths: Paths): string {
+    return paths.scores(this.system);
+  }
+
+  coverageFile(paths: Paths): string {
+    return paths.coverage(this.system);
+  }
+
+  run(paths: Paths): Promise<Run> {
+    return readRun(paths.run(this.system), this.system);
+  }
+
+  speed(paths: Paths, evaluation: string): Promise<SpeedFile> {
+    return readSpeed(paths.speed(this.system), evaluation);
+  }
+}
+
+// A system's run file at a git revision, by the hash of the blob that the
+// revision resolved to. The revision and the run file's path from the root
+// name the blob in an error.
+class Past implements Operand {
+  readonly label: string;
+  readonly system: string;
+  readonly blob: string;
+  protected readonly root: string;
+  readonly #at: string;
+  readonly #path: string;
+
+  constructor(
+    root: string,
+    ref: { readonly system: string; readonly at: string },
+    path: string,
+    blob: string,
+  ) {
+    this.label = operandLabel(ref);
+    this.system = ref.system;
+    this.blob = blob;
+    this.root = root;
+    this.#at = ref.at;
+    this.#path = path;
+  }
+
+  scoresFile(paths: Paths): string {
+    return paths.pastScores(this.system, this.blob);
+  }
+
+  coverageFile(paths: Paths): string {
+    return paths.pastCoverage(this.system, this.blob);
+  }
+
+  // The run file scored with today's judgments and measures, as score scores
+  // the runs of now.
+  async score(
+    loaded: LoadedEvaluation,
+    split: string,
+    { outDir, paths }: { readonly outDir: string; readonly paths: Paths },
+    loadCollection: LoadCollection,
+  ): Promise<void> {
+    const collection = await filledCollection(
+      loaded,
+      split,
+      outDir,
+      loadCollection,
+    );
+    const run = await this.systemRun();
+    const scores = new RelevanceEvaluator(
+      collection,
+      loaded.evaluation.measures,
+    ).evaluate(run);
+    const path = this.scoresFile(paths);
+    await writeScores(path, scores);
+    console.log(`${shown(path)}: ${scores.scores.size} measures`);
+    const coverage = unjudgedCoverage(coverageDepth(loaded.evaluation));
+    const unjudged = new RelevanceEvaluator(collection, [coverage]).evaluate(
+      run,
+    );
+    const coveragePath = this.coverageFile(paths);
+    await writeScores(coveragePath, unjudged);
+    console.log(`${shown(coveragePath)}: ${coverage.name}`);
+  }
+
+  // The run named by its system, not by its label: the scores file of one
+  // blob is the same bytes whatever comparison names it.
+  protected async systemRun(): Promise<Run> {
+    const read = await git(this.root, ['cat-file', 'blob', this.blob]);
+    if (read.exitCode !== 0) throw new ExitError('git cat-file', read);
+    return parseRun(`${this.#at}:${this.#path}`, read.stdout, this.system);
+  }
+}
+
+// A past operand whose revision holds its run's speed record too, by the hash
+// of its blob, and the revision and the path that name it in an error.
+class RecordedPast extends Past implements RecordedOperand {
+  readonly speedBlob: string;
+  readonly #speedFile: string;
+
+  constructor(
+    root: string,
+    ref: { readonly system: string; readonly at: string },
+    path: string,
+    blob: string,
+    speed: { readonly path: string; readonly blob: string },
+  ) {
+    super(root, ref, path, blob);
+    this.speedBlob = speed.blob;
+    this.#speedFile = `${ref.at}:${speed.path}`;
+  }
+
+  async run(): Promise<Run> {
+    return renamed(await this.systemRun(), this.label);
+  }
+
+  async speed(): Promise<SpeedFile> {
+    const read = await git(this.root, ['cat-file', 'blob', this.speedBlob]);
+    if (read.exitCode !== 0) throw new ExitError('git cat-file', read);
+    return SpeedFile.parse(this.#speedFile, read.stdout);
+  }
+}
+
+// The operands of a comparison, in the order of its design, each list typed
+// once by resolveOperands.
+type Operands = {
+  readonly all: readonly Operand[];
+  readonly now: readonly Now[];
+  // Each scored by a stage of its own.
+  readonly past: readonly Past[];
+  // The label of each past operand with its blob: a revision that moves with
+  // no change of the run file changes nothing.
+  readonly pins: { readonly [label: string]: JsonValue };
+  readonly recording: Recording;
+};
+
+// Only report reads the speed records, so a revision that lacks one blocks the
+// report and not the comparison.
+type Recording =
+  | {
+      readonly kind: 'recorded';
+      readonly all: readonly RecordedOperand[];
+      // The label of each past operand with the blob of its speed record.
+      readonly pins: { readonly [label: string]: JsonValue };
+    }
+  | { readonly kind: 'unrecorded'; readonly error: MissingSpeedRecordError };
+
+// When the revision of a past operand lacks its run file, the comparison is
+// unresolved: its compare and report stages are blocked, it declares no
+// stage, and every other stage of the root still plans and runs.
+type Resolution =
+  | { readonly kind: 'resolved'; readonly operands: Operands }
+  | { readonly kind: 'unresolved'; readonly error: UnresolvedOperandError };
+
 // Each past operand resolves to the blob of its run file at its revision,
-// so a stage reads what its definition holds. A revision without the file
-// leaves the comparison unresolved, not the root: only its own stages fail.
+// so a stage reads what its definition holds.
 async function resolveOperands(
   root: string,
-  { file, comparison }: LoadedComparison,
-  runFile: (system: string) => string,
-): Promise<Operands> {
+  { file, comparison, evaluation }: LoadedComparison,
+  paths: Paths,
+  under: (path: string) => string,
+): Promise<Resolution> {
+  const all: Operand[] = [];
+  const now: Now[] = [];
+  const past: Past[] = [];
+  const recorded: RecordedOperand[] = [];
+  const recordedPast: RecordedPast[] = [];
   const unresolved: UnresolvedOperand[] = [];
-  const operands: Operand[] = [];
+  const unrecordedSpeeds: UnresolvedOperand[] = [];
   for (const ref of ComparisonDesign.from(comparison.design).systems) {
     if (typeof ref === 'string') {
-      operands.push({ kind: 'now', label: ref, system: ref });
+      const operand = new Now(ref);
+      all.push(operand);
+      now.push(operand);
+      recorded.push(operand);
       continue;
     }
-    const path = runFile(ref.system);
-    const resolved = await git(root, [
-      'rev-parse',
-      '--verify',
-      '--quiet',
-      '--end-of-options',
-      `${ref.at}:./${path}`,
-    ]);
-    if (resolved.exitCode === 1) {
+    const path = under(paths.run(ref.system));
+    const blob = await blobAt(root, ref.at, path);
+    if (blob === undefined) {
       unresolved.push({ label: operandLabel(ref), at: ref.at, path });
       continue;
     }
-    if (resolved.exitCode !== 0) throw new ExitError('git rev-parse', resolved);
-    operands.push({
-      kind: 'past',
-      label: operandLabel(ref),
-      system: ref.system,
-      at: ref.at,
-      path,
-      blob: resolved.stdout.trim(),
+    const speedPath = under(paths.speed(ref.system));
+    const speedBlob = await blobAt(root, ref.at, speedPath);
+    if (speedBlob === undefined) {
+      const operand = new Past(root, ref, path, blob);
+      all.push(operand);
+      past.push(operand);
+      unrecordedSpeeds.push({
+        label: operand.label,
+        at: ref.at,
+        path: speedPath,
+      });
+      continue;
+    }
+    const operand = new RecordedPast(root, ref, path, blob, {
+      path: speedPath,
+      blob: speedBlob,
     });
+    all.push(operand);
+    past.push(operand);
+    recorded.push(operand);
+    recordedPast.push(operand);
   }
   const [first, ...more] = unresolved;
-  return first === undefined
-    ? { kind: 'resolved', operands }
-    : {
-        kind: 'unresolved',
-        operands,
-        error: new UnresolvedOperandError(file, [first, ...more]),
-      };
+  if (first !== undefined)
+    return {
+      kind: 'unresolved',
+      error: new UnresolvedOperandError(file, [first, ...more]),
+    };
+  const [missing, ...moreMissing] = unrecordedSpeeds;
+  return {
+    kind: 'resolved',
+    operands: {
+      all,
+      now,
+      past,
+      pins: Object.fromEntries(
+        past.map((operand) => [operand.label, operand.blob] as const),
+      ),
+      recording:
+        missing === undefined
+          ? {
+              kind: 'recorded',
+              all: recorded,
+              pins: Object.fromEntries(
+                recordedPast.map(
+                  (operand) => [operand.label, operand.speedBlob] as const,
+                ),
+              ),
+            }
+          : {
+              kind: 'unrecorded',
+              error: new MissingSpeedRecordError(
+                [unrecorded(missing), ...moreMissing.map(unrecorded)],
+                evaluation.name,
+              ),
+            },
+    },
+  };
+}
+
+// The blob of a file at a revision, or undefined when the revision lacks it.
+async function blobAt(
+  root: string,
+  at: string,
+  path: string,
+): Promise<string | undefined> {
+  const resolved = await git(root, [
+    'rev-parse',
+    '--verify',
+    '--quiet',
+    '--end-of-options',
+    `${at}:./${path}`,
+  ]);
+  if (resolved.exitCode === 1) return undefined;
+  if (resolved.exitCode !== 0) throw new ExitError('git rev-parse', resolved);
+  return resolved.stdout.trim();
 }
 
 function unrecorded({ at, path }: UnresolvedOperand): string {
   return `the revision ${at} has no ${path}`;
 }
 
-// A past operand's speed record: the hash of its blob, and the revision and
-// the path that name it in an error.
-type PastSpeed = { readonly blob: string; readonly file: string };
-
-// The blob of each past operand's speed record at its revision, by label.
-// Only report reads it, so a revision that lacks it blocks the report and
-// not the comparison.
-async function resolvePastSpeeds(
-  root: string,
-  operands: readonly Operand[],
-  speedFile: (system: string) => string,
-): Promise<{
-  readonly blobs: ReadonlyMap<string, PastSpeed>;
-  readonly missing: readonly UnresolvedOperand[];
-}> {
-  const blobs = new Map<string, PastSpeed>();
-  const missing: UnresolvedOperand[] = [];
-  for (const operand of operands) {
-    if (operand.kind === 'now') continue;
-    const path = speedFile(operand.system);
-    const resolved = await git(root, [
-      'rev-parse',
-      '--verify',
-      '--quiet',
-      '--end-of-options',
-      `${operand.at}:./${path}`,
-    ]);
-    if (resolved.exitCode === 1) {
-      missing.push({ label: operand.label, at: operand.at, path });
-      continue;
-    }
-    if (resolved.exitCode !== 0) throw new ExitError('git rev-parse', resolved);
-    blobs.set(operand.label, {
-      blob: resolved.stdout.trim(),
-      file: `${operand.at}:${path}`,
-    });
-  }
-  return { blobs, missing };
-}
-
 // A path from a folder with / on every platform, as the lock and git name a
 // file.
 function posixPath(from: string, path: string): string {
   return relative(from, path).split(sep).join('/');
-}
-
-async function pastRun(
-  root: string,
-  { at, path, blob, system }: Extract<Operand, { readonly kind: 'past' }>,
-): Promise<Run> {
-  const read = await git(root, ['cat-file', 'blob', blob]);
-  if (read.exitCode !== 0) throw new ExitError('git cat-file', read);
-  return parseRun(`${at}:${path}`, read.stdout, system);
-}
-
-function operandScoresPath(paths: Paths, operand: Operand): string {
-  return operand.kind === 'now'
-    ? paths.scores(operand.system)
-    : paths.pastScores(operand.system, operand.blob);
-}
-
-function operandCoveragePath(paths: Paths, operand: Operand): string {
-  return operand.kind === 'now'
-    ? paths.coverage(operand.system)
-    : paths.pastCoverage(operand.system, operand.blob);
 }
 
 // The runner's own coverage of a run, Unjudged@k (trec_eval's unj): the
@@ -2046,27 +2170,6 @@ function confirmStage(
   };
 }
 
-// What a decision's record holds beside evals' JsonDecision (ADR 0007): the
-// collection and the split as declared, the split's key, the declaration and
-// the queries it confirmed, the commit that HEAD was at, and the splits of
-// the data that had scores before it.
-const confirmation = z.strictObject({
-  collection: z.string(),
-  split: z.string(),
-  snapshot: z.custom<JsonValue>(
-    (value) => z.json().safeParse(value).success,
-    'is not JSON',
-  ),
-  declaration: z.string(),
-  queries: z.array(z.string()),
-  commit: z.string().nullable(),
-  foreknowledge: z.array(z.string()),
-});
-
-export type ConfirmationRecord = DecisionResult & {
-  readonly confirmation: z.infer<typeof confirmation>;
-};
-
 // Scores the baseline's and the change's runs of the split, decides with
 // evals' decideRuns, and writes the record. A refusal writes nothing, so a
 // failed run spends nothing.
@@ -2238,12 +2341,6 @@ function canonicalJson(value: unknown): string {
   return text;
 }
 
-export async function readConfirmation(
-  path: string,
-): Promise<ConfirmationRecord> {
-  return parseConfirmation(await readFile(path, 'utf8'), shown(path));
-}
-
 // The record of a confirmed split, read in full only to be printed: a record
 // that this version cannot read names its commit and path, and stays final.
 export function confirmedRecord({
@@ -2254,25 +2351,6 @@ export function confirmedRecord({
     text,
     place.kind === 'commit' ? `${place.commit}:${place.path}` : place.path,
   );
-}
-
-// evals' JsonDecision reads its own keys and leaves capricious's out.
-function parseConfirmation(text: string, source: string): ConfirmationRecord {
-  try {
-    const result = new JsonDecision().parse(text);
-    const { confirmation: fields } = z
-      .looseObject({ confirmation })
-      .parse(JSON.parse(text));
-    return { ...result, confirmation: fields };
-  } catch (error) {
-    if (error instanceof SyntaxError)
-      throw new RecordFileError(source, error.message, { cause: error });
-    if (error instanceof z.ZodError)
-      throw new RecordFileError(source, z.prettifyError(error), {
-        cause: error,
-      });
-    throw error;
-  }
 }
 
 export function confirmedLine({ stage, place }: Confirmed): string {
@@ -2664,37 +2742,6 @@ async function changeNotSet(
   });
 }
 
-// A past run file scored with today's judgments and measures, as score
-// scores the runs of now.
-export async function scorePast(
-  root: string,
-  loaded: LoadedEvaluation,
-  split: string,
-  { outDir, paths }: { readonly outDir: string; readonly paths: Paths },
-  operand: Extract<Operand, { readonly kind: 'past' }>,
-  loadCollection: LoadCollection,
-): Promise<void> {
-  const collection = await filledCollection(
-    loaded,
-    split,
-    outDir,
-    loadCollection,
-  );
-  const run = await pastRun(root, operand);
-  const scores = new RelevanceEvaluator(
-    collection,
-    loaded.evaluation.measures,
-  ).evaluate(run);
-  const path = paths.pastScores(operand.system, operand.blob);
-  await writeScores(path, scores);
-  console.log(`${shown(path)}: ${scores.scores.size} measures`);
-  const coverage = unjudgedCoverage(coverageDepth(loaded.evaluation));
-  const unjudged = new RelevanceEvaluator(collection, [coverage]).evaluate(run);
-  const coveragePath = paths.pastCoverage(operand.system, operand.blob);
-  await writeScores(coveragePath, unjudged);
-  console.log(`${shown(coveragePath)}: ${coverage.name}`);
-}
-
 // The verdicts file holds no time and no hash: the same scores give the same
 // bytes. Each operand's scores and coverage go by its label, so a system and
 // its past version are two runs.
@@ -2705,7 +2752,7 @@ export async function compare(
 ): Promise<void> {
   const scores = await Promise.all(
     operands.map(async (operand) => ({
-      ...(await readScores(operandScoresPath(paths, operand))),
+      ...(await readScores(operand.scoresFile(paths))),
       run: operand.label,
     })),
   );
@@ -2716,7 +2763,7 @@ export async function compare(
     unjudged: Object.fromEntries(
       await Promise.all(
         operands.map(async (operand) => {
-          const path = operandCoveragePath(paths, operand);
+          const path = operand.coverageFile(paths);
           const queries = (await readScores(path)).scores.get(measure);
           if (queries === undefined)
             throw new TypeError(`${shown(path)} holds no ${measure}`);
@@ -2758,33 +2805,19 @@ export async function printComparedVerdicts(
 // The page holds no date: only Trend renders createdAt, and the page has no
 // Trend.
 export async function report(
-  root: string,
   { evaluation }: LoadedComparison,
   paths: ComparisonPaths,
-  operands: readonly Operand[],
-  pastSpeeds: ReadonlyMap<string, PastSpeed>,
+  operands: readonly RecordedOperand[],
 ): Promise<void> {
   const result = await readVerdicts(paths.verdicts);
   const logs = await Promise.all(
     operands.map(async (operand) => {
-      const scoresPath = operandScoresPath(paths, operand);
-      const { file, record } =
-        operand.kind === 'now'
-          ? await readSpeed(paths.speed(operand.system), evaluation.name)
-          : await pastSpeed(root, operand, pastSpeeds);
-      const run =
-        operand.kind === 'now'
-          ? await readRun(paths.run(operand.system), operand.system)
-          : renamed(await pastRun(root, operand), operand.label);
+      const scoresPath = operand.scoresFile(paths);
+      const speed = await operand.speed(paths, evaluation.name);
+      const run = await operand.run(paths);
       const scores = { ...(await readScores(scoresPath)), run: operand.label };
       const createdAt = (await stat(scoresPath)).mtime;
-      try {
-        return timedLog(scores, run, record, createdAt);
-      } catch (error) {
-        if (error instanceof RangeError)
-          throw new RangeError(`${file}: ${error.message}`, { cause: error });
-        throw error;
-      }
+      return speed.log(scores, run, createdAt);
     }),
   );
   const html = new HtmlRenderer().render(
@@ -2817,32 +2850,20 @@ export async function diffSystem(
   };
   const paths = DiffPaths.from(outDir, loaded, system);
   const under = (path: string) => posixPath(root, path);
-  const resolution = await resolveOperands(root, diffed, (each) =>
-    under(paths.run(each)),
-  );
+  const resolution = await resolveOperands(root, diffed, paths, under);
   if (resolution.kind === 'unresolved') throw resolution.error;
   const { operands } = resolution;
-  for (const operand of operands)
-    if (operand.kind === 'past')
-      await scorePast(
-        root,
-        loaded.evaluation,
-        loaded.split,
-        { outDir, paths },
-        operand,
-        loadCollection,
-      );
-  await compare(diffed, paths, operands);
-  const speeds = await resolvePastSpeeds(root, operands, (each) =>
-    under(paths.speed(each)),
-  );
-  const [missing, ...more] = speeds.missing;
-  if (missing !== undefined)
-    throw new MissingSpeedRecordError(
-      [unrecorded(missing), ...more.map(unrecorded)],
-      loaded.evaluation.name,
+  for (const operand of operands.past)
+    await operand.score(
+      loaded.evaluation,
+      loaded.split,
+      { outDir, paths },
+      loadCollection,
     );
-  await report(root, diffed, paths, operands, speeds.blobs);
+  await compare(diffed, paths, operands.all);
+  const { recording } = operands;
+  if (recording.kind === 'unrecorded') throw recording.error;
+  await report(diffed, paths, recording.all);
 }
 
 // The comparison's design with the system at the revision as its baseline,
@@ -2854,49 +2875,6 @@ function atRevision(
   return design.kind === 'many-to-one'
     ? { ...design, baseline: past, changes: [past.system] }
     : { ...design, systems: [past, past.system] };
-}
-
-// A run's speed record, and the file it names in an error.
-type ReadSpeed = { readonly file: string; readonly record: RunSpeed };
-
-async function readSpeed(path: string, evaluation: string): Promise<ReadSpeed> {
-  const file = shown(path);
-  let text: string;
-  try {
-    text = await readFile(path, 'utf8');
-  } catch (error) {
-    if (isErrno(error, 'ENOENT'))
-      throw new MissingSpeedRecordError([`${file} does not exist`], evaluation);
-    throw error;
-  }
-  return { file, record: parseSpeedRecord(file, text) };
-}
-
-async function pastSpeed(
-  root: string,
-  { label }: Extract<Operand, { readonly kind: 'past' }>,
-  speeds: ReadonlyMap<string, PastSpeed>,
-): Promise<ReadSpeed> {
-  const speed = speeds.get(label);
-  if (speed === undefined)
-    throw new TypeError(`No speed record was resolved for ${label}`);
-  const read = await git(root, ['cat-file', 'blob', speed.blob]);
-  if (read.exitCode !== 0) throw new ExitError('git cat-file', read);
-  return {
-    file: speed.file,
-    record: parseSpeedRecord(speed.file, read.stdout),
-  };
-}
-
-// The error of a text that is no speed record names the file.
-function parseSpeedRecord(file: string, text: string): RunSpeed {
-  try {
-    return new SpeedRecord().parse(text);
-  } catch (error) {
-    if (error instanceof SyntaxError)
-      throw new SyntaxError(`${file}: ${error.message}`, { cause: error });
-    throw error;
-  }
 }
 
 // compare names each operand by its label.
@@ -3100,57 +3078,4 @@ async function readRuns(
   return Promise.all(
     systems.map((system) => readRun(paths.run(system), system)),
   );
-}
-
-async function readRun(path: string, system: string): Promise<Run> {
-  return parseRun(shown(path), await readFile(path, 'utf8'), system);
-}
-
-// The run stage tags each line with the system's key, so TrecRun refuses a
-// line of another tag, as it refuses a bad line, with a RangeError or a
-// SyntaxError that names the line; the error names the file too.
-function parseRun(file: string, trec: string, system: string): Run {
-  try {
-    return new TrecRun().parse(trec, { name: system });
-  } catch (error) {
-    if (error instanceof RangeError || error instanceof SyntaxError)
-      throw new RunFileError(file, { cause: error });
-    throw error;
-  }
-}
-
-// A scores file holds trec_eval -q text, each value a full double.
-async function writeScores(path: string, scores: RunScores): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, new TrecRes().stringify(scores));
-}
-
-// TrecRes refuses a line with a RangeError that names the line; the error
-// names the file too.
-async function readScores(path: string): Promise<RunScores> {
-  const text = await readFile(path, 'utf8');
-  try {
-    return new TrecRes().parse(text);
-  } catch (error) {
-    if (error instanceof RangeError)
-      throw new SyntaxError(`${path}: ${error.message}`, { cause: error });
-    throw error;
-  }
-}
-
-// JsonVerdicts refuses another shape with a SyntaxError that names the JSON
-// path; the error names the file too.
-async function readVerdicts(path: string): Promise<ComparisonResult> {
-  const text = await readFile(path, 'utf8');
-  try {
-    return new JsonVerdicts().parse(text);
-  } catch (error) {
-    if (error instanceof SyntaxError)
-      throw new SyntaxError(`${path}: ${error.message}`, { cause: error });
-    throw error;
-  }
-}
-
-function shown(path: string): string {
-  return relative(process.cwd(), path);
 }

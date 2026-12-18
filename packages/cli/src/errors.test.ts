@@ -44,16 +44,9 @@ const cases = [
     build: (m: Errors) => new m.NoJudgeError('scifact'),
   },
   {
-    name: 'RunFileError',
+    name: 'FileContentError',
     build: (m: Errors) =>
-      new m.RunFileError('run.trec', { cause: new SyntaxError('line 1') }),
-  },
-  {
-    name: 'RecordFileError',
-    build: (m: Errors) =>
-      new m.RecordFileError('record.json', 'unreadable', {
-        cause: new Error('format'),
-      }),
+      new m.FileContentError('run.trec', { cause: new SyntaxError('line 1') }),
   },
   {
     name: 'UnresolvedOperandError',

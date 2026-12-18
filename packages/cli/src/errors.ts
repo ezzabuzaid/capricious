@@ -53,41 +53,20 @@ export class NoJudgeError extends Error {
   }
 }
 
-// A run file that TrecRun refuses: the refusal names the line, this
-// error names the file, by the path the CLI shows or as <revision>:<path> for
-// a past operand's file.
-export class RunFileError extends Error {
-  override readonly name = 'RunFileError';
+// A file whose text its format refuses: the refusal names the line or the
+// JSON path, this error names the file, by the path the CLI shows or as
+// <revision>:<path> for a file that git holds. A decision's record is read in
+// full only to be printed, so a record that this version cannot read leaves
+// its split final.
+export class FileContentError extends Error {
+  override readonly name = 'FileContentError';
   static {
-    errors.brand(this, 'RunFileError');
+    errors.brand(this, 'FileContentError');
   }
   readonly file: string;
 
-  constructor(
-    file: string,
-    options: { readonly cause: RangeError | SyntaxError },
-  ) {
+  constructor(file: string, options: { readonly cause: Error }) {
     super(`${file}: ${options.cause.message}`, options);
-    this.file = file;
-  }
-}
-
-// A decision's record that this version cannot read in full, by the path the
-// CLI shows or as <commit>:<path> for a record that git holds. Only a printed
-// record is read in full, so the split stays final.
-export class RecordFileError extends Error {
-  override readonly name = 'RecordFileError';
-  static {
-    errors.brand(this, 'RecordFileError');
-  }
-  readonly file: string;
-
-  constructor(
-    file: string,
-    problem: string,
-    options: { readonly cause: Error },
-  ) {
-    super(`${file}: ${problem}`, options);
     this.file = file;
   }
 }

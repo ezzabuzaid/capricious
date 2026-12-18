@@ -40,14 +40,13 @@ import {
 } from './commands.ts';
 import {
   BlockedStageError,
+  FileContentError,
   MissingSpeedRecordError,
   NoJudgeError,
   NothingToDiffError,
   OverBudgetError,
   PaidStageError,
   PendingRequestsError,
-  RecordFileError,
-  RunFileError,
   SpentSplitError,
   StaleStagesError,
   UngradedTopicsError,
@@ -556,8 +555,7 @@ function userErrorLine(error: Error): string | undefined {
     error instanceof UnresolvedOperandError ||
     error instanceof NothingToDiffError ||
     error instanceof MissingSpeedRecordError ||
-    error instanceof RunFileError ||
-    error instanceof RecordFileError ||
+    error instanceof FileContentError ||
     error instanceof JudgmentsFileError ||
     error instanceof TestCollectionError ||
     error instanceof UngradedTopicsError ||
