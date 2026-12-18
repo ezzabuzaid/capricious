@@ -1,4 +1,4 @@
-import { Backoff, type Clock, ErrGroup, delay } from '@zukhruf/async';
+import { Backoff, type Clock, delay } from '@zukhruf/async';
 import { Run, type ScoredDocument, type Topics } from '@zukhruf/evals/ranking';
 import {
   type Passage,
@@ -49,17 +49,18 @@ const backoff = new Backoff({
   jitter: { kind: 'full' },
 });
 
-// The retrievers must already hold the indexed corpus. Systems run one after
-// another; concurrency bounds the retrievals of one system. A query that
-// fails transiently is asked again after a wait on the clock (ADR 0008).
+// Answers one query of a system and assembles a system's run from the
+// outcomes of its queries; an Answering asks the queries with it. A query
+// that fails transiently is asked again after a wait on the clock (ADR 0008).
 // Failed queries, and queries answered with a source the corpus does not
-// hold, end up in one RunError; any other thrown error aborts the run. An
-// abort of the signal starts no further query, gives each retrieval in flight
-// and each wait the abort, and rejects with the signal's reason once they
-// have settled, as Node's functions that take a signal do.
+// hold, end up in one RunError of the system; any other thrown error rejects
+// the query. An abort of the signal gives the retrieval and the wait the
+// abort, and rejects with the signal's reason.
 export class Runner {
-  readonly #depth: number;
-  readonly #concurrency: number;
+  // The documents a run keeps of each query's answer.
+  readonly depth: number;
+  // The retrievals in flight at once, of one system or of one worker.
+  readonly concurrency: number;
   readonly #clock: Clock;
 
   constructor({
@@ -71,41 +72,9 @@ export class Runner {
     readonly concurrency: number;
     readonly clock: Clock;
   }) {
-    this.#depth = depth;
-    this.#concurrency = concurrency;
+    this.depth = depth;
+    this.concurrency = concurrency;
     this.#clock = clock;
-  }
-
-  // Each retriever gets each query of the topics as it is: a string, or the
-  // host's record (ADR 0005).
-  async run<Q extends QueryType>(
-    topics: Topics<Q>,
-    systems: ReadonlyMap<string, Retriever<Q, Passage, RankedPassage<Passage>>>,
-    { signal }: { readonly signal?: AbortSignal } = {},
-  ): Promise<TimedRun[]> {
-    const queries = [...topics.queries];
-    const runs: TimedRun[] = [];
-    const failures = new Map<string, ReadonlyMap<string, string>>();
-    for (const [name, retriever] of systems) {
-      // Each query keeps only its outcome, so its passages are released as it
-      // ends instead of once the whole system has answered.
-      const started = performance.now();
-      const outcomes = await ErrGroup.map(
-        queries,
-        { limit: this.#concurrency, signal },
-        (query, signal) => this.answer(topics, retriever, query, { signal }),
-      );
-      const wallMs = performance.now() - started;
-      try {
-        runs.push(this.assemble(name, outcomes, wallMs));
-      } catch (error) {
-        if (!(error instanceof RunError)) throw error;
-        for (const [system, failed] of error.failures)
-          failures.set(system, failed);
-      }
-    }
-    if (failures.size > 0) throw new RunError(failures);
-    return runs;
   }
 
   // One query's outcome, of its id and its query, which the retriever gets as
@@ -123,7 +92,7 @@ export class Runner {
       try {
         const asked = performance.now();
         const answer = await retriever.retrieve(topic, {
-          topK: this.#depth,
+          topK: this.depth,
           signal,
         });
         const latencyMs = performance.now() - asked;

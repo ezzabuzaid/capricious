@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-13 (backlog #8093).
 
+Changed 2026-12-18 (#9220 step C2, Ezz approved the design on 2026-12-18): the record's format is `SpeedRecord` of `@capricious/run` (`packages/run/src/speed-record.ts`), as `TrecRun` of `@zukhruf/evals` is the run file's: `parse(text)` gives a `RunSpeed` and refuses text that is no JSON, or JSON of another shape, with a `SyntaxError`; `stringify(speed)` gives the JSON. The run stage of `@capricious/cli` still builds the record and writes it beside the run file; `report` reads it with `parse`. The file is unchanged.
+
 Decision-makers: Ezz, on the unit (milliseconds, as `Call.latencyMs` of `@zukhruf/evals`), on the place (`runs/<collection>/<system>.json` beside the unchanged TREC run file) and on the readers (`score` never reads it, `report` does) (2026-12-13, #8093); the implementer session of #8093, on the rest from the evidence below.
 
 A run stage of `capricious` wrote one file, the TREC run file, and printed its system's index time, `<system>: indexed in <n> ms` (#7989). The time of each query was measured nowhere, and nothing was kept. A comparison of search systems for speed beside quality, such as the speed and quality Pareto front of the vector-search experiment, needs each run's build time, the time of each query and the wall time of all of them. The TREC run format is six fixed columns, `query Q0 document rank score tag`, with no room for a time, and trec_eval and BEIR measure only quality.

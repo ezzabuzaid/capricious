@@ -33,8 +33,14 @@ export const modelCall = z
     usage: usage === undefined ? undefined : { ...usage, cost: usage.cost },
   }));
 
-// The build of a system with the model calls of its factory. A record written
-// before #8119 holds no calls; see unkinded.
+// The build of a system: the ms of its factory and the model calls it made.
+export type Built = {
+  readonly replayed: false;
+  readonly latencyMs: number;
+  readonly calls: readonly ModelCall[];
+};
+
+// A record written before #8119 holds no calls; see unkinded.
 export const built = z.strictObject({
   replayed: z.literal(false),
   latencyMs: z.number(),
@@ -53,13 +59,22 @@ const processFields = {
   wallMs: z.number().positive(),
 };
 
-// One process of a resumed run and how many queries it answered.
-export const segment = z.strictObject({
+// One process of a resumed run: the build of its system, its workers, the
+// concurrency of each, the wall time and the number of the queries it
+// answered.
+export type Segment = {
+  readonly build: Built;
+  readonly workers: number;
+  readonly concurrency: number;
+  readonly wallMs: number;
+  readonly queries: number;
+};
+
+const segment = z.strictObject({
   ...processFields,
   build: built,
   queries: z.int().positive(),
 });
-export type Segment = z.infer<typeof segment>;
 
 // Each query's time of retrieve, how many times it was asked again (ADR
 // 0008) and its model calls, by query id, in the order of the topics'
@@ -95,13 +110,7 @@ const unkinded = z
     };
   });
 
-// The speed record of a run (ADR 0003): what each process of the run measured
-// and each query's time of retrieve, retries and model calls, all in ms as
-// @zukhruf/evals' Call keeps them. Nothing derived is stored: report derives
-// the percentiles, the queries per second, the tokens and the cost. A whole
-// run is of one process; a resumed run of each process that answered a share
-// of its queries, two or more, in the order they ran (ADR 0009).
-export const speedRecord = z.union([
+const runSpeed = z.union([
   z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('whole'), ...processFields, ...queries }),
     z.strictObject({
@@ -112,4 +121,46 @@ export const speedRecord = z.union([
   ]),
   unkinded,
 ]);
-export type SpeedRecord = z.infer<typeof speedRecord>;
+
+// What each process of a run measured and each query's time of retrieve,
+// retries and model calls, all in ms as @zukhruf/evals' Call keeps them.
+// Nothing derived is stored: a report derives the percentiles, the queries
+// per second, the tokens and the cost. A whole run is of one process, whose
+// build a cache may have replayed; a resumed run of each process that
+// answered a share of its queries, two or more, in the order they ran (ADR
+// 0009).
+export type RunSpeed = {
+  // Each query's time of retrieve, retries and model calls, by query id.
+  readonly latencyMs: Readonly<Record<string, number>>;
+  readonly retries: Readonly<Record<string, number>>;
+  readonly calls: Readonly<Record<string, readonly ModelCall[]>>;
+} & (
+  | {
+      readonly kind: 'whole';
+      readonly build: Built | { readonly replayed: true };
+      readonly workers: number;
+      readonly concurrency: number;
+      readonly wallMs: number;
+    }
+  | {
+      readonly kind: 'resumed';
+      readonly segments: readonly [Segment, Segment, ...Segment[]];
+    }
+);
+
+// The speed record's JSON file (ADR 0003), as TrecRun of @zukhruf/evals is
+// the run file's lines.
+export class SpeedRecord {
+  // Text that is no JSON, or JSON of another shape, is a SyntaxError.
+  parse(text: string): RunSpeed {
+    const parsed = runSpeed.safeParse(JSON.parse(text));
+    if (!parsed.success)
+      throw new SyntaxError(parsed.error.message, { cause: parsed.error });
+    return parsed.data;
+  }
+
+  // Two-space indented JSON that ends with a newline.
+  stringify(speed: RunSpeed): string {
+    return `${JSON.stringify(speed, null, 2)}\n`;
+  }
+}

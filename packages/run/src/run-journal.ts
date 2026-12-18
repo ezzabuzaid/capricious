@@ -1,18 +1,16 @@
-// What a run stage keeps of a run that has not ended (ADR 0009): each query
-// it answered and each process that answered them, so a run that fails, or
+// What a run keeps of itself before it ends (ADR 0009): each query it
+// answered and each process that answered them, so a run that fails, or
 // whose process dies, asks only the rest of its queries when it runs again.
-import { mkdir, readdir, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import type { ModelCall } from '@zukhruf/evals';
-import { createExclusive, isErrno } from '@zukhruf/fs';
-import type { StageIdentity } from '@zukhruf/incremental';
+import { isErrno } from '@zukhruf/fs';
 import { CorruptJournalError, Journal } from '@zukhruf/journal';
 import { z } from 'zod';
 
-import type { Outcome } from '@capricious/run';
-
-import type { JournalPaths } from './paths.ts';
+import type { Process, Progress } from './answering.ts';
+import type { Outcome } from './runner.ts';
 import { type Segment, built, modelCall } from './speed-record.ts';
 
 // A query that a run answered, and what it cost.
@@ -21,59 +19,11 @@ export type Answered = {
   readonly calls: readonly ModelCall[];
 };
 
-// What a process of a run is before its first query: the build of its system,
-// its workers and the concurrency of each.
-export type Process = Omit<Segment, 'wallMs' | 'queries'>;
-
 // What the earlier processes of a run left: each query they answered, by
 // query id, and each of them that answered one, in the order they ran.
 export type Earlier = {
   readonly answers: ReadonlyMap<string, Answered>;
   readonly segments: readonly Segment[];
-};
-
-// The progress of a run: a journal when the stage has a fingerprint to key it
-// by, and none when its code is untracked, which runs whole each time.
-export interface RunProgress {
-  earlier(): Promise<Earlier>;
-  began(process: Process): Promise<void>;
-  // wallMs runs from the process's first query to the end of this one. A
-  // failed outcome is kept nowhere, so the next run asks it again.
-  answered(
-    outcome: Outcome,
-    calls: readonly ModelCall[],
-    wallMs: number,
-  ): Promise<void>;
-  // Called once the run file and the speed record are written.
-  ended(): Promise<void>;
-}
-
-export const RunProgress = {
-  // The progress of system's run in journals, keyed by the stage's identity.
-  // A journal of another key is of another system, collection or code: it is
-  // deleted, so a changed run starts with no answer. An untracked stage keeps
-  // none and deletes each, so no later run of the same code resumes from an
-  // answer older than the runs between.
-  async of(
-    identity: StageIdentity,
-    journals: JournalPaths,
-    system: string,
-  ): Promise<RunProgress> {
-    const files = new SystemJournals(journals.folder, system);
-    if (identity.kind === 'untracked') {
-      await files.prune();
-      return new NoJournal();
-    }
-    const [, key] = /^sha256:([0-9a-f]{12})/.exec(identity.fingerprint) ?? [];
-    if (key === undefined)
-      throw new TypeError(
-        `The fingerprint of a stage is "sha256:" and hex digits, not ${identity.fingerprint}`,
-      );
-    const path = files.path(key);
-    await files.prune(path);
-    await ignored(journals.ignore);
-    return new JournalProgress(new Journal(path, entry.parse));
-  },
 };
 
 // A process starts its share of a run with a segment line, before its first
@@ -98,11 +48,18 @@ const answer = z.strictObject({
 const entry = z.discriminatedUnion('kind', [began, answer]);
 type Entry = z.infer<typeof entry>;
 
-class JournalProgress implements RunProgress {
+// The journal of one system's run in a folder, keyed by a fingerprint of
+// what the run is (its system, collection and code): <system>.<key>.jsonl,
+// the key the first 12 hex digits of the fingerprint. As the Progress of the
+// run's Answering it writes each process and each query it answered; a
+// failed outcome is kept nowhere, so the next run asks it again. A journal
+// is a Journal of @zukhruf/journal, so a torn last line is dropped.
+export class RunJournal implements Progress {
   readonly #journal: Journal<Entry>;
 
-  constructor(journal: Journal<Entry>) {
-    this.#journal = journal;
+  // RunJournals' open gives one.
+  constructor(path: string) {
+    this.#journal = new Journal(path, entry.parse);
   }
 
   async earlier(): Promise<Earlier> {
@@ -161,48 +118,55 @@ class JournalProgress implements RunProgress {
     });
   }
 
+  // Deletes the journal, once the run's files are written.
   ended(): Promise<void> {
     return this.#journal.remove();
   }
 }
 
-class NoJournal implements RunProgress {
-  earlier(): Promise<Earlier> {
-    return Promise.resolve({ answers: new Map(), segments: [] });
-  }
-
-  began(): Promise<void> {
-    return Promise.resolve();
-  }
-
-  answered(): Promise<void> {
-    return Promise.resolve();
-  }
-
-  ended(): Promise<void> {
-    return Promise.resolve();
-  }
-}
-
-// The journals of one system in the folder of its split, each
-// <system>.<12 hex>.jsonl.
-class SystemJournals {
+// The journals of one system's runs in a folder, each
+// <system>.<key>.jsonl, the key the first 12 hex digits of the run's
+// fingerprint.
+export class RunJournals {
   readonly #folder: string;
   readonly #system: string;
 
-  constructor(folder: string, system: string) {
+  constructor({
+    folder,
+    system,
+  }: {
+    readonly folder: string;
+    readonly system: string;
+  }) {
     this.#folder = folder;
     this.#system = system;
   }
 
-  path(key: string): string {
-    return join(this.#folder, `${this.#system}.${key}.jsonl`);
+  // The journal of the run under fingerprint, "sha256:" and hex digits. A
+  // journal of another key is of another system, collection or code: it is
+  // deleted, so a changed run starts with no answer.
+  async open(fingerprint: string): Promise<RunJournal> {
+    const [, key] = /^sha256:([0-9a-f]{12})/.exec(fingerprint) ?? [];
+    if (key === undefined)
+      throw new TypeError(
+        `The fingerprint of a run is "sha256:" and hex digits, not ${fingerprint}`,
+      );
+    const path = join(this.#folder, `${this.#system}.${key}.jsonl`);
+    await this.#delete(path);
+    return new RunJournal(path);
+  }
+
+  // Deletes each journal of the system, for a run that keeps none, as one
+  // with no fingerprint to key it by: no later run resumes from an answer
+  // older than the runs between.
+  prune(): Promise<void> {
+    return this.#delete(undefined);
   }
 
   // Deletes each journal of the system but the one at keep. Another system
   // whose key starts with this one and a dot shares the prefix, so the rest
   // of a name must be a key alone.
-  async prune(keep?: string): Promise<void> {
+  async #delete(keep: string | undefined): Promise<void> {
     let names: string[];
     try {
       names = await readdir(this.#folder);
@@ -222,11 +186,4 @@ class SystemJournals {
         .map((path) => rm(path, { force: true })),
     );
   }
-}
-
-// The root of the journals ignores itself in git, as pytest's cache folder
-// does, so no root needs a line of its own for it.
-async function ignored(path: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  await createExclusive(path, '*\n', { clock: globalThis });
 }

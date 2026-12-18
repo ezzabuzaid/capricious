@@ -5,6 +5,7 @@
 ```ts
 
 import { Clock } from '@zukhruf/async';
+import type { ModelCall } from '@zukhruf/evals';
 import { Passage } from '@zukhruf/retrieval';
 import { QueryType } from '@zukhruf/retrieval';
 import { RankedPassage } from '@zukhruf/retrieval';
@@ -12,6 +13,64 @@ import { Retriever } from '@zukhruf/retrieval';
 import { Run } from '@zukhruf/evals/ranking';
 import { ScoredDocument } from '@zukhruf/evals/ranking';
 import { Topics } from '@zukhruf/evals/ranking';
+
+// @public (undocumented)
+export type Answered = {
+    readonly outcome: Extract<Outcome, {
+        readonly documents: unknown;
+    }>;
+    readonly calls: readonly ModelCall[];
+};
+
+// @public (undocumented)
+export interface Answering<Q extends QueryType> {
+    // (undocumented)
+    answer(topics: Topics<Q>, options?: {
+        readonly signal?: AbortSignal;
+        readonly progress?: Progress;
+    }): Promise<readonly Outcome[]>;
+}
+
+// @public (undocumented)
+export type BuildSystem<Q extends QueryType> = (scope: AsyncDisposableStack) => Promise<Retriever<Q, Passage, RankedPassage<Passage>>>;
+
+// @public (undocumented)
+export type Built = {
+    readonly replayed: false;
+    readonly latencyMs: number;
+    readonly calls: readonly ModelCall[];
+};
+
+// @public (undocumented)
+export type Earlier = {
+    readonly answers: ReadonlyMap<string, Answered>;
+    readonly segments: readonly Segment[];
+};
+
+// @public (undocumented)
+export class InThread<Q extends QueryType> implements Answering<Q> {
+    constructor(build: BuildSystem<Q>, runner: Runner);
+    // (undocumented)
+    answer(topics: Topics<Q>, input?: {
+        readonly signal?: AbortSignal;
+        readonly progress?: Progress;
+    }): Promise<readonly Outcome[]>;
+}
+
+// @public (undocumented)
+export class OnWorkers implements Answering<QueryType> {
+    constructor(system: SystemModule, input: {
+        readonly workers: number;
+        readonly runner: Runner;
+    });
+    // (undocumented)
+    answer(topics: Topics<QueryType>, input?: {
+        readonly signal?: AbortSignal;
+        readonly progress?: Progress;
+    }): Promise<readonly Outcome[]>;
+    // (undocumented)
+    static readonly modules: readonly URL[];
+}
 
 // @public (undocumented)
 export type Outcome = {
@@ -25,10 +84,50 @@ export type Outcome = {
 });
 
 // @public (undocumented)
+export type Process = {
+    readonly build: Built;
+    readonly workers: number;
+    readonly concurrency: number;
+};
+
+// @public (undocumented)
+export interface Progress {
+    // (undocumented)
+    answered(outcome: Outcome, calls: readonly ModelCall[], wallMs: number): Promise<void>;
+    // (undocumented)
+    began(process: Process): Promise<void>;
+}
+
+// @public (undocumented)
 export class RunError extends Error {
     constructor(failures: ReadonlyMap<string, ReadonlyMap<string, string>>);
     // (undocumented)
     readonly failures: ReadonlyMap<string, ReadonlyMap<string, string>>;
+}
+
+// @public (undocumented)
+export class RunJournal implements Progress {
+    constructor(path: string);
+    // (undocumented)
+    answered(outcome: Outcome, calls: readonly ModelCall[], wallMs: number): Promise<void>;
+    // (undocumented)
+    began(process: Process): Promise<void>;
+    // (undocumented)
+    earlier(): Promise<Earlier>;
+    // (undocumented)
+    ended(): Promise<void>;
+}
+
+// @public (undocumented)
+export class RunJournals {
+    constructor(input: {
+        readonly folder: string;
+        readonly system: string;
+    });
+    // (undocumented)
+    open(fingerprint: string): Promise<RunJournal>;
+    // (undocumented)
+    prune(): Promise<void>;
 }
 
 // @public (undocumented)
@@ -45,16 +144,72 @@ export class Runner {
     // (undocumented)
     assemble(name: string, outcomes: readonly Outcome[], wallMs: number): TimedRun;
     // (undocumented)
-    run<Q extends QueryType>(topics: Topics<Q>, systems: ReadonlyMap<string, Retriever<Q, Passage, RankedPassage<Passage>>>, input?: {
-        readonly signal?: AbortSignal;
-    }): Promise<TimedRun[]>;
+    readonly concurrency: number;
+    // (undocumented)
+    readonly depth: number;
 }
+
+// @public (undocumented)
+export type RunSpeed = {
+    readonly latencyMs: Readonly<Record<string, number>>;
+    readonly retries: Readonly<Record<string, number>>;
+    readonly calls: Readonly<Record<string, readonly ModelCall[]>>;
+} & ({
+    readonly kind: 'whole';
+    readonly build: Built | {
+        readonly replayed: true;
+    };
+    readonly workers: number;
+    readonly concurrency: number;
+    readonly wallMs: number;
+} | {
+    readonly kind: 'resumed';
+    readonly segments: readonly [Segment, Segment, ...Segment[]];
+});
+
+// @public (undocumented)
+export type Segment = {
+    readonly build: Built;
+    readonly workers: number;
+    readonly concurrency: number;
+    readonly wallMs: number;
+    readonly queries: number;
+};
+
+// @public (undocumented)
+export class SpeedRecord {
+    // (undocumented)
+    parse(text: string): RunSpeed;
+    // (undocumented)
+    stringify(speed: RunSpeed): string;
+}
+
+// @public (undocumented)
+export type StructuredCloneable = string | number | bigint | boolean | null | undefined | Date | RegExp | ArrayBuffer | ArrayBufferView | readonly StructuredCloneable[] | ReadonlyMap<StructuredCloneable, StructuredCloneable> | ReadonlySet<StructuredCloneable> | {
+    readonly [key: string]: StructuredCloneable;
+};
+
+// @public (undocumented)
+export type SystemFactory<D extends StructuredCloneable> = (data: D) => Promise<WorkerSystem<QueryType>>;
+
+// @public (undocumented)
+export type SystemModule = {
+    readonly url: URL;
+    readonly factory: string;
+    readonly data: StructuredCloneable;
+};
 
 // @public (undocumented)
 export type TimedRun = {
     readonly run: Run;
     readonly wallMs: number;
     readonly latencyMs: ReadonlyMap<string, number>;
+};
+
+// @public (undocumented)
+export type WorkerSystem<Q extends QueryType> = {
+    readonly topics: Topics<Q>;
+    readonly build: BuildSystem<Q>;
 };
 
 // (No @packageDocumentation comment for this package)

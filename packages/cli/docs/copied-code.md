@@ -25,3 +25,10 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 
 - Places: `src/errors.test.ts` and its copy in `packages/declarations/src/errors.test.ts` (#9220 step C1). The entry is in [the ledger of `@capricious/declarations`](../../declarations/docs/copied-code.md).
 - A fix to one copy is made in both, and the commit names both files.
+
+**The choice of a declared system's Answering, InThread or OnWorkers (source code).**
+
+- Places: the run stage in `src/stages.ts` and `src/smoke-run.ts` (#9220 step C2, 2026-12-18, when the run runtime moved into `@capricious/run` as the Answering strategies).
+- Same: `new InThread((scope) => system(topics, scope, snapshot), runner)` for one worker, else `new OnWorkers(systemModule, { workers, runner })`, then answer the topics and assemble the run.
+- Changed: the run stage also keeps a journal and writes the TREC run and the speed record; the smoke run answers a few queries and writes nothing.
+- A fix to one copy is made in both, and the commit names both files. A third caller moves the choice into one function of the engine, designed from the Strategy that `@capricious/run` exports, not from these copies (#9364).

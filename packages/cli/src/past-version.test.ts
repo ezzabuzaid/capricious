@@ -33,6 +33,7 @@ import {
   HumanGrades,
   NoGrades,
 } from '@capricious/declarations/collection';
+import { SpeedRecord } from '@capricious/run';
 
 const cli = fileURLToPath(new URL('./cli.ts', import.meta.url));
 const nodeModules = fileURLToPath(
@@ -2618,6 +2619,44 @@ void test('a rerun whose journal holds every answer builds no system, and writes
     'whole',
   );
   assert.deepEqual(await journalFiles(folder.path), []);
+});
+
+void test('a rerun whose journal holds every answer of two processes asks no query, and its speed record reads back with their two segments only', async () => {
+  await using folder = await root();
+  await writeFile(
+    join(folder.path, 'src/systems/words.ts'),
+    dyingWords('process.exit(1)'),
+  );
+  await writeFile(join(folder.path, 'die-at'), 'banana');
+  const died = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.notEqual(died.code, 0, died.stdout);
+  await rm(join(folder.path, 'die-at'));
+  // A folder where the run file goes fails its write after every answer.
+  const runFile = join(folder.path, 'output/runs/tiny/test/words.txt');
+  await mkdir(runFile, { recursive: true });
+  const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.notEqual(failed.code, 0, failed.stdout);
+  await rm(runFile, { recursive: true });
+  const builds = await built(folder.path);
+  const queries = await asked(folder.path);
+
+  const result = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(await built(folder.path), builds);
+  assert.deepEqual(await asked(folder.path), queries);
+  const record = new SpeedRecord().parse(
+    await readFile(
+      join(folder.path, 'output/runs/tiny/test/words.json'),
+      'utf8',
+    ),
+  );
+  assert.ok(record.kind === 'resumed', record.kind);
+  // Two processes answered the three queries, each one or more.
+  assert.deepEqual(
+    record.segments.map(({ queries }) => queries).toSorted(),
+    [1, 2],
+  );
 });
 
 void test('a run whose code the lock cannot follow deletes the journal that a tracked run of its system left', async () => {

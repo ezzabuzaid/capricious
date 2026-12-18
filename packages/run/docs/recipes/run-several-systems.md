@@ -1,13 +1,13 @@
 # Recipe: Run several systems on a test collection
 
-**Use case.** You compare retrieval systems on one test collection. A `Runner` asks each system every query, and each system's answers become a TREC run file: the only thing the next stages read to score. Beside each run, the runner gives how long each query's retrieve took and the wall time of all of them, which the `capricious` bin writes to the run's speed record for the report ([ADR 0003](../../../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md)). Stage 2 only runs; scoring is stage 4, which reads the run files (`packages/cli/docs/recipes/score-the-runs-of-an-evaluation.md`).
+**Use case.** You compare retrieval systems on one test collection. An `Answering` asks each system every query with a `Runner`, and each system's answers become a TREC run file: the only thing the next stages read to score. Beside each run, the runner gives how long each query's retrieve took and the wall time of all of them, which the `capricious` bin writes to the run's speed record for the report ([ADR 0003](../../../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md)). Stage 2 only runs; scoring is stage 4, which reads the run files (`packages/cli/docs/recipes/score-the-runs-of-an-evaluation.md`).
 
-**What you need.** The `Topics` of a collection (stage 1): its corpus and its queries, which a `TestCollection` holds with its qrels, a ready `Retriever` of `@zukhruf/retrieval` for each system, and `Runner` of `@capricious/run`. The example is SciFact, this repo's example root (`apps/scifact`); its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
+**What you need.** The `Topics` of a collection (stage 1): its corpus and its queries, which a `TestCollection` holds with its qrels, a ready `Retriever` of `@zukhruf/retrieval` for each system, and `Runner` and `InThread` of `@capricious/run`. The example is SciFact, this repo's example root (`apps/scifact`); its outputs and numbers below come from runs there, each with its date, while the bin was still named `retrieval-eval`.
 
 ## The steps
 
 1. Index the collection's corpus yourself, before the run, as TREC and Pyserini build the index before any search: stage 2 assumes the corpus is indexed, and the host owns the index and frees it.
-2. Give the collection and the systems to a `Runner`: a `Map` from each system's name (the run file's tag) to its retriever. `run()` asks every retriever, one system after the other, for the first `depth` passages of each query, at most `concurrency` queries at once, and gives one `TimedRun` for each system: its `Run` of `@zukhruf/evals/ranking`, the ms of each query's retrieve by query id (`latencyMs`) and the wall ms of all its queries (`wallMs`). A query that fails transiently (a 429, a 503, a dropped connection) is asked again, at most 2 times, after a wait on the `clock` you give ([ADR 0008](../../../../docs/adr/0008-a-run-asks-a-query-again-after-a-transient-failure.md)). Give it a `signal` to stop it: an abort rejects with the signal's reason.
+2. For each system, one after the other, give its build and a `Runner` to an `InThread`: `answer(topics)` builds the system and asks it for the first `depth` passages of each query, at most `concurrency` queries at once, and `runner.assemble(name, outcomes, wallMs)` gives the system's `TimedRun`, its name the run file's tag: its `Run` of `@zukhruf/evals/ranking`, the ms of each query's retrieve by query id (`latencyMs`) and the wall ms of all its queries (`wallMs`). A query that fails transiently (a 429, a 503, a dropped connection) is asked again, at most 2 times, after a wait on the `clock` you give ([ADR 0008](../../../../docs/adr/0008-a-run-asks-a-query-again-after-a-transient-failure.md)). Give it a `signal` to stop it: an abort rejects with the signal's reason.
 3. Write each run with `new TrecRun().stringify(run)`, and read it back with `new TrecRun().parse(text, { name })`, which names the run. The times stay out of the run file: a TREC line has no column for them.
 
 ## The program
@@ -33,7 +33,7 @@ export default async function sqliteBm25(
 }
 ```
 
-`runSystem` of `packages/cli/src/stages.ts`, the work of each `run:<collection>@<split>/<system>` stage, gives one system to a `Runner` and writes its run file and its speed record; `npx capricious run scifact-bm25 --root apps/scifact` runs it for each system of the evaluation. It loads the collection with `loadCollection`, which the command's stages share, so the command parses each collection once (`loadEachCollectionOnce`), and gives the system its topics alone, with no qrels on them, of a graded collection too (`systemTopics` of `packages/declarations/src/load-collection.ts`). The program below is a run that never stops; since #8429 `runSystem` also keeps a journal of the run, keyed by the stage's fingerprint, asks only the queries the journal lacks, builds no system when the journal holds every answer, and removes the journal once the run file and the speed record are written ([ADR 0009](../../../../docs/adr/0009-a-run-resumes-from-a-journal-keyed-by-its-stage-fingerprint.md)):
+`runSystem` of `packages/cli/src/stages.ts`, the work of each `run:<collection>@<split>/<system>` stage, gives one system to a `Runner` and writes its run file and its speed record; `npx capricious run scifact-bm25 --root apps/scifact` runs it for each system of the evaluation. It loads the collection with `loadCollection`, which the command's stages share, so the command parses each collection once (`loadEachCollectionOnce`), and gives the system its topics alone, with no qrels on them, of a graded collection too (`systemTopics` of `packages/declarations/src/load-collection.ts`). The program below is a run that never stops; since #8429 `runSystem` also keeps a journal of the run, keyed by the stage's fingerprint, asks only the queries the journal lacks, builds no system when the journal holds every answer, and removes the journal once the run file and the speed record are written ([ADR 0009](../../../../docs/adr/0009-a-run-resumes-from-a-journal-keyed-by-its-stage-fingerprint.md)). Since 2026-12-18 (#9220 step C2) it composes the pieces of this package for that: it answers the queries the journal lacks with `InThread`, or with `OnWorkers` and the bin's system module for `--workers` above 1 ([ADR 0004](../../../../docs/adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md)), gives the `RunJournal` of `openRunJournal` to the answering as its progress, and writes the record with `SpeedRecord` ([Use it](../../README.md#use-it)):
 
 ```ts
 export async function runSystem(
@@ -69,12 +69,22 @@ export async function runSystem(
   const buildMs = performance.now() - started;
   console.log(`${name}: indexed in ${Math.round(buildMs)} ms`);
   // An abort rejects before any run file is written.
-  const runs = await new Runner({
+  const runner = new Runner({
     depth: evaluation.depth,
     concurrency,
     clock: globalThis,
-  }).run(topics, new Map([[name, retriever]]), { signal });
-  for (const { run, wallMs, latencyMs } of runs) {
+  });
+  const asking = performance.now();
+  const outcomes = await new InThread(async () => retriever, runner).answer(
+    topics,
+    { signal },
+  );
+  {
+    const { run, wallMs, latencyMs } = runner.assemble(
+      name,
+      outcomes,
+      performance.now() - asking,
+    );
     const path = paths.run(name);
     await mkdir(dirname(path), { recursive: true });
     // A second Ctrl-C takes Node's default exit during this write, so one
@@ -86,12 +96,12 @@ export async function runSystem(
     // Every run calls the factory, so its build is new: no factory says that
     // it reused an index.
     // The bin's record also holds `workers`, `build.calls`, `calls` (each
-    // query's model calls), which the cli collects through its own internal
-    // call scope, and `retries` (how many times each query was asked again);
+    // query's model calls), which InThread and OnWorkers hand to their
+    // progress, and `retries` (how many times each query was asked again);
     // a run resumed from its journal is `kind: 'resumed'`, with one
     // `segments` entry for each process in place of `build`, `workers`,
     // `concurrency` and `wallMs`. This program records time only.
-    const speed: SpeedRecord = {
+    const speed: RunSpeed = {
       kind: 'whole',
       build: { replayed: false, latencyMs: buildMs },
       concurrency,
@@ -99,7 +109,7 @@ export async function runSystem(
       latencyMs: Object.fromEntries(latencyMs),
     };
     const speedPath = paths.speed(name);
-    await atomicWrite(speedPath, `${JSON.stringify(speed, null, 2)}\n`, {
+    await atomicWrite(speedPath, new SpeedRecord().stringify(speed), {
       clock: globalThis,
     });
     console.log(`${shown(speedPath)}: ${latencyMs.size} query times`);
@@ -144,17 +154,16 @@ Each tied query keeps SQLite's order among its tied documents; query 128 of `sql
 ## The API
 
 ```ts
-// What you give: each system's ready retriever, by its name (the port of
-// @zukhruf/retrieval: a query in, passages out, best first; Q is the query of
-// the topics, a string or the host's record). The host
-// builds each one over the frozen snapshot of stage 1, never a live store
-// (Ezz, 2026-12-08); plain passages are enough, since a run line is the
-// passage's source, which must be a document id of the corpus. The runner
-// reads the order only, so a scored answer fits and its scores are not read.
-type Systems<Q extends QueryType> = ReadonlyMap<
-  string, // the run file's tag
-  Retriever<Q, Passage, RankedPassage<Passage>>
->;
+// What you give: each system's build, which gives its retriever (the port
+// of @zukhruf/retrieval: a query in, passages out, best first; Q is the query
+// of the topics, a string or the host's record). The host builds each one
+// over the frozen snapshot of stage 1, never a live store (Ezz, 2026-12-08);
+// plain passages are enough, since a run line is the passage's source, which
+// must be a document id of the corpus. The runner reads the order only, so a
+// scored answer fits and its scores are not read.
+type BuildSystem<Q extends QueryType> = (
+  scope: AsyncDisposableStack, // disposed of once the queries are answered
+) => Promise<Retriever<Q, Passage, RankedPassage<Passage>>>;
 
 // What the package gives.
 class Runner {
@@ -163,11 +172,6 @@ class Runner {
     readonly concurrency: number; // the most retrievals of a system at once
     readonly clock: Clock; // of @zukhruf/async: the waits before a retry
   });
-  run<Q extends QueryType>(
-    topics: Topics<Q>, // each retriever gets each query as it is
-    systems: Systems<Q>,
-    options?: { readonly signal?: AbortSignal }, // its abort stops the run
-  ): Promise<TimedRun[]>; // one for each system
   answer<Q extends QueryType>(
     topics: Topics<Q>,
     retriever: Retriever<Q, Passage, RankedPassage<Passage>>,
@@ -179,6 +183,13 @@ class Runner {
     outcomes: readonly Outcome[], // in the topics' order of queries
     wallMs: number,
   ): TimedRun; // a failure throws a RunError of that system
+}
+class InThread<Q extends QueryType> {
+  constructor(build: BuildSystem<Q>, runner: Runner);
+  answer(
+    topics: Topics<Q>, // each retriever gets each query as it is
+    options?: { readonly signal?: AbortSignal }, // its abort stops the run
+  ): Promise<readonly Outcome[]>; // in the topics' order of queries
 }
 type Outcome = {
   readonly query: string;

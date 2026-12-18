@@ -1,40 +1,26 @@
-// What a worker thread of a run runs (ADR 0004) once run-worker.ts has found
-// its declarations: it builds the system, answers each query the main thread
-// sends, and disposes the system's scope before it exits. It imports no
-// loader of declared files, so the run stage's code lists it beside the
-// system's file and the collection's file, and the lock knows every module
-// that it reaches.
+// What a worker thread of OnWorkers runs (ADR 0004) once worker.ts has
+// imported the system module: it builds the system, answers each query the
+// main thread sends, and disposes the system's scope before it exits. Its
+// imports are all static, so a lock follows every module it reaches.
 import type { MessagePort } from 'node:worker_threads';
-
-import type { QueryType } from '@zukhruf/retrieval';
-
-import {
-  type Evaluation,
-  type System,
-  loadEachCollectionOnce,
-  systemTopics,
-} from '@capricious/declarations';
-import { Runner } from '@capricious/run';
 
 import { collectCalls } from './call-scope.ts';
 import { recordModelCalls } from './model-calls.ts';
-import type { FromWorker, ToWorker } from './run-workers.ts';
+import type {
+  FromWorker,
+  StructuredCloneable,
+  SystemFactory,
+  ToWorker,
+  WorkerJob,
+} from './on-workers.ts';
+import { Runner } from './runner.ts';
 
-// The values of the declarations that a worker serves: the system that its
-// evaluation declares under the job's key, its collection, the split that
-// the run answers and its depth.
-export type Served = {
-  readonly system: System<QueryType>;
-  readonly collection: Evaluation<QueryType>['collection'];
-  readonly split: string;
-  readonly depth: number;
-};
-
-// A failure to find the declarations is sent as the worker's failure, as a
-// failure to build the system is.
-export async function serveQueries(
+// Serves a worker's queries with the system that factory gives: a failure
+// to give or to build the system is sent as the worker's failure.
+export async function serve(
   port: MessagePort,
-  find: () => Promise<Served>,
+  factory: () => Promise<SystemFactory<StructuredCloneable>>,
+  job: WorkerJob,
 ): Promise<void> {
   const send = (message: FromWorker) => port.postMessage(message);
   const controller = new AbortController();
@@ -65,18 +51,17 @@ export async function serveQueries(
   const scope = new AsyncDisposableStack();
   try {
     recordModelCalls();
-    const { system, collection: declared, split, depth } = await find();
-    const { topics, snapshot } = await systemTopics(
-      declared,
-      split,
-      loadEachCollectionOnce(),
-    );
+    const { topics, build } = await (await factory())(job.data);
     const started = performance.now();
     const { value: retriever, calls: buildCalls } = await collectCalls(() =>
-      system(topics, scope, snapshot),
+      build(scope),
     );
     const buildMs = performance.now() - started;
-    const runner = new Runner({ depth, concurrency: 1, clock: globalThis });
+    const runner = new Runner({
+      depth: job.depth,
+      concurrency: 1,
+      clock: globalThis,
+    });
     answering.answer = (query) => {
       const task = collectCalls(() => {
         const topic = topics.queries.get(query);

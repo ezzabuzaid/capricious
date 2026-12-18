@@ -8,16 +8,16 @@ import type { QueryType } from '@zukhruf/retrieval';
 
 import { type LoadCollection, systemTopics } from '@capricious/declarations';
 import type { LoadedEvaluation } from '@capricious/declarations/loaders';
-import { Runner, type TimedRun } from '@capricious/run';
+import { InThread, OnWorkers, Runner, type TimedRun } from '@capricious/run';
 
 import { UngradedTopicsError } from './errors.ts';
-import { answerOnWorkers } from './run-workers.ts';
 import {
   evaluateRuns,
   filledCollection,
   printMeans,
   warnScoredUnjudged,
 } from './stages.ts';
+import { declaredSystemModule } from './system-module.ts';
 
 // A smoke run, as lm-eval's and inspect's --limit, HELM's
 // --max-eval-instances and promptfoo's --filter-first-n: each system answers
@@ -70,42 +70,25 @@ export async function smokeRun(
     });
     const queries = [...first.queries.keys()];
     const runs: TimedRun[] = [];
-    for (const [name, system] of Object.entries(evaluation.systems))
-      if (workers === 1) {
-        // Each system is built as the run stage builds it, on the whole
-        // split, and disposed of before the next is built.
-        await using scope = new AsyncDisposableStack();
-        const retriever = await system(topics, scope, snapshot);
-        runs.push(
-          ...(await runner.run(first, new Map([[name, retriever]]), {
-            signal,
-          })),
-        );
-      } else {
-        const { outcomes, wallMs } = await answerOnWorkers(
-          { srcDir, evaluation: loaded.name, split, system: name },
-          {
-            queries,
-            workers,
-            concurrency,
-            signal,
-            built: () => Promise.resolve(),
-            answered: () => Promise.resolve(),
-          },
-        );
-        runs.push(
-          runner.assemble(
-            name,
-            queries.map((query) => {
-              const outcome = outcomes.get(query);
-              if (outcome === undefined)
-                throw new Error(`no outcome was kept of query ${query}`);
-              return outcome;
-            }),
-            wallMs,
-          ),
-        );
-      }
+    for (const [name, system] of Object.entries(evaluation.systems)) {
+      // Each system is built as the run stage builds it, on the whole split,
+      // and disposed of before the next is built.
+      const answering =
+        workers === 1
+          ? new InThread((scope) => system(topics, scope, snapshot), runner)
+          : new OnWorkers(
+              declaredSystemModule({
+                srcDir,
+                evaluation: loaded.name,
+                split,
+                system: name,
+              }),
+              { workers, runner },
+            );
+      const started = performance.now();
+      const outcomes = await answering.answer(first, { signal });
+      runs.push(runner.assemble(name, outcomes, performance.now() - started));
+    }
     const collection = await gradedSoFar(loaded, split, outDir, loadCollection);
     const judged = new Set(
       queries.filter((query) => collection?.qrels.queries.has(query)),
