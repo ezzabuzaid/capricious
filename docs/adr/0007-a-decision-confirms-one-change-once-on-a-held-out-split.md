@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-15 (backlog #8014, plan steps D3 and D4).
 
+Changed 2026-12-18 (#9276, Ezz: "no exception. be strict and let everything adhere"): a committed decision record follows the current format of `@zukhruf/evals`'s `JsonDecision` like every other file, with no migration. When that format changes (since zukhruf ca12c538 a record must name its BCa interval, evals ADR 0023), an older record is refused, also the record of a spent split, which then cannot be decided again; that loss is accepted over keeping an old format readable.
+
 Changed 2026-12-15 (#8014 change 6): a rule names its measures by the names that the evaluation's measures give themselves, ir_measures' ([ADR 0002](./0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)), so agent-backlog's S@5 below is `Success@5` in a decision. A decision's declaration hash holds its rule, so it holds those names.
 
 Decision-makers: Ezz, on the shape and on the enforcement (the approved plan of #8014, section D, and his decision of 2026-12-15 that capricious enforces the held-out confirmation in code, which reverses the written-rule ruling of [ADR 0002](./0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md) of 2026-12-10); the implementer session of D3, on the rest from the evidence below.
