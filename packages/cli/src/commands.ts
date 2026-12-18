@@ -1,5 +1,4 @@
 import { join, relative } from 'node:path';
-import { parseArgs } from 'node:util';
 
 import { ComparisonDesign, JsonQrels } from '@zukhruf/evals/ranking';
 import {
@@ -668,28 +667,10 @@ async function buildPipeline(
     pipeline: new Pipeline({
       root: config.root,
       lock,
-      conditions: conditionsOfThisProcess(),
       stages,
     }),
     blocked,
   };
-}
-
-// The lock fingerprints the modules that run: dist with no condition, the
-// sources with @capricious/source. Node has no API that lists them.
-function conditionsOfThisProcess(): string[] {
-  const { values } = parseArgs({
-    args: [
-      ...process.execArgv,
-      ...(process.env.NODE_OPTIONS ?? '').split(/\s+/).filter(Boolean),
-    ],
-    options: { conditions: { type: 'string', short: 'C', multiple: true } },
-    strict: false,
-    allowPositionals: true,
-  });
-  return (values.conditions ?? []).filter(
-    (condition) => typeof condition === 'string',
-  );
 }
 
 function eventLine(event: RunEvent): string {
