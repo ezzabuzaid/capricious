@@ -2,9 +2,13 @@
 // parts and their errors only, apart from the declaration loaders of the
 // barrel, whose import() of a declared file would put untracked code into
 // every stage that reads the collection.
-export { CollectionLoader } from './collection-loader.ts';
-export type { RootedFileSystem } from './collection-loader.ts';
-export { HumanGrades, NoGrades } from './grades.ts';
+export {
+  CollectionLoader,
+  HumanGrades,
+  NoGrades,
+  TestCollectionError,
+  UnknownSplitError,
+} from '@capricious/declarations/collection';
 export type {
   CollectionGrades,
   FilledSplit,
@@ -12,7 +16,7 @@ export type {
   LoadedCollection,
   LoadedSplit,
   LoadedTopics,
+  RootedFileSystem,
   SplitContents,
   SplitFiles,
-} from './grades.ts';
-export { TestCollectionError, UnknownSplitError } from './errors.ts';
+} from '@capricious/declarations/collection';

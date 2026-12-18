@@ -21,32 +21,8 @@ const command = { command: 'judge', evaluation: 'scifact' };
 
 const cases = [
   {
-    name: 'DeclarationError',
-    build: (m: Errors) => new m.DeclarationError('a.ts', ['no default export']),
-  },
-  {
-    name: 'UnknownEvaluationError',
-    build: (m: Errors) => new m.UnknownEvaluationError('src', 'x', ['y']),
-  },
-  {
-    name: 'UnknownComparisonError',
-    build: (m: Errors) => new m.UnknownComparisonError('src', 'x', ['y']),
-  },
-  {
-    name: 'UnknownDecisionError',
-    build: (m: Errors) => new m.UnknownDecisionError('src', 'x', ['y']),
-  },
-  {
     name: 'UnknownNameError',
     build: (m: Errors) => new m.UnknownNameError('src', 'x', ['y']),
-  },
-  {
-    name: 'UnknownSplitError',
-    build: (m: Errors) => new m.UnknownSplitError('dev', ['test']),
-  },
-  {
-    name: 'TestCollectionError',
-    build: (m: Errors) => new m.TestCollectionError('data', ['no corpus']),
   },
   {
     name: 'UngradedTopicsError',

@@ -84,6 +84,30 @@ import {
   gradesOffJudge,
 } from '@capricious/assessor';
 import {
+  type Comparison,
+  DeclarationError,
+  type DeclaredFile,
+  type Evaluation,
+  type Judge,
+  type LoadCollection,
+  type Splits,
+  type System,
+  gradedCollection,
+  operandLabel,
+  systemTopics,
+} from '@capricious/declarations';
+import type {
+  CollectionLoader,
+  FilledSplit,
+} from '@capricious/declarations/collection';
+import type {
+  JudgedLoadedEvaluation,
+  LoadedComparison,
+  LoadedDecision,
+  LoadedEvaluation,
+  ResolvedConfig,
+} from '@capricious/declarations/loaders';
+import {
   ReportPage,
   type ResumedSpeed,
   type WholeSpeed,
@@ -100,15 +124,8 @@ import {
   rankingFloor,
 } from './agreement.ts';
 import { CallScopedRunner, collectCalls } from './call-scope.ts';
-import type { CollectionLoader } from './collection-loader.ts';
-import type { LoadedComparison } from './comparison-loader.ts';
-import type { ResolvedConfig } from './config.ts';
-import type { LoadedDecision } from './decision-loader.ts';
-import type { Comparison, Evaluation, Judge, System } from './declarations.ts';
-import type { DeclaredFile } from './declared-files.ts';
 import {
   ChangeNotSetError,
-  DeclarationError,
   MissingSpeedRecordError,
   NoJudgeCheckError,
   OverBudgetError,
@@ -121,14 +138,8 @@ import {
   UnresolvedOperandError,
   usd,
 } from './errors.ts';
-import type {
-  JudgedLoadedEvaluation,
-  LoadedEvaluation,
-} from './evaluation-loader.ts';
 import { git } from './git.ts';
-import { type FilledSplit, gradedCollection } from './grades.ts';
 import { type HeldOut, splitKey } from './held-out.ts';
-import { type LoadCollection, systemTopics } from './load-collection.ts';
 import { recordModelCalls } from './model-calls.ts';
 import {
   CollectionJudgePaths,
@@ -144,8 +155,6 @@ import {
   servingModule,
 } from './run-workers.ts';
 import { type Segment, type SpeedRecord, speedRecord } from './speed-record.ts';
-import type { Splits } from './splits.ts';
-import { operandLabel } from './system-ref.ts';
 
 // A comparison's operand: a system as it runs now, or its run file at a git
 // revision, by the hash of the blob that the revision resolved to. The

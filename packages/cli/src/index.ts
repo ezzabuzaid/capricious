@@ -1,6 +1,7 @@
 export type {
   AllPairs,
   Comparison,
+  Config,
   Decision,
   Evaluation,
   Judge,
@@ -9,23 +10,23 @@ export type {
   System,
   SystemRef,
   UnjudgedEvaluation,
-} from './declarations.ts';
-export { ComparisonLoader } from './comparison-loader.ts';
-export type { Config } from './config.ts';
-export type { LoadedComparison } from './comparison-loader.ts';
-export { DecisionLoader } from './decision-loader.ts';
-export type { LoadedDecision } from './decision-loader.ts';
-export { EvaluationLoader } from './evaluation-loader.ts';
-export type {
-  JudgedLoadedEvaluation,
-  LoadedEvaluation,
-  UnjudgedLoadedEvaluation,
-} from './evaluation-loader.ts';
+} from '@capricious/declarations';
 export {
-  ChangeNotSetError,
   DeclarationError,
-  SpentSplitError,
   UnknownComparisonError,
   UnknownDecisionError,
   UnknownEvaluationError,
-} from './errors.ts';
+} from '@capricious/declarations';
+export {
+  ComparisonLoader,
+  DecisionLoader,
+  EvaluationLoader,
+} from '@capricious/declarations/loaders';
+export type {
+  JudgedLoadedEvaluation,
+  LoadedComparison,
+  LoadedDecision,
+  LoadedEvaluation,
+  UnjudgedLoadedEvaluation,
+} from '@capricious/declarations/loaders';
+export { ChangeNotSetError, SpentSplitError } from './errors.ts';

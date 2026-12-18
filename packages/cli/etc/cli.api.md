@@ -4,42 +4,31 @@
 
 ```ts
 
-import type { AllPairsDesign } from '@zukhruf/evals/ranking';
-import { ChangedPair } from '@capricious/assessor';
-import type { DecisionRule } from '@zukhruf/evals';
-import { FileSystem } from '@zukhruf/fs';
-import { GradeScale } from '@capricious/assessor';
-import { HoleFilling } from '@capricious/assessor';
-import type { JsonValue } from '@zukhruf/incremental';
-import { JudgedQuery } from '@capricious/assessor';
-import { Judgments } from '@capricious/assessor';
-import { Layout } from '@zukhruf/evals/ranking';
-import type { ManyToOneDesign } from '@zukhruf/evals/ranking';
-import type { Measure } from '@zukhruf/evals/ranking';
-import { OutsidePair } from '@capricious/assessor';
-import type { Passage } from '@zukhruf/retrieval';
-import type { QueryType } from '@zukhruf/retrieval';
-import type { RankedPassage } from '@zukhruf/retrieval';
-import type { Retriever } from '@zukhruf/retrieval';
-import type { Route } from '@zukhruf/batch';
-import type { RubricJudge } from '@capricious/assessor';
-import type { Sampling } from '@capricious/assessor';
-import type { Sending } from '@zukhruf/batch';
-import { TestCollection } from '@zukhruf/evals/ranking';
-import type { TokenCounter } from '@zukhruf/batch';
-import { Topics } from '@zukhruf/evals/ranking';
+import { AllPairs } from '@capricious/declarations';
+import { Comparison } from '@capricious/declarations';
+import { ComparisonLoader } from '@capricious/declarations/loaders';
+import { Config } from '@capricious/declarations';
+import { Decision } from '@capricious/declarations';
+import { DecisionLoader } from '@capricious/declarations/loaders';
+import { DeclarationError } from '@capricious/declarations';
+import { Evaluation } from '@capricious/declarations';
+import { EvaluationLoader } from '@capricious/declarations/loaders';
+import { Judge } from '@capricious/declarations';
+import { JudgedEvaluation } from '@capricious/declarations';
+import { JudgedLoadedEvaluation } from '@capricious/declarations/loaders';
+import { LoadedComparison } from '@capricious/declarations/loaders';
+import { LoadedDecision } from '@capricious/declarations/loaders';
+import { LoadedEvaluation } from '@capricious/declarations/loaders';
+import { ManyToOne } from '@capricious/declarations';
+import { System } from '@capricious/declarations';
+import { SystemRef } from '@capricious/declarations';
+import { UnjudgedEvaluation } from '@capricious/declarations';
+import { UnjudgedLoadedEvaluation } from '@capricious/declarations/loaders';
+import { UnknownComparisonError } from '@capricious/declarations';
+import { UnknownDecisionError } from '@capricious/declarations';
+import { UnknownEvaluationError } from '@capricious/declarations';
 
-// Warning: (ae-forgotten-export) The symbol "Compared" needs to be exported by the entry point index.d.ts
-// Warning: (ae-forgotten-export) The symbol "MeasureOf" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export type AllPairs<E extends Compared = Evaluation<QueryType>> = Omit<AllPairsDesign<string, MeasureOf<E>>, 'systems'> & {
-    readonly systems: readonly [
-    SystemRef<SystemOf<E>>,
-    SystemRef<SystemOf<E>>,
-    ...SystemRef<SystemOf<E>>[]
-    ];
-};
+export { AllPairs }
 
 // @public (undocumented)
 export class ChangeNotSetError extends Error {
@@ -57,138 +46,35 @@ export class ChangeNotSetError extends Error {
     readonly name = "ChangeNotSetError";
 }
 
-// Warning: (ae-forgotten-export) The symbol "SplitField" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export type Comparison<E extends Compared = Evaluation<QueryType>> = {
-    readonly evaluation: E;
-    readonly design: ManyToOne<E> | AllPairs<E>;
-    readonly test: {
-        readonly resamples: number;
-        readonly seed: number;
-    };
-} & SplitField<E>;
+export { Comparison }
 
-// @public (undocumented)
-export class ComparisonLoader {
-    constructor(input: {
-        readonly srcDir: string;
-    });
-    // (undocumented)
-    list(): Promise<string[]>;
-    // (undocumented)
-    load(name: string): Promise<LoadedComparison>;
-}
+export { ComparisonLoader }
 
-// @public (undocumented)
-export type Config = {
-    readonly srcDir?: string;
-    readonly outDir?: string;
-};
+export { Config }
 
-// Warning: (ae-forgotten-export) The symbol "Selected" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export type Decision<E extends Compared = Evaluation<QueryType>> = {
-    readonly evaluation: E;
-    readonly test: {
-        readonly resamples: number;
-        readonly seed: number;
-    };
-} & Selected<E>;
+export { Decision }
 
-// @public (undocumented)
-export class DecisionLoader {
-    constructor(input: {
-        readonly srcDir: string;
-    });
-    // (undocumented)
-    list(): Promise<string[]>;
-    // (undocumented)
-    load(name: string): Promise<LoadedDecision>;
-}
+export { DecisionLoader }
 
-// @public (undocumented)
-export class DeclarationError extends Error {
-    constructor(file: string, problems: readonly string[], options?: {
-        readonly cause: unknown;
-    });
-    // (undocumented)
-    readonly file: string;
-    // (undocumented)
-    readonly name = "DeclarationError";
-    // (undocumented)
-    readonly problems: readonly string[];
-}
+export { DeclarationError }
 
-// @public (undocumented)
-export type Evaluation<Q extends QueryType = string> = JudgedEvaluation<Q> | UnjudgedEvaluation<Q>;
+export { Evaluation }
 
-// @public (undocumented)
-export class EvaluationLoader {
-    constructor(input: {
-        readonly srcDir: string;
-    });
-    // (undocumented)
-    list(): Promise<string[]>;
-    // (undocumented)
-    load(name: string): Promise<LoadedEvaluation>;
-}
+export { EvaluationLoader }
 
-// @public (undocumented)
-export type Judge = {
-    readonly prompt: RubricJudge<number>;
-    readonly sending: Sending;
-    readonly sampling: Sampling;
-    readonly maxOutputTokens?: number;
-};
+export { Judge }
 
-// Warning: (ae-forgotten-export) The symbol "Scored" needs to be exported by the entry point index.d.ts
-// Warning: (ae-forgotten-export) The symbol "Judging" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export type JudgedEvaluation<Q extends QueryType = string> = Scored<Q> & {
-    readonly collection: CollectionLoader<Q>;
-    readonly pool: {
-        readonly depth: number;
-    };
-} & Judging;
+export { JudgedEvaluation }
 
-// Warning: (ae-forgotten-export) The symbol "Loaded" needs to be exported by the entry point index.d.ts
-//
-// @public (undocumented)
-export type JudgedLoadedEvaluation = Loaded<JudgedEvaluation<QueryType>> & {
-    readonly judge: DeclaredFile;
-};
+export { JudgedLoadedEvaluation }
 
-// @public (undocumented)
-export type LoadedComparison = {
-    readonly name: string;
-    readonly file: string;
-    readonly comparison: Comparison;
-    readonly evaluation: LoadedEvaluation;
-    readonly split: string;
-};
+export { LoadedComparison }
 
-// @public (undocumented)
-export type LoadedDecision = {
-    readonly name: string;
-    readonly file: string;
-    readonly decision: Decision;
-    readonly evaluation: LoadedEvaluation;
-};
+export { LoadedDecision }
 
-// @public (undocumented)
-export type LoadedEvaluation = JudgedLoadedEvaluation | UnjudgedLoadedEvaluation;
+export { LoadedEvaluation }
 
-// @public (undocumented)
-export type ManyToOne<E extends Compared = Evaluation<QueryType>> = Omit<ManyToOneDesign<string, MeasureOf<E>>, 'baseline' | 'changes'> & {
-    readonly baseline: SystemRef<SystemOf<E>>;
-    readonly changes: readonly [
-    SystemRef<SystemOf<E>>,
-    ...SystemRef<SystemOf<E>>[]
-    ];
-};
+export { ManyToOne }
 
 // @public (undocumented)
 export class SpentSplitError extends Error {
@@ -208,67 +94,19 @@ export class SpentSplitError extends Error {
     readonly split: string;
 }
 
-// @public (undocumented)
-export type System<Q extends QueryType = string> = (collection: Topics<Q>, scope: AsyncDisposableStack, snapshot: string) => Promise<Retriever<Q, Passage, RankedPassage<Passage>>>;
+export { System }
 
-// @public (undocumented)
-export type SystemRef<System extends string = string> = System | {
-    readonly system: System;
-    readonly at: string;
-};
+export { SystemRef }
 
-// @public (undocumented)
-export type UnjudgedEvaluation<Q extends QueryType = string> = Scored<Q> & {
-    readonly collection: CollectionLoader<Q, Splits, 'HumanGrades'>;
-    readonly pool?: never;
-    readonly judge?: never;
-    readonly budget?: never;
-};
+export { UnjudgedEvaluation }
 
-// @public (undocumented)
-export type UnjudgedLoadedEvaluation = Loaded<UnjudgedEvaluation<QueryType>> & {
-    readonly judge?: never;
-};
+export { UnjudgedLoadedEvaluation }
 
-// @public (undocumented)
-export class UnknownComparisonError extends Error {
-    constructor(folder: string, comparison: string, known: readonly string[]);
-    // (undocumented)
-    readonly comparison: string;
-    // (undocumented)
-    readonly known: readonly string[];
-    // (undocumented)
-    readonly name = "UnknownComparisonError";
-}
+export { UnknownComparisonError }
 
-// @public (undocumented)
-export class UnknownDecisionError extends Error {
-    constructor(folder: string, decision: string, known: readonly string[]);
-    // (undocumented)
-    readonly decision: string;
-    // (undocumented)
-    readonly known: readonly string[];
-    // (undocumented)
-    readonly name = "UnknownDecisionError";
-}
+export { UnknownDecisionError }
 
-// @public (undocumented)
-export class UnknownEvaluationError extends Error {
-    constructor(folder: string, evaluation: string, known: readonly string[]);
-    // (undocumented)
-    readonly evaluation: string;
-    // (undocumented)
-    readonly known: readonly string[];
-    // (undocumented)
-    readonly name = "UnknownEvaluationError";
-}
-
-// Warnings were encountered during analysis:
-//
-// src/declarations.ts:93:3 - (ae-forgotten-export) The symbol "CollectionLoader" needs to be exported by the entry point index.d.ts
-// src/declarations.ts:102:3 - (ae-forgotten-export) The symbol "Splits" needs to be exported by the entry point index.d.ts
-// src/declarations.ts:160:3 - (ae-forgotten-export) The symbol "SystemOf" needs to be exported by the entry point index.d.ts
-// src/evaluation-loader.ts:39:3 - (ae-forgotten-export) The symbol "DeclaredFile" needs to be exported by the entry point index.d.ts
+export { UnknownEvaluationError }
 
 // (No @packageDocumentation comment for this package)
 

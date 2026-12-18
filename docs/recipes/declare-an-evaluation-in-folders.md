@@ -21,7 +21,7 @@ The program is SciFact's root. These are its files as they were in the retrieval
 
 ### The config
 
-The root's `capricious.config.ts` default-exports a `Config` (`packages/cli/src/config.ts`). `srcDir` holds the five declared folders, and its default is `./src`. `outDir` holds the outputs, and its default is `./output`. Each one is absolute or relative to the root. The loader refuses an `outDir` outside the root, because the lock records each output by its path under the root (`loadConfig`, `packages/cli/src/config.ts`). SciFact writes the two defaults:
+The root's `capricious.config.ts` default-exports a `Config` (`packages/declarations/src/config.ts`). `srcDir` holds the five declared folders, and its default is `./src`. `outDir` holds the outputs, and its default is `./output`. Each one is absolute or relative to the root. The loader refuses an `outDir` outside the root, because the lock records each output by its path under the root (`loadConfig`, `packages/declarations/src/config.ts`). SciFact writes the two defaults:
 
 ```ts title="apps/scifact/capricious.config.ts"
 import type { Config } from '@capricious/cli';
@@ -78,7 +78,7 @@ The file systems and the layouts are in [Load a test collection](../../packages/
 
 ### A system
 
-A system file default-exports a `System` (`packages/cli/src/declarations.ts`):
+A system file default-exports a `System` (`packages/declarations/src/declarations.ts`):
 
 ```ts
 export type System<Q extends QueryType = string> = (
@@ -121,7 +121,7 @@ So a system that indexes chunks gives each chunk the id of its document as its s
 
 ### The judge
 
-A judge file default-exports a `Judge` (`packages/cli/src/declarations.ts`): the prompt, a `RubricJudge` of `@capricious/assessor` (UMBRELA's is `new UmbrelaJudge()`; a rubric of your own is `new RubricJudge({ template, grades })`, [Judge with your own rubric](../../packages/assessor/docs/recipes/judge-the-pool.md#judge-with-your-own-rubric)), how its batch is sent (`sending` of `@zukhruf/batch`: `new WaitForEnd(route)`, or `new Failover([route, route, ...], new NoNewCompletedFor(ms))`, each `Route` a provider's batch API with its model, its options and an optional token counter), its sampling and the most output tokens of one reply. The judge grades the holes of the pool. The name of its file names the judge, as the name of a collection's file names the collection: the judge's grades of a collection go to `judgments/<collection>/<split>/<judge>/`, so SciFact's are in `apps/scifact/output/judgments/scifact/test/umbrela-deepseek/`. So the judge's file is in `judges/`, and an evaluation that writes its judge inline does not load:
+A judge file default-exports a `Judge` (`packages/declarations/src/declarations.ts`): the prompt, a `RubricJudge` of `@capricious/assessor` (UMBRELA's is `new UmbrelaJudge()`; a rubric of your own is `new RubricJudge({ template, grades })`, [Judge with your own rubric](../../packages/assessor/docs/recipes/judge-the-pool.md#judge-with-your-own-rubric)), how its batch is sent (`sending` of `@zukhruf/batch`: `new WaitForEnd(route)`, or `new Failover([route, route, ...], new NoNewCompletedFor(ms))`, each `Route` a provider's batch API with its model, its options and an optional token counter), its sampling and the most output tokens of one reply. The judge grades the holes of the pool. The name of its file names the judge, as the name of a collection's file names the collection: the judge's grades of a collection go to `judgments/<collection>/<split>/<judge>/`, so SciFact's are in `apps/scifact/output/judgments/scifact/test/umbrela-deepseek/`. So the judge's file is in `judges/`, and an evaluation that writes its judge inline does not load:
 
 ```ts title="apps/scifact/src/judges/umbrela-deepseek.ts"
 import { Failover, NoNewCompletedFor, Route } from '@zukhruf/batch';
@@ -171,7 +171,7 @@ export default {
 
 ### The evaluation
 
-An evaluation file default-exports an `Evaluation` (`packages/cli/src/declarations.ts`), one of two kinds. A judged evaluation declares the collection, the systems by name, the run depth, the pool depth, the judge, an optional budget and the measures. An evaluation with no judge declares neither a pool nor a judge ([below](#an-evaluation-with-no-judge)). It imports each piece, so each reference has a type, and "go to definition" works:
+An evaluation file default-exports an `Evaluation` (`packages/declarations/src/declarations.ts`), one of two kinds. A judged evaluation declares the collection, the systems by name, the run depth, the pool depth, the judge, an optional budget and the measures. An evaluation with no judge declares neither a pool nor a judge ([below](#an-evaluation-with-no-judge)). It imports each piece, so each reference has a type, and "go to definition" works:
 
 ```ts title="apps/scifact/src/evaluations/scifact-bm25.ts"
 import {
@@ -203,7 +203,7 @@ export default {
 } satisfies Evaluation;
 ```
 
-- The key of a system is its name. It names the run file and the TREC run (the `systems` of `Scored`, `packages/cli/src/declarations.ts`). A renamed system file renames nothing.
+- The key of a system is its name. It names the run file and the TREC run (the `systems` of `Scored`, `packages/declarations/src/declarations.ts`). A renamed system file renames nothing.
 - `depth` is how many documents each system returns for each query. `pool.depth` is how many documents of each run go into the pool. Every evaluation of one collection and one judge shares one pool, at the deepest `pool.depth` among them.
 - `judge` names one judge, whose file in `judges/` says how it grades; the evaluation says which judge's grades its scores read. To compare two judges, declare two evaluations of the same collection and systems, each with its judge: they share the runs, and each has its own judge stage, grades and scores.
 - Each measure names itself, as ir_measures prints it, from its options: `nDCG@10`, `RR`, `R@100` and `Unjudged@10` here (`Measure` of `@zukhruf/evals/ranking`, its ranking ADR 0020). That name keys its lines in the scores file and names it in the comparisons and the decisions. A measure of your own implements `Measure<'OffTopic@10'>`, a name with no white space.
@@ -236,12 +236,12 @@ export default {
 
 ### A comparison
 
-A comparison file default-exports a `Comparison` (`packages/cli/src/declarations.ts`): the evaluation that it imports, the design and the paired test's resamples and seed. You write it before the scores exist ([GLOSSARY.md](../../GLOSSARY.md)). The design has one of two shapes:
+A comparison file default-exports a `Comparison` (`packages/declarations/src/declarations.ts`): the evaluation that it imports, the design and the paired test's resamples and seed. You write it before the scores exist ([GLOSSARY.md](../../GLOSSARY.md)). The design has one of two shapes:
 
 - `many-to-one`: a baseline, its changes, a primary measure and secondary measures.
 - `all-pairs`: the systems, at least two, and the measures.
 
-The design decides the correction, so a comparison names no alpha and no correction (`Comparison`, `packages/cli/src/declarations.ts`). SciFact compares the two tokenizers:
+The design decides the correction, so a comparison names no alpha and no correction (`Comparison`, `packages/declarations/src/declarations.ts`). SciFact compares the two tokenizers:
 
 ```ts title="apps/scifact/src/comparisons/porter-vs-unicode61.ts"
 import type { Comparison } from '@capricious/cli';
@@ -261,7 +261,7 @@ export default {
 } satisfies Comparison<typeof evaluation>;
 ```
 
-A system in a design is a `SystemRef` (`packages/cli/src/declarations.ts`): its name, or `{ system, at }`, its past version. A past version is the system's run file as the root's git holds it at the revision `at`, a commit sha or a tag, scored with today's judgments and measures. Its label is `<system>@<at>`. A comparison of a system with its last release names the release's tag:
+A system in a design is a `SystemRef` (`packages/declarations/src/declarations.ts`): its name, or `{ system, at }`, its past version. A past version is the system's run file as the root's git holds it at the revision `at`, a commit sha or a tag, scored with today's judgments and measures. Its label is `<system>@<at>`. A comparison of a system with its last release names the release's tag:
 
 ```ts title="comparisons/sqlite-bm25-vs-v1.ts"
 import type { Comparison } from '@capricious/cli';
@@ -312,7 +312,7 @@ Since 2026-12-16 (#8777) the two `-vs-head` comparisons are gone, and `list` pri
 
 ## What the loaders refuse
 
-`EvaluationLoader` and `ComparisonLoader` check each default export by its shape, not by its class, because a declared file and the bin can resolve two copies of a package (`members`, `packages/cli/src/evaluation-loader.ts`). They put every problem of one file in one `DeclarationError`, whose message is `<file> has <n> problems:` with one `- <field>: <problem>` line for each (`DeclarationError`, `packages/cli/src/errors.ts`). The type already refuses most of these problems. The loaders refuse them again because a file can leave out `satisfies` (`fitProblems`, `packages/cli/src/comparison-loader.ts`).
+`EvaluationLoader` and `ComparisonLoader` check each default export by its shape, not by its class, because a declared file and the bin can resolve two copies of a package (`members`, `packages/declarations/src/evaluation-loader.ts`). They put every problem of one file in one `DeclarationError`, whose message is `<file> has <n> problems:` with one `- <field>: <problem>` line for each (`DeclarationError`, `packages/declarations/src/errors.ts`). The type already refuses most of these problems. The loaders refuse them again because a file can leave out `satisfies` (`fitProblems`, `packages/declarations/src/comparison-loader.ts`).
 
 An evaluation (`evaluation-loader.ts`):
 
@@ -350,7 +350,7 @@ An evaluation (`evaluation-loader.ts`):
 | A pool depth more than the depth                                                                           | `pool.depth: is more than depth: a pool takes the top documents of runs that hold depth documents`                                                                                                                                                              | 271-278          |
 | A key that the type does not have                                                                          | `the default export: Unrecognized key: "<key>"` (zod's message)                                                                                                                                                                                                 | 236-237          |
 
-A system does not have to be in `systems/`. The loader then records the evaluation's own file as its file (`EvaluationLoader.load`, `packages/cli/src/evaluation-loader.ts`). A judge has to be in `judges/`, as a collection has to be in `collections/`: the name of its file names the folder of its grades, `judgments/<collection>/<split>/<judge>/` (`findOwner`, `packages/cli/src/evaluation-loader.ts`, #7862).
+A system does not have to be in `systems/`. The loader then records the evaluation's own file as its file (`EvaluationLoader.load`, `packages/declarations/src/evaluation-loader.ts`). A judge has to be in `judges/`, as a collection has to be in `collections/`: the name of its file names the folder of its grades, `judgments/<collection>/<split>/<judge>/` (`findOwner`, `packages/declarations/src/evaluation-loader.ts`, #7862).
 
 A comparison (`comparison-loader.ts`):
 
@@ -372,7 +372,7 @@ A comparison (`comparison-loader.ts`):
 
 The loaders compare systems by label. So `sqlite-bm25@v1` as the baseline and `sqlite-bm25` as the change are two systems, and such a comparison loads.
 
-A file that throws while Node loads it, such as a file with a syntax error, is a problem of that file: `does not load: <the first line of the error>` (`defaultExport`, `packages/cli/src/declared-files.ts`). A name with no file stops the command with `UnknownEvaluationError` or `UnknownComparisonError`, whose message lists the names that the folder has (`packages/cli/src/errors.ts`).
+A file that throws while Node loads it, such as a file with a syntax error, is a problem of that file: `does not load: <the first line of the error>` (`defaultExport`, `packages/declarations/src/declared-files.ts`). A name with no file stops the command with `UnknownEvaluationError` or `UnknownComparisonError`, whose message lists the names that the folder has (`packages/declarations/src/errors.ts`).
 
 ## Where the outputs go
 
@@ -396,7 +396,7 @@ So two evaluations of one collection and one judge read one folder of judgments 
 
 ## Things to know
 
-- **The bin reads only the `*.ts` files directly in each folder.** It reads `evaluations/`, `comparisons/` and `decisions/` to find the declarations, and `collections/`, `systems/` and `judges/` to find the file that declares each piece, by identity (`declaredFiles` and `findOwners`, `packages/cli/src/declared-files.ts`). Other folders of the srcDir, such as SciFact's `indexing/`, are plain modules.
+- **The bin reads only the `*.ts` files directly in each folder.** It reads `evaluations/`, `comparisons/` and `decisions/` to find the declarations, and `collections/`, `systems/` and `judges/` to find the file that declares each piece, by identity (`declaredFiles` and `findOwners`, `packages/declarations/src/declared-files.ts`). Other folders of the srcDir, such as SciFact's `indexing/`, are plain modules.
 - **A file holds data and instances only.** A system file holds one function. The behaviour stays in the public pieces, which a script can also call: `Runner`, `DepthPool`, `RelevanceEvaluator` and `compareRuns` of `@zukhruf/evals/ranking`, the judge, `HoleFilling` and `ReportPage` ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
 - **One evaluation serves many comparisons.** A third system adds one run file. A new question about the scores is a new comparison file, with its own baseline.
 - **Run the stages with the bin.** `plan`, `run`, `score`, `compare`, `report` and `repro [<stage>]` are in [Run a declared evaluation](./run-a-declared-evaluation.md) and [Compare declared evaluations](./compare-declared-evaluations.md), and `confirm <decision>` is in [Confirm a decision](./confirm-a-decision.md). `judge` and `judge-check` send paid calls, and no other command runs them. `plan` shows each stale judge stage with its pairs and their estimated cost when the judge has a counter and the runs are up to date, and only counts: the count calls are free.

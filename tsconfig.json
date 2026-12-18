@@ -16,6 +16,9 @@
       "path": "./packages/assessor"
     },
     {
+      "path": "./packages/declarations"
+    },
+    {
       "path": "./packages/cli"
     },
     {

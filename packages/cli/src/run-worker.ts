@@ -5,7 +5,8 @@
 // module; the run stage lists serve-queries.ts and the declared files.
 import { parentPort, workerData } from 'node:worker_threads';
 
-import { EvaluationLoader } from './evaluation-loader.ts';
+import { EvaluationLoader } from '@capricious/declarations/loaders';
+
 import type { WorkerJob } from './run-workers.ts';
 import { serveQueries } from './serve-queries.ts';
 

@@ -19,7 +19,7 @@ The leaders keep one dataset type and make the qrels a part of it. ir_datasets b
    });
    ```
 
-2. **The grades part is a Strategy and the factory of the loaded split** (`CollectionGrades<G>` in `packages/cli/src/grades.ts`):
+2. **The grades part is a Strategy and the factory of the loaded split** (`CollectionGrades<G>` in `packages/declarations/src/grades.ts`):
    - `new HumanGrades(scale)`: people graded the collection. It reads each split with `layout.read`, checks each grade on the scale (`gradesOffScale`), and builds a `TestCollection`. A split loads as `{ snapshot, collection, scale }` (`LoadedCollection`), which the assessor's `HoleFilling.fill` takes as a `JudgedCollection`.
    - `new NoGrades()`: no one graded the collection yet; it is the Null Object of the grades. It reads each split with `layout.readTopics`, which opens no qrels file, and builds `Topics`. A split loads as `{ snapshot, topics }` (`LoadedTopics`), which `HoleFilling.fill` takes as `UngradedTopics`.
 3. **Each switch on the kind became a call on the grades part** (Replace Conditional with Polymorphism). The part has these methods, and each site calls one:

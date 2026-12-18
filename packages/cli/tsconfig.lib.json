@@ -22,6 +22,9 @@
     },
     {
       "path": "../report/tsconfig.lib.json"
+    },
+    {
+      "path": "../declarations/tsconfig.lib.json"
     }
   ]
 }

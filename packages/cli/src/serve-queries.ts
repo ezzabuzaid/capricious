@@ -8,11 +8,15 @@ import type { MessagePort } from 'node:worker_threads';
 
 import type { QueryType } from '@zukhruf/retrieval';
 
+import {
+  type Evaluation,
+  type System,
+  loadEachCollectionOnce,
+  systemTopics,
+} from '@capricious/declarations';
 import { Runner } from '@capricious/run';
 
 import { collectCalls } from './call-scope.ts';
-import type { Evaluation, System } from './declarations.ts';
-import { loadEachCollectionOnce, systemTopics } from './load-collection.ts';
 import { recordModelCalls } from './model-calls.ts';
 import type { FromWorker, ToWorker } from './run-workers.ts';
 

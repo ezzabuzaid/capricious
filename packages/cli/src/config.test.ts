@@ -34,9 +34,10 @@ import {
   JudgmentsFile,
   UmbrelaJudge,
 } from '@capricious/assessor';
-
-import { CollectionLoader } from './collection-loader.ts';
-import { HumanGrades } from './grades.ts';
+import {
+  CollectionLoader,
+  HumanGrades,
+} from '@capricious/declarations/collection';
 
 const cli = fileURLToPath(new URL('./cli.ts', import.meta.url));
 const nodeModules = fileURLToPath(

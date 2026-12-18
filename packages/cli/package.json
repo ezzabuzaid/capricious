@@ -1,7 +1,7 @@
 {
   "name": "@capricious/cli",
   "version": "0.1.0",
-  "description": "Loads the evaluations, comparisons and decisions that a root declares in the collections/, systems/, judges/, evaluations/, comparisons/ and decisions/ of its srcDir, and checks the shape of each file.",
+  "description": "The capricious bin: runs the stale stages of the evaluations, comparisons and decisions that a root declares, and re-exports their types and loaders from @capricious/declarations.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -39,6 +39,7 @@
   },
   "dependencies": {
     "@capricious/assessor": "^0.1.0",
+    "@capricious/declarations": "^0.1.0",
     "@capricious/report": "^0.1.0",
     "@capricious/run": "^0.1.0",
     "@zukhruf/batch": "^0.8.662",

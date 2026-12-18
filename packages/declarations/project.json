@@ -1,0 +1,7 @@
+{
+  "name": "declarations",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/declarations/src",
+  "projectType": "library",
+  "tags": ["npm:public"]
+}

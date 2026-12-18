@@ -14,6 +14,16 @@ import { ExitError } from '@zukhruf/process';
 import { Shutdown } from '@zukhruf/shutdown';
 
 import { GradesOffJudgeError, JudgmentsFileError } from '@capricious/assessor';
+import {
+  DeclarationError,
+  UnknownComparisonError,
+  UnknownDecisionError,
+  UnknownEvaluationError,
+} from '@capricious/declarations';
+import {
+  TestCollectionError,
+  UnknownSplitError,
+} from '@capricious/declarations/collection';
 import { RunError } from '@capricious/run';
 
 import {
@@ -30,7 +40,6 @@ import {
 } from './commands.ts';
 import {
   ChangeNotSetError,
-  DeclarationError,
   MissingSpeedRecordError,
   NoJudgeCheckError,
   NoJudgeError,
@@ -42,13 +51,8 @@ import {
   RunFileError,
   SpentSplitError,
   StaleStagesError,
-  TestCollectionError,
   UngradedTopicsError,
-  UnknownComparisonError,
-  UnknownDecisionError,
-  UnknownEvaluationError,
   UnknownNameError,
-  UnknownSplitError,
   UnknownStageError,
   UnresolvedOperandError,
 } from './errors.ts';

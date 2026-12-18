@@ -6,11 +6,11 @@ import {
 } from '@zukhruf/evals/ranking';
 import type { QueryType } from '@zukhruf/retrieval';
 
+import { type LoadCollection, systemTopics } from '@capricious/declarations';
+import type { LoadedEvaluation } from '@capricious/declarations/loaders';
 import { Runner, type TimedRun } from '@capricious/run';
 
 import { UngradedTopicsError } from './errors.ts';
-import type { LoadedEvaluation } from './evaluation-loader.ts';
-import { type LoadCollection, systemTopics } from './load-collection.ts';
 import { answerOnWorkers } from './run-workers.ts';
 import {
   evaluateRuns,

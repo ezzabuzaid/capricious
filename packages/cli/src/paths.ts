@@ -1,7 +1,9 @@
 import { join } from 'node:path';
 
-import type { LoadedComparison } from './comparison-loader.ts';
-import type { LoadedEvaluation } from './evaluation-loader.ts';
+import type {
+  LoadedComparison,
+  LoadedEvaluation,
+} from '@capricious/declarations/loaders';
 
 // The runs of one split of a collection: every evaluation that declares the
 // collection shares them. Each split has a folder of its own beside the

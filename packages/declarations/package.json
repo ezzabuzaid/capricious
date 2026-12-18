@@ -1,0 +1,57 @@
+{
+  "name": "@capricious/declarations",
+  "version": "0.1.0",
+  "description": "The types of the files a capricious root declares (its collections, systems, judges, evaluations, comparisons, decisions and config) and the loaders that load and check each file.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ezzabuzaid/capricious",
+    "directory": "packages/declarations"
+  },
+  "type": "module",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "@capricious/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./loaders": {
+      "@capricious/source": "./src/loaders.ts",
+      "types": "./dist/loaders.d.ts",
+      "import": "./dist/loaders.js",
+      "default": "./dist/loaders.js"
+    },
+    "./collection": {
+      "@capricious/source": "./src/collection.ts",
+      "types": "./dist/collection.d.ts",
+      "import": "./dist/collection.js",
+      "default": "./dist/collection.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/spec/**",
+    "!**/*.tsbuildinfo",
+    "!**/*.test.*"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@capricious/assessor": "^0.1.0",
+    "@zukhruf/batch": "^0.8.662",
+    "@zukhruf/errors": "^0.8.662",
+    "@zukhruf/evals": "^0.8.662",
+    "@zukhruf/fs": "^0.8.662",
+    "@zukhruf/incremental": "^0.8.662",
+    "@zukhruf/process": "^0.8.662",
+    "@zukhruf/retrieval": "^0.8.662",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@zukhruf/parameterized-test": "^0.8.662"
+  }
+}

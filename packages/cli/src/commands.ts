@@ -11,40 +11,42 @@ import {
 } from '@zukhruf/incremental';
 
 import {
-  ComparisonLoader,
-  type LoadedComparison,
-} from './comparison-loader.ts';
-import { type ResolvedConfig, loadConfig } from './config.ts';
-import { DecisionLoader, type LoadedDecision } from './decision-loader.ts';
-import {
   DeclarationError,
+  type LoadCollection,
+  UnknownComparisonError,
+  UnknownDecisionError,
+  UnknownEvaluationError,
+  loadEachCollectionOnce,
+  operandLabel,
+  pickSplit,
+} from '@capricious/declarations';
+import {
+  ComparisonLoader,
+  DecisionLoader,
+  EvaluationLoader,
+  type LoadedComparison,
+  type LoadedDecision,
+  type LoadedEvaluation,
+  type ResolvedConfig,
+  loadConfig,
+} from '@capricious/declarations/loaders';
+
+import {
   NoJudgeError,
   NothingToDiffError,
   PaidStageError,
   PendingRequestsError,
   StaleStagesError,
-  UnknownComparisonError,
-  UnknownDecisionError,
-  UnknownEvaluationError,
   UnknownNameError,
   UnknownStageError,
 } from './errors.ts';
-import {
-  EvaluationLoader,
-  type LoadedEvaluation,
-} from './evaluation-loader.ts';
 import { type HeldOut, findHeldOut } from './held-out.ts';
-import {
-  type LoadCollection,
-  loadEachCollectionOnce,
-} from './load-collection.ts';
 import {
   CollectionJudgePaths,
   ComparisonPaths,
   DecisionPaths,
 } from './paths.ts';
 import { smokeRun } from './smoke-run.ts';
-import { pickSplit } from './splits.ts';
 import {
   type CollectionJudge,
   type ConfirmationRecord,
@@ -68,7 +70,6 @@ import {
   splitRuns,
   stageNames,
 } from './stages.ts';
-import { operandLabel } from './system-ref.ts';
 
 const lock = 'capricious.lock.json';
 

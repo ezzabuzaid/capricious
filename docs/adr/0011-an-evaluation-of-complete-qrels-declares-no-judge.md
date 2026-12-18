@@ -6,7 +6,7 @@ Status: Accepted 2026-12-16 (backlog #8014, Tier 2 change 7).
 
 Decision-makers: Ezz, on the change and its design (2026-12-16, through the coordinating session): `Evaluation` becomes a union of a judged evaluation, with its pool and its judge, and one with neither, told apart by its judge, with no judge stage and a score of the collection's own qrels; the implementer session, on the rest from the evidence below.
 
-Until this change `Evaluation` required `pool` and `judge` (`packages/cli/src/declarations.ts`), so a root whose qrels are complete, with nothing to grade, declared a judge that no stage called: the fruit root of [Confirm a decision](../recipes/confirm-a-decision.md) declared "a stub that no stage calls", and the tiny roots of `packages/cli/src/config.test.ts` and `past-version.test.ts` declare one with a provider that sends nothing. A judge that is never called still names a folder of judgments that each score stage reads, its stages show in `plan`, and `judge <evaluation>` would send its batch.
+Until this change `Evaluation` required `pool` and `judge` (`packages/declarations/src/declarations.ts`), so a root whose qrels are complete, with nothing to grade, declared a judge that no stage called: the fruit root of [Confirm a decision](../recipes/confirm-a-decision.md) declared "a stub that no stage calls", and the tiny roots of `packages/cli/src/config.test.ts` and `past-version.test.ts` declare one with a provider that sends nothing. A judge that is never called still names a folder of judgments that each score stage reads, its stages show in `plan`, and `judge <evaluation>` would send its batch.
 
 The leaders score a run on the qrels alone, with no judge in the declaration:
 

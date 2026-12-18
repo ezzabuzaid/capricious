@@ -4,174 +4,48 @@
 
 ```ts
 
-import { ChangedPair } from '@capricious/assessor';
-import { FileSystem } from '@zukhruf/fs';
-import { GradeScale } from '@capricious/assessor';
-import { HoleFilling } from '@capricious/assessor';
-import type { JsonValue } from '@zukhruf/incremental';
-import { JudgedQuery } from '@capricious/assessor';
-import { Judgments } from '@capricious/assessor';
-import { Layout } from '@zukhruf/evals/ranking';
-import { OutsidePair } from '@capricious/assessor';
-import { TestCollection } from '@zukhruf/evals/ranking';
-import { Topics } from '@zukhruf/evals/ranking';
+import { CollectionGrades } from '@capricious/declarations/collection';
+import { CollectionLoader } from '@capricious/declarations/collection';
+import { FilledSplit } from '@capricious/declarations/collection';
+import { GradesName } from '@capricious/declarations/collection';
+import { HumanGrades } from '@capricious/declarations/collection';
+import { LoadedCollection } from '@capricious/declarations/collection';
+import { LoadedSplit } from '@capricious/declarations/collection';
+import { LoadedTopics } from '@capricious/declarations/collection';
+import { NoGrades } from '@capricious/declarations/collection';
+import { RootedFileSystem } from '@capricious/declarations/collection';
+import { SplitContents } from '@capricious/declarations/collection';
+import { SplitFiles } from '@capricious/declarations/collection';
+import { TestCollectionError } from '@capricious/declarations/collection';
+import { UnknownSplitError } from '@capricious/declarations/collection';
 
-// @public (undocumented)
-export interface CollectionGrades<G extends GradesName> {
-    // (undocumented)
-    fill<Q extends JudgedQuery>(holeFilling: HoleFilling<number>, split: SplitContents<Q>[G], judgments: readonly Judgments<number>[]): Promise<FilledSplit<Q>>;
-    // (undocumented)
-    judgeProblems(grades: readonly number[]): readonly {
-        readonly path: readonly string[];
-        readonly message: string;
-    }[];
-    // (undocumented)
-    load<Q>(files: SplitFiles<Q>): Promise<SplitContents<Q>[G]>;
-    // (undocumented)
-    readonly name: G;
-    // Warning: (ae-forgotten-export) The symbol "Splits" needs to be exported by the entry point collection.d.ts
-    //
-    // (undocumented)
-    peopleGraded<Q, T extends Splits>(collection: CollectionLoader<Q, T, G>): readonly CollectionLoader<Q, T, 'HumanGrades'>[];
-    // (undocumented)
-    toJSON(): {
-        readonly [key: string]: JsonValue;
-    };
-    // (undocumented)
-    topics<Q>(split: SplitContents<Q>[G]): Topics<Q>;
-}
+export { CollectionGrades }
 
-// @public (undocumented)
-export class CollectionLoader<Q = string, const T extends Splits = Splits, G extends GradesName = GradesName> {
-    constructor(fileSystem: RootedFileSystem, layout: (split: T[number]) => Layout<Q>, grades: CollectionGrades<G>, input: {
-        readonly ignoreIdenticalIds: boolean;
-        readonly splits: T;
-    });
-    // (undocumented)
-    readonly grades: CollectionGrades<G>;
-    // (undocumented)
-    readonly ignoreIdenticalIds: boolean;
-    // (undocumented)
-    layout(split: T[number]): Layout<Q>;
-    // (undocumented)
-    load(split: T[number]): Promise<LoadedSplit<Q, G>>;
-    // (undocumented)
-    peopleGraded(): readonly CollectionLoader<Q, T, 'HumanGrades'>[];
-    // (undocumented)
-    snapshot(): Promise<string>;
-    // (undocumented)
-    readonly splits: T;
-}
+export { CollectionLoader }
 
-// @public (undocumented)
-export type FilledSplit<Q> = {
-    readonly outside: readonly OutsidePair[];
-    readonly changed: readonly ChangedPair[];
-    readonly pooled: Topics<Q>;
-    readonly scored: TestCollection<Q> | undefined;
-};
+export { FilledSplit }
 
-// @public (undocumented)
-export type GradesName = keyof SplitContents<unknown>;
+export { GradesName }
 
-// @public (undocumented)
-export class HumanGrades implements CollectionGrades<'HumanGrades'> {
-    constructor(scale: GradeScale);
-    // (undocumented)
-    fill<Q extends JudgedQuery>(holeFilling: HoleFilling<number>, split: SplitContents<Q>['HumanGrades'], judgments: readonly Judgments<number>[]): Promise<FilledSplit<Q>>;
-    // (undocumented)
-    judgeProblems(grades: readonly number[]): readonly {
-        readonly path: readonly string[];
-        readonly message: string;
-    }[];
-    // (undocumented)
-    load<Q>(files: SplitFiles<Q>): Promise<SplitContents<Q>['HumanGrades']>;
-    // (undocumented)
-    readonly name = "HumanGrades";
-    // (undocumented)
-    peopleGraded<Q, T extends Splits>(collection: CollectionLoader<Q, T, 'HumanGrades'>): readonly [CollectionLoader<Q, T, 'HumanGrades'>];
-    // (undocumented)
-    readonly scale: GradeScale;
-    // (undocumented)
-    toJSON(): {
-        readonly scale: GradeScale;
-    };
-    // (undocumented)
-    topics<Q>(input: SplitContents<Q>['HumanGrades']): Topics<Q>;
-}
+export { HumanGrades }
 
-// @public (undocumented)
-export type LoadedCollection<Q = string> = LoadedSplit<Q, 'HumanGrades'>;
+export { LoadedCollection }
 
-// @public (undocumented)
-export type LoadedSplit<Q, G extends GradesName> = {
-    readonly snapshot: string;
-} & SplitContents<Q>[G];
+export { LoadedSplit }
 
-// @public (undocumented)
-export type LoadedTopics<Q = string> = LoadedSplit<Q, 'NoGrades'>;
+export { LoadedTopics }
 
-// @public (undocumented)
-export class NoGrades implements CollectionGrades<'NoGrades'> {
-    // (undocumented)
-    fill<Q extends JudgedQuery>(holeFilling: HoleFilling<number>, split: SplitContents<Q>['NoGrades'], judgments: readonly Judgments<number>[]): Promise<FilledSplit<Q>>;
-    // (undocumented)
-    judgeProblems(): readonly [];
-    // (undocumented)
-    load<Q>(files: SplitFiles<Q>): Promise<SplitContents<Q>['NoGrades']>;
-    // (undocumented)
-    readonly name = "NoGrades";
-    // (undocumented)
-    peopleGraded(): readonly [];
-    // (undocumented)
-    toJSON(): {
-        readonly [key: string]: never;
-    };
-    // (undocumented)
-    topics<Q>(input: SplitContents<Q>['NoGrades']): Topics<Q>;
-}
+export { NoGrades }
 
-// @public (undocumented)
-export type RootedFileSystem = FileSystem & {
-    readonly root: string;
-};
+export { RootedFileSystem }
 
-// @public (undocumented)
-export type SplitContents<Q> = {
-    readonly HumanGrades: {
-        readonly scale: GradeScale;
-        readonly collection: TestCollection<Q>;
-    };
-    readonly NoGrades: {
-        readonly topics: Topics<Q>;
-    };
-};
+export { SplitContents }
 
-// @public (undocumented)
-export type SplitFiles<Q> = {
-    read<D>(read: (layout: Layout<Q>, fileSystem: FileSystem) => Promise<D>): Promise<D>;
-    build<C>(build: (ignoreIdenticalIds: boolean) => C, problems: readonly string[]): C;
-};
+export { SplitFiles }
 
-// @public (undocumented)
-export class TestCollectionError extends Error {
-    constructor(location: string, problems: readonly string[], options?: ErrorOptions);
-    // (undocumented)
-    readonly name = "TestCollectionError";
-    // (undocumented)
-    readonly problems: readonly string[];
-}
+export { TestCollectionError }
 
-// @public (undocumented)
-export class UnknownSplitError extends Error {
-    constructor(split: string | undefined, known: readonly string[]);
-    // (undocumented)
-    readonly known: readonly string[];
-    // (undocumented)
-    readonly name = "UnknownSplitError";
-    // (undocumented)
-    readonly split: string | undefined;
-}
+export { UnknownSplitError }
 
 // (No @packageDocumentation comment for this package)
 

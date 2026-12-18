@@ -2,8 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 
 import type { QueryType } from '@zukhruf/retrieval';
 
-import type { LoadedDecision } from './decision-loader.ts';
-import type { Evaluation } from './declarations.ts';
+import type { Evaluation } from '@capricious/declarations';
+import type { LoadedDecision } from '@capricious/declarations/loaders';
 
 type Collection = Evaluation<QueryType>['collection'];
 
