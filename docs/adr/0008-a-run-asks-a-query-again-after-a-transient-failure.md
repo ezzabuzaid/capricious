@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-15 (backlog #8429, plan step 3).
 
+Changed 2026-12-18 (#9220 step C2): on workers, `serve` of `@capricious/run` (`packages/run/src/serve.ts`) calls `answer` in place of `serve-queries.ts`, and `CallScopedRunner` is gone: `InThread` and `OnWorkers` run each whole `answer` in the query's call scope. Decision 1 and its consequences hold.
+
 Decision-makers: Ezz, on retrying and keeping a journal of a run ("Both now", 2026-12-14) and on the approved plan of #8429; the implementer session of step 3, on the rest from the evidence below.
 
 A run stage fails on the first query that fails, and keeps nothing. With one thread, `Runner.run` answers through `ErrGroup.map`, which rejects with the first thrown error and drops every outcome it has (`packages/run/src/runner.ts`); on workers, a thrown error aborts every worker (ADR 0004, decision 7). A system that calls a hosted model or a remote index meets a 429, a 503 or a dropped connection now and then, and one of them at query 280 of 300 costs the whole run, and the money of a paid one.

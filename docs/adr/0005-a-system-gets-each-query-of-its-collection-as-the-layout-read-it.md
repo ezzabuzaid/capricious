@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-14 (backlog #8168, step 2; step 1 is `@zukhruf/evals` ranking ADR 0019, zukhruf 703fbf91).
 
+Changed 2026-12-18 (#9220 step C2): `Runner.run` is gone. `InThread` and `OnWorkers` of `@capricious/run` ask each query, and pass it unchanged to `Runner.answer`, so decision 2 holds through that one path.
+
 Decision-makers: Ezz, on the shape (2026-12-14, "build it now" and "go on the shape" of the #8168 design); the implementer session of step 2, on the rest from the evidence below.
 
 A query of `@zukhruf/evals` was one string, so a host whose system searches with more than the text kept the rest in a side file. Meddit's evidence search takes a question, its keywords and a PubMed query: its Capricious host stored the question as the query text and joined the bundle back from `data/<collection>/bundles.jsonl` by the question. Since ranking ADR 0019, `Topics<Q>`, `TestCollection<Q>` and `Layout<Q>` are generic over the query, and a `QueryFormat<Q>` reads and writes one row of `queries.jsonl`; the default `TextQuery` reads the `text` of a row as before. The leaders keep a query as a record typed per collection that the system reads whole, while scorers read ids only: ir_datasets' `queries_cls()`, MTEB v2's query columns, PyTerrier's query frame that every transformer merges back. The design and its sources are in the #8168 research (`structured-queries-8168.md`, "Design" and "Leaders").
