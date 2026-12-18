@@ -69,7 +69,8 @@ export type FilledTopics<G extends number> = Unfilled & {
 
 // A grade holds for the pair it answers, not for a version of the
 // collection: it fills a hole while the collection and the judge send the
-// pair as the request the grade keeps, as UMBRELA caches a grade by its pair.
+// pair as the request the grade keeps. autoqrels caches a grade by its pair
+// alone; the request also holds the judge's model, settings and prompt.
 // A judge sends a pair on each of its routes as the request of that route's
 // model and settings, so a grade of any route it declares fills the hole, and
 // a grade of a route it no longer declares does not.
