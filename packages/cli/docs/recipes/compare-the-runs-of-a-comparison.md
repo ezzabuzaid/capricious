@@ -112,16 +112,16 @@ jq -c '.coverage, (.verdicts[] | .primary, .secondaries[] | {name: .verdict.name
 
 ```text
 {"k":10,"unjudged":{"sqlite-bm25":0,"sqlite-bm25-unicode61":0}}
-{"name":"nDCG@10","result":"worse","difference":{"low":-0.04954537658480558,"high":-0.012350070048890827,"observed":-0.030609774031161274},"p":0.0015998400159984002,"improved":38,"regressed":58,"tied":204}
-{"name":"RR","result":"inconclusive","difference":{"low":-0.05692360477018826,"high":-0.012759184615819385,"observed":-0.033919542580510664},"p":0.0023997600239976003,"improved":32,"regressed":53,"tied":215}
-{"name":"R@100","result":"inconclusive","difference":{"low":-0.055111111111111,"high":-0.015777777777777884,"observed":-0.03455555555555556},"p":0.00039996000399960006,"improved":2,"regressed":16,"tied":282}
+{"name":"nDCG@10","result":"worse","difference":{"low":-0.05061336588681118,"high":-0.013400093652824609,"observed":-0.030609774031161274},"p":0.0015998400159984002,"improved":38,"regressed":58,"tied":204}
+{"name":"RR","result":"inconclusive","difference":{"low":-0.05754717184495606,"high":-0.013297775496644024,"observed":-0.033919542580510664},"p":0.0023997600239976003,"improved":32,"regressed":53,"tied":215}
+{"name":"R@100","result":"inconclusive","difference":{"low":-0.059000000000000156,"high":-0.018333333333333313,"observed":-0.03455555555555556},"p":0.00039996000399960006,"improved":2,"regressed":16,"tied":282}
 ```
 
 On Haiku's grades it was 0.0047 for both runs, 14 holes of each run's top 10 that the filled qrels scored as not relevant, and nDCG@10 was -0.0329 [-0.0518, -0.0141] with p 0.0008, the same verdict. The coverage changes no verdict. A high value means that the verdict rests on holes, and the remedy is `capricious judge <evaluation>`, as BEIR judged the holes of TREC-COVID again.
 
 ## The simultaneous interval
 
-Output of the source bin, `node --conditions=@capricious/source packages/cli/src/cli.ts compare three-systems --root <scratch root>`, on a scratch root of 12 queries with one relevant document each and three free systems: `words` ranks it first, `reverse` last, and `near` first on every query but one. The design is many-to-one, with `words` the baseline, `reverse` and `near` the two changes of one family, nDCG@10 the primary measure and no secondary measure, 1,000 resamples with the seed 1 (2026-12-15, `@zukhruf/evals` 0.8.538; the score stage's lines are left out):
+Output of the source bin before BCa (its marginal intervals are percentile cuts; since @zukhruf 0.8.661 they are BCa, evals ADR 0023), `node --conditions=@capricious/source packages/cli/src/cli.ts compare three-systems --root <scratch root>`, on a scratch root of 12 queries with one relevant document each and three free systems: `words` ranks it first, `reverse` last, and `near` first on every query but one. The design is many-to-one, with `words` the baseline, `reverse` and `near` the two changes of one family, nDCG@10 the primary measure and no secondary measure, 1,000 resamples with the seed 1 (2026-12-15, `@zukhruf/evals` 0.8.538; the score stage's lines are left out):
 
 ```text
 compare:three-systems: running

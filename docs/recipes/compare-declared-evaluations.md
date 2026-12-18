@@ -85,17 +85,17 @@ run:scifact@test/sqlite-bm25-unicode61: up to date
 score:scifact-bm25@test: up to date
 compare:porter-vs-unicode61: up to date
 sqlite-bm25-unicode61 against sqlite-bm25: gate closed, family of 1
-  nDCG@10: worse (primary), difference -0.0306, marginal interval [-0.0495, -0.0124], p 0.0016, adjusted p 0.0016, simultaneous interval (−∞, 0]
+  nDCG@10: worse (primary), difference -0.0306, marginal interval [-0.0506, -0.0134], p 0.0016, adjusted p 0.0016, simultaneous interval (−∞, 0]
     38 improved, 58 regressed, 204 tied of 300 queries
-  RR: inconclusive, difference -0.0339, marginal interval [-0.0569, -0.0128], p 0.0024, adjusted p 1.0000, simultaneous interval (−∞, ∞)
+  RR: inconclusive, difference -0.0339, marginal interval [-0.0575, -0.0133], p 0.0024, adjusted p 1.0000, simultaneous interval (−∞, ∞)
     32 improved, 53 regressed, 215 tied of 300 queries
-  R@100: inconclusive, difference -0.0346, marginal interval [-0.0551, -0.0158], p 0.0004, adjusted p 1.0000, simultaneous interval (−∞, ∞)
+  R@100: inconclusive, difference -0.0346, marginal interval [-0.0590, -0.0183], p 0.0004, adjusted p 1.0000, simultaneous interval (−∞, ∞)
     2 improved, 16 regressed, 282 tied of 300 queries
   coverage Unjudged@10: sqlite-bm25-unicode61 0.0000, sqlite-bm25 0.0000
 apps/scifact/output/verdicts/porter-vs-unicode61.json
 ```
 
-It exits 0, as it does for any verdict: only `confirm` sets an exit code by the verdict ([ADR 0010](../adr/0010-plan-check-fails-when-an-automatic-stage-is-stale.md)). The verdicts file is 3,549 bytes. This view of it, made with jq on 2026-12-18 after `@zukhruf` 0.8.654, gives the family of the one change and each measure's result, p and adjusted p:
+It exits 0, as it does for any verdict: only `confirm` sets an exit code by the verdict ([ADR 0010](../adr/0010-plan-check-fails-when-an-automatic-stage-is-stale.md)). The verdicts file is 3,545 bytes. This view of it, made with jq on 2026-12-18 after `@zukhruf` 0.8.661, gives the family of the one change and each measure's result, p and adjusted p:
 
 ```sh
 jq -c '.verdicts[] | {change, gate, family}, (.primary, .secondaries[] | {name: .verdict.name, result, p: .verdict.p, adjusted})' apps/scifact/output/verdicts/porter-vs-unicode61.json
@@ -115,7 +115,7 @@ jq -c '.test, (.verdicts[] | .primary, .secondaries[] | {name: .verdict.name, me
 ```
 
 ```text
-{"resamples":10000,"seed":42,"interval":{"method":"percentile","level":0.95,"quantile":"linear"}}
+{"resamples":10000,"seed":42,"interval":{"method":"bca","level":0.95,"quantile":"linear"}}
 {"name":"nDCG@10","means":{"baseline":0.7286987945003878,"change":0.6980890204692265},"effectSize":{"kind":"standardized","value":-0.18587040789860554}}
 {"name":"RR","means":{"baseline":0.7179942643767087,"change":0.684074721796198},"effectSize":{"kind":"standardized","value":-0.17363660219746976}}
 {"name":"R@100","means":{"baseline":0.9362777777777778,"change":0.9017222222222222},"effectSize":{"kind":"standardized","value":-0.19689479024933074}}

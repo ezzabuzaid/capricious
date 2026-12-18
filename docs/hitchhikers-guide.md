@@ -236,10 +236,10 @@ run:guide@test/word-overlap: up to date
 score:guide@test: up to date
 compare:overlap-vs-by-id: running
 word-overlap against by-id: gate closed, family of 1
-  nDCG@10: inconclusive (primary), difference 0.3596, marginal interval [0.1250, 0.5347], p 0.2500, adjusted p 0.2500, simultaneous interval [+0.125, +0.535] at 95%
+  nDCG@10: inconclusive (primary), difference 0.3596, marginal interval [0.0923, 0.5019], p 0.2500, adjusted p 0.2500, simultaneous interval [+0.092, +0.502] at 95%
     3 improved, 0 regressed, 1 tied of 4 queries
     nDCG@10: this test cannot give a p below 0.2500, above this hypothesis's local level 0.0500, so it cannot reject: it needs more queries, or more resamples when its p is drawn
-  RR: inconclusive, difference 0.4792, marginal interval [0.1667, 0.7083], p 0.2500, adjusted p 0.2500, simultaneous interval (−∞, ∞)
+  RR: inconclusive, difference 0.4792, marginal interval [0.0000, 0.6667], p 0.2500, adjusted p 0.2500, simultaneous interval (−∞, ∞)
     3 improved, 0 regressed, 1 tied of 4 queries
   coverage Unjudged@10: word-overlap 0.3000, by-id 0.3000
 output/verdicts/overlap-vs-by-id.json
