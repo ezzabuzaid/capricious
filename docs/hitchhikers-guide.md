@@ -22,9 +22,9 @@ my-root/
 │   ├── collections/          the test collection: corpus, queries, qrels, splits
 │   ├── systems/              one file per search system
 │   ├── judges/               the LLM judge: only when the qrels have holes
-│   ├── evaluations/          collection + systems + measures (+ pool + judge)
-│   ├── comparisons/          which systems to compare, on which measure
-│   └── decisions/            optional: pick a change on one split, confirm it on another
+│   ├── evaluations/          runs the systems and scores them: output is scores
+│   ├── comparisons/          reads those scores, tests one change: output is verdicts
+│   └── decisions/            optional: runs a held-out split once: output is ship or not
 └── output/
     ├── runs/                 TREC run files and speed records: commit them
     ├── judgments/            the judge's paid grades: commit them
@@ -40,9 +40,18 @@ The file name is the name. `src/systems/word-overlap.ts` declares the system `wo
 The stages flow in one direction:
 
 ```text
-run ──► (judge) ──► score ──► compare ──► report
-              └──► (judge-check) ──► agreement
+      ┌─────────── evaluation ───────────┐   ┌──── comparison ────┐
+      run ──► (judge) ──► score ──► scores ──► compare ──► report
+       └──► (judge-check) ──► agreement
 ```
+
+All three kinds of file are declarations: none runs by itself. The bin derives stages from each one:
+
+- An **evaluation** says what to score: the collection, the systems, the measures, and the pool and the judge when the qrels have holes. Its stages run each system, judge the pool, and score each run. Their output is the scores files: each run's value of each measure on each query.
+- A **comparison** asks one question about one evaluation's scores, such as "is `word-overlap` better than `by-id` on nDCG@10?" It holds no system code and names the systems and the measures by name. Its stages read the scores files and write the verdicts and the report page. One evaluation can have many comparisons, each with its own question.
+- A **decision** also imports an evaluation. It reads the evaluation's scores on the selection split to name the leader, but on the held-out split it has stages of its own: only it runs the baseline and the change there, and it confirms the change once ([Decisions](#decisions-when-you-want-to-ship-it)).
+
+`capricious compare <comparison>` first runs the stale stages of its evaluation, so you never run `score` by hand before `compare`.
 
 `judge` and `judge-check` are **manual** stages: they send a paid batch, and they run only when you name them. Every other stage is **automatic** and free.
 
