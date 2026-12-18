@@ -1,0 +1,398 @@
+# The Hitchhiker's Guide to capricious
+
+**DON'T PANIC.**
+
+The recipes, the ADRs and the glossary give every detail, and every detail is correct. This guide is the short version. It tells you what capricious is, gives you a small root that works in five minutes, shows the loop you will use every day, and tells you where the money goes. Each output below is pasted from a run on 2026-12-18.
+
+## What it is, in one breath
+
+You have a search system, and you want to know if a change makes it better. capricious runs each system on the queries of a test collection, scores the results against the grades (qrels), and tells you if the difference is real or only chance. When people did not grade every result, a paid LLM judge grades the gaps (holes), but only when you tell it to.
+
+You do not write a pipeline. You write down what exists, one file per thing, and the `capricious` bin works out the steps (stages). It runs only the stages whose inputs changed, as `make` and `dvc repro` do. The lock file, `capricious.lock.json`, records what each stage used.
+
+## The map
+
+A **root** is one folder. You write the files in `src/`, and the bin writes everything in `output/`:
+
+```text
+my-root/
+├── capricious.config.ts      optional: srcDir and outDir (default ./src and ./output)
+├── capricious.lock.json      the lock: commit it
+├── src/
+│   ├── collections/          the test collection: corpus, queries, qrels, splits
+│   ├── systems/              one file per search system
+│   ├── judges/               the LLM judge: only when the qrels have holes
+│   ├── evaluations/          collection + systems + measures (+ pool + judge)
+│   ├── comparisons/          which systems to compare, on which measure
+│   └── decisions/            optional: pick a change on one split, confirm it on another
+└── output/
+    ├── runs/                 TREC run files and speed records: commit them
+    ├── judgments/            the judge's paid grades: commit them
+    ├── judge-checks/         the judge graded against people: commit them
+    ├── agreements/           how far the judge agrees with people: commit them
+    ├── scores/               derived: ignored by git
+    ├── verdicts/             derived: ignored by git
+    └── reports/              HTML pages: ignored by git
+```
+
+The file name is the name. `src/systems/word-overlap.ts` declares the system `word-overlap`.
+
+The stages flow in one direction:
+
+```text
+run ──► (judge) ──► score ──► compare ──► report
+              └──► (judge-check) ──► agreement
+```
+
+`judge` and `judge-check` are **manual** stages: they send a paid batch, and they run only when you name them. Every other stage is **automatic** and free.
+
+## Your first root (the towel)
+
+A hitchhiker always knows where the towel is. This root is the towel: four documents, four queries, two systems, no judge and no cost. Make the folder anywhere that can import `@capricious/cli`, `@zukhruf/evals` and `@zukhruf/fs`.
+
+The data, in BEIR's layout:
+
+```text
+data/corpus.jsonl
+{"_id":"d1","title":"Towels","text":"A towel is the most useful thing a hitchhiker can carry."}
+{"_id":"d2","title":"Babel fish","text":"Put a babel fish in your ear to understand any language."}
+{"_id":"d3","title":"Vogon poetry","text":"Vogon poetry is the third worst poetry in the universe."}
+{"_id":"d4","title":"The answer","text":"The answer to life, the universe and everything is 42."}
+
+data/queries.jsonl
+{"_id":"q1","text":"what should a hitchhiker carry"}
+{"_id":"q2","text":"how to understand any language"}
+{"_id":"q3","text":"the answer to everything"}
+{"_id":"q4","text":"worst poetry"}
+
+data/qrels/test.tsv
+query-id	corpus-id	score
+q1	d1	1
+q2	d2	1
+q3	d4	1
+q4	d3	1
+```
+
+**The collection.** Where the files are, how a split reads them, and what the grades mean. Import it from `@capricious/cli/collection`, not from `@capricious/cli`:
+
+```ts title="src/collections/guide.ts"
+import { fileURLToPath } from 'node:url';
+
+import { BeirLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+
+import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
+
+export default new CollectionLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  (split) => new BeirLayout({ split }),
+  new HumanGrades({ relevance: 'binary', relevanceLevel: 1 }),
+  { ignoreIdenticalIds: false, splits: ['test'] },
+);
+```
+
+**A system.** A function from the collection's topics (corpus and queries, never the grades) to a `Retriever`: a query in, passages out, best first. Each passage's `source` is the document id that the run records:
+
+```ts title="src/systems/word-overlap.ts"
+import type { Topics } from '@zukhruf/evals/ranking';
+
+// Ranks each document by how many words of the query it holds.
+export default async function wordOverlap(collection: Topics) {
+  const documents: { id: string; words: Set<string>; text: string }[] = [];
+  for await (const [id, { title, text }] of collection.corpus) {
+    const all = `${title ?? ''} ${text}`.toLowerCase();
+    documents.push({ id, text, words: new Set(all.match(/\w+/g)) });
+  }
+  return {
+    async retrieve(query: string) {
+      const words = query.toLowerCase().match(/\w+/g) ?? [];
+      const ranked = documents
+        .map((d) => ({ d, hits: words.filter((w) => d.words.has(w)).length }))
+        .sort((a, b) => b.hits - a.hits);
+      return {
+        passages: ranked.map(({ d }) => ({
+          passage: { id: d.id, source: d.id, text: d.text, metadata: {} },
+        })),
+        failures: new Map(),
+      };
+    },
+  };
+}
+```
+
+```ts title="src/systems/by-id.ts"
+import type { Topics } from '@zukhruf/evals/ranking';
+
+// Ignores the query: every document, by id. A floor to beat.
+export default async function byId(collection: Topics) {
+  const passages = [];
+  for await (const [id, { text }] of collection.corpus) {
+    passages.push({ passage: { id, source: id, text, metadata: {} } });
+  }
+  return {
+    async retrieve() {
+      return { passages, failures: new Map() };
+    },
+  };
+}
+```
+
+A real system builds an index here and puts it on the second argument, `scope`, which the bin disposes after the run (`apps/scifact/src/systems/sqlite-bm25.ts`).
+
+**The evaluation.** The collection, the systems by name, how deep each run goes, and the measures:
+
+```ts title="src/evaluations/guide.ts"
+import { NormalizedDcg, ReciprocalRank } from '@zukhruf/evals/ranking';
+
+import type { Evaluation } from '@capricious/cli';
+
+import guide from '../collections/guide.ts';
+import byId from '../systems/by-id.ts';
+import wordOverlap from '../systems/word-overlap.ts';
+
+// The qrels grade every pair that matters, so: no pool, no judge, no cost.
+export default {
+  collection: guide,
+  systems: { 'by-id': byId, 'word-overlap': wordOverlap },
+  depth: 10,
+  measures: [new NormalizedDcg({ k: 10 }), new ReciprocalRank()],
+} satisfies Evaluation;
+```
+
+**The comparison.** Write it before you see the scores. A `many-to-one` design tests each change against one baseline, primary measure first:
+
+```ts title="src/comparisons/overlap-vs-by-id.ts"
+import type { Comparison } from '@capricious/cli';
+
+import evaluation from '../evaluations/guide.ts';
+
+export default {
+  evaluation,
+  design: {
+    kind: 'many-to-one',
+    baseline: 'by-id',
+    changes: ['word-overlap'],
+    primary: 'nDCG@10',
+    secondaries: ['RR'],
+  },
+  test: { resamples: 1000, seed: 42 },
+} satisfies Comparison<typeof evaluation>;
+```
+
+A measure name that the evaluation does not have, such as `'MRR'`, does not compile.
+
+**Run it.** In this repo, build the bin once with `npx nx run cli:build`. Then:
+
+```text
+$ npx capricious list --root .
+guide  collection guide  splits test  no judge  systems by-id, word-overlap
+overlap-vs-by-id  evaluation guide  split test  many-to-one  systems by-id, word-overlap
+
+$ npx capricious plan --root .
+run:guide@test/by-id: run (automatic): never run
+run:guide@test/word-overlap: run (automatic): never run
+score:guide@test: run (automatic): never run, upstream "run:guide@test/by-id", upstream "run:guide@test/word-overlap"
+compare:overlap-vs-by-id: run (automatic): never run, upstream "score:guide@test"
+report:overlap-vs-by-id: run (automatic): never run, upstream "run:guide@test/by-id", upstream "run:guide@test/word-overlap", upstream "score:guide@test", upstream "compare:overlap-vs-by-id"
+
+$ npx capricious score guide --root .
+run:guide@test/by-id: running
+by-id: indexed in 0 ms
+output/runs/guide/test/by-id.txt: 4 queries
+output/runs/guide/test/by-id.json: 4 query times
+run:guide@test/by-id: done
+run:guide@test/word-overlap: running
+word-overlap: indexed in 0 ms
+output/runs/guide/test/word-overlap.txt: 4 queries
+output/runs/guide/test/word-overlap.json: 4 query times
+run:guide@test/word-overlap: done
+score:guide@test: running
+┌──────────────┬─────────┬────────┐
+│ (index)      │ nDCG@10 │ RR     │
+├──────────────┼─────────┼────────┤
+│ by-id        │ 0.6404  │ 0.5208 │
+│ word-overlap │ 1       │ 1      │
+└──────────────┴─────────┴────────┘
+output/scores/guide/test/by-id.txt: 2 measures
+output/scores/guide/test/word-overlap.txt: 2 measures
+output/scores/guide/test/unjudged/by-id.txt: Unjudged@10
+output/scores/guide/test/unjudged/word-overlap.txt: Unjudged@10
+by-id: Unjudged@10 0.3 > 0: the top holds pairs no one graded; they count as not relevant, as guide declares no judge
+word-overlap: Unjudged@10 0.3 > 0: the top holds pairs no one graded; they count as not relevant, as guide declares no judge
+score:guide@test: done
+
+$ npx capricious compare overlap-vs-by-id --root .
+run:guide@test/by-id: up to date
+run:guide@test/word-overlap: up to date
+score:guide@test: up to date
+compare:overlap-vs-by-id: running
+word-overlap against by-id: gate closed, family of 1
+  nDCG@10: inconclusive (primary), difference 0.3596, marginal interval [0.1250, 0.5347], p 0.2500, adjusted p 0.2500, simultaneous interval [+0.125, +0.535] at 95%
+    3 improved, 0 regressed, 1 tied of 4 queries
+    nDCG@10: this test cannot give a p below 0.2500, above this hypothesis's local level 0.0500, so it cannot reject: it needs more queries, or more resamples when its p is drawn
+  RR: inconclusive, difference 0.4792, marginal interval [0.1667, 0.7083], p 0.2500, adjusted p 0.2500, simultaneous interval (−∞, ∞)
+    3 improved, 0 regressed, 1 tied of 4 queries
+  coverage Unjudged@10: word-overlap 0.3000, by-id 0.3000
+output/verdicts/overlap-vs-by-id.json
+compare:overlap-vs-by-id: done
+
+$ npx capricious report overlap-vs-by-id --root .
+…
+output/reports/overlap-vs-by-id.html
+report:overlap-vs-by-id: done
+```
+
+Two lessons are in this output already:
+
+- **A perfect score is not a verdict.** `word-overlap` is perfect on every query and still `inconclusive`: with 4 queries, no test can give a p below 0.25. The bin tells you that, in the "cannot reject" line. Get more queries.
+- **`Unjudged@10` 0.3** is coverage, not quality. Each run returns 4 documents, and 3 of them have no grade, which is 3 of the top 10. Here that is correct: the qrels are complete, so an ungraded document is not relevant. On a collection with holes, a high value means "run the judge".
+
+## The daily loop
+
+You change a system. Then:
+
+```text
+$ npx capricious plan --check --root .
+run:guide@test/by-id: skip (automatic): up to date
+run:guide@test/word-overlap: run (automatic): module "src/systems/word-overlap.ts" modified
+score:guide@test: run (automatic): module "src/systems/word-overlap.ts" modified, upstream "run:guide@test/word-overlap"
+compare:overlap-vs-by-id: run (automatic): upstream "score:guide@test"
+report:overlap-vs-by-id: run (automatic): upstream "run:guide@test/word-overlap", upstream "score:guide@test", upstream "compare:overlap-vs-by-id"
+capricious: 4 automatic stages are stale: run:guide@test/word-overlap, score:guide@test, compare:overlap-vs-by-id, report:overlap-vs-by-id; bring them up to date with capricious repro --root .
+exit 1
+
+$ npx capricious repro --root .
+run:guide@test/by-id: up to date
+run:guide@test/word-overlap: running
+…
+score:guide@test: done
+compare:overlap-vs-by-id: up to date, its inputs did not change
+report:overlap-vs-by-id: running
+output/reports/overlap-vs-by-id.html
+report:overlap-vs-by-id: done
+```
+
+The lock follows the code that each stage imports. Only the edited system runs again, and `by-id` does not. The edit added a tie-break and changed no score, so `compare` stopped early: its inputs did not change.
+
+The loop, then:
+
+1. Edit a system, an evaluation or a comparison.
+2. `plan` tells you what will run and why. `plan <name>` shows one evaluation, comparison or decision.
+3. `repro` (or `score`, `compare`, `report` for one target) runs the stale automatic stages.
+4. `plan --check` exits 0. Put it in CI: it fails on a stale lock.
+5. Commit the lock, the run files and any judgments, with the code that made them. A comparison can name a past version of a system by commit (`{ system, at: '<sha or tag>' }`), so the run files must be in git. To compare with `HEAD` before you commit, use `capricious diff <comparison> --at HEAD`.
+
+## Where the money goes
+
+Most real collections have holes: pairs that a system now returns and no person ever graded. A hole counts as not relevant, so a new system that finds good documents that nobody graded looks worse than it is. The fix is a **judge**: an LLM with a rubric that grades the holes.
+
+- An evaluation with a judge also declares a **pool**: `pool: { depth: 10 }` takes the top 10 of every run, as TREC does. The holes of the pool are what the judge grades.
+- `capricious judge <evaluation>` sends **one paid batch**. Nothing else sends one. `score`, `compare`, `repro` and CI never do, and `plan` shows the judge stage as `hold (manual)`.
+- `capricious judge-check <evaluation>` is also paid. It has the judge grade pairs that people already graded, and the free `agreement` stage then tells you how far the judge agrees with them. Run it before you trust a judge.
+- Before you pay, `plan --env-file .env` shows each stale judge stage with its pairs and an estimated cost, when every route of the judge can count tokens. An evaluation can declare `budget` (US dollars): above it the stage refuses and sends nothing. A budget is a limit, not a permission.
+- A grade is kept by its **request**: a hash of the model, the sampling, the settings, the prompt, the query text and the passage text. Change any of them, and the pair is a hole again. Change none, and you never pay for the same pair twice.
+- A collection whose qrels are complete declares no pool and no judge, as the towel does. Then nothing costs money.
+
+SciFact (`apps/scifact`) is the full example: an UMBRELA rubric on DeepSeek V4.1 Flash, sent through OpenRouter batches with a failover to a second provider (`src/judges/umbrela-deepseek.ts`).
+
+## Reading a verdict
+
+This is SciFact's real comparison of two SQLite FTS5 tokenizers, `porter` (baseline) against `unicode61` (change):
+
+```text
+$ jq -c '.verdicts[] | {change, gate, family}, (.primary, .secondaries[] | {name: .verdict.name, result, p: .verdict.p, adjusted})' apps/scifact/output/verdicts/porter-vs-unicode61.json
+{"change":"sqlite-bm25-unicode61","gate":"closed","family":1}
+{"name":"nDCG@10","result":"worse","p":0.0015998400159984002,"adjusted":0.0015998400159984002}
+{"name":"RR","result":"inconclusive","p":0.0023997600239976003,"adjusted":1}
+{"name":"R@100","result":"inconclusive","p":0.00039996000399960006,"adjusted":1}
+```
+
+How to read it:
+
+- **Read the adjusted p, not the p.** Each verdict is one of a _family_ of tests that are read together, and the adjusted p keeps the chance of one false alarm in the family at 5%.
+- **The primary measure is a gate.** nDCG@10 is worse beyond chance, so the gate is closed. RR and R@100 have a raw p below 0.05, but they are behind the gate, so their adjusted p is 1 and they are `inconclusive`. This is the design working correctly, not a bug.
+- **Two intervals.** The _marginal_ interval is for one difference alone. The _simultaneous_ interval goes with the adjusted p. When they disagree, the adjusted p decides.
+- `capricious report <comparison>` writes the HTML page: the verdicts, each query's score, the queries that moved most, and each run's build time, latency (p50/p95/p99), model cost and throughput.
+
+## Decisions: when you want to ship it
+
+A comparison is for exploring. If you try ten changes on the same queries and keep the best one, its lead is partly luck. A **decision** stops that:
+
+```ts title="src/decisions/pick.ts"
+import type { Decision } from '@capricious/cli';
+
+import evaluation from '../evaluations/fruit-eval.ts';
+
+export default {
+  evaluation,
+  selection: 'dev', // explore and pick here
+  confirm: {
+    splits: ['test'], // held out: nothing else may run here
+    baseline: 'by-id',
+    // change: 'exact',   ← set this only after you pick it on dev
+    rule: { success: ['nDCG@10'], guardrails: [], secondaries: ['RR'] },
+  },
+  test: { resamples: 1000, seed: 42 },
+} satisfies Decision<typeof evaluation>;
+```
+
+- The collection must declare two splits or more. From the moment the decision exists, no evaluation and no comparison can touch the held-out split.
+- `plan <decision>` names the leader on `dev` while `change` is not set.
+- `capricious confirm <decision>` runs the baseline and the change on `test` **once**, writes `output/decisions/pick/test.json`, and exits 0 for `ship` or 3 for `dont-ship`. Commit the record.
+- The split is now **spent**. A new rule or a new change on the same queries is refused, by this decision or any other, in any branch. To try again, you need a new held-out split. This is the point.
+- A **guardrail** is a measure that must not get worse by more than its margin, such as latency or recall when you make search cheaper.
+
+The full walk-through is [Confirm a decision](./recipes/confirm-a-decision.md).
+
+## Mostly harmless: the errors you will meet
+
+| You see                                                  | It means                                                                                               | Do this                                                                                   |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `Unjudged@10 0.3 > 0: the top holds pairs no one graded` | The runs return documents that the qrels do not grade.                                                 | With a judge: `capricious judge <evaluation>`, then `score` again. Without one: expected. |
+| `this test cannot give a p below …, so it cannot reject` | Too few queries for any verdict.                                                                       | More queries. More resamples helps only when its p is drawn.                              |
+| `N automatic stages are stale … capricious repro`        | `plan --check` found work to do.                                                                       | `capricious repro --root <root>`, then commit the lock.                                   |
+| `hold (manual)` in `plan`                                | A paid judge stage. The bin never runs it alone.                                                       | Run `judge` or `judge-check` yourself, when you choose to pay.                            |
+| `TestCollectionError`                                    | The collection's files do not agree, such as a qrels row for a document that the corpus does not hold. | Fix the data. The error lists each problem.                                               |
+| `DeclarationError`                                       | A declared file does not load, or its default export has the wrong shape.                              | The error lists each problem of the file.                                                 |
+| `UnknownEvaluationError` / `UnknownComparisonError`      | No file of that name.                                                                                  | `known` lists the names. `capricious list` too.                                           |
+| `ChangeNotSetError`                                      | `confirm` on a decision with no `change`.                                                              | It names the leader on the selection split. Set `confirm.change`.                         |
+| `SpentSplitError`                                        | The held-out split was already confirmed under another declaration.                                    | Add a new held-out split. Do not edit the record.                                         |
+| `<evaluation> declares no judge`                         | `judge` on an evaluation of complete qrels.                                                            | Nothing to judge.                                                                         |
+
+Exit codes: 0 is done, 1 is an error that you can fix (also a stale stage under `plan --check`), 2 is a wrong command line, and 3 is a `dont-ship` from `confirm`.
+
+## The Babel fish
+
+The docs use one word for each idea. Most are the standard IR words:
+
+| You may say                 | The docs say           |
+| --------------------------- | ---------------------- |
+| dataset, benchmark          | test collection        |
+| labels, ground truth        | qrels, grades          |
+| unlabelled pair             | hole                   |
+| LLM-as-a-judge              | judge                  |
+| the judge's labels          | judgments              |
+| results of one system       | run (a TREC run file)  |
+| metric                      | measure                |
+| holdout, test set           | held-out split         |
+| pre-registered A/B decision | decision, confirmation |
+| stale cache                 | stale stage            |
+
+Every word has a full entry in [GLOSSARY.md](../GLOSSARY.md).
+
+## Where to go next
+
+| You want to                                  | Read                                                                                                                    |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Write each file of a root, in full           | [Declare an evaluation in folders](./recipes/declare-an-evaluation-in-folders.md)                                       |
+| Every command, its output and exit code      | [Run a declared evaluation](./recipes/run-a-declared-evaluation.md)                                                     |
+| All-pairs designs, past versions, `diff`     | [Compare declared evaluations](./recipes/compare-declared-evaluations.md)                                               |
+| A ship rule with a regression count          | [A safety rule is a measure and its regression count](./recipes/a-safety-rule-is-a-measure-and-its-regression-count.md) |
+| Confirm a change on a held-out split         | [Confirm a decision](./recipes/confirm-a-decision.md)                                                                   |
+| Use the pieces from your own script          | [Load declared evaluations](./recipes/load-declared-evaluations.md)                                                     |
+| The qrels that `score` really used           | [Export an evaluation's filled qrels](./recipes/export-filled-qrels.md)                                                 |
+| Hugging Face datasets, layouts, grade scales | [Load a test collection](../packages/cli/docs/recipes/load-a-test-collection.md)                                        |
+| Your own judge rubric                        | [`@capricious/assessor`](../packages/assessor/README.md)                                                                |
+| Why it works this way                        | [docs/adr](./adr)                                                                                                       |
+
+So long, and thanks for all the qrels.
