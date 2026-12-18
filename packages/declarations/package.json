@@ -41,17 +41,17 @@
   },
   "dependencies": {
     "@capricious/assessor": "^0.1.0",
-    "@zukhruf/batch": "^0.8.667",
-    "@zukhruf/errors": "^0.8.667",
-    "@zukhruf/evals": "^0.8.667",
-    "@zukhruf/fs": "^0.8.667",
-    "@zukhruf/incremental": "^0.8.667",
-    "@zukhruf/process": "^0.8.667",
-    "@zukhruf/retrieval": "^0.8.667",
+    "@zukhruf/batch": "^0.8.669",
+    "@zukhruf/errors": "^0.8.669",
+    "@zukhruf/evals": "^0.8.669",
+    "@zukhruf/fs": "^0.8.669",
+    "@zukhruf/incremental": "^0.8.669",
+    "@zukhruf/process": "^0.8.669",
+    "@zukhruf/retrieval": "^0.8.669",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
-    "@zukhruf/parameterized-test": "^0.8.667"
+    "@zukhruf/parameterized-test": "^0.8.669"
   }
 }
