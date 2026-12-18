@@ -34,14 +34,6 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Changed: the pairs it grades (q1's d1 and d2 in the first; q3's d3 in the second).
 - A fix to one copy is made in both, and the commit names both tests. A third test that writes a judgments file by hand moves it into one test helper of this package (backlog #9263), designed from the judgments file's own writer (`packages/assessor/src/judging/judgments-file.ts`), not from these copies.
 
-**The brand that makes an error class recognize an error of another copy of its package (source code).**
-
-- Places: `brand` in `packages/pool/src/errors.ts` of `@zukhruf/pool` (the source, pool ADR 0027, after Temporal's `SymbolBasedInstanceOfError`) and `brand` in `src/errors.ts` (#8552): the bin from src beside a declaration whose `@capricious/cli/collection` resolves to dist held two copies of `TestCollectionError`, and its `exitCode` printed a stack trace in place of the one line.
-- Same: the key `Symbol.for('<package>/<class name>')` on the prototype, which every copy and version shares and which never changes; a `Symbol.hasInstance` that reads the key when `this` is the class and the prototype chain for a subclass; false for a value that is no object; a call after each class, not a decorator, as Node's type stripping runs none.
-- Changed: the key's prefix, `@capricious/cli/` in place of `@zukhruf/pool/`. Every error class of `src/errors.ts` carries it.
-- A fix to one copy is made in both, and the commit names both files. A third package that brands its errors moves `brand` into a zukhruf package that each one imports, designed from the leaders (Temporal's `SymbolBasedInstanceOfError`), not from these copies.
-- Strike 3 (2026-12-18): deepagents' `UnreadableSql` (`packages/text2sql/src/lib/adapters/policy/source-policy.ts`) is the third place, with its key as an own property. The shared package is `@zukhruf/errors` (zukhruf #9198, its code in zukhruf `packages/errors` since e7bc9985): a module-private `ErrorScope` per package, `override readonly name` and `static { errors.brand(this, '<Name>') }`. This cli moves onto it in #9239, which deletes this entry.
-
 **The count-and-noun line of an error that lists problems (source code).**
 
 - Places: `DeclarationError` and `TestCollectionError` in `src/errors.ts` (#8789, 2026-12-17).
