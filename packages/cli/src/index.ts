@@ -4,13 +4,13 @@ export type {
   Config,
   Decision,
   Evaluation,
-  Judge,
   JudgedEvaluation,
   ManyToOne,
   System,
   SystemRef,
   UnjudgedEvaluation,
 } from '@capricious/declarations';
+export type { Judge } from '@capricious/assessor';
 export {
   DeclarationError,
   UnknownComparisonError,

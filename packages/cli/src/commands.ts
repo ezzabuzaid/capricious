@@ -55,6 +55,7 @@ import {
   type JudgeStage,
   type Judging,
   Stages,
+  checking,
   confirmedLine,
   confirmedRecord,
   diffSystem,
@@ -63,6 +64,7 @@ import {
   evaluationSplits,
   filledCollection,
   findConfirmed,
+  grading,
   groupCollectionJudges,
   pendingRequests,
   printComparedVerdicts,
@@ -320,10 +322,12 @@ async function* staleJudgeStages(
 }> {
   for (const collectionJudge of groupCollectionJudges(splitRuns(declared))) {
     const { collection, split, judge } = collectionJudge;
-    const stale = (
-      ['judge', 'judge-check'] as const satisfies readonly JudgeStage[]
-    ).flatMap((stage) => {
-      const name = stageNames[stage](collection.name, split, judge.name);
+    const stale = [grading, checking].flatMap((stage) => {
+      const name = stageNames[stage.command](
+        collection.name,
+        split,
+        judge.name,
+      );
       const step = steps.find((each) => each.stage === name);
       return step?.action === 'run' ||
         (step?.action === 'hold' && step.status.state === 'stale')
@@ -1012,12 +1016,15 @@ async function judgeWhatSendsNothing(
 // evaluation of its collection and judge names it.
 function paidStages(
   declared: Declared,
-): Map<string, { readonly command: JudgeStage; readonly evaluation: string }> {
+): Map<
+  string,
+  { readonly command: JudgeStage['command']; readonly evaluation: string }
+> {
   return new Map(
     groupCollectionJudges(splitRuns(declared)).flatMap(
       ({ collection, split, judge, evaluations: [first] }) =>
-        (['judge', 'judge-check'] as const satisfies readonly JudgeStage[]).map(
-          (command) =>
+        [grading, checking].map(
+          ({ command }) =>
             [
               stageNames[command](collection.name, split, judge.name),
               { command, evaluation: first.name },

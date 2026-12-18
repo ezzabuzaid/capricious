@@ -13,7 +13,7 @@ import type {
   Retriever,
 } from '@zukhruf/retrieval';
 
-import type { RubricJudge, Sampling } from '@capricious/assessor';
+import type { Judge } from '@capricious/assessor';
 
 import type { CollectionLoader } from './collection-loader.ts';
 import type { Splits } from './splits.ts';
@@ -31,27 +31,6 @@ export type System<Q extends QueryType = string> = (
   scope: AsyncDisposableStack,
   snapshot: string,
 ) => Promise<Retriever<Q, Passage, RankedPassage<Passage>>>;
-
-// The bin runs any judge's grades: a judge file's own type, such as
-// RubricJudge<0 | 1 | 2 | 3> of an UmbrelaJudge, holds the judge's.
-export type Judge = {
-  readonly prompt: RubricJudge<number>;
-  // How the batch is sent, of @zukhruf/batch: new WaitForEnd(route) on one
-  // route, or new Failover([route, route, ...], stall) that sends the pairs
-  // with no answer yet to the next route when an attempt stalls. Each Route
-  // is a batch API with its model, its provider options and, where the
-  // provider counts tokens, its counter (such as AnthropicTokenCounter of
-  // @zukhruf/batch/anthropic). @zukhruf/batch prices each result for the
-  // provider and the model of the route that answered it.
-  readonly sending: Sending;
-  // How the model draws its reply, which each grade's request holds: the
-  // temperature (and seed) that the batch sends, as UMBRELA sends 0, or fixed
-  // for a model that refuses a temperature, such as Claude with its thinking.
-  readonly sampling: Sampling;
-  // The most tokens of one reply, thinking included; without it the AI SDK
-  // asks for the model's maximum, and an estimate's high cost assumes it.
-  readonly maxOutputTokens?: number;
-};
 
 // A route whose provider counts each request before the send.
 export type CountedRoute = Route & { readonly counter: TokenCounter };

@@ -4,13 +4,24 @@
 
 ```ts
 
+import type { BatchOptions } from '@zukhruf/batch';
+import { Measure } from '@zukhruf/evals/ranking';
 import { Output } from 'ai';
-import type { Pair } from '@zukhruf/evals/ranking';
+import { Pair } from '@zukhruf/evals/ranking';
 import { Qrels } from '@zukhruf/evals/ranking';
 import type { Route } from '@zukhruf/batch';
 import type { RoutedResult } from '@zukhruf/batch';
+import { Run } from '@zukhruf/evals/ranking';
+import type { Sending } from '@zukhruf/batch';
 import { TestCollection } from '@zukhruf/evals/ranking';
 import { Topics } from '@zukhruf/evals/ranking';
+
+// @public (undocumented)
+export type Agreement = (HumanAgreement & {
+    readonly ranking: RankingAgreement;
+}) | {
+    readonly kind: 'no-pairs';
+};
 
 // @public (undocumented)
 export type ChangedPair = {
@@ -37,6 +48,9 @@ export type Graded<G extends number> = {
     readonly request: string;
     readonly rationale: string;
 };
+
+// @public (undocumented)
+export function gradedCollection<Q>(input: Topics<Q>, grades: FilledTopics<number>['grades']): TestCollection<Q>;
 
 // @public (undocumented)
 export function gradeOnScale(grade: number, scale: GradeScale): number;
@@ -81,11 +95,56 @@ export function gradesOffScale(qrels: Qrels, scale: GradeScale): string[];
 
 // @public (undocumented)
 export class HoleFilling<G extends number> {
-    constructor(judge: RubricJudge<G>, models: readonly [JudgeModel, ...JudgeModel[]]);
+    constructor(judge: Pick<RoutedJudge<G>, 'prompt' | 'models'>);
     // (undocumented)
     fill(topics: UngradedTopics, judgments: readonly Judgments<number>[]): Promise<FilledTopics<G>>;
     // (undocumented)
     fill(collection: JudgedCollection, judgments: readonly Judgments<number>[]): Promise<Filled>;
+}
+
+// @public (undocumented)
+export type HumanAgreement = {
+    readonly kind: 'graded';
+    readonly pairs: number;
+    readonly matrix: Matrix;
+    readonly kappa: {
+        readonly quadratic: number;
+        readonly atRelevanceLevel: ByLevel<number | null>;
+    };
+    readonly alpha: number;
+} | {
+    readonly kind: 'binary';
+    readonly pairs: number;
+    readonly relevanceLevel: number;
+    readonly matrix: Matrix;
+    readonly kappa: {
+        readonly atRelevanceLevel: ByLevel<number>;
+    };
+} | {
+    readonly kind: 'one-class';
+    readonly pairs: number;
+    readonly humanGrade: number;
+    readonly judgeGrades: {
+        readonly [grade: string]: number;
+    };
+    readonly recallAt: ByLevel<number>;
+};
+
+// @public (undocumented)
+export type Judge<G extends number = number> = {
+    readonly prompt: RubricJudge<G>;
+    readonly sending: Sending;
+    readonly sampling: Sampling;
+    readonly maxOutputTokens?: number;
+};
+
+// @public (undocumented)
+export class JudgeCheck<G extends number> {
+    constructor(judge: Pick<RoutedJudge<G>, 'prompt' | 'models'>);
+    // (undocumented)
+    agreement(input: JudgedCollection, checks: readonly Judgments<number>[], ranking: Ranking): Promise<Agreement>;
+    // (undocumented)
+    unchecked(topics: Topics<JudgedQuery>, pairs: readonly Pair[], checks: readonly Judgments<number>[]): Promise<Prompt[]>;
 }
 
 // @public (undocumented)
@@ -137,6 +196,16 @@ export class JudgmentsFileError extends Error {
 }
 
 // @public (undocumented)
+export type MeasureTau = {
+    readonly measure: string;
+    readonly tau: number;
+    readonly p: number;
+} | {
+    readonly measure: string;
+    readonly tau: null;
+};
+
+// @public (undocumented)
 export type OutsidePair = {
     readonly judgments: string;
     readonly query: string;
@@ -151,6 +220,43 @@ export type Prompt = {
     readonly prompt: string;
     readonly requests: readonly [string, ...string[]];
 };
+
+// @public (undocumented)
+export type Ranking = {
+    readonly kind: 'too-few';
+    readonly systems: readonly string[];
+} | {
+    readonly kind: 'ranked';
+    readonly runs: readonly Run[];
+    readonly measures: readonly Measure[];
+};
+
+// @public (undocumented)
+export type RankingAgreement = {
+    readonly systems: readonly string[];
+    readonly tooFew: true;
+} | {
+    readonly systems: readonly string[];
+    readonly measures: readonly MeasureTau[];
+};
+
+// @public (undocumented)
+export const rankingFloor = 5;
+
+// @public (undocumented)
+export class RoutedJudge<G extends number> {
+    constructor(judge: Judge<G>);
+    // (undocumented)
+    judgments(prompts: readonly Prompt[], results: AsyncIterable<RoutedResult>): Promise<readonly Judgments<G>[]>;
+    // (undocumented)
+    readonly models: readonly [JudgeModel, ...JudgeModel[]];
+    // (undocumented)
+    options(prompts: readonly Prompt[], signal: AbortSignal | undefined): BatchOptions;
+    // (undocumented)
+    readonly prompt: RubricJudge<G>;
+    // (undocumented)
+    prompts(topics: Topics<JudgedQuery>, pairs: readonly Pair[]): Promise<Prompt[]>;
+}
 
 // @public (undocumented)
 export class RubricJudge<const G extends number> {
@@ -194,7 +300,9 @@ export type UngradedTopics = {
 
 // Warnings were encountered during analysis:
 //
-// src/filling/hole-filling.ts:67:3 - (ae-forgotten-export) The symbol "Grades_2" needs to be exported by the entry point index.d.ts
+// src/checking/agreement.ts:44:7 - (ae-forgotten-export) The symbol "Matrix" needs to be exported by the entry point index.d.ts
+// src/checking/agreement.ts:48:9 - (ae-forgotten-export) The symbol "ByLevel" needs to be exported by the entry point index.d.ts
+// src/filling/hole-filling.ts:66:3 - (ae-forgotten-export) The symbol "Grades_2" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

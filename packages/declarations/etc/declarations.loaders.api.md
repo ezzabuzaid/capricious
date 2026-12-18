@@ -11,6 +11,7 @@ import { FileSystem } from '@zukhruf/fs';
 import { GradeScale } from '@capricious/assessor';
 import { HoleFilling } from '@capricious/assessor';
 import type { JsonValue } from '@zukhruf/incremental';
+import type { Judge } from '@capricious/assessor';
 import { JudgedQuery } from '@capricious/assessor';
 import { Judgments } from '@capricious/assessor';
 import { Layout } from '@zukhruf/evals/ranking';
@@ -22,8 +23,6 @@ import type { QueryType } from '@zukhruf/retrieval';
 import type { RankedPassage } from '@zukhruf/retrieval';
 import type { Retriever } from '@zukhruf/retrieval';
 import type { Route } from '@zukhruf/batch';
-import type { RubricJudge } from '@capricious/assessor';
-import type { Sampling } from '@capricious/assessor';
 import type { Sending } from '@zukhruf/batch';
 import { TestCollection } from '@zukhruf/evals/ranking';
 import type { TokenCounter } from '@zukhruf/batch';
@@ -111,7 +110,7 @@ export type UnjudgedLoadedEvaluation = Loaded<UnjudgedEvaluation<QueryType>> & {
 //
 // src/comparison-loader.ts:27:3 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point loaders.d.ts
 // src/decision-loader.ts:25:3 - (ae-forgotten-export) The symbol "Decision" needs to be exported by the entry point loaders.d.ts
-// src/evaluation-loader.ts:39:3 - (ae-forgotten-export) The symbol "DeclaredFile" needs to be exported by the entry point loaders.d.ts
+// src/evaluation-loader.ts:38:3 - (ae-forgotten-export) The symbol "DeclaredFile" needs to be exported by the entry point loaders.d.ts
 
 // (No @packageDocumentation comment for this package)
 

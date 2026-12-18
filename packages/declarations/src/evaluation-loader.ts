@@ -3,12 +3,11 @@ import type { Measure } from '@zukhruf/evals/ranking';
 import type { QueryType } from '@zukhruf/retrieval';
 import { z } from 'zod';
 
-import type { RubricJudge } from '@capricious/assessor';
+import type { Judge, RubricJudge } from '@capricious/assessor';
 
 import type {
   CountedJudge,
   Evaluation,
-  Judge,
   JudgedEvaluation,
   System,
   UnjudgedEvaluation,

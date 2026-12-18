@@ -13,7 +13,7 @@ import { DecisionLoader } from '@capricious/declarations/loaders';
 import { DeclarationError } from '@capricious/declarations';
 import { Evaluation } from '@capricious/declarations';
 import { EvaluationLoader } from '@capricious/declarations/loaders';
-import { Judge } from '@capricious/declarations';
+import { Judge } from '@capricious/assessor';
 import { JudgedEvaluation } from '@capricious/declarations';
 import { JudgedLoadedEvaluation } from '@capricious/declarations/loaders';
 import { LoadedComparison } from '@capricious/declarations/loaders';

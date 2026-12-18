@@ -10,12 +10,12 @@ import type { JsonValue } from '@zukhruf/incremental';
 
 import {
   type ChangedPair,
-  type FilledTopics,
   type GradeScale,
   type HoleFilling,
   type JudgedQuery,
   type Judgments,
   type OutsidePair,
+  gradedCollection,
   gradesOffScale,
 } from '@capricious/assessor';
 
@@ -266,18 +266,4 @@ export class NoGrades implements CollectionGrades<'NoGrades'> {
       scored: gradedCollection(topics, grades),
     };
   }
-}
-
-// The topics' queries that the grades judge, with the grades as their qrels:
-// trec_eval and BEIR score only the queries that the qrels judge.
-export function gradedCollection<Q>(
-  { corpus, queries, ignoreIdenticalIds }: Topics<Q>,
-  grades: FilledTopics<number>['grades'],
-): TestCollection<Q> {
-  return new TestCollection({
-    corpus,
-    queries: new Map(queries.entries().filter(([query]) => grades.has(query))),
-    qrels: new Qrels(grades),
-    ignoreIdenticalIds,
-  });
 }

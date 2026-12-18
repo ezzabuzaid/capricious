@@ -99,10 +99,10 @@ test('a graded collection keeps the 0 to 3 of the judge in each hole, beside the
   });
 
   // Act
-  const filled = await new HoleFilling(new UmbrelaJudge(), [judgeModel]).fill(
-    collection,
-    [judgments],
-  );
+  const filled = await new HoleFilling({
+    prompt: new UmbrelaJudge(),
+    models: [judgeModel],
+  }).fill(collection, [judgments]);
 
   // Assert
   assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
@@ -125,10 +125,10 @@ test('a binary collection makes a judge grade of its relevance level or more 1 a
   });
 
   // Act
-  const filled = await new HoleFilling(new UmbrelaJudge(), [judgeModel]).fill(
-    collection,
-    [judgments],
-  );
+  const filled = await new HoleFilling({
+    prompt: new UmbrelaJudge(),
+    models: [judgeModel],
+  }).fill(collection, [judgments]);
 
   // Assert
   assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
@@ -151,10 +151,10 @@ test('a rebuilt collection with one changed passage makes only that pair a hole 
   );
 
   // Act
-  const filled = await new HoleFilling(new UmbrelaJudge(), [judgeModel]).fill(
-    rebuilt,
-    [judgments],
-  );
+  const filled = await new HoleFilling({
+    prompt: new UmbrelaJudge(),
+    models: [judgeModel],
+  }).fill(rebuilt, [judgments]);
 
   // Assert
   assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
@@ -216,10 +216,10 @@ test('grades that answer the prompt of another template are all holes again', as
   };
 
   // Act
-  const filled = await new HoleFilling(new UmbrelaJudge(), [judgeModel]).fill(
-    collection,
-    [earlier],
-  );
+  const filled = await new HoleFilling({
+    prompt: new UmbrelaJudge(),
+    models: [judgeModel],
+  }).fill(collection, [earlier]);
 
   // Assert
   assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
@@ -240,13 +240,16 @@ test('a judge that sends its prompts to another model makes every graded pair a 
   const judgments = await q1Judgments(collection, judgeModel, { d2: 3, d3: 1 });
 
   // Act
-  const filled = await new HoleFilling(new UmbrelaJudge(), [
-    {
-      model: 'another-model',
-      sampling,
-      settings: {},
-    },
-  ]).fill(collection, [judgments]);
+  const filled = await new HoleFilling({
+    prompt: new UmbrelaJudge(),
+    models: [
+      {
+        model: 'another-model',
+        sampling,
+        settings: {},
+      },
+    ],
+  }).fill(collection, [judgments]);
 
   // Assert
   assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
@@ -271,13 +274,16 @@ test('a judge that sends its prompts with other settings makes every graded pair
   );
 
   // Act
-  const filled = await new HoleFilling(new UmbrelaJudge(), [
-    {
-      model: 'a-model',
-      sampling,
-      settings: { maxOutputTokens: 1024 },
-    },
-  ]).fill(collection, [judgments]);
+  const filled = await new HoleFilling({
+    prompt: new UmbrelaJudge(),
+    models: [
+      {
+        model: 'a-model',
+        sampling,
+        settings: { maxOutputTokens: 1024 },
+      },
+    ],
+  }).fill(collection, [judgments]);
 
   // Assert
   assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
@@ -298,12 +304,15 @@ test('a judge that sends its prompts at another sampling makes every graded pair
   const judgments = await q1Judgments(collection, judgeModel, { d2: 3, d3: 1 });
 
   // Act
-  const filled = await new HoleFilling(new UmbrelaJudge(), [
-    {
-      ...judgeModel,
-      sampling: { kind: 'fixed' },
-    },
-  ]).fill(collection, [judgments]);
+  const filled = await new HoleFilling({
+    prompt: new UmbrelaJudge(),
+    models: [
+      {
+        ...judgeModel,
+        sampling: { kind: 'fixed' },
+      },
+    ],
+  }).fill(collection, [judgments]);
 
   // Assert
   assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
@@ -341,16 +350,19 @@ test('an unchanged judge keeps every grade of a judgments file it wrote, whateve
   );
 
   // Act
-  const filled = await new HoleFilling(new UmbrelaJudge(), [
-    {
-      model: 'a-model',
-      sampling,
-      settings: {
-        maxOutputTokens: 4096,
-        providerOptions: { anthropic: { effort: 'low' } },
+  const filled = await new HoleFilling({
+    prompt: new UmbrelaJudge(),
+    models: [
+      {
+        model: 'a-model',
+        sampling,
+        settings: {
+          maxOutputTokens: 4096,
+          providerOptions: { anthropic: { effort: 'low' } },
+        },
       },
-    },
-  ]).fill(collection, [await file.read()]);
+    ],
+  }).fill(collection, [await file.read()]);
 
   // Assert
   assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
@@ -373,10 +385,10 @@ test('a judge with two routes fills a hole with a grade of the request of either
   };
 
   // Act
-  const filled = await new HoleFilling(new UmbrelaJudge(), [
-    judgeModel,
-    secondRoute,
-  ]).fill(collection, [first, second]);
+  const filled = await new HoleFilling({
+    prompt: new UmbrelaJudge(),
+    models: [judgeModel, secondRoute],
+  }).fill(collection, [first, second]);
 
   // Assert
   assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
@@ -395,10 +407,10 @@ test('a grade of a route that the judge no longer declares makes its pair a hole
   const judgments = await q1Judgments(collection, removedRoute, { d2: 3 });
 
   // Act
-  const filled = await new HoleFilling(new UmbrelaJudge(), [
-    judgeModel,
-    { ...judgeModel, model: 'c-model' },
-  ]).fill(collection, [judgments]);
+  const filled = await new HoleFilling({
+    prompt: new UmbrelaJudge(),
+    models: [judgeModel, { ...judgeModel, model: 'c-model' }],
+  }).fill(collection, [judgments]);
 
   // Assert
   assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
@@ -465,10 +477,10 @@ test('topics that no one graded take each grade of the judge as given, and leave
   };
 
   // Act
-  const filled = await new HoleFilling(new UmbrelaJudge(), [judgeModel]).fill(
-    { topics },
-    [judgments],
-  );
+  const filled = await new HoleFilling({
+    prompt: new UmbrelaJudge(),
+    models: [judgeModel],
+  }).fill({ topics }, [judgments]);
 
   // Assert
   assert.deepEqual(filled, {
@@ -495,7 +507,7 @@ test('a TestCollection given as topics is refused in one line, so its human grad
 
   // Act
   const fill = () =>
-    new HoleFilling(new UmbrelaJudge(), [judgeModel]).fill(
+    new HoleFilling({ prompt: new UmbrelaJudge(), models: [judgeModel] }).fill(
       { topics: collection },
       [],
     );

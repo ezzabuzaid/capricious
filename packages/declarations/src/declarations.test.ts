@@ -4,8 +4,10 @@ import { JsonQrelsLayout, NormalizedDcg } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 
+import type { Judge } from '@capricious/assessor';
+
 import { CollectionLoader } from './collection-loader.ts';
-import type { Evaluation, Judge, System } from './declarations.ts';
+import type { Evaluation, System } from './declarations.ts';
 import { HumanGrades, NoGrades } from './grades.ts';
 
 const words: System = () => {

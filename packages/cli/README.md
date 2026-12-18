@@ -63,7 +63,7 @@ export type {
   AllPairs,
   System,
   SystemRef,
-  Judge,
+  Judge, // of @capricious/assessor
 };
 export class EvaluationLoader {
   constructor(options: { readonly srcDir: string });

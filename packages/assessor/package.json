@@ -1,7 +1,7 @@
 {
   "name": "@capricious/assessor",
   "version": "0.1.0",
-  "description": "Grades the pairs of a pool with a rubric, UMBRELA's or your own, as a structured { score }, sent through @zukhruf/batch, keeps the grades in judgments files, and fills the holes of a collection's qrels with them on its grade scale.",
+  "description": "Grades the pairs of a pool with a rubric on the routes of a judge through @zukhruf/batch, keeps the grades in judgments files, fills the holes of a collection's qrels with them, and checks the judge against people.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -31,6 +31,7 @@
     "@zukhruf/batch": "^0.8.667",
     "@zukhruf/evals": "^0.8.667",
     "@zukhruf/fs": "^0.8.667",
+    "@zukhruf/statistics": "^0.8.667",
     "ai": "^7.1.5",
     "zod": "^4.6.7"
   },

@@ -1,5 +1,7 @@
 import type { Qrels } from '@zukhruf/evals/ranking';
 
+import { GradesOffJudgeError } from './grades-off-judge-error.ts';
+
 // What the grades of a collection's people mean beside the grades of the
 // evaluation's judge. A binary collection maps the judge's grade onto its 0
 // and 1 at relevanceLevel, a grade of the judge above its least; a graded one
@@ -49,4 +51,12 @@ export function gradesOffJudge(
           `the grade of "${document}" for query "${query}" is ${grade}`,
         );
   return problems;
+}
+
+// A graded collection whose people gave a grade that the judge cannot give is
+// refused: one qrels holds one scale, so the grade has no place on it.
+// HoleFilling.fill and JudgeCheck.agreement refuse it alike.
+export function refuseOffJudge(qrels: Qrels, grades: readonly number[]): void {
+  const problems = gradesOffJudge(qrels, grades);
+  if (problems.length > 0) throw new GradesOffJudgeError(grades, problems);
 }

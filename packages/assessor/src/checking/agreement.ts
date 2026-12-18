@@ -7,7 +7,7 @@ import {
   kendallTauB,
 } from '@zukhruf/statistics';
 
-import { type GradeScale, gradeOnScale } from '@capricious/assessor';
+import { type GradeScale, gradeOnScale } from '../filling/grade-scale.ts';
 
 // A pair that people graded, with their grade and the grade that a check
 // gave it with the request the judge sends now.
@@ -238,58 +238,4 @@ export function measureTaus(
       ? { measure, tau: null }
       : { measure, tau: tau.statistic, p: tau.p };
   });
-}
-
-// What the stage prints: one line for the pairs, one for the ranking.
-export function agreementLines(agreement: Agreement): string[] {
-  if (agreement.kind === 'no-pairs')
-    return [
-      'no pair: no check holds a grade of a pair that people graded with the request the judge sends now',
-    ];
-  return [humanLine(agreement), rankingLine(agreement.ranking)];
-}
-
-function humanLine(agreement: HumanAgreement): string {
-  switch (agreement.kind) {
-    case 'graded':
-      return `${agreement.pairs} pairs: quadratic kappa ${fixed(agreement.kappa.quadratic)}, ordinal alpha ${fixed(agreement.alpha)}; kappa at relevance level ${levelList(agreement.kappa.atRelevanceLevel)}`;
-    case 'binary':
-      return `${agreement.pairs} pairs, relevance level ${agreement.relevanceLevel}: kappa at relevance level ${levelList(agreement.kappa.atRelevanceLevel)}`;
-    case 'one-class':
-      return `${agreement.pairs} pairs, people graded each ${agreement.humanGrade}: the judge graded ${Object.entries(
-        agreement.judgeGrades,
-      )
-        .map(([grade, count]) => `${grade} ${count}`)
-        .join(', ')}; ${Object.entries(agreement.recallAt)
-        .map(([level, share]) => `${level} or more ${percent(share)}`)
-        .join(', ')}`;
-  }
-}
-
-function rankingLine(ranking: RankingAgreement): string {
-  if ('tooFew' in ranking)
-    return `ranking: ${ranking.systems.length} systems, fewer than ${rankingFloor}: no tau`;
-  return `ranking of ${ranking.systems.length} systems: ${ranking.measures
-    .map((each) =>
-      each.tau === null
-        ? `${each.measure} tau none`
-        : `${each.measure} tau ${fixed(each.tau)} (p ${fixed(each.p)})`,
-    )
-    .join(', ')}`;
-}
-
-function levelList(byLevel: ByLevel<number | null>): string {
-  return Object.entries(byLevel)
-    .map(
-      ([level, kappa]) => `${level} ${kappa === null ? 'none' : fixed(kappa)}`,
-    )
-    .join(', ');
-}
-
-function fixed(value: number): string {
-  return value.toFixed(4);
-}
-
-function percent(share: number): string {
-  return `${(share * 100).toFixed(1)}%`;
 }

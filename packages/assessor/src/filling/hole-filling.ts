@@ -1,13 +1,13 @@
-import {
-  type Pair,
-  Qrels,
-  TestCollection,
-  type Topics,
-} from '@zukhruf/evals/ranking';
+import { Qrels, TestCollection, type Topics } from '@zukhruf/evals/ranking';
 
+import {
+  type JudgedGrade,
+  heldGrades,
+  judgedPairs,
+} from '../judging/held-grades.ts';
 import type { Judgments } from '../judging/judgments.ts';
+import type { RoutedJudge } from '../judging/routed-judge.ts';
 import type {
-  Graded,
   JudgeModel,
   JudgedQuery,
   RubricJudge,
@@ -15,9 +15,8 @@ import type {
 import {
   type GradeScale,
   gradeOnScale,
-  gradesOffJudge,
+  refuseOffJudge,
 } from './grade-scale.ts';
-import { GradesOffJudgeError } from './grades-off-judge-error.ts';
 
 // A judged pair whose query is not one of the collection's queries, or whose
 // document is not in its corpus. It is not part of the evaluation, as a
@@ -82,14 +81,11 @@ export class HoleFilling<G extends number> {
   readonly #judge: RubricJudge<G>;
   readonly #models: readonly [JudgeModel, ...JudgeModel[]];
 
-  // The judge that grades the collection's holes now, and the model of each
+  // The judge that grades the collection's holes now, on the model of each
   // route that it sends its prompts on.
-  constructor(
-    judge: RubricJudge<G>,
-    models: readonly [JudgeModel, ...JudgeModel[]],
-  ) {
-    this.#judge = judge;
-    this.#models = models;
+  constructor(judge: Pick<RoutedJudge<G>, 'prompt' | 'models'>) {
+    this.#judge = judge.prompt;
+    this.#models = judge.models;
   }
 
   // Each judge's grade is put on the scale of the collection's grades. One
@@ -130,7 +126,8 @@ export class HoleFilling<G extends number> {
         collection.qrels.case(query).expected,
       ]),
     );
-    if (scale.relevance === 'graded') this.#refuseOffJudge(collection.qrels);
+    if (scale.relevance === 'graded')
+      refuseOffJudge(collection.qrels, this.#judge.grades);
     const { grades, outside, changed } = await this.#fill(
       collection,
       human,
@@ -150,50 +147,42 @@ export class HoleFilling<G extends number> {
     const qrels = new Map(
       human.entries().map(([query, grades]) => [query, new Map(grades)]),
     );
-    const filledBy = new Map<string, Map<string, string>>();
     const outside: OutsidePair[] = [];
-    const changed: ChangedPair[] = [];
-    for (const judged of judgments) {
-      const holes: (Pair & { readonly graded: Graded<number> })[] = [];
-      for (const [query, grades] of judged.qrels) {
+    const holes: JudgedGrade[] = [];
+    for (const { id, qrels: judged } of judgments)
+      for (const [query, grades] of judged)
         for (const [document, graded] of grades) {
           if (!topics.queries.has(query) || !topics.corpus.has(document)) {
-            outside.push({ judgments: judged.id, query, document });
+            outside.push({ judgments: id, query, document });
             continue;
           }
           if (human.get(query)?.has(document)) continue;
-          holes.push({ query, document, graded });
+          holes.push({ judgments: id, query, document, graded });
         }
-      }
-      const prompts = await this.#judge.prompts(topics, holes, this.#models);
-      for (const [at, { query, document, graded }] of holes.entries()) {
-        const grade = this.#judge.grades.find(
-          (given) => given === graded.grade,
-        );
-        const sent = prompts[at]?.requests.includes(graded.request);
-        if (sent !== true || grade === undefined) {
-          changed.push({ judgments: judged.id, query, document });
-          continue;
-        }
-        const earlier = filledBy.get(query)?.get(document);
-        if (earlier !== undefined)
-          throw new TypeError(
-            `The pair of query ${query} and document ${document} has no human grade and is graded by both judgments ${earlier} and ${judged.id}; each hole takes the grade of one judge`,
-          );
-        filledBy
-          .getOrInsertComputed(query, () => new Map())
-          .set(document, judged.id);
+    const { held, changed } = heldGrades(
+      this.#judge.grades,
+      await this.#judge.prompts(topics, judgedPairs(holes), this.#models),
+      holes,
+    );
+    for (const [query, documents] of held)
+      for (const [document, { grade }] of documents)
         qrels
           .getOrInsertComputed(query, () => new Map())
           .set(document, scaled(grade));
-      }
-    }
     return { grades: qrels, outside, changed };
   }
+}
 
-  #refuseOffJudge(qrels: Qrels): void {
-    const { grades } = this.#judge;
-    const problems = gradesOffJudge(qrels, grades);
-    if (problems.length > 0) throw new GradesOffJudgeError(grades, problems);
-  }
+// The topics' queries that the grades judge, with the grades as their qrels:
+// trec_eval and BEIR score only the queries that the qrels judge.
+export function gradedCollection<Q>(
+  { corpus, queries, ignoreIdenticalIds }: Topics<Q>,
+  grades: FilledTopics<number>['grades'],
+): TestCollection<Q> {
+  return new TestCollection({
+    corpus,
+    queries: new Map(queries.entries().filter(([query]) => grades.has(query))),
+    qrels: new Qrels(grades),
+    ignoreIdenticalIds,
+  });
 }

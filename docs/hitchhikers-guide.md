@@ -387,7 +387,7 @@ One collection can have both. An evaluation with no judge, beside a judged one, 
 
 **How do the judge check and the agreement work together?** Like run and score: one stage pays for grades, and the next reads them for free.
 
-1. `judge-check` (manual, paid) takes the pool's pairs that people graded, the opposite of `judge`, which takes the holes. It skips each pair that an earlier check holds with the same request, sends the rest in one batch, and writes `judge-checks/<collection>/<split>/<judge>/<id>.json`.
+1. `judge-check` (manual, paid) takes the pool's pairs that people graded, the opposite of `judge`, which takes the holes. It skips each pair that an earlier check holds with the same request, refuses two checks that hold one pair, sends the rest in one batch, and writes `judge-checks/<collection>/<split>/<judge>/<id>.json`. Both rules are `JudgeCheck` of `@capricious/assessor`, the rule that `HoleFilling` keeps a judge's grade by.
 2. `agreement` (automatic, free) runs right after. It reads every check file of that folder, keeps only the grades that the judge gives with the request it sends now, compares them with the people's grades of the same pairs, and writes `agreements/<collection>/<split>/<judge>.json`. Before the first check, `plan` shows it as blocked.
 
 SciFact's people graded every pair 1, so its agreement is `one-class`: the share of the pairs that the judge graded at each level or more.

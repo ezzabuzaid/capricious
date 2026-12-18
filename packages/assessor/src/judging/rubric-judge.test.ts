@@ -301,10 +301,10 @@ test('a judgments file of a RubricJudge on 0 to 2 keeps its grades, and a graded
 
   // Act
   const read = await file.read();
-  const filled = await new HoleFilling(judge, [judgeModel]).fill(
-    { collection, scale: { relevance: 'graded' } },
-    [read],
-  );
+  const filled = await new HoleFilling({
+    prompt: judge,
+    models: [judgeModel],
+  }).fill({ collection, scale: { relevance: 'graded' } }, [read]);
 
   // Assert
   assert.deepEqual(
@@ -332,10 +332,10 @@ test('a grade that the judge cannot give now is a hole again, though its request
   );
 
   // Act
-  const filled = await new HoleFilling(
-    new RubricJudge({ template, grades: [0, 1, 2] }),
-    [judgeModel],
-  ).fill({ collection, scale: { relevance: 'graded' } }, [judgments]);
+  const filled = await new HoleFilling({
+    prompt: new RubricJudge({ template, grades: [0, 1, 2] }),
+    models: [judgeModel],
+  }).fill({ collection, scale: { relevance: 'graded' } }, [judgments]);
 
   // Assert
   assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
@@ -352,9 +352,10 @@ test("a graded collection whose people gave a grade that its judge cannot give i
 
   // Act
   const fill = () =>
-    new HoleFilling(new RubricJudge({ template, grades: [0, 1, 2] }), [
-      judgeModel,
-    ]).fill({ collection, scale: { relevance: 'graded' } }, []);
+    new HoleFilling({
+      prompt: new RubricJudge({ template, grades: [0, 1, 2] }),
+      models: [judgeModel],
+    }).fill({ collection, scale: { relevance: 'graded' } }, []);
 
   // Assert
   await assert.rejects(fill, {
@@ -370,10 +371,12 @@ test("a binary collection's people grade 0 or 1 whatever the judge's grades", as
   const judge = new RubricJudge({ template, grades: [2, 4, 6] });
 
   // Act
-  const filled = await new HoleFilling(judge, [judgeModel]).fill(
-    { collection, scale: { relevance: 'binary', relevanceLevel: 4 } },
-    [await q1Judgments(judge, collection, { d3: 4 })],
-  );
+  const filled = await new HoleFilling({
+    prompt: judge,
+    models: [judgeModel],
+  }).fill({ collection, scale: { relevance: 'binary', relevanceLevel: 4 } }, [
+    await q1Judgments(judge, collection, { d3: 4 }),
+  ]);
 
   // Assert
   assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
