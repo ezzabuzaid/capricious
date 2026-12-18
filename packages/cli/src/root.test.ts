@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { devNull } from 'node:os';
+import { isAbsolute, join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+
+import { TemporaryFiles } from '@zukhruf/fs';
+import { test } from '@zukhruf/parameterized-test';
+import { Command, ExitError } from '@zukhruf/process';
+
+import { UnresolvedOperandError } from './errors.ts';
+import type { StagesEvent } from './events.ts';
+import { openRoot } from './root.ts';
+
+// The bin's tests see every line the engine's events print; these see what
+// only a host of Root sees.
+
+const nodeModules = fileURLToPath(
+  new URL('../../../node_modules', import.meta.url),
+);
+
+const parallelism = { workers: 1, concurrency: 1 } as const;
+
+// A tiny collection that people graded in full, one system and one
+// evaluation with no judge.
+const files: Record<string, string> = {
+  'package.json': '{"type":"module","private":true}\n',
+  'data/corpus.jsonl': [
+    '{"_id":"d1","title":"","text":"apple pie"}',
+    '{"_id":"d2","title":"","text":"banana bread"}',
+    '',
+  ].join('\n'),
+  'data/queries.jsonl': [
+    '{"_id":"q1","text":"apple"}',
+    '{"_id":"q2","text":"banana"}',
+    '',
+  ].join('\n'),
+  'data/qrels.json': '{"q1":{"d1":2,"d2":0},"q2":{"d1":0,"d2":2}}\n',
+  'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
+import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
+
+export default new CollectionLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  () => new JsonQrelsLayout(),
+  new HumanGrades({ relevance: 'graded' }),
+  { ignoreIdenticalIds: false, splits: ['test'] },
+);
+`,
+  'src/systems/words.ts': `export default async function words(collection) {
+  return {
+    retrieve: async (query) => ({
+      passages: (await Array.fromAsync(collection.corpus))
+        .map(([id, doc]) => ({
+          passage: { id, source: id, content: doc.text },
+          score: doc.text.includes(query) ? 2 : 1,
+        }))
+        .toSorted((a, b) => b.score - a.score),
+      failures: new Map(),
+    }),
+  };
+}
+`,
+  'src/evaluations/tiny-eval.ts': `import { NormalizedDcg } from '@zukhruf/evals/ranking';
+import tiny from '../collections/tiny.ts';
+import words from '../systems/words.ts';
+
+export default {
+  collection: tiny,
+  systems: { words },
+  depth: 2,
+  measures: [new NormalizedDcg({ k: 10 })],
+};
+`,
+};
+
+async function root() {
+  const folder = await new TemporaryFiles().directory('root-', { files });
+  // The declarations import the workspace's packages, which Node finds
+  // through node_modules beside them.
+  await symlink(nodeModules, join(folder.path, 'node_modules'), 'junction');
+  return folder;
+}
+
+// Neither the user's nor the system's git config: no hook and no signing.
+async function git(folder: string, ...args: string[]): Promise<void> {
+  const run = await new Command('git', args, {
+    env: {
+      PATH: process.env.PATH,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: devNull,
+      GIT_AUTHOR_NAME: 'test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    },
+    clock: globalThis,
+    cwd: folder,
+  }).run();
+  if (run.exitCode !== 0) throw new ExitError(`git ${args[0]}`, run);
+}
+
+void test('plan gives no step for a stage that cannot run now, and one Blocked whose reason is the error that says why', async () => {
+  // Arrange
+  await using folder = await root();
+  await mkdir(join(folder.path, 'src/comparisons'));
+  await writeFile(
+    join(folder.path, 'src/comparisons/words-vs-v1.ts'),
+    `import evaluation from '../evaluations/tiny-eval.ts';
+
+export default {
+  evaluation,
+  design: { kind: 'many-to-one', baseline: { system: 'words', at: 'v1' }, changes: ['words'], primary: 'nDCG@10', secondaries: [] },
+  test: { resamples: 100, seed: 1 },
+};
+`,
+  );
+  await git(folder.path, 'init', '--quiet');
+  await git(folder.path, 'commit', '--quiet', '--allow-empty', '-m', 'empty');
+  await git(folder.path, 'tag', 'v1');
+  const loaded = await openRoot(folder.path);
+
+  // Act
+  const plan = await loaded.plan({ kind: 'root' }, 'estimate');
+
+  // Assert
+  const blocked = ['compare:words-vs-v1', 'report:words-vs-v1'];
+  assert.deepEqual(
+    plan.steps.filter(({ stage }) => blocked.includes(stage)),
+    [],
+  );
+  assert.deepEqual(
+    plan.blocked.map(({ stage, trigger }) => ({ stage, trigger })),
+    blocked.map((stage) => ({ stage, trigger: 'automatic' })),
+  );
+  for (const { reason } of plan.blocked)
+    assert.ok(reason instanceof UnresolvedOperandError, reason.message);
+});
+
+void test('an abort ends the event stream of a run with the reason of the signal', async () => {
+  // Arrange
+  await using folder = await root();
+  const loaded = await openRoot(folder.path);
+  const reason = new Error('stopped by the host');
+
+  // Act
+  const events = loaded.run(
+    { stage: 'score', evaluation: 'tiny-eval' },
+    parallelism,
+    AbortSignal.abort(reason),
+  );
+
+  // Assert
+  await assert.rejects(Array.fromAsync(events), (error) => error === reason);
+});
+
+void test('each path that an event of a run names is absolute', async () => {
+  // Arrange
+  await using folder = await root();
+  const loaded = await openRoot(folder.path);
+
+  // Act
+  const events: StagesEvent[] = await Array.fromAsync(
+    loaded.run(
+      { stage: 'score', evaluation: 'tiny-eval' },
+      parallelism,
+      new AbortController().signal,
+    ),
+  );
+
+  // Assert
+  const paths = events.flatMap((event) =>
+    'path' in event ? [{ type: event.type, path: event.path }] : [],
+  );
+  assert.deepEqual(
+    paths.map(({ type }) => type),
+    ['run-written', 'speed-written', 'scores-written', 'coverage-written'],
+  );
+  for (const { path } of paths) assert.ok(isAbsolute(path), path);
+});
+
+void test('a host that stops reading a run early is not crashed when the run then fails', async () => {
+  // Arrange
+  await using folder = await root();
+  const loaded = await openRoot(folder.path);
+  const controller = new AbortController();
+  const unhandled: unknown[] = [];
+  const collect = (reason: unknown) => unhandled.push(reason);
+  process.on('unhandledRejection', collect);
+  try {
+    // Act: the host stops after the first event, then aborts, so the run
+    // fails with no reader.
+    for await (const event of loaded.reproduce(
+      { kind: 'every' },
+      parallelism,
+      controller.signal,
+    )) {
+      assert.ok(event);
+      break;
+    }
+    controller.abort(new Error('stopped by the host'));
+    await setTimeout(1000);
+
+    // Assert
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', collect);
+  }
+});

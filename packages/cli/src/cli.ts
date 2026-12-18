@@ -1,7 +1,8 @@
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { UnknownPriceError } from '@zukhruf/batch';
+import { JsonQrels } from '@zukhruf/evals/ranking';
 import {
   InvalidPipelineError,
   LockFileError,
@@ -27,18 +28,6 @@ import {
 import { RunError } from '@capricious/run';
 
 import {
-  confirm,
-  dag,
-  diff,
-  list,
-  plan,
-  qrels,
-  repro,
-  reproEvery,
-  run,
-  smoke,
-} from './commands.ts';
-import {
   BlockedStageError,
   FileContentError,
   MissingSpeedRecordError,
@@ -54,6 +43,9 @@ import {
   UnknownStageError,
   UnresolvedOperandError,
 } from './errors.ts';
+import type { SmokeEvent, StagesEvent } from './events.ts';
+import { planText, renderer, surveyText, warningLine } from './render.ts';
+import { type Parallelism, type Scope, openRoot, surveyRoot } from './root.ts';
 
 import './startup.ts';
 
@@ -172,10 +164,10 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       if (values.help) return console.log(usage);
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
-      return list({
-        root: resolve(values.root),
-        json: values.json,
-      });
+      const survey = await surveyRoot(resolve(values.root));
+      for (const line of surveyText(survey, values.json)) console.log(line);
+      if (survey.failed !== undefined) throw survey.failed;
+      return;
     }
     case 'plan': {
       const { values, positionals } = parseArgs({
@@ -193,12 +185,24 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       if (values.help) return console.log(usage);
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
-      return plan({
-        root: resolve(values.root),
-        name: optionalName(command, positionals, 'name'),
-        json: values.json,
-        check: values.check,
-      });
+      const folder = resolve(values.root);
+      const scope = parseScope(optionalName(command, positionals, 'name'));
+      const loaded = await openRoot(folder);
+      if (!values.check) {
+        const plan = await loaded.plan(scope, 'estimate');
+        for (const warning of plan.warnings) console.warn(warningLine(warning));
+        return console.log(planText(plan, values.json));
+      }
+      const plan = await loaded.plan(scope, 'check');
+      console.log(planText(plan, values.json));
+      if (!plan.check.ok)
+        // The root as a path from the current folder, as prettier --check and
+        // nx format:check name a file, so a CI log reads --root apps/scifact.
+        throw new StaleStagesError(
+          plan.check.failing,
+          relative(process.cwd(), folder) || '.',
+        );
+      return;
     }
     case 'dag': {
       const { values, positionals } = parseArgs({
@@ -210,10 +214,10 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       if (values.help) return console.log(usage);
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
-      return dag({
-        root: resolve(values.root),
-        name: optionalName(command, positionals, 'name'),
-      });
+      const folder = resolve(values.root);
+      const scope = parseScope(optionalName(command, positionals, 'name'));
+      const graph = await (await openRoot(folder)).graph(scope);
+      return console.log(graph.toMermaid());
     }
     case 'qrels': {
       const { values, positionals } = parseArgs({
@@ -231,11 +235,12 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       const evaluation = oneName(command, positionals, 'evaluation');
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
-      return qrels({
-        root: resolve(values.root),
-        evaluation,
-        split: values.split,
-      });
+      const { qrels, warnings } = await (
+        await openRoot(resolve(values.root))
+      ).qrels(evaluation, values.split);
+      for (const warning of warnings) console.warn(warningLine(warning));
+      process.stdout.write(new JsonQrels().stringify(qrels));
+      return;
     }
     case 'run': {
       const { values, positionals } = parseArgs({
@@ -258,16 +263,17 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
       using shutdown = new Shutdown();
-      const options = {
-        evaluation,
-        root: resolve(values.root),
-        concurrency: count('--concurrency', values.concurrency),
-        workers: count('--workers', values.workers),
-        signal: shutdown.signal,
-      };
-      return await (limit === undefined
-        ? run({ command, ...options })
-        : smoke({ limit, ...options }));
+      const parallelism = parseParallelism(values);
+      const loaded = await openRoot(resolve(values.root));
+      return await show(
+        limit === undefined
+          ? loaded.run(
+              { stage: command, evaluation },
+              parallelism,
+              shutdown.signal,
+            )
+          : loaded.smoke(evaluation, limit, parallelism, shutdown.signal),
+      );
     }
     case 'score': {
       const { values, positionals } = parseArgs({
@@ -287,14 +293,15 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
       using shutdown = new Shutdown();
-      return await run({
-        command,
-        evaluation,
-        root: resolve(values.root),
-        concurrency: count('--concurrency', values.concurrency),
-        workers: count('--workers', values.workers),
-        signal: shutdown.signal,
-      });
+      const parallelism = parseParallelism(values);
+      const loaded = await openRoot(resolve(values.root));
+      return await show(
+        loaded.run(
+          { stage: command, evaluation },
+          parallelism,
+          shutdown.signal,
+        ),
+      );
     }
     case 'judge':
     case 'judge-check': {
@@ -315,14 +322,15 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
       using shutdown = new Shutdown();
-      return await run({
-        command,
-        evaluation,
-        root: resolve(values.root),
-        concurrency: count('--concurrency', values.concurrency),
-        workers: count('--workers', values.workers),
-        signal: shutdown.signal,
-      });
+      const parallelism = parseParallelism(values);
+      const loaded = await openRoot(resolve(values.root));
+      return await show(
+        loaded.run(
+          { stage: command, evaluation },
+          parallelism,
+          shutdown.signal,
+        ),
+      );
     }
     case 'compare':
     case 'report': {
@@ -343,14 +351,15 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
       using shutdown = new Shutdown();
-      return await run({
-        command,
-        comparison,
-        root: resolve(values.root),
-        concurrency: count('--concurrency', values.concurrency),
-        workers: count('--workers', values.workers),
-        signal: shutdown.signal,
-      });
+      const parallelism = parseParallelism(values);
+      const loaded = await openRoot(resolve(values.root));
+      return await show(
+        loaded.run(
+          { stage: command, comparison },
+          parallelism,
+          shutdown.signal,
+        ),
+      );
     }
     case 'diff': {
       const { values, positionals } = parseArgs({
@@ -371,14 +380,11 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
       using shutdown = new Shutdown();
-      return await diff({
-        comparison,
-        at: values.at,
-        root: resolve(values.root),
-        concurrency: count('--concurrency', values.concurrency),
-        workers: count('--workers', values.workers),
-        signal: shutdown.signal,
-      });
+      const parallelism = parseParallelism(values);
+      const loaded = await openRoot(resolve(values.root));
+      return await show(
+        loaded.diff(comparison, values.at, parallelism, shutdown.signal),
+      );
     }
     case 'confirm': {
       const { values, positionals } = parseArgs({
@@ -398,15 +404,17 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
       using shutdown = new Shutdown();
-      const decided = await confirm({
+      const parallelism = parseParallelism(values);
+      const loaded = await openRoot(resolve(values.root));
+      const render = renderer();
+      for await (const event of loaded.confirm(
         decision,
-        root: resolve(values.root),
-        concurrency: count('--concurrency', values.concurrency),
-        workers: count('--workers', values.workers),
-        signal: shutdown.signal,
-      });
-      // Not an error: the command did its work, and its answer is no.
-      if (decided === 'dont-ship') process.exitCode = 3;
+        parallelism,
+        shutdown.signal,
+      ))
+        if (event.type !== 'decided') render(event);
+        // Not an error: the command did its work, and its answer is no.
+        else if (event.decision === 'dont-ship') process.exitCode = 3;
       return;
     }
     case 'repro': {
@@ -427,15 +435,15 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
       if (values['env-file'] !== undefined)
         process.loadEnvFile(values['env-file']);
       using shutdown = new Shutdown();
-      const options = {
-        root: resolve(values.root),
-        concurrency: count('--concurrency', values.concurrency),
-        workers: count('--workers', values.workers),
-        signal: shutdown.signal,
-      };
-      return await (stage === undefined
-        ? reproEvery(options)
-        : repro({ stage, ...options }));
+      const parallelism = parseParallelism(values);
+      const loaded = await openRoot(resolve(values.root));
+      return await show(
+        loaded.reproduce(
+          stage === undefined ? { kind: 'every' } : { kind: 'stage', stage },
+          parallelism,
+          shutdown.signal,
+        ),
+      );
     }
     case '-h':
     case '--help':
@@ -445,6 +453,27 @@ async function main([command, ...args]: readonly string[]): Promise<void> {
     default:
       throw new UsageError(`unknown command "${command}"`);
   }
+}
+
+async function show(
+  events: AsyncIterable<StagesEvent | SmokeEvent>,
+): Promise<void> {
+  const render = renderer();
+  for await (const event of events) render(event);
+}
+
+function parseScope(name: string | undefined): Scope {
+  return name === undefined ? { kind: 'root' } : { kind: 'declaration', name };
+}
+
+function parseParallelism(values: {
+  readonly concurrency: string;
+  readonly workers: string;
+}): Parallelism {
+  return {
+    concurrency: count('--concurrency', values.concurrency),
+    workers: count('--workers', values.workers),
+  };
 }
 
 function oneName(

@@ -13,24 +13,13 @@ import { pathToFileURL } from 'node:url';
 import {
   type BatchEstimate,
   BatchMismatchError,
-  type BatchProgress,
   ProviderBatch,
-  type RequestCounts,
-  type Route,
   UnknownPriceError,
 } from '@zukhruf/batch';
-import {
-  type AdjustedVerdict,
-  type ModelCall,
-  type SimultaneousInterval,
-  type TestedVerdict,
-  byName,
-  simultaneousNotation,
-} from '@zukhruf/evals';
+import { type ModelCall, byName } from '@zukhruf/evals';
 import {
   type AllPairsDesign,
   ComparisonDesign,
-  type ComparisonResult,
   type DecisionResult,
   DepthPool,
   JsonDecision,
@@ -66,14 +55,12 @@ import { z } from 'zod';
 import {
   type Agreement,
   HoleFilling,
-  type HumanAgreement,
   type Judge,
   JudgeCheck,
   type Judgments,
   JudgmentsFile,
   JudgmentsFileError,
   type Prompt,
-  type RankingAgreement,
   RoutedJudge,
   rankingFloor,
 } from '@capricious/assessor';
@@ -125,8 +112,8 @@ import {
   UngradedTopicsError,
   type UnresolvedOperand,
   UnresolvedOperandError,
-  usd,
 } from './errors.ts';
+import type { Emit, Remedy, StagesEvent, Warning } from './events.ts';
 import {
   type ConfirmationRecord,
   SpeedFile,
@@ -188,7 +175,7 @@ export type Declared = {
 // A held-out split of a decision that a record of the split's declaration
 // and key confirmed, in git or on disk: final, so no stage runs a system on
 // it or scores it again, and the record stays as it was first written (ADR
-// 0007). The record's text is read in full only to be printed.
+// 0007). The record's text is read in full only to be shown.
 export type Confirmed = {
   readonly decision: LoadedDecision;
   readonly split: string;
@@ -443,11 +430,13 @@ export const Stages = {
       workers,
       loadCollection,
       judging,
+      emit,
     }: {
       readonly concurrency: number;
       readonly workers: number;
       readonly loadCollection: LoadCollection;
       readonly judging: Judging;
+      readonly emit: Emit<StagesEvent>;
     },
   ): Promise<Stages> {
     const under = (path: string) => posixPath(root, path);
@@ -536,6 +525,7 @@ export const Stages = {
               loadCollection,
               signal,
               identity,
+              emit,
             }),
         });
       }
@@ -554,6 +544,7 @@ export const Stages = {
             under,
             loadCollection,
             judging,
+            emit,
           }),
         );
       }
@@ -585,6 +576,7 @@ export const Stages = {
               split,
             ),
             loadCollection,
+            emit,
           }),
         );
         continue;
@@ -601,7 +593,8 @@ export const Stages = {
         definition: scoring.definition,
         // The evaluation's file declares the measures, and imports the rest.
         code: [stagesModule, url(loaded.file)],
-        run: () => score(loaded, split, { outDir, paths }, loadCollection),
+        run: () =>
+          score(loaded, split, { outDir, paths }, loadCollection, emit),
       });
     }
 
@@ -657,7 +650,13 @@ export const Stages = {
           definition: { blob: operand.blob, ...scoring.definition },
           code: [stagesModule, url(evaluation.file)],
           run: () =>
-            operand.score(evaluation, split, { outDir, paths }, loadCollection),
+            operand.score(
+              evaluation,
+              split,
+              { outDir, paths },
+              loadCollection,
+              emit,
+            ),
         });
       }
       const scoresFiles = operands.all.map((operand) =>
@@ -685,7 +684,7 @@ export const Stages = {
           ...coverageEntry(evaluation.evaluation),
         },
         code: [stagesModule],
-        run: () => compare(loaded, paths, operands.all),
+        run: () => compare(loaded, paths, operands.all, emit),
       });
       const { recording } = operands;
       if (recording.kind === 'unrecorded') {
@@ -716,7 +715,7 @@ export const Stages = {
           higherIsBetter,
         },
         code: [stagesModule],
-        run: () => report(loaded, paths, recording.all),
+        run: () => report(loaded, paths, recording.all, emit),
       });
     }
     return { stages, blocked };
@@ -746,12 +745,14 @@ function judgeStages(
     under,
     loadCollection,
     judging,
+    emit,
   }: {
     readonly paths: CollectionJudgePaths;
     readonly collectionKey: JsonValue;
     readonly under: (path: string) => string;
     readonly loadCollection: LoadCollection;
     readonly judging: Judging;
+    readonly emit: Emit<StagesEvent>;
   },
 ): Stage[] {
   const { collection, split, judge: judgeFile } = collectionJudge;
@@ -795,6 +796,7 @@ function judgeStages(
           loadCollection,
           judging,
           signal,
+          emit,
         }),
     },
     {
@@ -809,6 +811,7 @@ function judgeStages(
           loadCollection,
           judging,
           signal,
+          emit,
         }),
     },
     ...collectionJudge.declared.collection.peopleGraded().map((graded) =>
@@ -818,6 +821,7 @@ function judgeStages(
         code,
         under,
         loadCollection,
+        emit,
       }),
     ),
   ];
@@ -836,12 +840,14 @@ function agreementStage(
     code,
     under,
     loadCollection,
+    emit,
   }: {
     readonly paths: CollectionJudgePaths;
     readonly request: { readonly [key: string]: JsonValue };
     readonly code: readonly [URL, ...URL[]];
     readonly under: (path: string) => string;
     readonly loadCollection: LoadCollection;
+    readonly emit: Emit<StagesEvent>;
   },
 ): Stage {
   const {
@@ -876,7 +882,11 @@ function agreementStage(
         ]
       : code,
     run: () =>
-      agree(collectionJudge, loader, paths, { measures, loadCollection }),
+      agree(collectionJudge, loader, paths, {
+        measures,
+        loadCollection,
+        emit,
+      }),
   };
 }
 
@@ -897,9 +907,11 @@ export async function agree(
   {
     measures,
     loadCollection,
+    emit,
   }: {
     readonly measures: readonly Measure[];
     readonly loadCollection: LoadCollection;
+    readonly emit: Emit<StagesEvent>;
   },
 ): Promise<void> {
   const { split, pooledSystems, evaluations } = collectionJudge;
@@ -922,73 +934,20 @@ export async function agree(
         );
   await mkdir(dirname(paths.agreement), { recursive: true });
   await writeFile(paths.agreement, `${JSON.stringify(agreement, null, 2)}\n`);
-  if (sources.length === 0)
-    console.log(
-      `no judge-check yet: run capricious judge-check ${evaluations[0].name}`,
-    );
-  else {
-    console.log(
-      `${sources.length} checks: ${agreement.kind === 'no-pairs' ? 0 : agreement.pairs} of their grades are of pairs that people graded, with the request the judge sends now`,
-    );
-    for (const line of agreementLines(agreement)) console.log(line);
-  }
-  console.log(shown(paths.agreement));
-}
-
-// What the stage prints: one line for the pairs, one for the ranking.
-function agreementLines(agreement: Agreement): string[] {
-  if (agreement.kind === 'no-pairs')
-    return [
-      'no pair: no check holds a grade of a pair that people graded with the request the judge sends now',
-    ];
-  return [humanLine(agreement), rankingLine(agreement.ranking)];
-}
-
-function humanLine(agreement: HumanAgreement): string {
-  switch (agreement.kind) {
-    case 'graded':
-      return `${agreement.pairs} pairs: quadratic kappa ${fixed(agreement.kappa.quadratic)}, ordinal alpha ${fixed(agreement.alpha)}; kappa at relevance level ${levelList(agreement.kappa.atRelevanceLevel)}`;
-    case 'binary':
-      return `${agreement.pairs} pairs, relevance level ${agreement.relevanceLevel}: kappa at relevance level ${levelList(agreement.kappa.atRelevanceLevel)}`;
-    case 'one-class':
-      return `${agreement.pairs} pairs, people graded each ${agreement.humanGrade}: the judge graded ${Object.entries(
-        agreement.judgeGrades,
-      )
-        .map(([grade, count]) => `${grade} ${count}`)
-        .join(', ')}; ${Object.entries(agreement.recallAt)
-        .map(([level, share]) => `${level} or more ${percent(share)}`)
-        .join(', ')}`;
-  }
-}
-
-function rankingLine(ranking: RankingAgreement): string {
-  if ('tooFew' in ranking)
-    return `ranking: ${ranking.systems.length} systems, fewer than ${rankingFloor}: no tau`;
-  return `ranking of ${ranking.systems.length} systems: ${ranking.measures
-    .map((each) =>
-      each.tau === null
-        ? `${each.measure} tau none`
-        : `${each.measure} tau ${fixed(each.tau)} (p ${fixed(each.p)})`,
-    )
-    .join(', ')}`;
-}
-
-function levelList(byLevel: {
-  readonly [level: string]: number | null;
-}): string {
-  return Object.entries(byLevel)
-    .map(
-      ([level, kappa]) => `${level} ${kappa === null ? 'none' : fixed(kappa)}`,
-    )
-    .join(', ');
-}
-
-function fixed(value: number): string {
-  return value.toFixed(4);
-}
-
-function percent(share: number): string {
-  return `${(share * 100).toFixed(1)}%`;
+  emit(
+    sources.length === 0
+      ? {
+          type: 'no-judge-check',
+          evaluation: evaluations[0].name,
+          path: paths.agreement,
+        }
+      : {
+          type: 'agreement',
+          checks: sources.length,
+          agreement,
+          path: paths.agreement,
+        },
+  );
 }
 
 // A comparison's operand: the scores and the coverage of one system that
@@ -1073,12 +1032,14 @@ class Past implements Operand {
     split: string,
     { outDir, paths }: { readonly outDir: string; readonly paths: Paths },
     loadCollection: LoadCollection,
+    emit: Emit<StagesEvent>,
   ): Promise<void> {
     const collection = await filledCollection(
       loaded,
       split,
       outDir,
       loadCollection,
+      emit,
     );
     const run = await this.systemRun();
     const scores = new RelevanceEvaluator(
@@ -1087,14 +1048,18 @@ class Past implements Operand {
     ).evaluate(run);
     const path = this.scoresFile(paths);
     await writeScores(path, scores);
-    console.log(`${shown(path)}: ${scores.scores.size} measures`);
+    emit({ type: 'scores-written', path, measures: scores.scores.size });
     const coverage = unjudgedCoverage(coverageDepth(loaded.evaluation));
     const unjudged = new RelevanceEvaluator(collection, [coverage]).evaluate(
       run,
     );
     const coveragePath = this.coverageFile(paths);
     await writeScores(coveragePath, unjudged);
-    console.log(`${shown(coveragePath)}: ${coverage.name}`);
+    emit({
+      type: 'coverage-written',
+      path: coveragePath,
+      measure: coverage.name,
+    });
   }
 
   // The run named by its system, not by its label: the scores file of one
@@ -1347,6 +1312,7 @@ export async function runSystem(
     loadCollection,
     signal,
     identity,
+    emit,
   }: {
     readonly srcDir: string;
     readonly concurrency: number;
@@ -1354,6 +1320,7 @@ export async function runSystem(
     readonly loadCollection: LoadCollection;
     readonly signal: AbortSignal;
     readonly identity: StageIdentity;
+    readonly emit: Emit<StagesEvent>;
   },
 ): Promise<void> {
   const { evaluation } = loaded;
@@ -1371,9 +1338,12 @@ export async function runSystem(
   // Only the queries that no earlier process of the run answered (ADR 0009).
   const asked = queries.filter((query) => !earlier.answers.has(query));
   if (earlier.answers.size > 0)
-    console.log(
-      `${name}: resumed with ${earlier.answers.size} of ${queries.length} queries answered`,
-    );
+    emit({
+      type: 'resumed',
+      system: name,
+      answered: earlier.answers.size,
+      queries: queries.length,
+    });
   const runner = new Runner({
     depth: evaluation.depth,
     concurrency,
@@ -1410,7 +1380,7 @@ export async function runSystem(
             ),
             ignoreIdenticalIds: topics.ignoreIdenticalIds,
           }),
-          { name, signal, journal },
+          { name, signal, journal, emit },
         );
   // Each query's outcome and calls, of the process that answered it, in the
   // order of the topics' queries, so the run file is the one of a run that
@@ -1453,7 +1423,7 @@ export async function runSystem(
   await atomicWrite(path, new TrecRun().stringify(run), {
     clock: globalThis,
   });
-  console.log(`${shown(path)}: ${run.queries.size} queries`);
+  emit({ type: 'run-written', path, queries: run.queries.size });
   const perQuery = {
     latencyMs: Object.fromEntries(latencyMs),
     // From the journal for a query an earlier process answered.
@@ -1479,7 +1449,7 @@ export async function runSystem(
   await atomicWrite(speedPath, new SpeedRecord().stringify(speed), {
     clock: globalThis,
   });
-  console.log(`${shown(speedPath)}: ${latencyMs.size} query times`);
+  emit({ type: 'speed-written', path: speedPath, times: latencyMs.size });
   await journal?.ended();
 }
 
@@ -1513,10 +1483,12 @@ async function answerAsked(
     name,
     signal,
     journal,
+    emit,
   }: {
     readonly name: string;
     readonly signal: AbortSignal;
     readonly journal: RunJournal | undefined;
+    readonly emit: Emit<StagesEvent>;
   },
 ): Promise<{
   readonly segment: Segment;
@@ -1533,9 +1505,12 @@ async function answerAsked(
       began = process;
       // Each worker builds its own system; the build is the slowest worker's
       // factory (ADR 0004).
-      console.log(
-        `${name}: indexed in ${Math.round(process.build.latencyMs)} ms${process.workers === 1 ? '' : `, the slowest of ${process.workers} workers`}`,
-      );
+      emit({
+        type: 'indexed',
+        system: name,
+        buildMs: process.build.latencyMs,
+        workers: process.workers,
+      });
       await journal?.began(process);
     },
     answered: async (outcome, made, at) => {
@@ -1573,16 +1548,17 @@ type Sending = {
   readonly pendingBatch: string;
 };
 
-// A judge stage: the command that runs it, what it sends and the line it
-// prints before it sends.
+// A judge stage: the command that runs it, what it sends and the event it
+// gives before it sends.
 export type JudgeStage = {
   readonly command: 'judge' | 'judge-check';
   sending(
     collectionJudge: CollectionJudge,
     paths: CollectionJudgePaths,
     loadCollection: LoadCollection,
+    emit: Emit<Warning>,
   ): Promise<Sending>;
-  line(sending: Sending): string;
+  event(sending: Sending): StagesEvent;
 };
 
 // The holes of the pool against the filled qrels, so a pair a judge already
@@ -1590,12 +1566,13 @@ export type JudgeStage = {
 // an error.
 export const grading: JudgeStage = {
   command: 'judge',
-  async sending(collectionJudge, paths, loadCollection) {
+  async sending(collectionJudge, paths, loadCollection, emit) {
     const { pooled } = await filling(
       collectionJudge.evaluations[0],
       collectionJudge.split,
       paths.judgments,
       loadCollection,
+      emit,
     );
     const pool = await poolRuns(collectionJudge, paths, pooled);
     return {
@@ -1608,8 +1585,7 @@ export const grading: JudgeStage = {
       pendingBatch: paths.pendingBatch,
     };
   },
-  line: ({ pool }) =>
-    `${pool.pairs} pairs: ${pool.judged} judged, ${pool.toGrade} to grade`,
+  event: ({ pool }) => ({ type: 'sending', stage: 'judge', pool }),
 };
 
 // The pairs of the pool that people graded, less each that a check holds a
@@ -1635,8 +1611,12 @@ export const checking: JudgeStage = {
       pendingBatch: paths.pendingCheckBatch,
     };
   },
-  line: ({ pool, prompts }) =>
-    `${pool.judged} graded pairs: ${pool.judged - prompts.length} checked with the same request, ${prompts.length} to check`,
+  event: ({ pool, prompts }) => ({
+    type: 'sending',
+    stage: 'judge-check',
+    pool,
+    toCheck: prompts.length,
+  }),
 };
 
 // The topics that the judge check pools, with their human grades: DepthPool
@@ -1667,13 +1647,20 @@ export async function judge(
     loadCollection,
     judging,
     signal,
+    emit,
   }: {
     readonly loadCollection: LoadCollection;
     readonly judging: Judging;
     readonly signal: AbortSignal;
+    readonly emit: Emit<StagesEvent>;
   },
 ): Promise<void> {
-  const sending = await stage.sending(collectionJudge, paths, loadCollection);
+  const sending = await stage.sending(
+    collectionJudge,
+    paths,
+    loadCollection,
+    emit,
+  );
   const { prompts } = sending;
   if (judging === 'no-send' && prompts.length > 0)
     throw new PendingRequestsError(
@@ -1689,17 +1676,22 @@ export async function judge(
       },
     );
   await mkdir(sending.folder, { recursive: true });
-  console.log(stage.line(sending));
-  await grade(collectionJudge, sending, signal);
+  emit(stage.event(sending));
+  await grade(collectionJudge, sending, { signal, emit });
 }
 
 // A rerun after a crash or an abort attaches to the batch at reference and
 // pays nothing twice. The batch refuses a model it has no price for before
 // it starts, so the refusal costs nothing.
-function newBatch(judge: Judge, pendingBatch: string): ProviderBatch {
+function newBatch(
+  judge: Judge,
+  pendingBatch: string,
+  emit: Emit<StagesEvent>,
+): ProviderBatch {
+  const { routes } = judge.sending;
   return new ProviderBatch({
     sending: judge.sending,
-    progress: progressLines(judge.sending.routes),
+    progress: (progress) => emit({ type: 'batch', progress, routes }),
     reference: pendingBatch,
     interval: pollInterval,
     clock: globalThis,
@@ -1708,86 +1700,23 @@ function newBatch(judge: Judge, pendingBatch: string): ProviderBatch {
 
 const pollInterval = 30_000;
 
-// One status line in this many polls of a batch: every 10 minutes, so a wait
-// of an hour for a stall prints six, not 120.
-const pollsPerStatusLine = 20;
-
-// A line for each batch that starts, stalls or ends, a line for each route
-// that refuses to start its batch, with the route that takes its pairs, and a
-// line of a running batch's counts once in pollsPerStatusLine of its polls.
-// Each route by its place in the judge's sending, from 1, and its model.
-function progressLines(
-  routes: readonly Route[],
-): (progress: BatchProgress) => void {
-  const polls = new Map<string, number>();
-  const route = (of: Route) => `route ${routes.indexOf(of) + 1} (${of.model})`;
-  return (progress) => {
-    if (progress.kind === 'refused') {
-      const { route: refused, error } = progress;
-      const place = routes.indexOf(refused) + 1;
-      const next =
-        place === routes.length
-          ? 'no route is left'
-          : `its pairs go to route ${place + 1}`;
-      console.log(
-        `batch on route ${place} (${refused.model}, ${refused.api.provider}) refused: ${statusLine(error)}; ${next}`,
-      );
-      return;
-    }
-    const on = `batch ${progress.batch} on ${route(progress.route)}`;
-    switch (progress.kind) {
-      case 'started':
-        console.log(`${on} started: ${progress.requests} requests`);
-        return;
-      case 'status': {
-        const polled = polls.getOrInsert(progress.batch, 0) + 1;
-        polls.set(progress.batch, polled);
-        if (polled % pollsPerStatusLine === 0)
-          console.log(
-            `${on}: ${countsLine(progress.counts)}, no new answer for ${Math.round(progress.sinceProgress / 60_000)} min`,
-          );
-        return;
-      }
-      case 'stalled':
-        console.log(
-          `${on} stalled at ${countsLine(progress.counts)}: batch ${progress.successor} sends the pairs with no answer yet, and the stalled batch runs on beside it`,
-        );
-        return;
-      case 'ended':
-        console.log(`${on} ended ${progress.status.status}`);
-        return;
-    }
-  };
-}
-
-// A refusal with no response, such as a failed fetch, has no status: the AI
-// SDK's APICallError declares statusCode optional.
-function statusLine(error: APICallError): string {
-  if (error.statusCode === undefined) return error.message;
-  return `${error.statusCode} ${error.message}`;
-}
-
-// A provider that gives no counts while a batch runs is a state of its own.
-function countsLine(counts: RequestCounts | undefined): string {
-  if (counts === undefined) return 'no counts from the provider';
-  const { completed, failed, total } = counts;
-  return `${completed} of ${total} completed, ${failed} failed`;
-}
-
 async function grade(
   collectionJudge: CollectionJudge,
   sending: Sending,
-  signal: AbortSignal,
+  {
+    signal,
+    emit,
+  }: { readonly signal: AbortSignal; readonly emit: Emit<StagesEvent> },
 ): Promise<void> {
   const { prompts, folder, pendingBatch } = sending;
   if (prompts.length === 0) {
-    console.log('0 pairs to grade');
+    emit({ type: 'nothing-to-grade' });
     return;
   }
 
   const { routed } = collectionJudge;
   const declared = collectionJudge.declared.judge;
-  const batch = newBatch(declared, pendingBatch);
+  const batch = newBatch(declared, pendingBatch, emit);
   // One rendering: the batch is sent these prompts, and each grade keeps the
   // request of the route that answered it.
   const options = routed.options(prompts, signal);
@@ -1807,7 +1736,7 @@ async function grade(
         low: estimate.cost.low.total_price,
         high: estimate.cost.high.total_price,
       });
-    console.log(estimateLine(estimated(estimate, budget.usd)));
+    emit({ type: 'estimated', estimate: estimated(estimate, budget.usd) });
   }
   const graded = await routed.judgments(prompts, batch.send(options));
 
@@ -1820,36 +1749,12 @@ async function grade(
     written.push({ path, judgments });
   }
   for (const { path, judgments } of written)
-    judgmentsLines(declared, path, judgments);
-}
-
-function judgmentsLines(
-  declared: Judge,
-  path: string,
-  judgments: Judgments<number>,
-): void {
-  const givenGrades = [...judgments.qrels.values()].flatMap((documents) =>
-    [...documents.values()].map(({ grade }) => grade),
-  );
-  // The judge's grades, least first.
-  const [, ...above] = declared.prompt.grades;
-  const total = givenGrades.length + judgments.failed.length;
-  console.log(shown(path));
-  console.log(`judging: ${judgments.id}`);
-  console.log(
-    `grades: ${declared.prompt.grades.map((grade) => `${grade} ${givenGrades.filter((given) => given === grade).length}`).join(', ')}, failed ${judgments.failed.length}`,
-  );
-  console.log(
-    above
-      .map(
-        (grade) =>
-          `graded ${grade} or more: ${givenGrades.filter((given) => given >= grade).length}/${total}`,
-      )
-      .join('; '),
-  );
-  console.log(
-    `${judgments.usage.calls} calls: ${judgments.usage.inputTokens} input tokens, ${judgments.usage.outputTokens} output tokens, $${judgments.usage.cost}`,
-  );
+    emit({
+      type: 'judgments-written',
+      path,
+      judgments,
+      grades: declared.prompt.grades,
+    });
 }
 
 // How many requests a judge stage would send, from the pool of its runs as
@@ -1860,9 +1765,10 @@ export async function pendingRequests(
   paths: CollectionJudgePaths,
   stage: JudgeStage,
   loadCollection: LoadCollection,
+  emit: Emit<Warning>,
 ): Promise<number> {
-  return (await stage.sending(collectionJudge, paths, loadCollection)).prompts
-    .length;
+  return (await stage.sending(collectionJudge, paths, loadCollection, emit))
+    .prompts.length;
 }
 
 // What a held judge stage would send and pay, for plan: its runs must be up
@@ -1900,10 +1806,11 @@ export async function estimateJudging(
   paths: CollectionJudgePaths,
   stage: JudgeStage,
   loadCollection: LoadCollection,
+  emit: Emit<Warning>,
 ): Promise<JudgeEstimate> {
   let sending: Sending;
   try {
-    sending = await stage.sending(collectionJudge, paths, loadCollection);
+    sending = await stage.sending(collectionJudge, paths, loadCollection, emit);
   } catch (error) {
     if (error instanceof JudgmentsFileError)
       return { status: 'unreadable', reason: error.message };
@@ -1913,6 +1820,8 @@ export async function estimateJudging(
     const estimate = await newBatch(
       collectionJudge.declared.judge,
       sending.pendingBatch,
+      // An estimate starts no batch, so it gives no progress.
+      () => undefined,
     ).estimate(collectionJudge.routed.options(sending.prompts, undefined));
     return estimated(estimate, collectionJudge.budget?.usd);
   } catch (error) {
@@ -1963,45 +1872,19 @@ function estimated(
   }
 }
 
-export function estimateLine(estimate: JudgeEstimate): string {
-  switch (estimate.status) {
-    case 'runs-stale':
-      return 'pairs unknown until the runs run';
-    case 'unreadable':
-      return `pairs unknown: ${estimate.reason}`;
-    case 'counted': {
-      const { pairs, inputTokens, cost, attempts, budget } = estimate;
-      const line = `${pairs} pairs, ${inputTokens} input tokens, ${usd(cost.low)} to ${usd(cost.high)} ${attemptsLine(attempts)}`;
-      if (budget === undefined) return line;
-      return cost.high > budget
-        ? `${line}, above the budget of ${usd(budget)}`
-        : `${line}, budget ${usd(budget)}`;
-    }
-    case 'resumed':
-      return `${estimate.pairs} pairs in a batch that runs already, nothing new to pay`;
-    case 'uncounted':
-      return `${estimate.pairs} pairs ${attemptsLine(estimate.attempts)}, cost unknown: a route of the judge has no counter`;
-    case 'not-counted':
-      return `${estimate.pairs} pairs, not counted: ${estimate.reason}`;
-  }
-}
-
-// low is the first attempt alone, high every route's attempt at every pair.
-function attemptsLine(attempts: number): string {
-  return attempts === 1 ? 'in 1 attempt' : `in up to ${attempts} attempts`;
-}
-
 export async function score(
   loaded: LoadedEvaluation,
   split: string,
   { outDir, paths }: { readonly outDir: string; readonly paths: Paths },
   loadCollection: LoadCollection,
+  emit: Emit<StagesEvent>,
 ): Promise<void> {
   const collection = await filledCollection(
     loaded,
     split,
     outDir,
     loadCollection,
+    emit,
   );
   const runs = await readRuns(Object.keys(loaded.evaluation.systems), paths);
   const names = runs.map((run) => run.name);
@@ -2015,23 +1898,23 @@ export async function score(
     collection,
     runs,
   );
-  printMeans(evaluated);
+  emit({ type: 'means', evaluations: [evaluated] });
   for (const scores of evaluated) {
     const path = paths.scores(scores.run);
     await writeScores(path, scores);
-    console.log(`${shown(path)}: ${scores.scores.size} measures`);
+    emit({ type: 'scores-written', path, measures: scores.scores.size });
   }
   // Each run's coverage, in its own file, which compare puts beside the
   // verdicts.
   for (const scores of unjudged) {
     const path = paths.coverage(scores.run);
     await writeScores(path, scores);
-    console.log(`${shown(path)}: ${coverage.name}`);
+    emit({ type: 'coverage-written', path, measure: coverage.name });
   }
-  warnScoredUnjudged(loaded, unjudged);
+  unjudgedWarnings(unjudged, scoredRemedy(loaded)).forEach(emit);
 }
 
-// What score scores, and what a smoke run prints and writes nowhere: each
+// What score scores, and what a smoke run shows and writes nowhere: each
 // run under the evaluation's measures, and its coverage.
 export function evaluateRuns(
   evaluation: Evaluation<QueryType>,
@@ -2052,50 +1935,26 @@ export function evaluateRuns(
   };
 }
 
-// The means of each run, a row each, under the measures of every evaluation
-// of it.
-export function printMeans(
-  ...evaluations: readonly (readonly RunEvaluation[])[]
-): void {
-  const rows = new Map<string, Record<string, number>>();
-  for (const evaluated of evaluations)
-    for (const { run, meanScores } of evaluated)
-      rows.set(run, {
-        ...rows.get(run),
-        ...Object.fromEntries(
-          [...meanScores].map(([measure, mean]) => [
-            measure,
-            Number(mean.toFixed(4)),
-          ]),
-        ),
-      });
-  console.table(Object.fromEntries(rows));
-}
-
-export function warnScoredUnjudged(
-  { name, judge }: LoadedEvaluation,
+// A warning of each measure of a run's coverage above 0, not a refusal: the
+// judge can fail a pair for good, and a hole of an evaluation with no judge
+// counts as not relevant.
+export function unjudgedWarnings(
   unjudged: readonly RunEvaluation[],
-): void {
-  warnUnjudged(
-    unjudged,
-    judge === undefined
-      ? `they count as not relevant, as ${name} declares no judge`
-      : `run capricious judge ${name}`,
+  remedy: Remedy,
+): Warning[] {
+  return unjudged.flatMap(({ run, meanScores }) =>
+    [...meanScores]
+      .filter(([, mean]) => mean > 0)
+      .map(
+        ([measure, mean]) =>
+          ({ type: 'unjudged', run, measure, mean, remedy }) as const,
+      ),
   );
 }
 
-// A warning, not a refusal: the judge can fail a pair for good, and a hole
-// of an evaluation with no judge counts as not relevant.
-function warnUnjudged(
-  unjudged: readonly RunEvaluation[],
-  advice: string,
-): void {
-  for (const { run, meanScores } of unjudged)
-    for (const [measure, mean] of meanScores)
-      if (mean > 0)
-        console.warn(
-          `${run}: ${measure} ${Number(mean.toFixed(4))} > 0: the top holds pairs no one graded; ${advice}`,
-        );
+// What score and a smoke run advise of a run's unjudged pairs.
+export function scoredRemedy({ name, judge }: LoadedEvaluation): Remedy {
+  return { kind: judge === undefined ? 'no-judge' : 'judge', evaluation: name };
 }
 
 // The confirm stage of a held-out split: it reads the runs of the baseline
@@ -2116,6 +1975,7 @@ function confirmStage(
     collectionKey,
     declaration,
     loadCollection,
+    emit,
   }: {
     readonly root: string;
     readonly outDir: string;
@@ -2130,6 +1990,7 @@ function confirmStage(
     readonly collectionKey: JsonValue;
     readonly declaration: string;
     readonly loadCollection: LoadCollection;
+    readonly emit: Emit<StagesEvent>;
   },
 ): Stage {
   const { decision, loaded, split, change } = confirming;
@@ -2166,6 +2027,7 @@ function confirmStage(
         collectionKey,
         declaration,
         loadCollection,
+        emit,
       }),
   };
 }
@@ -2185,6 +2047,7 @@ export async function confirmSplit(
     collectionKey,
     declaration,
     loadCollection,
+    emit,
   }: {
     readonly paths: Paths;
     readonly record: string;
@@ -2194,6 +2057,7 @@ export async function confirmSplit(
     readonly collectionKey: JsonValue;
     readonly declaration: string;
     readonly loadCollection: LoadCollection;
+    readonly emit: Emit<StagesEvent>;
   },
 ): Promise<void> {
   const commit = await headCommit(root);
@@ -2215,8 +2079,8 @@ export async function confirmSplit(
   if (own !== undefined) {
     const settled = confirmedBy(decision, split, own);
     confirmed.add(settled);
-    console.log(confirmedLine(settled));
-    await restore(record, own.text);
+    emit({ type: 'confirmed', confirmed: settled });
+    await restore(record, own.text, emit);
     return;
   }
   const collection = await filledCollection(
@@ -2224,6 +2088,7 @@ export async function confirmSplit(
     split,
     outDir,
     loadCollection,
+    emit,
   );
   const runs = await readRuns([confirm.baseline, change], paths);
   const evaluator = new RelevanceEvaluator(collection, measures);
@@ -2231,12 +2096,13 @@ export async function confirmSplit(
   const coverage = unjudgedCoverage(coverageDepth(loaded.evaluation));
   const coverageEvaluator = new RelevanceEvaluator(collection, [coverage]);
   // The record is final, so a later grade changes nothing in it.
-  warnUnjudged(
+  unjudgedWarnings(
     runs.map((run) => coverageEvaluator.evaluate(run)),
-    loaded.judge === undefined
-      ? `they count as not relevant, as ${loaded.name} declares no judge`
-      : `they count as not relevant in this confirmation; capricious judge ${loaded.name} grades them before confirm`,
-  );
+    {
+      kind: loaded.judge === undefined ? 'no-judge' : 'judge-before-confirm',
+      evaluation: loaded.name,
+    },
+  ).forEach(emit);
   let result: DecisionResult;
   try {
     result = decideRuns(
@@ -2285,17 +2151,21 @@ export async function confirmSplit(
   await atomicWrite(record, `${JSON.stringify(written, null, 2)}\n`, {
     clock: globalThis,
   });
-  console.log(shown(record));
+  emit({ type: 'record-written', path: record });
 }
 
 // The stage's own record, when the confirmation it found is not at its path
 // (only git holds it, or another root or outDir does): the same bytes, so no
 // new confirmation, and the stage's output is there again. A file at the path
 // stays as it is.
-async function restore(record: string, text: string): Promise<void> {
+async function restore(
+  record: string,
+  text: string,
+  emit: Emit<StagesEvent>,
+): Promise<void> {
   await mkdir(dirname(record), { recursive: true });
   if (await createExclusive(record, text, { clock: globalThis }))
-    console.log(`${shown(record)}: restored`);
+    emit({ type: 'record-restored', path: record });
 }
 
 // A split is spent by the queries it holds, whatever its name: each is the
@@ -2341,7 +2211,7 @@ function canonicalJson(value: unknown): string {
   return text;
 }
 
-// The record of a confirmed split, read in full only to be printed: a record
+// The record of a confirmed split, read in full only to be shown: a record
 // that this version cannot read names its commit and path, and stays final.
 export function confirmedRecord({
   place,
@@ -2351,14 +2221,6 @@ export function confirmedRecord({
     text,
     place.kind === 'commit' ? `${place.commit}:${place.path}` : place.path,
   );
-}
-
-export function confirmedLine({ stage, place }: Confirmed): string {
-  return `${stage}: confirmed ${
-    place.kind === 'commit'
-      ? `at ${place.commit.slice(0, 12)} (${place.path})`
-      : `in ${place.path}`
-  }`;
 }
 
 // The commit that HEAD names, or null in a repository with no commit yet.
@@ -2749,6 +2611,7 @@ export async function compare(
   { name, comparison, evaluation }: LoadedComparison,
   paths: ComparisonPaths,
   operands: readonly Operand[],
+  emit: Emit<StagesEvent>,
 ): Promise<void> {
   const scores = await Promise.all(
     operands.map(async (operand) => ({
@@ -2789,17 +2652,19 @@ export async function compare(
   );
   await mkdir(dirname(paths.verdicts), { recursive: true });
   await writeFile(paths.verdicts, new JsonVerdicts().stringify(result));
-  printVerdicts(result);
-  console.log(shown(paths.verdicts));
+  emit({ type: 'verdicts', result, path: paths.verdicts });
 }
 
-// The verdicts of a compare stage that is up to date, as its run printed them,
+// The verdicts of a compare stage that is up to date, as its run gave them,
 // read from its file: a cached result is shown, not recomputed.
-export async function printComparedVerdicts(
+export async function comparedVerdicts(
   paths: ComparisonPaths,
-): Promise<void> {
-  printVerdicts(await readVerdicts(paths.verdicts));
-  console.log(shown(paths.verdicts));
+): Promise<StagesEvent> {
+  return {
+    type: 'verdicts',
+    result: await readVerdicts(paths.verdicts),
+    path: paths.verdicts,
+  };
 }
 
 // The page holds no date: only Trend renders createdAt, and the page has no
@@ -2808,6 +2673,7 @@ export async function report(
   { evaluation }: LoadedComparison,
   paths: ComparisonPaths,
   operands: readonly RecordedOperand[],
+  emit: Emit<StagesEvent>,
 ): Promise<void> {
   const result = await readVerdicts(paths.verdicts);
   const logs = await Promise.all(
@@ -2825,7 +2691,7 @@ export async function report(
   );
   await mkdir(dirname(paths.report), { recursive: true });
   await writeFile(paths.report, html);
-  console.log(shown(paths.report));
+  emit({ type: 'report-written', path: paths.report });
 }
 
 // One system of a comparison as it runs now against its run file at a
@@ -2839,6 +2705,7 @@ export async function diffSystem(
   loaded: LoadedComparison,
   { system, at }: { readonly system: string; readonly at: string },
   loadCollection: LoadCollection,
+  emit: Emit<StagesEvent>,
 ): Promise<void> {
   const diffed: LoadedComparison = {
     ...loaded,
@@ -2859,11 +2726,12 @@ export async function diffSystem(
       loaded.split,
       { outDir, paths },
       loadCollection,
+      emit,
     );
-  await compare(diffed, paths, operands.all);
+  await compare(diffed, paths, operands.all, emit);
   const { recording } = operands;
   if (recording.kind === 'unrecorded') throw recording.error;
-  await report(diffed, paths, recording.all);
+  await report(diffed, paths, recording.all, emit);
 }
 
 // The comparison's design with the system at the revision as its baseline,
@@ -2904,95 +2772,6 @@ function renamed(run: Run, name: string): Run {
   );
 }
 
-// A tested verdict that its graph does not reject, whose permutation test
-// could not give a p at or below its local level α_j whatever the data: its
-// smallest p is above α_j. α_j is known where the interval is two-sided: the
-// interval carries it as alpha (evals ADR 0019). A rejected verdict reached its level, and a level of 0 (a
-// secondary measure behind a closed gate) is the graph's, which no resample
-// count changes, so neither is named. The line holds whether the test drew
-// its sign patterns or enumerated them all, which evals does not say.
-function unreachable(
-  label: string,
-  { smallestP }: TestedVerdict,
-  interval: SimultaneousInterval,
-): string | undefined {
-  if (interval.bounds !== 'both') return undefined;
-  const { alpha } = interval;
-  if (smallestP <= alpha) return undefined;
-  return `${label}: this test cannot give a p below ${smallestP.toFixed(4)}, above this hypothesis's local level ${alpha.toFixed(4)}, so it cannot reject: it needs more queries, or more resamples when its p is drawn`;
-}
-
-// Each tested verdict shows its marginal interval beside its raw p and its
-// simultaneous interval beside its adjusted p: the adjusted p decides the
-// verdict, and the simultaneous interval comes from the same graph (#8188).
-function printVerdicts(result: ComparisonResult): void {
-  const tested = (
-    { verdict, adjusted, simultaneous: interval }: AdjustedVerdict,
-    outcome: string,
-    label: string,
-  ) => {
-    const { observed, low, high } = verdict.difference;
-    console.log(
-      `  ${verdict.name}: ${outcome}, difference ${observed.toFixed(4)}, marginal interval [${low.toFixed(4)}, ${high.toFixed(4)}], p ${verdict.p.toFixed(4)}, adjusted p ${adjusted.toFixed(4)}, simultaneous interval ${simultaneousNotation(interval)}`,
-    );
-    console.log(
-      `    ${verdict.improvements} improved, ${verdict.regressions} regressed, ${verdict.ties} tied of ${verdict.tests} queries`,
-    );
-    const warning = unreachable(label, verdict, interval);
-    if (warning !== undefined) console.log(`    ${warning}`);
-  };
-  // Each run's coverage, in the order given, named apart from a measure of
-  // the design: coverage Unjudged@10: porter 0.0090, …
-  const { k, unjudged } = result.coverage;
-  const coverage = (runs: readonly string[]) =>
-    `coverage ${unjudgedCoverage(k).name}: ${runs.map((run) => `${run} ${(unjudged[run] ?? Number.NaN).toFixed(4)}`).join(', ')}`;
-  if ('verdicts' in result)
-    for (const change of result.verdicts) {
-      // A deterministic system against its own past version: every query
-      // tied on every measure is no change at all.
-      const { tests } = change.primary.verdict;
-      if (
-        [change.primary, ...change.secondaries].every(
-          ({ verdict }) => verdict.ties === verdict.tests,
-        )
-      ) {
-        console.log(
-          `${change.change} against ${change.baseline}: unchanged (${tests} of ${tests} queries tied on every measure)`,
-        );
-        console.log(`  ${coverage([change.change, change.baseline])}`);
-        continue;
-      }
-      console.log(
-        `${change.change} against ${change.baseline}: gate ${change.gate}, family of ${change.family}`,
-      );
-      for (const [at, each] of [
-        change.primary,
-        ...change.secondaries,
-      ].entries()) {
-        const outcome = at === 0 ? `${each.result} (primary)` : each.result;
-        if ('adjusted' in each) tested(each, outcome, each.verdict.name);
-        else console.log(`  ${each.verdict.name}: ${outcome}`);
-      }
-      console.log(`  ${coverage([change.change, change.baseline])}`);
-    }
-  else {
-    console.log(coverage(result.design.systems));
-    for (const { measure, pairs } of result.families) {
-      console.log(`${measure}: ${pairs.length} pairs`);
-      for (const pair of pairs) {
-        const outcome = `${pair.second} against ${pair.first}: ${pair.result}`;
-        if ('adjusted' in pair)
-          tested(
-            pair,
-            outcome,
-            `${pair.verdict.name}: ${pair.second} against ${pair.first}`,
-          );
-        else console.log(`  ${pair.verdict.name}: ${outcome}`);
-      }
-    }
-  }
-}
-
 // The split that score scores: of a collection that no one graded, only the
 // queries that the judge graded; of an evaluation with no judge, the
 // collection's qrels as they are, where a hole counts as not relevant (ADR
@@ -3002,12 +2781,13 @@ export async function filledCollection(
   split: string,
   outDir: string,
   loadCollection: LoadCollection,
+  emit: Emit<Warning>,
 ): Promise<TestCollection<QueryType>> {
   if (loaded.judge === undefined)
     return (await loadCollection(loaded.evaluation.collection, split))
       .collection;
   const folder = judgmentsFolder(outDir, loaded, split);
-  const { scored } = await filling(loaded, split, folder, loadCollection);
+  const { scored } = await filling(loaded, split, folder, loadCollection, emit);
   if (scored === undefined)
     throw new UngradedTopicsError(shown(folder), loaded.name);
   return scored;
@@ -3018,6 +2798,7 @@ async function filling(
   split: string,
   folder: string,
   loadCollection: LoadCollection,
+  emit: Emit<Warning>,
 ): Promise<FilledSplit<QueryType>> {
   const { sources, judgments } = await readJudgments(folder);
   const holeFilling = new HoleFilling(new RoutedJudge(evaluation.judge));
@@ -3030,25 +2811,33 @@ async function filling(
   // Warnings, not refusals: the other grades of the file are still the
   // collection's, and they were paid for.
   for (const [at, { id }] of judgments.entries()) {
-    const file = shown(sources[at]!);
+    const file = sources[at]!;
     const away = outside.filter((pair) => pair.judgments === id);
     const [firstAway] = away;
     if (firstAway !== undefined)
-      console.warn(
-        `${file}: ${away.length} judged pairs are not in the collection and are not scored, the first query ${firstAway.query} and document ${firstAway.document}`,
-      );
+      emit({
+        type: 'pairs-outside',
+        file,
+        pairs: away.length,
+        first: { query: firstAway.query, document: firstAway.document },
+      });
     const holes = changed.filter((pair) => pair.judgments === id);
     const [firstHole] = holes;
     if (firstHole !== undefined)
-      console.warn(
-        `${file}: ${holes.length} judged pairs are holes again, as their query, their passage, or the judge's model, sampling, settings, prompt or grades changed since they were graded, the first query ${firstHole.query} and document ${firstHole.document}; capricious judge ${name} grades them`,
-      );
+      emit({
+        type: 'holes-again',
+        file,
+        pairs: holes.length,
+        first: { query: firstHole.query, document: firstHole.document },
+        evaluation: name,
+      });
   }
   return filled;
 }
 
-// Each judgments file of a folder, as the working directory names it, but
-// the running batch's reference.
+// Each judgments file of a folder, but the running batch's reference, in the
+// order of the names that the working directory gives them, which a refusal
+// to read one names.
 async function readJudgments(folder: string): Promise<{
   readonly sources: readonly string[];
   readonly judgments: readonly Judgments<number>[];
@@ -3059,11 +2848,9 @@ async function readJudgments(folder: string): Promise<{
         exclude: [join(folder, '*.batch.json')],
       }),
     )
-  )
-    .map(shown)
-    .toSorted();
+  ).toSorted((one, other) => (shown(one) < shown(other) ? -1 : 1));
   const judgments = await Promise.all(
-    sources.map((source) => new JudgmentsFile(source).read()),
+    sources.map((source) => new JudgmentsFile(shown(source)).read()),
   );
   return { sources, judgments };
 }

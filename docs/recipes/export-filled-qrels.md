@@ -6,7 +6,7 @@
 
 ## The program
 
-`qrels` of `packages/cli/src/commands.ts`:
+`qrels` of `Root`, `packages/cli/src/root.ts`:
 
 ```ts
 // Not a stage: it prints the qrels that score computes on the split, and

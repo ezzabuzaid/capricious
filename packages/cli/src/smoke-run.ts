@@ -11,11 +11,12 @@ import type { LoadedEvaluation } from '@capricious/declarations/loaders';
 import { InThread, OnWorkers, Runner, type TimedRun } from '@capricious/run';
 
 import { UngradedTopicsError } from './errors.ts';
+import type { Emit, SmokeEvent, Warning } from './events.ts';
 import {
   evaluateRuns,
   filledCollection,
-  printMeans,
-  warnScoredUnjudged,
+  scoredRemedy,
+  unjudgedWarnings,
 } from './stages.ts';
 import { declaredSystemModule } from './system-module.ts';
 
@@ -23,7 +24,7 @@ import { declaredSystemModule } from './system-module.ts';
 // --max-eval-instances and promptfoo's --filter-first-n: each system answers
 // the first queries of each split, in the split's order, whether or not the
 // judge graded any of them yet, as lm-eval and promptfoo run the model when
-// nothing can be scored. Then its means print under the evaluation's
+// nothing can be scored. Then it gives its means under the evaluation's
 // measures and its coverage, over the graded ones among them. It is no
 // stage: it writes no run, speed record, journal, scores file or lock entry,
 // and the judge never runs.
@@ -38,6 +39,7 @@ export async function smokeRun(
     workers,
     loadCollection,
     signal,
+    emit,
   }: {
     readonly srcDir: string;
     readonly outDir: string;
@@ -46,11 +48,10 @@ export async function smokeRun(
     readonly workers: number;
     readonly loadCollection: LoadCollection;
     readonly signal: AbortSignal;
+    readonly emit: Emit<SmokeEvent>;
   },
 ): Promise<void> {
-  console.log(
-    `smoke run of the first ${limit} queries of each split: its means are not a result, and it writes no file`,
-  );
+  emit({ type: 'smoke', limit });
   const { evaluation } = loaded;
   const runner = new Runner({
     depth: evaluation.depth,
@@ -89,21 +90,28 @@ export async function smokeRun(
       const outcomes = await answering.answer(first, { signal });
       runs.push(runner.assemble(name, outcomes, performance.now() - started));
     }
-    const collection = await gradedSoFar(loaded, split, outDir, loadCollection);
+    const collection = await gradedSoFar(
+      loaded,
+      split,
+      outDir,
+      loadCollection,
+      emit,
+    );
     const judged = new Set(
       queries.filter((query) => collection?.qrels.queries.has(query)),
     );
     if (collection === undefined || judged.size === 0) {
       for (const { run } of runs)
-        console.log(
-          `${split}: ${run.name} answered ${queries.length} queries, ${depth(run)} documents deep at most`,
-        );
-      console.log(
-        `${split}: nothing is scored, as none of its first ${queries.length} queries is graded`,
-      );
+        emit({
+          type: 'smoke-answered',
+          split,
+          run: run.name,
+          queries: queries.length,
+          depth: depth(run),
+        });
+      emit({ type: 'smoke-ungraded', split, queries: queries.length });
       continue;
     }
-    console.log(`${split}: means over ${judged.size} queries`);
     const { evaluated, unjudged } = evaluateRuns(
       evaluation,
       new TestCollection<QueryType>({
@@ -123,8 +131,14 @@ export async function smokeRun(
       }),
       runs.map(({ run }) => run),
     );
-    printMeans(evaluated, unjudged);
-    warnScoredUnjudged(loaded, unjudged);
+    emit({
+      type: 'smoke-means',
+      split,
+      judged: judged.size,
+      evaluated,
+      unjudged,
+    });
+    unjudgedWarnings(unjudged, scoredRemedy(loaded)).forEach(emit);
   }
 }
 
@@ -135,9 +149,10 @@ async function gradedSoFar(
   split: string,
   outDir: string,
   loadCollection: LoadCollection,
+  emit: Emit<Warning>,
 ): Promise<TestCollection<QueryType> | undefined> {
   try {
-    return await filledCollection(loaded, split, outDir, loadCollection);
+    return await filledCollection(loaded, split, outDir, loadCollection, emit);
   } catch (error) {
     if (error instanceof UngradedTopicsError) return undefined;
     throw error;

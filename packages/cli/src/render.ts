@@ -1,0 +1,625 @@
+import type { BatchProgress, RequestCounts, Route } from '@zukhruf/batch';
+import {
+  type AdjustedVerdict,
+  type SimultaneousInterval,
+  type TestedVerdict,
+  simultaneousNotation,
+} from '@zukhruf/evals';
+import {
+  ComparisonDesign,
+  type ComparisonResult,
+  type RunEvaluation,
+  Unjudged,
+} from '@zukhruf/evals/ranking';
+import { Plan, type RunEvent } from '@zukhruf/incremental';
+import type { APICallError } from 'ai';
+
+import {
+  type Agreement,
+  type HumanAgreement,
+  type Judgments,
+  type RankingAgreement,
+  rankingFloor,
+} from '@capricious/assessor';
+import { operandLabel } from '@capricious/declarations';
+
+import { blockedLine, usd } from './errors.ts';
+import type { SmokeEvent, StagesEvent, Warning } from './events.ts';
+import { type ConfirmationRecord, shown } from './files.ts';
+import type { CheckedPlan, EstimatedPlan, Survey } from './root.ts';
+import type { Confirmed, JudgeEstimate } from './stages.ts';
+
+// Each event of a run as the lines it prints: a warning on stderr, as
+// console.warn writes it, every other line on stdout. One renderer per
+// command, as it counts the polls of each batch.
+export function renderer(): (event: StagesEvent | SmokeEvent) => void {
+  const batches = batchLines();
+  return (event) => {
+    switch (event.type) {
+      case 'start':
+      case 'done':
+      case 'skip':
+      case 'cutoff':
+        return console.log(eventLine(event));
+      case 'resumed':
+        return console.log(
+          `${event.system}: resumed with ${event.answered} of ${event.queries} queries answered`,
+        );
+      case 'indexed':
+        // Each worker builds its own system; the build is the slowest
+        // worker's factory (ADR 0004).
+        return console.log(
+          `${event.system}: indexed in ${Math.round(event.buildMs)} ms${event.workers === 1 ? '' : `, the slowest of ${event.workers} workers`}`,
+        );
+      case 'run-written':
+        return console.log(`${shown(event.path)}: ${event.queries} queries`);
+      case 'speed-written':
+        return console.log(`${shown(event.path)}: ${event.times} query times`);
+      case 'sending':
+        return console.log(
+          event.stage === 'judge'
+            ? `${event.pool.pairs} pairs: ${event.pool.judged} judged, ${event.pool.toGrade} to grade`
+            : `${event.pool.judged} graded pairs: ${event.pool.judged - event.toCheck} checked with the same request, ${event.toCheck} to check`,
+        );
+      case 'batch': {
+        const line = batches(event.progress, event.routes);
+        if (line !== undefined) console.log(line);
+        return;
+      }
+      case 'estimated':
+        return console.log(estimateLine(event.estimate));
+      case 'nothing-to-grade':
+        return console.log('0 pairs to grade');
+      case 'judgments-written':
+        for (const line of judgmentsLines(event)) console.log(line);
+        return;
+      case 'no-judge-check':
+        console.log(
+          `no judge-check yet: run capricious judge-check ${event.evaluation}`,
+        );
+        return console.log(shown(event.path));
+      case 'agreement':
+        console.log(
+          `${event.checks} checks: ${event.agreement.kind === 'no-pairs' ? 0 : event.agreement.pairs} of their grades are of pairs that people graded, with the request the judge sends now`,
+        );
+        for (const line of agreementLines(event.agreement)) console.log(line);
+        return console.log(shown(event.path));
+      case 'means':
+        return printMeans(event.evaluations);
+      case 'scores-written':
+        return console.log(`${shown(event.path)}: ${event.measures} measures`);
+      case 'coverage-written':
+        return console.log(`${shown(event.path)}: ${event.measure}`);
+      case 'unjudged':
+      case 'pairs-outside':
+      case 'holes-again':
+        return console.warn(warningLine(event));
+      case 'verdicts':
+        for (const line of verdictLines(event.result)) console.log(line);
+        return console.log(shown(event.path));
+      case 'report-written':
+        return console.log(shown(event.path));
+      case 'confirmed':
+        return console.log(confirmedLine(event.confirmed));
+      case 'record-written':
+        return console.log(shown(event.path));
+      case 'record-restored':
+        return console.log(`${shown(event.path)}: restored`);
+      case 'confirmation':
+        for (const line of confirmationLines(event.record)) console.log(line);
+        return;
+      case 'held':
+        return console.log(`manual stages held: ${event.stages.join(', ')}`);
+      case 'blocked':
+        return console.log(blockedLine(event.blocked));
+      case 'smoke':
+        return console.log(
+          `smoke run of the first ${event.limit} queries of each split: its means are not a result, and it writes no file`,
+        );
+      case 'smoke-answered':
+        return console.log(
+          `${event.split}: ${event.run} answered ${event.queries} queries, ${event.depth} documents deep at most`,
+        );
+      case 'smoke-ungraded':
+        return console.log(
+          `${event.split}: nothing is scored, as none of its first ${event.queries} queries is graded`,
+        );
+      case 'smoke-means':
+        console.log(`${event.split}: means over ${event.judged} queries`);
+        return printMeans([event.evaluated, event.unjudged]);
+    }
+  };
+}
+
+function eventLine(event: RunEvent): string {
+  switch (event.type) {
+    case 'start':
+      return `${event.stage}: running`;
+    case 'done':
+      return `${event.stage}: done`;
+    case 'skip':
+      return `${event.stage}: up to date`;
+    case 'cutoff':
+      return `${event.stage}: up to date, its inputs did not change`;
+  }
+}
+
+// One status line in this many polls of a batch: every 10 minutes, so a wait
+// of an hour for a stall prints six, not 120.
+const pollsPerStatusLine = 20;
+
+// A line for each batch that starts, stalls or ends, a line for each route
+// that refuses to start its batch, with the route that takes its pairs, and a
+// line of a running batch's counts once in pollsPerStatusLine of its polls.
+// Each route by its place in the judge's sending, from 1, and its model.
+function batchLines(): (
+  progress: BatchProgress,
+  routes: readonly Route[],
+) => string | undefined {
+  const polls = new Map<string, number>();
+  return (progress, routes) => {
+    if (progress.kind === 'refused') {
+      const { route: refused, error } = progress;
+      const place = routes.indexOf(refused) + 1;
+      const next =
+        place === routes.length
+          ? 'no route is left'
+          : `its pairs go to route ${place + 1}`;
+      return `batch on route ${place} (${refused.model}, ${refused.api.provider}) refused: ${statusLine(error)}; ${next}`;
+    }
+    const { route } = progress;
+    const on = `batch ${progress.batch} on route ${routes.indexOf(route) + 1} (${route.model})`;
+    switch (progress.kind) {
+      case 'started':
+        return `${on} started: ${progress.requests} requests`;
+      case 'status': {
+        const polled = polls.getOrInsert(progress.batch, 0) + 1;
+        polls.set(progress.batch, polled);
+        if (polled % pollsPerStatusLine !== 0) return undefined;
+        return `${on}: ${countsLine(progress.counts)}, no new answer for ${Math.round(progress.sinceProgress / 60_000)} min`;
+      }
+      case 'stalled':
+        return `${on} stalled at ${countsLine(progress.counts)}: batch ${progress.successor} sends the pairs with no answer yet, and the stalled batch runs on beside it`;
+      case 'ended':
+        return `${on} ended ${progress.status.status}`;
+    }
+  };
+}
+
+// A refusal with no response, such as a failed fetch, has no status: the AI
+// SDK's APICallError declares statusCode optional.
+function statusLine(error: APICallError): string {
+  if (error.statusCode === undefined) return error.message;
+  return `${error.statusCode} ${error.message}`;
+}
+
+// A provider that gives no counts while a batch runs is a state of its own.
+function countsLine(counts: RequestCounts | undefined): string {
+  if (counts === undefined) return 'no counts from the provider';
+  const { completed, failed, total } = counts;
+  return `${completed} of ${total} completed, ${failed} failed`;
+}
+
+function judgmentsLines({
+  path,
+  judgments,
+  grades,
+}: {
+  readonly path: string;
+  readonly judgments: Judgments<number>;
+  readonly grades: readonly number[];
+}): string[] {
+  const givenGrades = [...judgments.qrels.values()].flatMap((documents) =>
+    [...documents.values()].map(({ grade }) => grade),
+  );
+  // The judge's grades, least first.
+  const [, ...above] = grades;
+  const total = givenGrades.length + judgments.failed.length;
+  return [
+    shown(path),
+    `judging: ${judgments.id}`,
+    `grades: ${grades.map((grade) => `${grade} ${givenGrades.filter((given) => given === grade).length}`).join(', ')}, failed ${judgments.failed.length}`,
+    above
+      .map(
+        (grade) =>
+          `graded ${grade} or more: ${givenGrades.filter((given) => given >= grade).length}/${total}`,
+      )
+      .join('; '),
+    `${judgments.usage.calls} calls: ${judgments.usage.inputTokens} input tokens, ${judgments.usage.outputTokens} output tokens, $${judgments.usage.cost}`,
+  ];
+}
+
+// One line for the pairs, one for the ranking.
+function agreementLines(agreement: Agreement): string[] {
+  if (agreement.kind === 'no-pairs')
+    return [
+      'no pair: no check holds a grade of a pair that people graded with the request the judge sends now',
+    ];
+  return [humanLine(agreement), rankingLine(agreement.ranking)];
+}
+
+function humanLine(agreement: HumanAgreement): string {
+  switch (agreement.kind) {
+    case 'graded':
+      return `${agreement.pairs} pairs: quadratic kappa ${fixed(agreement.kappa.quadratic)}, ordinal alpha ${fixed(agreement.alpha)}; kappa at relevance level ${levelList(agreement.kappa.atRelevanceLevel)}`;
+    case 'binary':
+      return `${agreement.pairs} pairs, relevance level ${agreement.relevanceLevel}: kappa at relevance level ${levelList(agreement.kappa.atRelevanceLevel)}`;
+    case 'one-class':
+      return `${agreement.pairs} pairs, people graded each ${agreement.humanGrade}: the judge graded ${Object.entries(
+        agreement.judgeGrades,
+      )
+        .map(([grade, count]) => `${grade} ${count}`)
+        .join(', ')}; ${Object.entries(agreement.recallAt)
+        .map(([level, share]) => `${level} or more ${percent(share)}`)
+        .join(', ')}`;
+  }
+}
+
+function rankingLine(ranking: RankingAgreement): string {
+  if ('tooFew' in ranking)
+    return `ranking: ${ranking.systems.length} systems, fewer than ${rankingFloor}: no tau`;
+  return `ranking of ${ranking.systems.length} systems: ${ranking.measures
+    .map((each) =>
+      each.tau === null
+        ? `${each.measure} tau none`
+        : `${each.measure} tau ${fixed(each.tau)} (p ${fixed(each.p)})`,
+    )
+    .join(', ')}`;
+}
+
+function levelList(byLevel: {
+  readonly [level: string]: number | null;
+}): string {
+  return Object.entries(byLevel)
+    .map(
+      ([level, kappa]) => `${level} ${kappa === null ? 'none' : fixed(kappa)}`,
+    )
+    .join(', ');
+}
+
+function fixed(value: number): string {
+  return value.toFixed(4);
+}
+
+function percent(share: number): string {
+  return `${(share * 100).toFixed(1)}%`;
+}
+
+function estimateLine(estimate: JudgeEstimate): string {
+  switch (estimate.status) {
+    case 'runs-stale':
+      return 'pairs unknown until the runs run';
+    case 'unreadable':
+      return `pairs unknown: ${estimate.reason}`;
+    case 'counted': {
+      const { pairs, inputTokens, cost, attempts, budget } = estimate;
+      const line = `${pairs} pairs, ${inputTokens} input tokens, ${usd(cost.low)} to ${usd(cost.high)} ${attemptsLine(attempts)}`;
+      if (budget === undefined) return line;
+      return cost.high > budget
+        ? `${line}, above the budget of ${usd(budget)}`
+        : `${line}, budget ${usd(budget)}`;
+    }
+    case 'resumed':
+      return `${estimate.pairs} pairs in a batch that runs already, nothing new to pay`;
+    case 'uncounted':
+      return `${estimate.pairs} pairs ${attemptsLine(estimate.attempts)}, cost unknown: a route of the judge has no counter`;
+    case 'not-counted':
+      return `${estimate.pairs} pairs, not counted: ${estimate.reason}`;
+  }
+}
+
+// low is the first attempt alone, high every route's attempt at every pair.
+function attemptsLine(attempts: number): string {
+  return attempts === 1 ? 'in 1 attempt' : `in up to ${attempts} attempts`;
+}
+
+// The means of each run, a row each, under the measures of every evaluation
+// of it.
+function printMeans(evaluations: readonly (readonly RunEvaluation[])[]): void {
+  const rows = new Map<string, Record<string, number>>();
+  for (const evaluated of evaluations)
+    for (const { run, meanScores } of evaluated)
+      rows.set(run, {
+        ...rows.get(run),
+        ...Object.fromEntries(
+          [...meanScores].map(([measure, mean]) => [
+            measure,
+            Number(mean.toFixed(4)),
+          ]),
+        ),
+      });
+  console.table(Object.fromEntries(rows));
+}
+
+export function warningLine(warning: Warning): string {
+  switch (warning.type) {
+    case 'unjudged':
+      return `${warning.run}: ${warning.measure} ${Number(warning.mean.toFixed(4))} > 0: the top holds pairs no one graded; ${remedyLine(warning.remedy)}`;
+    case 'pairs-outside':
+      return `${shown(warning.file)}: ${warning.pairs} judged pairs are not in the collection and are not scored, the first query ${warning.first.query} and document ${warning.first.document}`;
+    case 'holes-again':
+      return `${shown(warning.file)}: ${warning.pairs} judged pairs are holes again, as their query, their passage, or the judge's model, sampling, settings, prompt or grades changed since they were graded, the first query ${warning.first.query} and document ${warning.first.document}; capricious judge ${warning.evaluation} grades them`;
+  }
+}
+
+function remedyLine({
+  kind,
+  evaluation,
+}: Extract<Warning, { readonly type: 'unjudged' }>['remedy']): string {
+  switch (kind) {
+    case 'no-judge':
+      return `they count as not relevant, as ${evaluation} declares no judge`;
+    case 'judge':
+      return `run capricious judge ${evaluation}`;
+    case 'judge-before-confirm':
+      return `they count as not relevant in this confirmation; capricious judge ${evaluation} grades them before confirm`;
+  }
+}
+
+// Each tested verdict shows its marginal interval beside its raw p and its
+// simultaneous interval beside its adjusted p: the adjusted p decides the
+// verdict, and the simultaneous interval comes from the same graph (#8188).
+function verdictLines(result: ComparisonResult): string[] {
+  const lines: string[] = [];
+  const tested = (
+    { verdict, adjusted, simultaneous: interval }: AdjustedVerdict,
+    outcome: string,
+    label: string,
+  ) => {
+    const { observed, low, high } = verdict.difference;
+    lines.push(
+      `  ${verdict.name}: ${outcome}, difference ${observed.toFixed(4)}, marginal interval [${low.toFixed(4)}, ${high.toFixed(4)}], p ${verdict.p.toFixed(4)}, adjusted p ${adjusted.toFixed(4)}, simultaneous interval ${simultaneousNotation(interval)}`,
+      `    ${verdict.improvements} improved, ${verdict.regressions} regressed, ${verdict.ties} tied of ${verdict.tests} queries`,
+    );
+    const warning = unreachable(label, verdict, interval);
+    if (warning !== undefined) lines.push(`    ${warning}`);
+  };
+  // Each run's coverage, in the order given, named apart from a measure of
+  // the design: coverage Unjudged@10: porter 0.0090, …
+  const { k, unjudged } = result.coverage;
+  const coverage = (runs: readonly string[]) =>
+    `coverage ${new Unjudged({ k }).name}: ${runs.map((run) => `${run} ${(unjudged[run] ?? Number.NaN).toFixed(4)}`).join(', ')}`;
+  if ('verdicts' in result)
+    for (const change of result.verdicts) {
+      // A deterministic system against its own past version: every query
+      // tied on every measure is no change at all.
+      const { tests } = change.primary.verdict;
+      if (
+        [change.primary, ...change.secondaries].every(
+          ({ verdict }) => verdict.ties === verdict.tests,
+        )
+      ) {
+        lines.push(
+          `${change.change} against ${change.baseline}: unchanged (${tests} of ${tests} queries tied on every measure)`,
+          `  ${coverage([change.change, change.baseline])}`,
+        );
+        continue;
+      }
+      lines.push(
+        `${change.change} against ${change.baseline}: gate ${change.gate}, family of ${change.family}`,
+      );
+      for (const [at, each] of [
+        change.primary,
+        ...change.secondaries,
+      ].entries()) {
+        const outcome = at === 0 ? `${each.result} (primary)` : each.result;
+        if ('adjusted' in each) tested(each, outcome, each.verdict.name);
+        else lines.push(`  ${each.verdict.name}: ${outcome}`);
+      }
+      lines.push(`  ${coverage([change.change, change.baseline])}`);
+    }
+  else {
+    lines.push(coverage(result.design.systems));
+    for (const { measure, pairs } of result.families) {
+      lines.push(`${measure}: ${pairs.length} pairs`);
+      for (const pair of pairs) {
+        const outcome = `${pair.second} against ${pair.first}: ${pair.result}`;
+        if ('adjusted' in pair)
+          tested(
+            pair,
+            outcome,
+            `${pair.verdict.name}: ${pair.second} against ${pair.first}`,
+          );
+        else lines.push(`  ${pair.verdict.name}: ${outcome}`);
+      }
+    }
+  }
+  return lines;
+}
+
+// A tested verdict that its graph does not reject, whose permutation test
+// could not give a p at or below its local level α_j whatever the data: its
+// smallest p is above α_j. α_j is known where the interval is two-sided: the
+// interval carries it as alpha (evals ADR 0019). A rejected verdict reached its level, and a level of 0 (a
+// secondary measure behind a closed gate) is the graph's, which no resample
+// count changes, so neither is named. The line holds whether the test drew
+// its sign patterns or enumerated them all, which evals does not say.
+function unreachable(
+  label: string,
+  { smallestP }: TestedVerdict,
+  interval: SimultaneousInterval,
+): string | undefined {
+  if (interval.bounds !== 'both') return undefined;
+  const { alpha } = interval;
+  if (smallestP <= alpha) return undefined;
+  return `${label}: this test cannot give a p below ${smallestP.toFixed(4)}, above this hypothesis's local level ${alpha.toFixed(4)}, so it cannot reject: it needs more queries, or more resamples when its p is drawn`;
+}
+
+function confirmedLine({ stage, place }: Confirmed): string {
+  return `${stage}: confirmed ${
+    place.kind === 'commit'
+      ? `at ${place.commit.slice(0, 12)} (${place.path})`
+      : `in ${place.path}`
+  }`;
+}
+
+// Each measure's status, its means and the one-sided bounds that give it, as
+// the record holds them: evals has no notation of a bound, and the status is
+// evals', never read again here.
+function confirmationLines({
+  confirmation,
+  baseline,
+  change,
+  decision,
+  measures,
+}: ConfirmationRecord): string[] {
+  const lines = [
+    `${confirmation.split}: ${decision}, ${change} against ${baseline}`,
+  ];
+  const value = (each: number) => each.toFixed(4);
+  const level = (each: number) => `${Number((each * 100).toFixed(2))}%`;
+  const bound = (
+    test: string,
+    each: { readonly level: number; readonly threshold: number } & (
+      { readonly low: number } | { readonly high: number }
+    ),
+  ) => {
+    const [side, edge] =
+      'low' in each ? ['low', each.low] : ['high', each.high];
+    return `${test} ${side} ${value(edge)} at ${level(each.level)} against ${value(each.threshold)}`;
+  };
+  for (const outcome of measures) {
+    const line = `  ${outcome.role} ${outcome.measure}: ${outcome.status}`;
+    if (outcome.status === 'untested') {
+      lines.push(line);
+      continue;
+    }
+    const means = `${value(outcome.baseline)} to ${value(outcome.change)}, difference ${value(outcome.difference)}`;
+    switch (outcome.role) {
+      case 'success':
+        lines.push(
+          `${line}, ${means}, ${bound('superiority', outcome.superiority)}, ${bound('deterioration', outcome.deterioration)}`,
+        );
+        break;
+      case 'guardrail':
+        lines.push(
+          `${line}, ${means}, ${bound('non-inferiority', outcome.nonInferiority)}, ${bound('deterioration', outcome.deterioration)}`,
+        );
+        break;
+      case 'secondary':
+        lines.push(
+          `${line}, ${means}, interval [${value(outcome.interval.low)}, ${value(outcome.interval.high)}] at ${level(outcome.interval.level)}`,
+        );
+        break;
+    }
+  }
+  if (confirmation.foreknowledge.length > 0)
+    lines.push(
+      `  scored before this confirmation: ${confirmation.foreknowledge.join(', ')}`,
+    );
+  return lines;
+}
+
+// list: a row of each declaration that loads, as JSON or a line each.
+export function surveyText(
+  { evaluations, comparisons, decisions }: Survey,
+  json: boolean,
+): string[] {
+  const evaluationRows = evaluations.map((loaded) => ({
+    name: loaded.name,
+    collection: loaded.collection.name,
+    splits: loaded.evaluation.collection.splits,
+    judge: loaded.judge === undefined ? null : loaded.judge.name,
+    systems: Object.keys(loaded.evaluation.systems),
+  }));
+  const comparisonRows = comparisons.map(
+    ({ name, evaluation, split, comparison }) => ({
+      name,
+      evaluation: evaluation.name,
+      split,
+      design: comparison.design.kind,
+      systems: ComparisonDesign.from(comparison.design).systems.map(
+        operandLabel,
+      ),
+    }),
+  );
+  const decisionRows = decisions.map(({ name, evaluation, decision }) => ({
+    name,
+    evaluation: evaluation.name,
+    selection: decision.selection,
+    heldOut: decision.confirm.splits,
+    baseline: decision.confirm.baseline,
+    change: decision.confirm.change ?? null,
+  }));
+  if (json)
+    return [
+      JSON.stringify(
+        {
+          evaluations: evaluationRows,
+          comparisons: comparisonRows,
+          decisions: decisionRows,
+        },
+        null,
+        2,
+      ),
+    ];
+  return [
+    ...evaluationRows.map(
+      (row) =>
+        `${row.name}  collection ${row.collection}  splits ${row.splits.join(', ')}  ${row.judge === null ? 'no judge' : `judge ${row.judge}`}  systems ${row.systems.join(', ')}`,
+    ),
+    ...comparisonRows.map(
+      (row) =>
+        `${row.name}  evaluation ${row.evaluation}  split ${row.split}  ${row.design}  systems ${row.systems.join(', ')}`,
+    ),
+    ...decisionRows.map(
+      (row) =>
+        `${row.name}  evaluation ${row.evaluation}  selection ${row.selection}  held out ${row.heldOut.join(', ')}  baseline ${row.baseline}  ${row.change === null ? 'no change yet' : `change ${row.change}`}`,
+    ),
+  ];
+}
+
+// plan: the planned steps, then the blocked stages, then the confirmed
+// splits, and with --check the manual stages that it does not check.
+export function planText(
+  plan: EstimatedPlan | CheckedPlan,
+  json: boolean,
+): string {
+  const blockedSteps = plan.blocked.map(
+    ({ stage, trigger, reason }) =>
+      ({ action: 'blocked', stage, trigger, reason: reason.message }) as const,
+  );
+  const confirmedSteps = plan.confirmed.map(
+    ({ stage, place }) => ({ action: 'confirmed', stage, place }) as const,
+  );
+  const check = 'check' in plan ? plan.check : undefined;
+  if (json)
+    return JSON.stringify(
+      {
+        steps: [...plan.steps, ...blockedSteps, ...confirmedSteps],
+        ...(check === undefined ? {} : { check: checkJson(check) }),
+      },
+      null,
+      2,
+    );
+  return [
+    ...plan.steps.map((step) => {
+      const line = `${new Plan([step])}`;
+      return 'estimate' in step
+        ? `${line}; ${estimateLine(step.estimate)}`
+        : line;
+    }),
+    ...plan.blocked.map(blockedLine),
+    ...plan.confirmed.map(confirmedLine),
+    ...(check === undefined || check.manual.length === 0
+      ? []
+      : [`manual stages not checked: ${check.manual.join(', ')}`]),
+  ].join('\n');
+}
+
+// The check as --json prints it: the stale stages and the blocked ones by
+// name.
+function checkJson(check: CheckedPlan['check']) {
+  if (check.ok) return check;
+  const { failing, manual } = check;
+  return {
+    ok: false,
+    stale: failing.flatMap((each) =>
+      each.kind === 'stale' ? [each.stage] : [],
+    ),
+    blocked: failing.flatMap((each) =>
+      each.kind === 'blocked' ? [each.blocked.stage] : [],
+    ),
+    manual,
+  } as const;
+}

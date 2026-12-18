@@ -216,7 +216,7 @@ export default {
 
 ### What compare prints
 
-Meddit's root declares these measures since `a719af8` (#8178), and their regression counts match its old `report/dropped.ts` question by question. The lines below were printed before that, by a script run on 2026-12-14 that calls the pieces that `compare` calls: `RelevanceEvaluator` and `RunComparison` of `@zukhruf/evals/ranking` 0.8.502, on Meddit's three holdout runs at `7767675` and the filled qrels that `capricious qrels holdout-8026` printed. Its p values were drawn before 0.8.512, from one generator for every verdict, so the bin prints other values now. It uses the comparison's seed and resamples, and prints each change in the format of `printVerdicts` (`packages/cli/src/stages.ts`). Its nDCG@10 lines equal the committed verdicts file, `output/verdicts/protected-vs-today-holdout.json`. `off-topic@10` is left out of the design, so the adjusted p values differ from the ones the bin would print with it:
+Meddit's root declares these measures since `a719af8` (#8178), and their regression counts match its old `report/dropped.ts` question by question. The lines below were printed before that, by a script run on 2026-12-14 that calls the pieces that `compare` calls: `RelevanceEvaluator` and `RunComparison` of `@zukhruf/evals/ranking` 0.8.502, on Meddit's three holdout runs at `7767675` and the filled qrels that `capricious qrels holdout-8026` printed. Its p values were drawn before 0.8.512, from one generator for every verdict, so the bin prints other values now. It uses the comparison's seed and resamples, and prints each change in the format of `verdictLines` (`packages/cli/src/render.ts`). Its nDCG@10 lines equal the committed verdicts file, `output/verdicts/protected-vs-today-holdout.json`. `off-topic@10` is left out of the design, so the adjusted p values differ from the ones the bin would print with it:
 
 ```text
 ce-label-protected against today: gate open, family of 2
@@ -241,7 +241,7 @@ cross-encoder against today: gate open, family of 2
 
 Each measure then had a name given by hand in the evaluation: `useful@10`, `useful-dailymed@10` and `covered-dailymed@10` are `Useful(rel=2)@10`, `UsefulFrom(source='dailymed',rel=2)@10` and `CoveredFrom(source='dailymed',rel=2)@10` since 2026-12-15, when each measure names itself ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)). Each verdict's resamples are seeded by its measure's name, so a renamed measure's p and interval move.
 
-Since 2026-12-15 (#8188, evals [ADR 0019](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/0019-a-verdict-carries-a-simultaneous-interval-compatible-with-its-graph.md)) `printVerdicts` labels the interval above as the marginal interval and also prints each verdict's simultaneous interval after its adjusted p.
+Since 2026-12-15 (#8188, evals [ADR 0019](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/0019-a-verdict-carries-a-simultaneous-interval-compatible-with-its-graph.md)) `verdictLines` labels the interval above as the marginal interval and also prints each verdict's simultaneous interval after its adjusted p.
 
 The same counts are in the verdicts file, so a gate in CI reads them with jq:
 

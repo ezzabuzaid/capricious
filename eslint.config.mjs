@@ -53,6 +53,40 @@ export default [
   {
     rules: { 'zukhruf/no-of-suffix': 'error' },
   },
+  {
+    // The lock fingerprints the import graph of the module that the stages
+    // list as their code: an edit of the policy that plans and runs them, or
+    // of how the cli shows them, must stale no stage, and the system module
+    // that each worker loads by its URL is no stage's code (#8241). The cli's
+    // own config spreads this one, and names its files from packages/cli.
+    files: ['packages/cli/src/stages.ts', 'src/stages.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                './root',
+                './root.*',
+                './render',
+                './render.*',
+                './cli',
+                './cli.*',
+              ],
+              message:
+                'stages.ts is the code of every stage: the plan and run policy of root.ts and the rendering of the cli stay out of its import graph.',
+            },
+            {
+              group: ['./declared-system', './declared-system.*'],
+              message:
+                'declared-system.ts is loaded by each worker by its URL, never imported by the stages.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   // The files that this config lints itself, and the config files of each
   // project: all of them run on Node.
   ...defineConfig({

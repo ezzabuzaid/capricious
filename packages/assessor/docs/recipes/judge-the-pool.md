@@ -59,7 +59,7 @@ async function grade(
         low: estimate.cost.low.total_price,
         high: estimate.cost.high.total_price,
       });
-    console.log(estimateLine(estimated(estimate, budget.usd)));
+    emit({ type: 'estimated', estimate: estimated(estimate, budget.usd) });
   }
   const graded = await routed.judgments(prompts, batch.send(options));
 

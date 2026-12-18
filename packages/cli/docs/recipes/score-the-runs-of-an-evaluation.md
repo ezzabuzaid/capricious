@@ -76,28 +76,25 @@ export async function score(
   for (const scores of unjudged) {
     const path = paths.coverage(scores.run);
     await writeScores(path, scores);
-    console.log(`${shown(path)}: ${coverage.name}`);
+    emit({ type: 'coverage-written', path, measure: coverage.name });
   }
-  warnUnjudged(
-    unjudged,
-    loaded.judge === undefined
-      ? `they count as not relevant, as ${name} declares no judge`
-      : `run capricious judge ${name}`,
-  );
+  unjudgedWarnings(unjudged, scoredRemedy(loaded)).forEach(emit);
 }
 
 // A warning, not a refusal: the judge can fail a pair for good, and a hole
 // of an evaluation with no judge counts as not relevant.
-function warnUnjudged(
+export function unjudgedWarnings(
   unjudged: readonly RunEvaluation[],
-  advice: string,
-): void {
-  for (const { run, meanScores } of unjudged)
-    for (const [measure, mean] of meanScores)
-      if (mean > 0)
-        console.warn(
-          `${run}: ${measure} ${Number(mean.toFixed(4))} > 0: the top holds pairs no one graded; ${advice}`,
-        );
+  remedy: Remedy,
+): Warning[] {
+  return unjudged.flatMap(({ run, meanScores }) =>
+    [...meanScores]
+      .filter(([, mean]) => mean > 0)
+      .map(
+        ([measure, mean]) =>
+          ({ type: 'unjudged', run, measure, mean, remedy }) as const,
+      ),
+  );
 }
 
 // The runner's own coverage of a run, Unjudged@k (trec_eval's unj): the

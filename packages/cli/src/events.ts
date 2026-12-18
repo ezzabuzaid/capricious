@@ -1,0 +1,174 @@
+import type { BatchProgress, Route } from '@zukhruf/batch';
+import type {
+  ComparisonResult,
+  Pool,
+  RunEvaluation,
+} from '@zukhruf/evals/ranking';
+import type { RunEvent } from '@zukhruf/incremental';
+
+import type { Agreement, Judgments } from '@capricious/assessor';
+
+import type { Blocked } from './errors.ts';
+import type { ConfirmationRecord } from './files.ts';
+import type { Confirmed, JudgeEstimate } from './stages.ts';
+
+// Data only: the engine prints nothing, and a host renders each event. Every
+// path is absolute.
+export type StagesEvent =
+  | RunEvent
+  | {
+      readonly type: 'resumed';
+      readonly system: string;
+      readonly answered: number;
+      readonly queries: number;
+    }
+  | {
+      readonly type: 'indexed';
+      readonly system: string;
+      readonly buildMs: number;
+      readonly workers: number;
+    }
+  | {
+      readonly type: 'run-written';
+      readonly path: string;
+      readonly queries: number;
+    }
+  | {
+      readonly type: 'speed-written';
+      readonly path: string;
+      readonly times: number;
+    }
+  | { readonly type: 'sending'; readonly stage: 'judge'; readonly pool: Pool }
+  | {
+      readonly type: 'sending';
+      readonly stage: 'judge-check';
+      readonly pool: Pool;
+      readonly toCheck: number;
+    }
+  | {
+      readonly type: 'batch';
+      readonly progress: BatchProgress;
+      readonly routes: readonly Route[];
+    }
+  | {
+      readonly type: 'estimated';
+      readonly estimate: Exclude<
+        JudgeEstimate,
+        { readonly status: 'runs-stale' | 'unreadable' }
+      >;
+    }
+  | { readonly type: 'nothing-to-grade' }
+  | {
+      readonly type: 'judgments-written';
+      readonly path: string;
+      readonly judgments: Judgments<number>;
+      readonly grades: readonly number[];
+    }
+  // Before the first judge-check the agreement holds no pair, and the
+  // evaluation names the command that checks.
+  | {
+      readonly type: 'no-judge-check';
+      readonly evaluation: string;
+      readonly path: string;
+    }
+  | {
+      readonly type: 'agreement';
+      readonly checks: number;
+      readonly agreement: Agreement;
+      readonly path: string;
+    }
+  | Means
+  | {
+      readonly type: 'scores-written';
+      readonly path: string;
+      readonly measures: number;
+    }
+  | {
+      readonly type: 'coverage-written';
+      readonly path: string;
+      readonly measure: string;
+    }
+  | Warning
+  | {
+      readonly type: 'verdicts';
+      readonly result: ComparisonResult;
+      readonly path: string;
+    }
+  | { readonly type: 'report-written'; readonly path: string }
+  | { readonly type: 'confirmed'; readonly confirmed: Confirmed }
+  | {
+      readonly type: 'record-restored' | 'record-written';
+      readonly path: string;
+    }
+  | { readonly type: 'confirmation'; readonly record: ConfirmationRecord }
+  | { readonly type: 'held'; readonly stages: readonly [string, ...string[]] }
+  | { readonly type: 'blocked'; readonly blocked: Blocked };
+
+// The means of each run, under the measures of every evaluation of it.
+export type Means = {
+  readonly type: 'means';
+  readonly evaluations: readonly (readonly RunEvaluation[])[];
+};
+
+// Not a refusal: what was scored or filled holds a gap a person may close.
+export type Warning =
+  | {
+      readonly type: 'unjudged';
+      readonly run: string;
+      readonly measure: string;
+      readonly mean: number;
+      readonly remedy: Remedy;
+    }
+  | {
+      readonly type: 'pairs-outside';
+      readonly file: string;
+      readonly pairs: number;
+      readonly first: Pair;
+    }
+  | {
+      readonly type: 'holes-again';
+      readonly file: string;
+      readonly pairs: number;
+      readonly first: Pair;
+      readonly evaluation: string;
+    };
+
+export type Pair = { readonly query: string; readonly document: string };
+
+// What closes the gap of unjudged pairs at a run's top: nothing, as the
+// evaluation declares no judge; the judge; or the judge before a confirm,
+// whose record is final.
+export type Remedy = {
+  readonly kind: 'no-judge' | 'judge' | 'judge-before-confirm';
+  readonly evaluation: string;
+};
+
+export type SmokeEvent =
+  | { readonly type: 'smoke'; readonly limit: number }
+  | {
+      readonly type: 'smoke-answered';
+      readonly split: string;
+      readonly run: string;
+      readonly queries: number;
+      readonly depth: number;
+    }
+  | {
+      readonly type: 'smoke-ungraded';
+      readonly split: string;
+      readonly queries: number;
+    }
+  | {
+      readonly type: 'smoke-means';
+      readonly split: string;
+      readonly judged: number;
+      readonly evaluated: readonly RunEvaluation[];
+      readonly unjudged: readonly RunEvaluation[];
+    }
+  | Warning;
+
+export type Decided = {
+  readonly type: 'decided';
+  readonly decision: 'ship' | 'dont-ship';
+};
+
+export type Emit<Event> = (event: Event) => void;
