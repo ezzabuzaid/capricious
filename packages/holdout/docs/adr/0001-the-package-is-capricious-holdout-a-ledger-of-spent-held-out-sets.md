@@ -4,7 +4,7 @@ Status: Proposed 2026-12-19 (backlog #9422), for review; no code.
 
 Decision-makers: Ezz, on the scope and the home (#9422, DECIDED 2026-12-19: "a package in capricious, a ledger of spent held-out sets", "Yes, paper first"); the paper's session, on the name, from the sources below.
 
-Three repos hold one rule: a held-out set's first score that informs a decision spends it, and a later score on it is no longer an honest estimate. capricious enforces it in code (`SpentSplitError`, ADR 0007 of the repo). offers-evals holds it as a written step of `pass-bar.md` and a manual `spend-held-out`. ladder holds it as a `--confirm` flag that records nothing (`apps/rules/src/cli.ts:70-88`): in Ezz's example, rules changed while looking at test raise test precision from 40% to 48%, and nothing stops it. The Rule of Three counts knowledge, so this is strike 3 (#9422).
+Three repos hold one rule: a held-out set's first score that informs a decision spends it, and a later score on it is no longer an honest estimate. capricious enforces it in code (`SpentSplitError`, ADR 0007 of the repo). offers-evals holds it as a written step of `pass-bar.md` and a manual `spend-held-out`. ladder holds it as a `--confirm` flag that records nothing (`final` in `apps/rules/src/cli.ts`): in Ezz's example, rules changed while looking at test raise test precision from 40% to 48%, and nothing stops it. The Rule of Three counts knowledge, so this is strike 3 (#9422).
 
 ## Decision
 

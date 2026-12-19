@@ -4,7 +4,7 @@ Status: Proposed 2026-12-19 (backlog #9422), for review; no code.
 
 Decision-makers: Ezz, on a git-kept record found in history (#9422, DECIDED 2026-12-19: "records each use (decision, commit, time) in a git-kept file and finds records in history"); the paper's session, on whose file it is, its name and the reads.
 
-capricious spends a split by writing `decisions/<decision>/<split>.json`: `@zukhruf/evals`'s `JsonDecision` record with a `confirmation` key of capricious's own (`packages/stages/src/files.ts:255-303`). It finds every such record with `git log --all --reflog --no-renames -z --name-only -- ':(top,glob)**/decisions/*/*.json'` and a walk of the working tree (`confirm-stage.ts:320-413`). ladder has no record file. offers-evals' results live in its store, outside the repo.
+capricious spends a split by writing `decisions/<decision>/<split>.json`: `@zukhruf/evals`'s `JsonDecision` record with a `confirmation` key of capricious's own (`ConfirmationRecord` in `packages/stages/src/files.ts`). It finds every such record with `git log --all --reflog --no-renames -z --name-only -- ':(top,glob)**/decisions/*/*.json'` and a walk of the working tree (`everyRecord` and `recordsOnDisk` in `confirm-stage.ts`). ladder has no record file. offers-evals' results live in its store, outside the repo.
 
 ## Decision
 

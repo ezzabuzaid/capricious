@@ -12,13 +12,13 @@ A name does not identify a held-out set: ladder calls its set `'test'`, and a re
 2. **An empty set cannot be built.** The constructor takes `readonly [string, ...string[]]`, so the compiler refuses an empty array, and a host with a plain array must take its first element out first. A set with no item could never meet another, so it would spend nothing and look as if it did.
 3. **Each digest is a full SHA-256: 64 lowercase hex digits.** Duplicates fold: the set is a set. A bad digest throws `TypeError`, as a platform constructor does for a bad argument (`new URL`): it is a bug of the host, not a state a caller handles.
 4. **Two sets meet when they share one digest or more.** One shared item is enough: its score was seen once, so any set that holds it is no longer held out for it. This is capricious's rule (ADR 0007 point 7).
-5. **One length, no prefix match.** capricious keeps 16-digit query digests today (`packages/stages/src/confirm-stage.ts:194-202`). A rule that compares digests on their common prefix would keep that quirk alive in the package for one host. Instead, when capricious moves onto the ledger, it migrates its committed decision records once into `.spent.json` records, recomputing each query's full digest from its collection (a one-time data migration, which the no-backward-compatibility rule allows). Considered and rejected: 16 to 64 digits compared on their common prefix (a copy's quirk kept as a rule).
+5. **One length, no prefix match.** capricious keeps 16-digit query digests today (`queryDigests` in `packages/stages/src/confirm-stage.ts`). A rule that compares digests on their common prefix would keep that quirk alive in the package for one host. Instead, when capricious moves onto the ledger, it migrates its committed decision records once into `.spent.json` records, recomputing each query's full digest from its collection (a one-time data migration, which the no-backward-compatibility rule allows). Considered and rejected: 16 to 64 digits compared on their common prefix (a copy's quirk kept as a rule).
 
 ## Considered Options
 
 - **A set by name (`'test'`, `collection@split`).** A rename unspends it.
 - **The package hashes the items itself.** It would need to know each host's canonical item form: capricious hashes `[id, query]` with lone surrogates made well-formed, offers-evals hashes page text. That is knowledge of each host.
-- **One fixed digest length (full SHA-256 only).** capricious's records hold 16-digit digests, so its spent splits would stop meeting until each record were rehashed from data that may have changed.
+- **Digests of 16 to 64 digits, compared on their common prefix.** It would let capricious's 16-digit records meet full digests with no migration, but it keeps one host's quirk alive as a rule of the package; the one-time migration of point 5 removes the need.
 - **A `Set<string>` or a `string[]` as the type.** It can be empty and carries no check of the digest's form.
 
 ## Consequences
@@ -29,4 +29,4 @@ A name does not identify a held-out set: ladder calls its set `'test'`, and a re
 ## Confirmation
 
 - A type test: `new HeldOutSet([])` is a compile error (`@ts-expect-error`).
-- Tests through `spend`: a set of 16-digit digests meets a record of the same items as 64-digit digests; a set that shares one item with a spent set is refused; mixed lengths in one set, upper-case hex and 15 digits each throw `TypeError`.
+- Tests through `spend`: a set that shares one item with a spent set is refused; a digest that is not 64 lowercase hex digits (upper case, 16 digits, 63 digits) throws `TypeError`.
