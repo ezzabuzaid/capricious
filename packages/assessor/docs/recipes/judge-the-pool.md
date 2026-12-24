@@ -9,8 +9,8 @@
 1. **`new Pool(qrels).select(which)`** gives the pairs to ask about: `'to-grade'` the pairs with a grade below 0 (`-1` in a pool that `DepthPool` makes), `'graded'` the pairs that have a grade (0 or more), or a list of `{ query, document }`. A listed pair that is not in the pool is refused with a `TypeError` that names it. With no pair, the program prints `0 pairs to grade` and ends: no batch, no request and no file.
 2. **`new UmbrelaJudge()`** is the `RubricJudge` of UMBRELA's zero-shot Bing prompt (the `prefix_user` of castorini/umbrela's `qrel_zeroshot_bing.yaml`, less its last line, SHA-256 `b79b0657…a6ea`) and its grades, `[0, 1, 2, 3]`; the answer shape `output` is the AI SDK structured output `{ rationale, score }`, the rationale first so the model writes why before it scores, and the score one of the grades. It holds no model: the host chooses who answers. `await umbrela.prompts(collection, pairs, models)` fills the prompt with each pair's query text and passage (the document's title and text joined by a space, as the indexer joins them), with the pair's index as its id, reading each passage from the corpus, and gives each prompt's `requests`, one for each route of the judge in its order: the SHA-256 of the whole batch request on that route, `sha256:<hex>`, the JSON of `{ model, prompt, sampling, settings }` with the keys of each object sorted. `models` holds a `JudgeModel` for each route, the route's model, the judge's sampling and the settings that the route sends (`RoutedJudge.models`), as the judgments file records them, so a change of any of them makes every grade's pair a hole again. The judge stage renders the prompts once, sends them, and gives the same prompts to `judged`, so each grade keeps the request of the route that answered it.
 3. **`new ProviderBatch({ sending, progress, reference, interval, clock })`** of `@zukhruf/batch` sends the requests the way the judge's `sending` says: `new WaitForEnd(route)` waits for the one route's batch to end, and `new Failover([route, route, ...], new NoNewCompletedFor(ms))` sends the pairs with no answer yet to the next route when the newest batch completes no new request for ms, and lets the stalled batch run on beside it (`@zukhruf/batch` ADR 0012). When a route refuses to start its batch, as Morph did with a 404 on 2026-12-17, the next route takes all of its pairs (`@zukhruf/batch` 0.8.641, `16fa21e`). Each `Route` is a batch API with its model, its provider options and, where the provider counts, its token counter; SciFact's routes are `new OpenRouterBatch({ provider: { only: [provider] } })` on Ambient, then Sail Research, with no counter. `progress` prints a line when a batch starts, stalls or ends (`batch <id> on route <n> (<model>) ended <status>`, then ` (<n> of <n> completed, <n> failed)` when the provider counts a failed request, then `: <message>` when it gives an error; an expired or cancelled batch ends as `expired` or `cancelled` on OpenRouter, and as `completed` on Anthropic, which counts its expired and cancelled requests as failed), a line when a route refuses to start its batch, `batch on route <n> (<model>, <provider>) refused: <status> <message>; its pairs go to route <n+1>` (`no route is left` on the last route), a line when a start ends with no proof that nothing started, `batch on route <n> (<model>, <provider>): the outcome of its start is unknown: <status> <message>; the send stops, and no other route starts`, and the counts of a running batch every 20th poll (10 minutes at 30 s), and each result carries the `Route` that answered it. Each request carries the judge's `maxOutputTokens` and its sampling: SciFact's `{ kind: 'temperature', temperature: 0 }` sends `temperature: 0`, as UMBRELA does, and a seed when the sampling names one; a `{ kind: 'fixed' }` sampling sends neither. Before it starts, it looks up the batch price of the model with genai-prices and refuses a model that has none with its `UnknownPriceError`, so nothing is paid for a result it cannot price. It then sends every request in one batch to `deepseek/deepseek-v4.1-flash-1017:batch` on the first route, sends the pairs with no answer yet in a new batch on the next route at each stall, waits until the batches end, and gives one result for each request; an answered result carries its `cost` in US dollars. Each start is saved at `pending.batch.json` in the judgments folder before the provider is asked, and its batch once the provider answers, so a rerun after a crash attaches to the batch and pays nothing twice. A start with no batch may run, so a rerun refuses it with an `UnknownStartError` that says how to settle it.
-4. **`umbrela.judged(prompts, routes, results)`** gives one reply for each result as it arrives, found by its id among the prompts sent, with the request of the route that answered it; `JudgingRoutes` makes the judgments of the replies, and the judge stage writes one judgments file for each route that answered, with that route's model and settings: a reply in the structured output is a grade, kept as `{ grade, request, rationale }` with the rationale trimmed; a refused, cut or expired request, a reply that does not fit the output, or a reply whose rationale is blank, is a failed pair with its request and its reason. Each reply that was paid for has its tokens and its `cost`, and the judgments add them up and count the calls. `pending.batch.json` is deleted once the last result is read.
-5. **`new JudgmentsFile(path).write(judgments)`** writes the grades into `<judgments folder>/<judging id>.json`, with `judge`: the model, its sampling, its settings and the prompt, and the usage of its replies. Nothing that can fail runs between the grades and this write, and the write is `durableWrite` of `@zukhruf/fs`: a crash during it leaves no file or the whole file, never a truncated one, and a power loss after it does not take the file back, though `pending.batch.json` is already gone.
+4. **`umbrela.judged(prompts, routes, results)`** gives one reply for each result as it arrives, found by its id among the prompts sent, with the request of the route that answered it. The judge stage gives the replies to `JudgmentsJournal.keep`, which writes each one to the journal before it asks for the next: a reply in the structured output is a grade, kept as `{ grade, request, rationale }` with the rationale trimmed; a refused, cut or expired request, a reply that does not fit the output, or a reply whose rationale is blank, is a failed pair with its request and its reason. Each reply that was paid for has its tokens and its `cost`, and the judgments add them up and count the calls. `pending.batch.json` is deleted once the last reply is in the journal.
+5. **`new JudgmentsFile(path).write(judgments)`** writes the grades of the journal into `<judgments folder>/<judging id>.json`, one file for each route that answered, with `judge`: the route's model, its sampling, its settings and the prompt, and the usage of its replies. The write is `durableWrite` of `@zukhruf/fs`: a crash during it leaves no file or the whole file, never a truncated one, and a power loss after it does not take the file back. The journal is deleted after the last file. It holds the ids of the files, so when the process dies before that, the next round writes the same files again ([ADR 0018](../../../../docs/adr/0018-the-judge-stage-keeps-each-paid-reply-in-a-journal-and-settles-it-at-the-next-start.md)).
 
 ## The program
 
@@ -21,25 +21,31 @@
 | `npx capricious judge scifact-bm25 --root apps/scifact --env-file .env`       | `judge:scifact@test/umbrela-deepseek`       | the filled qrels, computed in memory, so only a pair no one graded is `-1` | `to-grade`                                                                                                   | `apps/scifact/output/judgments/scifact/test/umbrela-deepseek/`, which `score` reads                |
 | `npx capricious judge-check scifact-bm25 --root apps/scifact --env-file .env` | `judge-check:scifact@test/umbrela-deepseek` | SciFact's human qrels                                                      | `graded`: the 275 pairs that people graded, but each that a check holds with the request the judge sends now | `apps/scifact/output/judge-checks/scifact/test/umbrela-deepseek/`, which the agreement stage reads |
 
-With no judgments file the filled qrels are the human qrels, so the judge pools against them on a first round. A pair the judge failed stays a hole, so the next round sends it again; with every pair graded, it prints `0 pairs to grade`. The judge check reuses its grades the same way (#8278): `JudgeCheck.unchecked` renders the prompt of each graded pair once, and drops each pair that a file of the check's folder holds with that prompt's request and a grade the judge can give (the rule that `HoleFilling` keeps a grade by; two files that hold one pair are refused with a `TypeError`), so a second `judge-check` with nothing changed prints `0 pairs to grade` and sends nothing.
+With no judgments file the filled qrels are the human qrels, so the judge pools against them on a first round. A pair the judge failed stays a hole, but it does not make the stage stale: `judge` sends it again only once something else does, such as a changed run (#10181). With every pair graded, a stage that runs prints `0 pairs to grade`. The judge check reuses its grades the same way (#8278): `JudgeCheck.unchecked` renders the prompt of each graded pair once, and drops each pair that a file of the check's folder holds with that prompt's request and a grade the judge can give (the rule that `HoleFilling` keeps a grade by; two files that hold one pair are refused with a `TypeError`), so a second `judge-check` with nothing changed prints `0 pairs to grade` and sends nothing.
 
 After the check, `judge-check` runs the automatic stage `agreement:scifact@test/umbrela-deepseek`, which costs nothing: it compares the check's grades with the people's, on the pairs whose grade the judge would give with the request it sends now (the same rule, `JudgeCheck.agreement`), and writes `apps/scifact/output/agreements/scifact/test/umbrela-deepseek.json` (`agree`, `packages/stages/src/agreement-stage.ts`; GLOSSARY "Agreement"). SciFact's people graded every pair 1, so its file is of kind `one-class`: the judge's true positive rate at relevance levels 1, 2 and 3, the share of the pairs that it graded the level or more, in place of a kappa ([recipe: Fill the holes](./fill-the-holes.md), "The tension with the check"). No other stage reads the agreement: a judge of low agreement still fills the holes, and `score`, `compare` and `report` run as usual. Read it yourself before you trust the judge.
 
 ```ts
 async function grade(
   collectionJudge: CollectionJudge,
-  sending: Sending,
-  signal: AbortSignal,
+  prompts: readonly Prompt[],
+  files: JudgingFiles,
+  {
+    signal,
+    emit,
+  }: { readonly signal: AbortSignal; readonly emit: Emit<StagesEvent> },
 ): Promise<void> {
-  const { prompts, folder, pendingBatch } = sending;
   if (prompts.length === 0) {
-    console.log('0 pairs to grade');
+    emit({ type: 'nothing-to-grade' });
     return;
   }
 
   const { routed } = collectionJudge;
-  const declared = collectionJudge.declared.judge;
-  const batch = newBatch(declared, pendingBatch);
+  const batch = newBatch(
+    collectionJudge.declared.judge,
+    files.pendingBatch,
+    emit,
+  );
   // One rendering: the batch is sent these prompts, and each grade keeps the
   // request of the route that answered it.
   const options = routed.options(prompts, signal);
@@ -61,22 +67,16 @@ async function grade(
       });
     emit({ type: 'estimated', estimate: estimated(estimate, budget.usd) });
   }
-  const replies = await Array.fromAsync(
-    routed.judged(prompts, batch.send(options)),
-  );
-  const graded = new JudgingRoutes(
-    routed.judges.map((sent) => ({ id: randomUUID(), judge: sent })),
-  ).judgments(replies);
-
-  // The batch's reference is gone once its results are read: nothing that
-  // can fail comes between the grades and their files.
-  const written = [];
-  for (const judgments of graded) {
-    const path = join(folder, `${judgments.id}.json`);
-    await new JudgmentsFile(path).write(judgments);
-    written.push({ path, judgments });
-  }
-  // (it then prints the counts of each file below)
+  // The batch deletes its record once its last reply is in the journal, so
+  // from here the journal alone holds the judging.
+  await files.keep({
+    prompts,
+    judges: routed.judges,
+    replies: routed.judged(prompts, batch.send(options)),
+  });
+  // Writes the judgments files, deletes the journal, and gives the counts of
+  // each file below.
+  await settle(collectionJudge, files, emit);
 }
 ```
 
@@ -173,7 +173,9 @@ Anthropic returns no price. A full raw Messages API response (2026-12-09, `claud
 | a refusal                            | a `failed` result with its reason, as a failed pair; the other requests go on                                                                                                                                                                                                                                                                     |
 | a reply that does not fit the output | a succeeded result with an `outputError`, which `judged()` gives as a failed reply with that reason; its tokens still count; a blank rationale is a failed reply too, `the reply gives no rationale`                                                                                                                                              |
 | the wait                             | `@zukhruf/batch` polls the batch every 30 seconds; Anthropic ends every batch within 24 hours, most within an hour                                                                                                                                                                                                                                |
-| a crash during the wait              | the next run finds `<judgments folder>/pending.batch.json`, attaches to the same batch and pays nothing twice; the file is deleted after the last result                                                                                                                                                                                          |
+| a crash during the wait              | the next run finds `<judgments folder>/pending.batch.json`, attaches to the same batch and pays nothing twice; the file is deleted once the last reply is in the journal                                                                                                                                                                          |
+| a crash while the replies come       | the journal holds the replies that came; the next run prints `<judge>: resumed with <n> of <m> requests answered`, attaches, and writes only the replies that the journal lacks                                                                                                                                                                   |
+| a crash after the last reply         | with `pending.batch.json` gone, the next run writes the journal to its judgments files first, then sends only the pairs with no grade                                                                                                                                                                                                             |
 | the cost                             | the sum of each answered result's `cost.total_price`, which `@zukhruf/batch` gives from genai-prices at the batch price                                                                                                                                                                                                                           |
 | a model with no price                | refused before the batch is sent, in one line that names the model and its provider; exit 1                                                                                                                                                                                                                                                       |
 

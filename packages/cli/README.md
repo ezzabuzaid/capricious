@@ -158,6 +158,7 @@ export class UnknownSplitError extends Error {}
 - [ADR 0013](../../docs/adr/0013-the-engine-is-capricious-stages-the-bin-parses-renders-and-exits.md): the engine is `@capricious/stages`; the bin parses, renders and exits.
 - [ADR 0015](../../docs/adr/0015-the-bin-declares-each-command-by-what-it-opens-on-node-util-parseargs.md): the bin declares each command by what it opens, on `node:util` `parseArgs`.
 - [ADR 0014](../../docs/adr/0014-a-stage-that-cannot-run-now-is-left-out-and-named-in-the-plan.md): a stage that cannot run now is left out and named in the plan.
+- [ADR 0018](../../docs/adr/0018-the-judge-stage-keeps-each-paid-reply-in-a-journal-and-settles-it-at-the-next-start.md): the judge stage keeps each paid reply in a journal and settles it at the next start.
 
 **Copied code**
 

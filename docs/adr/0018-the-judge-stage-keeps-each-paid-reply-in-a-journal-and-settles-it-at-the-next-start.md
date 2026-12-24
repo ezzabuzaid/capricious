@@ -1,0 +1,48 @@
+# The judge stage keeps each paid reply in a journal and settles it at the next start
+
+Status: Accepted 2026-12-25 (backlog #10293).
+
+Decision-makers: Ezz, on the design (2026-12-25); the main session, on the skip rule by request and on the rest from the evidence below.
+
+A run keeps each answer in a journal ([ADR 0009](./0009-a-run-resumes-from-a-journal-keyed-by-its-stage-fingerprint.md)), but a judge stage held every reply in memory and wrote its judgments files at the end. The batch's record, `pending.batch.json`, covered a crash while the batch ran: the next `judge` attached to it. But `ProviderBatch` of `@zukhruf/batch` deletes the record when it is asked for the result after the last one, so a process that died between that and the files lost every reply that was paid for. A judge that sends one call for each request (#8127) will have no record at all, so a crash would lose all its replies.
+
+Of five evaluation tools, three keep results during the run and can skip them in the next one: Inspect AI writes samples to its log, promptfoo a database row for each result, and DeepEval a cache file after each test case. ragas and UMBRELA write at the end (the research is `~/.claude/scratch/research/capricious-judge-journal-design.md`).
+
+## Decision
+
+1. **A `judge` or `judge-check` stage keeps each reply in a journal of `@zukhruf/journal` before it asks for the next one** (`JudgmentsJournal` of `@capricious/assessor`): `<outDir>/.journal/<collection>/<split>/judgments/<judge>.jsonl`, or `judge-checks/<judge>.jsonl`. The first reply writes a `judging` line before its own: the number of requests, and for each route the judge and the id that its judgments file gets. Then each reply is a `graded` or a `failed` line. A failed reply is kept because it can be paid for too, and the judgments file lists it with its reason.
+2. **The path holds no key.** A run deletes the journals of other keys, whose answers are worth nothing now. A judge's replies were paid for, so no start deletes them unread. The request in each line says whether its grade still holds, as in a judgments file. A judge that changed can start a second `judging` line in the same file, because a judgments file names the one judge that gave its grades.
+3. **A start does this, in order** (`judge`, `packages/stages/src/judge-stage.ts`):
+   1. It reads the journal, and when it holds a reply, it says so: `<judge>: resumed with <n> of <m> requests answered`.
+   2. When no batch is recorded, it settles the journal: it writes the judgments files, then deletes the journal.
+   3. It reads the judgments files and works out the pairs with no grade.
+   4. It checks the budget and sends those pairs. When a batch is recorded, the journal's pairs are among them, so the requests are the same as before, and the send attaches to the recorded batch in place of starting it again. After the attach, a `Failover` can still start a batch on its next route, and that one is paid.
+   5. It appends each reply that the journal does not hold.
+   6. It settles the journal.
+4. **A reply is skipped when the journal has a line with the same query, the same document and one of the requests of its prompt**, on any route. An attached batch gives all of its results again. The request alone is no key: two queries of one text, or two documents of one passage, send the same request.
+5. **The record goes first, then the files are written, then the journal is deleted.** At each moment one of them holds each reply that reached the journal. The files are written with `durableWrite`, in a folder that `makeDurableFolder` made. The journal holds the ids, so a process that dies between the files and the deletion leaves a journal that the next one settles into the same files.
+6. **`plan` and the count of `repro` write nothing.** When no batch is recorded, they count the journal's replies with those of the files, each judgments once by its id. `score` and `agreement` read the files alone.
+7. **A damaged line stops the stage**, with one line that says to repair or delete that line, never the file, and that a line that starts a judging can only be repaired (`CorruptJudgingError`, a `CorruptJournalError`). A torn last line is dropped, as in a run's journal.
+
+## Considered Options
+
+- **Write the judgments files under temporary names and rename them once the record is gone.** The files would still be written after the last reply, so a judge with no record would lose every reply of a crash before that.
+- **An `acknowledge()` call of `@zukhruf/batch`, which would delete the record when the stage says so** (zukhruf #10185). Asking for the next result is that call already: the stage asks only once the last reply is in the journal. It would not serve a judge with no record.
+- **Let the judgments file itself grow, line by line.** Its grades would count at once, so the next start would send fewer pairs, and a recorded batch refuses other requests than its own (`BatchMismatchError`). `score` would read a judging that is not done.
+- **The stage's fingerprint in the path, as for a run.** An edit of the code would orphan replies that were paid for.
+
+## Consequences
+
+- With no recorded batch, a round that stopped leaves the judgments files of the replies of before and, when pairs are left to send, those of the rest.
+- A changed judge keeps its old replies. With no recorded batch they become a judgments file, and their pairs are holes again. With one, a change that reaches a route of the record is refused with a `BatchMismatchError`, and the journal and the record stay.
+- A deleted journal is a loss: with no recorded batch, its pairs are sent and paid again.
+
+Left open:
+
+- **A power loss right after the last result.** An append does not call fsync (`@zukhruf/journal` ADR 0003), so when the record is gone and the files are not yet written, the last lines can be lost, and their pairs are paid again.
+- **A failed pair after a resume that attached.** The batch gives the same failure again, so the pair stays a hole, and no `judge` sends it until something makes the stage stale (#10181). With no recorded batch, the same start sends it.
+- **The stage asks whether `pending.batch.json` exists**, because `ProviderBatch` cannot say whether it holds a send to resume (zukhruf #10435). A record that a person emptied by hand to `{"attempts":[]}` counts as one here and as none there, so the journal's pairs would be sent again.
+
+## Confirmation
+
+`packages/cli/src/past-version.test.ts`, through the bin on a temporary root, with a batch provider whose batches are files and which kills the process after a given reply: a judging killed among its replies, and after the last one; the same with the record of the batch then deleted by the test, for a process that died after the record was gone; and with the journal put back beside its judgments file, for one that died before the deletion of the journal; a failover killed in its second batch; a judge changed after the kill, with and without a record; a failed pair; the count of `plan`; `repro` of a journal that holds every reply; and a damaged line.

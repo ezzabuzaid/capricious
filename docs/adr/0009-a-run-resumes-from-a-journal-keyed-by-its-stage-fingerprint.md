@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-15 (backlog #8429, plan step 4).
 
+Changed 2026-12-25 (#10293, Ezz approved the design on 2026-12-25): `.journal/` holds a second kind of journal, the replies of a judging that has not ended, in `judgments/` and `judge-checks/` of the split's folder ([ADR 0018](./0018-the-judge-stage-keeps-each-paid-reply-in-a-journal-and-settles-it-at-the-next-start.md)). This record's decisions are for the journal of a run: a judge's has no key, is not deleted unread and keeps failed replies.
+
 Changed 2026-12-18 (#9220 step C5, Ezz approved the design on 2026-12-18): the engine left `@capricious/cli` for `@capricious/stages` ([ADR 0013](./0013-the-engine-is-capricious-stages-the-bin-parses-renders-and-exits.md)). The run stage's journal is `runJournal` of `packages/stages/src/run-stage.ts`. The engine's code that this record names under `packages/cli/src/` is under `packages/stages/src/`, and `stages.ts` is split into modules: `stages.ts` declares the stages and is the code that every stage lists, and the stage bodies are `run-stage.ts`, `judge-stage.ts`, `agreement-stage.ts`, `score-stage.ts`, `operands.ts`, `compare-stage.ts` and `confirm-stage.ts`. The pointers below name the new paths; what the record tells of the code as it was stays as written.
 
 Changed 2026-12-18 (#9220 step C4, Ezz approved the design on 2026-12-18): the mapping of a resumed record onto the page's `ResumedSpeed` of decision 10, each segment's `answers` its `queries` and its concurrency its workers times the concurrency of each, is `timedLog` of `@capricious/report` (`packages/report/src/timed-log.ts`), not the report stage of `@capricious/cli`, which reads the record and gives it to `timedLog`.

@@ -12,6 +12,8 @@ Changed 2026-12-11 (#7962, #7866 finding 13): the judge by hand now knows its co
 
 Changed 2026-12-15 (#8014 change 6): each measure names itself ([ADR 0002](./0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)), so the coverage that this record calls `unjudged@10` is `Unjudged@10`.
 
+Changed 2026-12-25 (#10293): a pair the judge failed stays a hole. The next round that runs sends it again, but a failed pair does not make the stage stale, so `judge` alone starts no such round (#10181).
+
 Decision-makers: Ezz, on four splits that the evidence did not decide: the report is not part of the evaluation ("it is presentation of an artifact made by an eval"); fewer targets ("I don't want many targets"); each step runs on its own trigger ("run executes whenever system changes and judge whenever there is holes and score is cheap so it doesn't matter and the output of score can be used by reports"); and the judge runs by hand first, with an automatic mode later ("we should offer 2 ways but let us do by hand now and then we can do the other mode"). He also chose to score against the filled qrels only. The session retrieval-eval-report-page decided the rest from the evidence below.
 
 `apps/scifact/project.json` has 11 targets: `run`, `pool`, `judge`, `judge-check`, `fill`, `score`, `compare`, `report`, `score-filled`, `compare-filled` and `report-filled`. Since 38419c1 (#7699) each one declares `dependsOn`, and no target depends on a paid judge; since 732e0ab the paid `judge` and `judge-check` are not cached and have no inputs or outputs, and the others declare inputs and outputs. Two problems remain:
