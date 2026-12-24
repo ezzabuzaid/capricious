@@ -10,6 +10,11 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Gap: `TemporaryFiles` cannot link installed packages (zukhruf #7241).
 - A fix to one copy is made in both, and the commit names both files. A third package that needs the root takes the temporary workspace of zukhruf #7241, not a third copy.
 
+**A git command in a test's repository (test code).**
+
+- Places: `git` in `src/past-version.test.ts` (lines 117-133 at 06acbf6) and `git` in `packages/stages/src/root.test.ts` (lines 88-103 at 06acbf6). What is the same and what differs is in [the ledger of `@capricious/stages`](../../stages/docs/copied-code.md).
+- A fix to one copy is made in both, and the commit names both files. A third consumer moves it into one test module (#10248).
+
 **The engine's copies.**
 
 - The git helper, the test of an error of another copy of the package, the choice of a declared system's Answering and the file named in a refusal of a text format moved with the engine into `@capricious/stages` (#9220 step C5); their entries are in [its ledger](../../stages/docs/copied-code.md).

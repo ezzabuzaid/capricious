@@ -31,3 +31,18 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Same: a path relative to the current folder, `relative(process.cwd(), path)`; dollars to 4 decimals, `amount.toFixed(4)` after a `$`; a blocked stage as `<stage>: blocked (<trigger>): <reason's message>`.
 - Changed: nothing.
 - A fix to one copy is made in both, and the commit names both files. A third place that prints one of them moves it into one module, designed from what each line prints, not from these copies.
+
+**A temporary root of declared files (test code).**
+
+- Places: `temporaryRoot` in `packages/cli/src/testing/temporary-root.ts` (lines 14-22 at 06acbf6), the source, and its copy `root` in `src/root.test.ts` (lines 79-85 at 06acbf6) (#9220 steps C5.2 and C5.3). The counterpart entry is in [the ledger of `@capricious/cli`](../../cli/docs/copied-code.md).
+- Same: a temporary folder of `@zukhruf/fs` with the declared files written in it and a `node_modules` junction to the repository's, so the declarations' imports resolve.
+- Changed: the files, which `root` holds, since every test of its file starts from the same ones, and `temporaryRoot` takes, since its callers declare different ones; the prefix of the folder; and only `temporaryRoot` removes the folder when the link fails.
+- Gap: `TemporaryFiles` cannot link installed packages (zukhruf #7241).
+- A fix to one copy is made in both, and the commit names both files. A third package that needs the root takes the temporary workspace of zukhruf #7241, not a third copy.
+
+**A git command in a test's repository (test code).**
+
+- Places: `git` in `packages/cli/src/past-version.test.ts` (lines 117-133 at 06acbf6) and `git` in `src/root.test.ts` (lines 88-103 at 06acbf6).
+- Same: git run through `Command` of `@zukhruf/process` in the given folder, with neither the user's nor the system's git config, a fixed author and committer, and an `ExitError` when git exits with a code other than 0.
+- Changed: the cli's copy returns what git prints, which its tests read, and this package's returns nothing; the `ExitError` of the cli's copy names the first argument only, and this package's names them all.
+- A fix to one copy is made in both, and the commit names both files. A third consumer moves it into one test module (#10248).
