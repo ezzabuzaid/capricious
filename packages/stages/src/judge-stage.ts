@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
 import {
@@ -15,9 +15,11 @@ import { APICallError, LoadAPIKeyError } from 'ai';
 import {
   type Judge,
   JudgeCheck,
+  JudgingRoutes,
   JudgmentsFile,
   JudgmentsFileError,
   type Prompt,
+  makeDurableFolder,
 } from '@capricious/assessor';
 import type { LoadCollection } from '@capricious/declarations';
 import type { CollectionLoader } from '@capricious/declarations/collection';
@@ -172,7 +174,7 @@ export async function judge(
         evaluation: collectionJudge.evaluations[0].name,
       },
     );
-  await mkdir(sending.folder, { recursive: true });
+  await makeDurableFolder(sending.folder);
   emit(stage.event(sending));
   await grade(collectionJudge, sending, { signal, emit });
 }
@@ -236,7 +238,12 @@ async function grade(
       });
     emit({ type: 'estimated', estimate: estimated(estimate, budget.usd) });
   }
-  const graded = await routed.judgments(prompts, batch.send(options));
+  const replies = await Array.fromAsync(
+    routed.judged(prompts, batch.send(options)),
+  );
+  const graded = new JudgingRoutes(
+    routed.judges.map((sent) => ({ id: randomUUID(), judge: sent })),
+  ).judgments(replies);
 
   // The batch's reference is gone once its results are read: nothing that
   // can fail comes between the grades and their files.

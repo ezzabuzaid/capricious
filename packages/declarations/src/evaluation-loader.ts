@@ -289,7 +289,7 @@ const judge = z.strictObject({
     grades: 'object',
     output: 'object',
     prompts: 'function',
-    read: 'function',
+    judged: 'function',
   }),
   sending,
   // Required: a model's default temperature is the provider's to change, and

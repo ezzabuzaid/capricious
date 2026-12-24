@@ -1,9 +1,10 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import { atomicWrite } from '@zukhruf/fs';
+import { durableWrite } from '@zukhruf/fs';
 import { z } from 'zod';
 
+import { makeDurableFolder } from './durable-folder.ts';
 import { JudgmentsFileError } from './judgments-file-error.ts';
 import type { Judgments } from './judgments.ts';
 
@@ -14,12 +15,13 @@ export class JudgmentsFile {
     this.#path = path;
   }
 
-  // The grades were paid for and the batch's reference is gone once they are
-  // read, so a write that stops halfway must leave no truncated file: one
-  // rename puts the whole file at the path, or nothing.
+  // The grades were paid for, and once this resolves nothing else has to hold
+  // them: the batch's reference is gone and the judging's journal can go. So
+  // one rename puts the whole file at the path, or nothing, and a power loss
+  // after it does not take the file back.
   async write(judgments: Judgments<number>): Promise<void> {
-    await mkdir(dirname(this.#path), { recursive: true });
-    await atomicWrite(
+    await makeDurableFolder(dirname(this.#path));
+    await durableWrite(
       this.#path,
       `${JSON.stringify(
         {
@@ -85,7 +87,7 @@ export class JudgmentsFile {
 
 const request = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 
-const pair = { query: z.string(), document: z.string(), request };
+export const pair = { query: z.string(), document: z.string(), request };
 
 // A file written before a judge declared its sampling and each grade kept its
 // rationale (ADR 0003) has no judge.sampling, the first field that the parse
@@ -111,26 +113,29 @@ const sampling = z.discriminatedUnion(
 
 // Any judge's grade: the file does not name its judge's grades, and a grade
 // that the evaluation's judge cannot give is a hole again (HoleFilling).
-const graded = z.object({
+export const graded = z.object({
   grade: z.int().min(0),
   request,
   rationale: z.string().min(1),
 });
 
+export const judge = z.object({
+  model: z.string(),
+  sampling,
+  settings: z.record(z.string(), z.json()),
+  prompt: z.string(),
+});
+
+export const tokensAndCost = z.object({
+  inputTokens: z.int().min(0),
+  outputTokens: z.int().min(0),
+  cost: z.number().min(0),
+});
+
 const judgments = z.object({
   id: z.string(),
-  judge: z.object({
-    model: z.string(),
-    sampling,
-    settings: z.record(z.string(), z.json()),
-    prompt: z.string(),
-  }),
+  judge,
   qrels: z.record(z.string(), z.record(z.string(), graded)),
   failed: z.array(z.object({ ...pair, reason: z.string() })),
-  usage: z.object({
-    calls: z.int().min(0),
-    inputTokens: z.int().min(0),
-    outputTokens: z.int().min(0),
-    cost: z.number().min(0),
-  }),
+  usage: z.object({ calls: z.int().min(0), ...tokensAndCost.shape }),
 });

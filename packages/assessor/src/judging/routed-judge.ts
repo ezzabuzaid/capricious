@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import type {
   BatchOptions,
   BatchRequest,
@@ -9,6 +7,7 @@ import type {
 import type { Pair, Topics } from '@zukhruf/evals/ranking';
 
 import type { Judge } from './judge.ts';
+import type { JudgedReply } from './judged-reply.ts';
 import type { Judgments } from './judgments.ts';
 import type {
   JudgeModel,
@@ -28,6 +27,9 @@ export class RoutedJudge<G extends number> {
   // sending sends the batch with, in the order of the routes, as each grade's
   // request and the judgments file hold them.
   readonly models: readonly [JudgeModel, ...JudgeModel[]];
+  // The judge on each route, in the order of the routes, as a judgments names
+  // it.
+  readonly judges: readonly [Judgments<G>['judge'], ...Judgments<G>['judge'][]];
   readonly #judge: Judge<G>;
 
   constructor(judge: Judge<G>) {
@@ -36,6 +38,12 @@ export class RoutedJudge<G extends number> {
     this.models = [
       routeModel(judge, first),
       ...more.map((route) => routeModel(judge, route)),
+    ];
+    const { prompt } = judge.prompt;
+    const [model, ...others] = this.models;
+    this.judges = [
+      { ...model, prompt },
+      ...others.map((other) => ({ ...other, prompt })),
     ];
     this.#judge = judge;
   }
@@ -67,29 +75,12 @@ export class RoutedJudge<G extends number> {
     };
   }
 
-  // One judgments of each route that answered: a file holds the grades of
-  // one route, as it names the model and the settings they were sent with.
-  async judgments(
+  // One reply for each of results, as it arrives.
+  judged(
     prompts: readonly Prompt[],
     results: AsyncIterable<RoutedResult>,
-  ): Promise<readonly Judgments<G>[]> {
-    const { routes } = this.#judge.sending;
-    const graded = await this.prompt.read(prompts, routes, results);
-    return graded
-      .entries()
-      .map(([route, grades]) => {
-        const model = this.models[routes.indexOf(route)];
-        if (model === undefined)
-          throw new TypeError(
-            `The judge's grades name a route of ${route.model} that its sending does not have`,
-          );
-        return {
-          id: randomUUID(),
-          judge: { ...model, prompt: this.prompt.prompt },
-          ...grades,
-        };
-      })
-      .toArray();
+  ): AsyncGenerator<JudgedReply<G>, void, undefined> {
+    return this.prompt.judged(prompts, this.#judge.sending.routes, results);
   }
 }
 

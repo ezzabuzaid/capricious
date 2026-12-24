@@ -1,7 +1,12 @@
+export { makeDurableFolder } from './judging/durable-folder.ts';
 export type { Judge } from './judging/judge.ts';
+export type { JudgedReply } from './judging/judged-reply.ts';
+export { JudgingRoutes } from './judging/judging-routes.ts';
 export type { Judgments } from './judging/judgments.ts';
 export { JudgmentsFile } from './judging/judgments-file.ts';
 export { JudgmentsFileError } from './judging/judgments-file-error.ts';
+export { JudgmentsJournal } from './judging/judgments-journal.ts';
+export type { EarlierJudging } from './judging/judgments-journal.ts';
 export { RoutedJudge } from './judging/routed-judge.ts';
 export { RubricJudge } from './judging/rubric-judge.ts';
 export type {

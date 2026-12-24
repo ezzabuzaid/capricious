@@ -30,6 +30,13 @@ export type ChangedPair = {
     readonly document: string;
 };
 
+// @public (undocumented)
+export type EarlierJudging = {
+    readonly requests: number;
+    readonly answered: number;
+    readonly judgments: readonly Judgments<number>[];
+};
+
 // Warning: (ae-forgotten-export) The symbol "Unfilled" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
@@ -156,6 +163,16 @@ export type JudgedQuery = string | {
     readonly query: string;
 };
 
+// Warning: (ae-forgotten-export) The symbol "ReplyOutcome" needs to be exported by the entry point index.d.ts
+//
+// @public (undocumented)
+export type JudgedReply<G extends number> = {
+    readonly route: number;
+    readonly query: string;
+    readonly document: string;
+    readonly request: string;
+} & ReplyOutcome<G>;
+
 // @public (undocumented)
 export type JudgeGrades<G extends number> = readonly [G, ...G[]];
 
@@ -165,6 +182,13 @@ export type JudgeModel = {
     readonly sampling: Sampling;
     readonly settings: Readonly<Record<string, unknown>>;
 };
+
+// @public (undocumented)
+export class JudgingRoutes {
+    constructor(routes: readonly Pick<Judgments<number>, 'id' | 'judge'>[]);
+    // (undocumented)
+    judgments<G extends number>(replies: readonly JudgedReply<G>[]): Judgments<G>[];
+}
 
 // @public (undocumented)
 export type Judgments<G extends number> = {
@@ -192,6 +216,27 @@ export class JudgmentsFileError extends Error {
     // (undocumented)
     readonly file: string;
 }
+
+// @public (undocumented)
+export class JudgmentsJournal {
+    constructor(path: string);
+    // (undocumented)
+    earlier(): Promise<EarlierJudging | undefined>;
+    // (undocumented)
+    ended(): Promise<void>;
+    // (undocumented)
+    keep(input: {
+        readonly prompts: readonly Prompt[];
+        readonly judges: readonly [
+        Judgments<number>['judge'],
+        ...Judgments<number>['judge'][]
+        ];
+        readonly replies: AsyncIterable<JudgedReply<number>>;
+    }): Promise<void>;
+}
+
+// @public (undocumented)
+export function makeDurableFolder(path: string): Promise<void>;
 
 // @public (undocumented)
 export type MeasureTau = {
@@ -245,7 +290,9 @@ export const rankingFloor = 5;
 export class RoutedJudge<G extends number> {
     constructor(judge: Judge<G>);
     // (undocumented)
-    judgments(prompts: readonly Prompt[], results: AsyncIterable<RoutedResult>): Promise<readonly Judgments<G>[]>;
+    judged(prompts: readonly Prompt[], results: AsyncIterable<RoutedResult>): AsyncGenerator<JudgedReply<G>, void, undefined>;
+    // (undocumented)
+    readonly judges: readonly [Judgments<G>['judge'], ...Judgments<G>['judge'][]];
     // (undocumented)
     readonly models: readonly [JudgeModel, ...JudgeModel[]];
     // (undocumented)
@@ -265,6 +312,8 @@ export class RubricJudge<const G extends number> {
     // (undocumented)
     readonly grades: JudgeGrades<G>;
     // (undocumented)
+    judged(prompts: readonly Prompt[], routes: readonly [Route, ...Route[]], results: AsyncIterable<RoutedResult>): AsyncGenerator<JudgedReply<G>, void, undefined>;
+    // (undocumented)
     readonly output: Output.Output<{
         rationale: string;
         score: G;
@@ -273,8 +322,6 @@ export class RubricJudge<const G extends number> {
     readonly prompt: string;
     // (undocumented)
     prompts(topics: Topics<JudgedQuery>, pairs: readonly Pair[], models: readonly [JudgeModel, ...JudgeModel[]]): Promise<Prompt[]>;
-    // (undocumented)
-    read(prompts: readonly Prompt[], routes: readonly [Route, ...Route[]], results: AsyncIterable<RoutedResult>): Promise<ReadonlyMap<Route, Grades<G>>>;
 }
 
 // @public (undocumented)

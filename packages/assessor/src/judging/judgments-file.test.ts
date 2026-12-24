@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -95,4 +95,37 @@ test('a grade with a blank rationale is refused', async () => {
     name: 'JudgmentsFileError',
     message: /: qrels\.q1\.d1\.rationale: /,
   });
+});
+
+test('the same judgments written twice, over a file or at another path, are the same bytes, and read as they were given', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('judgments-file-');
+  const request = `sha256:${'a'.repeat(64)}`;
+  const judgments = {
+    id: 'j1',
+    judge: {
+      model: 'a model',
+      sampling: { kind: 'fixed' },
+      settings: { maxOutputTokens: 512 },
+      prompt: 'a prompt',
+    },
+    qrels: new Map([
+      ['q1', new Map([['d1', { grade: 2, request, rationale: 'because' }]])],
+    ]),
+    failed: [{ query: 'q1', document: 'd2', request, reason: 'expired' }],
+    usage: { calls: 1, inputTokens: 10, outputTokens: 4, cost: 0.5 },
+  } as const;
+  const path = join(folder.path, 'judge', 'j1.json');
+  const other = join(folder.path, 'j1.json');
+  await new JudgmentsFile(path).write(judgments);
+  const once = await readFile(path);
+
+  // Act
+  await new JudgmentsFile(path).write(judgments);
+  await new JudgmentsFile(other).write(judgments);
+
+  // Assert
+  assert.deepEqual(await readFile(path), once);
+  assert.deepEqual(await readFile(other), once);
+  assert.deepEqual(await new JudgmentsFile(path).read(), judgments);
 });

@@ -2,8 +2,10 @@ import { hash } from 'node:crypto';
 
 import type { Route, RoutedResult } from '@zukhruf/batch';
 import type { Pair, Topics } from '@zukhruf/evals/ranking';
-import { Output, tokenUsage } from 'ai';
+import { Output } from 'ai';
 import { z } from 'zod';
+
+import type { JudgedReply, ReplyOutcome } from './judged-reply.ts';
 
 // The grades that a judge may give, least first: whole numbers of 0 or more,
 // as a qrels holds them, since a pool marks a hole with -1. G is their union,
@@ -157,97 +159,53 @@ export class RubricJudge<const G extends number> {
     return prompts;
   }
 
-  // The prompts that the batch was sent, rendered with the model of each of
-  // routes in its order, so each grade keeps the request that was paid for:
-  // the request of the route that answered it. The grades of each route that
-  // answered are apart, as each route sends its own model and settings. A reply whose
-  // score is not one of the grades fails the output, and a reply whose
-  // rationale is blank gives no why, so its pair is failed.
-  async read(
+  // One reply for each result, as it arrives. prompts are those that the
+  // batch was sent, rendered with the model of each of routes in its order, so
+  // each reply keeps the request that was paid for: the request of the route
+  // that answered it.
+  async *judged(
     prompts: readonly Prompt[],
     routes: readonly [Route, ...Route[]],
     results: AsyncIterable<RoutedResult>,
-  ): Promise<ReadonlyMap<Route, Grades<G>>> {
+  ): AsyncGenerator<JudgedReply<G>, void, undefined> {
     const sent = new Map(prompts.map((prompt) => [prompt.id, prompt]));
-    const answered = new Map<
-      Route,
-      {
-        readonly qrels: Map<string, Map<string, Graded<G>>>;
-        readonly failed: Grades<G>['failed'][number][];
-        readonly tokens: ReturnType<typeof tokenUsage>;
-        cost: number;
-      }
-    >();
     for await (const result of results) {
       const prompt = sent.get(result.id);
       if (prompt === undefined)
         throw new TypeError(`No pair has the request id ${result.id}`);
-      const request = prompt.requests[routes.indexOf(result.route)];
+      const route = routes.indexOf(result.route);
+      const request = prompt.requests[route];
       if (request === undefined)
         throw new TypeError(
           `The request id ${result.id} was answered on a route of ${result.model} that the prompts were not rendered for`,
         );
-      const route = answered.getOrInsertComputed(result.route, () => ({
-        qrels: new Map(),
-        failed: [],
-        tokens: tokenUsage(),
-        cost: 0,
-      }));
       const { query, document } = prompt;
-      if (result.status !== 'succeeded') {
-        route.failed.push({
-          query,
-          document,
-          request,
-          reason:
-            result.status === 'failed' ? result.error.message : result.status,
-        });
-        continue;
-      }
-      route.tokens.record(result.usage);
-      route.cost += result.cost.total_price;
-      if (result.outputError !== undefined) {
-        route.failed.push({
-          query,
-          document,
-          request,
-          reason: result.outputError.message,
-        });
-        continue;
-      }
-      const answer = this.#answer.parse(result.output);
-      const rationale = answer.rationale.trim();
-      if (rationale === '') {
-        route.failed.push({
-          query,
-          document,
-          request,
-          reason: 'the reply gives no rationale',
-        });
-        continue;
-      }
-      route.qrels
-        .getOrInsertComputed(query, () => new Map())
-        .set(document, { grade: answer.score, request, rationale });
+      yield { route, query, document, request, ...this.#outcome(result) };
     }
-    return new Map(
-      answered.entries().map(([route, { qrels, failed, tokens, cost }]) => {
-        const { inputTokens, outputTokens } = tokens.totals;
-        return [
-          route,
-          {
-            qrels,
-            failed,
-            usage: {
-              calls: tokens.records.length,
-              inputTokens,
-              outputTokens,
-              cost,
-            },
-          },
-        ];
-      }),
-    );
+  }
+
+  // A reply whose score is not one of the grades fails the output, and a reply
+  // whose rationale is blank gives no why, so neither gives a grade; both were
+  // paid for.
+  #outcome(result: RoutedResult): ReplyOutcome<G> {
+    if (result.status !== 'succeeded')
+      return {
+        kind: 'failed',
+        reason:
+          result.status === 'failed' ? result.error.message : result.status,
+      };
+    const usage = {
+      inputTokens: result.usage.inputTokens ?? 0,
+      outputTokens: result.usage.outputTokens ?? 0,
+      cost: result.cost.total_price,
+    };
+    if (result.outputError !== undefined)
+      return { kind: 'failed', reason: result.outputError.message, usage };
+    const { rationale, score } = this.#answer.parse(result.output);
+    const why = rationale.trim();
+    if (why === '')
+      return { kind: 'failed', reason: 'the reply gives no rationale', usage };
+    return { kind: 'graded', grade: score, rationale: why, usage };
   }
 
   // One pass, so a placeholder inside an inserted text stays as it is; a
@@ -291,7 +249,9 @@ function request({
 // JSON as a judgments file writes it, with the keys of each object sorted, so
 // a request hashes the same whatever order a declaration or a file gives the
 // settings in.
-function canonical(request: JudgeModel & { readonly prompt: string }): string {
+export function canonical(
+  request: JudgeModel & { readonly prompt: string },
+): string {
   return JSON.stringify(request, (_, value: unknown) =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
       ? Object.fromEntries(

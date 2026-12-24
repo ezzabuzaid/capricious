@@ -1,6 +1,6 @@
 # @capricious/assessor
 
-This package grades the holes of a pool in place of people, and fills a test collection's qrels with the grades. An assessor is TREC's word, and UMBRELA's, for the one who grades a pair. `RubricJudge` holds a judge's rubric: a template with `{query}` and `{passage}` and the grades it may answer with, asked as a structured `{ rationale, score }` output whose score is one of them; it gives the prompts of the pairs and reads the grades of a batch of `@zukhruf/batch`, each with the judge's rationale. `UmbrelaJudge` is the `RubricJudge` of UMBRELA's zero-shot Bing prompt (castorini/umbrela at e2c4e412) and its 0 to 3. `JudgmentsFile` keeps one judging's grades as a file, each grade with its rationale and its request: the SHA-256 of the whole batch request that the judge sent, its model, its sampling, its settings and the prompt. The sampling is declared, never the provider's default: a temperature (and a seed) that the batch sends, or `fixed` for a model that refuses a temperature ([ADR 0003](./docs/adr/0003-a-judge-declares-its-sampling-and-each-grade-keeps-its-rationale.md)). `HoleFilling` fills the collection's qrels with every judgments file, each grade on the collection's grade scale; a judge grade of a pair that people graded after the judge did is skipped, so the human grade stays, and a grade fills its hole only while the collection and the judge send its pair as the request it keeps and the judge can give that grade. A `Judge` is the rubric with the routes it sends on and its sampling; `RoutedJudge` is that judge on its routes: the model of each route, the batch's input and the judgments of each route that answered. `JudgeCheck` checks a judge against people: what a check sends, and the agreement of its grades with the people's, as kappa, alpha and tau of `@zukhruf/statistics` and, at each relevance level, the judge's true positive rate where people found a pair relevant and its false positive rate where they found one not relevant, with a kappa only where they found both ([ADR 0004](./docs/adr/0004-a-judge-sends-on-its-routes-and-the-judge-check-is-the-assessors.md)).
+This package grades the holes of a pool in place of people, and fills a test collection's qrels with the grades. An assessor is TREC's word, and UMBRELA's, for the one who grades a pair. `RubricJudge` holds a judge's rubric: a template with `{query}` and `{passage}` and the grades it may answer with, asked as a structured `{ rationale, score }` output whose score is one of them; it gives the prompts of the pairs and judges each result of a batch of `@zukhruf/batch` as it arrives: a grade with the judge's rationale, or the reason there is none. `UmbrelaJudge` is the `RubricJudge` of UMBRELA's zero-shot Bing prompt (castorini/umbrela at e2c4e412) and its 0 to 3. `JudgmentsFile` keeps one judging's grades as a file, each grade with its rationale and its request: the SHA-256 of the whole batch request that the judge sent, its model, its sampling, its settings and the prompt. The sampling is declared, never the provider's default: a temperature (and a seed) that the batch sends, or `fixed` for a model that refuses a temperature ([ADR 0003](./docs/adr/0003-a-judge-declares-its-sampling-and-each-grade-keeps-its-rationale.md)). `HoleFilling` fills the collection's qrels with every judgments file, each grade on the collection's grade scale; a judge grade of a pair that people graded after the judge did is skipped, so the human grade stays, and a grade fills its hole only while the collection and the judge send its pair as the request it keeps and the judge can give that grade. A `Judge` is the rubric with the routes it sends on and its sampling; `RoutedJudge` is that judge on its routes: the model of each route, the batch's input and the reply that each result is. `JudgmentsJournal` keeps the replies of a judging in a file as they arrive (a `Journal` of `@zukhruf/journal`), so a judging whose process dies loses no reply that was paid for, and gives the judgments of each route that answered; `JudgingRoutes` makes those judgments of replies. `JudgeCheck` checks a judge against people: what a check sends, and the agreement of its grades with the people's, as kappa, alpha and tau of `@zukhruf/statistics` and, at each relevance level, the judge's true positive rate where people found a pair relevant and its false positive rate where they found one not relevant, with a kappa only where they found both ([ADR 0004](./docs/adr/0004-a-judge-sends-on-its-routes-and-the-judge-check-is-the-assessors.md)).
 
 The words in these documents have one meaning each. See the glossary in [GLOSSARY.md](../../GLOSSARY.md).
 
@@ -55,16 +55,37 @@ export class RubricJudge<const G extends number> {
     pairs: readonly Pair[],
     models: readonly [JudgeModel, ...JudgeModel[]], // the model of each route, its sampling and its settings, in the order of the routes
   ): Promise<Prompt[]>; // awaits each document of the async Corpus
-  // The prompts that the batch was sent and the routes in their order: each
-  // grade keeps the request of the route that answered it and its rationale,
-  // trimmed; a blank rationale fails its pair. The grades of each route that
-  // answered are apart.
-  read(
+  // One reply for each result, as it arrives. The prompts that the batch was
+  // sent and the routes in their order: each reply keeps the request of the
+  // route that answered it, and a grade its rationale, trimmed; a blank
+  // rationale is a failed reply. An id that no prompt has, or a route that is
+  // not one of routes: a TypeError.
+  judged(
     prompts: readonly Prompt[],
     routes: readonly [Route, ...Route[]],
     results: AsyncIterable<RoutedResult>,
-  ): Promise<ReadonlyMap<Route, Grades<G>>>;
+  ): AsyncGenerator<JudgedReply<G>, void, undefined>;
 }
+
+// What came back for one request.
+export type JudgedReply<G extends number> = {
+  readonly route: number; // the place of the route that answered, from 0
+  readonly query: string;
+  readonly document: string;
+  readonly request: string;
+} & (
+  | {
+      readonly kind: 'graded';
+      readonly grade: G;
+      readonly rationale: string;
+      readonly usage: ReplyUsage; // { inputTokens, outputTokens, cost }
+    }
+  | {
+      readonly kind: 'failed';
+      readonly reason: string;
+      readonly usage?: ReplyUsage; // of a reply that was paid for
+    }
+);
 
 // UMBRELA's zero-shot Bing template, grades [0, 1, 2, 3].
 export class UmbrelaJudge extends RubricJudge<0 | 1 | 2 | 3> {
@@ -107,6 +128,45 @@ export class JudgmentsFile {
   read(): Promise<Judgments<number>>; // another shape: a JudgmentsFileError
 }
 
+// Makes the folder of judgments files, and syncs the parent of each folder that
+// it made: a power loss does not take a new one back.
+export function makeDurableFolder(path: string): Promise<void>;
+
+// One JSON line for the judging, with the id and the judge of each route, then
+// one for each reply.
+export class JudgmentsJournal {
+  constructor(path: string);
+  // What a process that died left; undefined when it got no reply. A damaged
+  // line: a CorruptJournalError of @zukhruf/journal, with the path and the
+  // number of the line.
+  earlier(): Promise<EarlierJudging | undefined>;
+  // Appends each reply before it asks for the next. The first line goes out
+  // with the first reply. A reply is not written again when the journal has
+  // one for its query and its document with one of the requests of its prompt.
+  keep(judging: {
+    readonly prompts: readonly Prompt[];
+    readonly judges: readonly [
+      Judgments<number>['judge'],
+      ...Judgments<number>['judge'][],
+    ]; // a reply of a route outside them: a TypeError, and nothing written for it
+    readonly replies: AsyncIterable<JudgedReply<number>>;
+  }): Promise<void>;
+  ended(): Promise<void>; // deletes the file
+}
+export type EarlierJudging = {
+  readonly requests: number; // what it had to send
+  readonly answered: number; // the replies in the journal, failed ones too
+  readonly judgments: readonly Judgments<number>[]; // one per route that answered, under the ids of the journal
+};
+
+export class JudgingRoutes {
+  constructor(routes: readonly Pick<Judgments<number>, 'id' | 'judge'>[]);
+  // One per route that answered, the first to answer first.
+  judgments<G extends number>(
+    replies: readonly JudgedReply<G>[],
+  ): Judgments<G>[];
+}
+
 export type GradeScale =
   | { readonly relevance: 'binary'; readonly relevanceLevel: number } // a grade of the judge above its least
   | { readonly relevance: 'graded' };
@@ -131,6 +191,8 @@ export class RoutedJudge<G extends number> {
   // One per route, in their order: its model, the judge's sampling, and
   // settings { providerOptions?, maxOutputTokens? } with an absent key left out.
   readonly models: readonly [JudgeModel, ...JudgeModel[]];
+  // The same, each with the prompt id of the rubric.
+  readonly judges: readonly [Judgments<G>['judge'], ...Judgments<G>['judge'][]];
   prompts(
     topics: Topics<JudgedQuery>,
     pairs: readonly Pair[],
@@ -140,11 +202,11 @@ export class RoutedJudge<G extends number> {
     prompts: readonly Prompt[],
     signal: AbortSignal | undefined,
   ): BatchOptions;
-  // One per route that answered, each with a random id.
-  judgments(
+  // RubricJudge.judged on the judge's routes.
+  judged(
     prompts: readonly Prompt[],
     results: AsyncIterable<RoutedResult>,
-  ): Promise<readonly Judgments<G>[]>;
+  ): AsyncGenerator<JudgedReply<G>, void, undefined>;
 }
 
 // Any judge's judgments fill: a grade that is not one of G is a changed pair.
