@@ -28,10 +28,10 @@
     "access": "public"
   },
   "dependencies": {
-    "@zukhruf/batch": "^0.8.761",
-    "@zukhruf/evals": "^0.8.761",
-    "@zukhruf/fs": "^0.8.761",
-    "@zukhruf/statistics": "^0.8.761",
+    "@zukhruf/batch": "^0.8.763",
+    "@zukhruf/evals": "^0.8.763",
+    "@zukhruf/fs": "^0.8.763",
+    "@zukhruf/statistics": "^0.8.763",
     "ai": "^7.1.5",
     "zod": "^4.6.7"
   },
