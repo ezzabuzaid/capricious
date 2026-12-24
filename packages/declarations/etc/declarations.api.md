@@ -18,9 +18,7 @@ import { Layout } from '@zukhruf/evals/ranking';
 import type { ManyToOneDesign } from '@zukhruf/evals/ranking';
 import type { Measure } from '@zukhruf/evals/ranking';
 import { OutsidePair } from '@capricious/assessor';
-import type { Passage } from '@zukhruf/retrieval';
 import type { QueryType } from '@zukhruf/retrieval';
-import type { RankedPassage } from '@zukhruf/retrieval';
 import type { Retriever } from '@zukhruf/retrieval';
 import type { Route } from '@zukhruf/batch';
 import type { Sending } from '@zukhruf/batch';
@@ -139,7 +137,7 @@ export function pickSplit(declared: Splits, given: string | undefined): PickedSp
 export type Splits = readonly [string, ...string[]];
 
 // @public (undocumented)
-export type System<Q extends QueryType = string> = (collection: Topics<Q>, scope: AsyncDisposableStack, snapshot: string) => Promise<Retriever<Q, Passage, RankedPassage<Passage>>>;
+export type System<Q extends QueryType = string> = (collection: Topics<Q>, scope: AsyncDisposableStack, snapshot: string) => Promise<Retriever<Q>>;
 
 // @public (undocumented)
 export type SystemRef<System extends string = string> = System | {
@@ -195,8 +193,8 @@ export class UnknownEvaluationError extends Error {
 
 // Warnings were encountered during analysis:
 //
-// src/declarations.ts:72:3 - (ae-forgotten-export) The symbol "CollectionLoader" needs to be exported by the entry point index.d.ts
-// src/declarations.ts:139:3 - (ae-forgotten-export) The symbol "SystemOf" needs to be exported by the entry point index.d.ts
+// src/declarations.ts:67:3 - (ae-forgotten-export) The symbol "CollectionLoader" needs to be exported by the entry point index.d.ts
+// src/declarations.ts:134:3 - (ae-forgotten-export) The symbol "SystemOf" needs to be exported by the entry point index.d.ts
 // src/splits.ts:9:33 - (ae-forgotten-export) The symbol "UnknownSplitError" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)

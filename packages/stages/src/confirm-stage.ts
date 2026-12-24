@@ -205,7 +205,7 @@ function wellFormed(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(wellFormed);
   if (typeof value !== 'object' || value === null) return value;
   if ('toJSON' in value && typeof value.toJSON === 'function')
-    return wellFormed(value.toJSON());
+    return wellFormed(Reflect.apply(value.toJSON, value, []));
   return Object.fromEntries(
     Object.entries(value).map(([key, each]) => [
       key.toWellFormed(),
@@ -571,7 +571,7 @@ export async function changeNotSet(
 ): Promise<ChangeNotSetError> {
   const { selection, confirm } = decision;
   const measure =
-    confirm.rule.success[0] ?? confirm.rule.guardrails[0]?.measure;
+    confirm.rule.success.at(0) ?? confirm.rule.guardrails.at(0)?.measure;
   const scorer = loaded.evaluation.measures.find(
     ({ name }) => name === measure,
   );

@@ -10,6 +10,7 @@
     "@zukhruf/batch": "0.8.748",
     "@zukhruf/evals": "0.8.748",
     "@zukhruf/fs": "0.8.748",
+    "@zukhruf/process": "0.8.748",
     "@zukhruf/retrieval": "0.8.748",
     "@zukhruf/schema-drift": "0.8.748",
     "@zukhruf/sqlite-open": "0.8.748",

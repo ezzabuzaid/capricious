@@ -6,12 +6,7 @@ import type {
   Measure,
   Topics,
 } from '@zukhruf/evals/ranking';
-import type {
-  Passage,
-  QueryType,
-  RankedPassage,
-  Retriever,
-} from '@zukhruf/retrieval';
+import type { QueryType, Retriever } from '@zukhruf/retrieval';
 
 import type { Judge } from '@capricious/assessor';
 
@@ -30,7 +25,7 @@ export type System<Q extends QueryType = string> = (
   collection: Topics<Q>,
   scope: AsyncDisposableStack,
   snapshot: string,
-) => Promise<Retriever<Q, Passage, RankedPassage<Passage>>>;
+) => Promise<Retriever<Q>>;
 
 // A route whose provider counts each request before the send.
 export type CountedRoute = Route & { readonly counter: TokenCounter };

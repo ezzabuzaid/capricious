@@ -62,17 +62,19 @@ export async function importDeclared(
 // level) is a problem of that file, so a command that loads every file names
 // each one that fails. The cause keeps the error and its stack.
 export async function defaultExport(file: string): Promise<unknown> {
-  let module: { readonly default?: unknown };
+  let module: unknown;
   try {
     module = await import(pathToFileURL(file).href);
   } catch (error) {
     if (isNotFound(error, file)) throw error;
-    const [first] = String(error).split('\n', 1);
+    const [first = ''] = String(error).split('\n', 1);
     throw new DeclarationError(file, [`does not load: ${first}`], {
       cause: error,
     });
   }
-  return module.default;
+  return typeof module === 'object' && module !== null && 'default' in module
+    ? module.default
+    : undefined;
 }
 
 // The problems of a DeclarationError, one per issue of the file's schema.

@@ -170,7 +170,9 @@ export async function filling(
   // Warnings, not refusals: the other grades of the file are still the
   // collection's, and they were paid for.
   for (const [at, { id }] of judgments.entries()) {
-    const file = sources[at]!;
+    const file = sources[at];
+    if (file === undefined)
+      throw new Error(`no source file was kept of judgments ${id}`);
     const away = outside.filter((pair) => pair.judgments === id);
     const [firstAway] = away;
     if (firstAway !== undefined)

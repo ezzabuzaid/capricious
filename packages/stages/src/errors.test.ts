@@ -6,12 +6,22 @@ import * as errors from './errors.ts';
 
 type Errors = typeof errors;
 
+function isErrors(module: unknown): module is Errors {
+  return (
+    typeof module === 'object' &&
+    module !== null &&
+    Object.keys(errors).every((name) => name in module)
+  );
+}
+
 // A second module record of errors.ts: the classes of another copy of the
 // package, as a host holds that loads it from src and from dist (#8552).
 async function otherCopy(): Promise<Errors> {
-  const copy: Errors = await import(
+  const copy: unknown = await import(
     `${import.meta.url.replace('.test.ts', '.ts')}?copy`
   );
+  if (!isErrors(copy))
+    throw new TypeError('the copy of errors.ts lacks an export of errors.ts');
   return copy;
 }
 

@@ -69,5 +69,5 @@ void test('the type of an evaluation takes a pool and a judge together or neithe
     'systems',
   ]);
   // The type checker asserts the rest: each @ts-expect-error is an error.
-  void declared;
+  assert.equal(declared.length, 1);
 });

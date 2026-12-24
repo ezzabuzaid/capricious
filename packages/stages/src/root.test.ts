@@ -9,7 +9,7 @@ import { test } from '@zukhruf/parameterized-test';
 import { Command, ExitError } from '@zukhruf/process';
 import { waitFor } from '@zukhruf/testing/async';
 
-import { UnresolvedOperandError } from './errors.ts';
+import { ChangeNotSetError, UnresolvedOperandError } from './errors.ts';
 import type { StagesEvent } from './events.ts';
 import { openRoot } from './root.ts';
 
@@ -99,7 +99,7 @@ async function git(folder: string, ...args: string[]): Promise<void> {
     clock: globalThis,
     cwd: folder,
   }).run();
-  if (run.exitCode !== 0) throw new ExitError(`git ${args[0]}`, run);
+  if (run.exitCode !== 0) throw new ExitError(`git ${args.join(' ')}`, run);
 }
 
 void test('plan gives no step for a stage that cannot run now, and one Blocked whose reason is the error that says why', async () => {
@@ -137,6 +137,110 @@ export default {
   );
   for (const { reason } of plan.blocked)
     assert.ok(reason instanceof UnresolvedOperandError, reason.message);
+});
+
+void test('plan of a decision with a guardrail, no success measure and no change names the leader on the guardrail measure', async () => {
+  // Arrange
+  await using folder = await root();
+  const collectionFile = join(folder.path, 'src/collections/tiny.ts');
+  const collection = await readFile(collectionFile, 'utf8');
+  // Each split has its own file of grades: two splits of one layout are the
+  // same data, so the selection split would be held out too.
+  await writeFile(
+    collectionFile,
+    collection
+      .replace(
+        '() => new JsonQrelsLayout()',
+        '(split) => new BeirLayout({ split })',
+      )
+      .replace('JsonQrelsLayout', 'BeirLayout')
+      .replace("splits: ['test']", "splits: ['dev', 'test']"),
+  );
+  await mkdir(join(folder.path, 'data/qrels'));
+  for (const split of ['dev', 'test'])
+    await writeFile(
+      join(folder.path, 'data/qrels', `${split}.tsv`),
+      'query-id\tcorpus-id\tscore\nq1\td1\t2\nq1\td2\t0\nq2\td1\t0\nq2\td2\t2\n',
+    );
+  await writeFile(
+    join(folder.path, 'src/systems/reverse.ts'),
+    `import words from './words.ts';
+
+export default async function reverse(collection) {
+  const { retrieve } = await words(collection);
+  return {
+    retrieve: async (query) => {
+      const { passages, failures } = await retrieve(query);
+      return {
+        passages: passages
+          .map(({ passage, score }) => ({ passage, score: 3 - score }))
+          .toReversed(),
+        failures,
+      };
+    },
+  };
+}
+`,
+  );
+  // The leader is the second system, so a leader that is only the first one
+  // scored fails the test.
+  await writeFile(
+    join(folder.path, 'src/evaluations/tiny-eval.ts'),
+    `import { NormalizedDcg } from '@zukhruf/evals/ranking';
+import tiny from '../collections/tiny.ts';
+import reverse from '../systems/reverse.ts';
+import words from '../systems/words.ts';
+
+export default {
+  collection: tiny,
+  systems: { reverse, words },
+  depth: 2,
+  measures: [new NormalizedDcg({ k: 10 })],
+};
+`,
+  );
+  await mkdir(join(folder.path, 'src/decisions'));
+  await writeFile(
+    join(folder.path, 'src/decisions/pick.ts'),
+    `import evaluation from '../evaluations/tiny-eval.ts';
+
+export default {
+  evaluation,
+  selection: 'dev',
+  confirm: {
+    splits: ['test'],
+    baseline: 'reverse',
+    rule: {
+      success: [],
+      guardrails: [{ measure: 'nDCG@10', margin: { absolute: 0.1 } }],
+      secondaries: [],
+    },
+  },
+  test: { resamples: 100, seed: 1 },
+};
+`,
+  );
+  const loaded = await openRoot(folder.path);
+  await Array.fromAsync(
+    loaded.run(
+      { stage: 'score', evaluation: 'tiny-eval' },
+      parallelism,
+      new AbortController().signal,
+    ),
+  );
+
+  // Act
+  const plan = await loaded.plan({ kind: 'root' }, 'check');
+
+  // Assert
+  const [blocked, ...others] = plan.blocked;
+  assert.deepEqual(others, []);
+  assert.equal(blocked?.stage, 'confirm:pick@test');
+  assert.ok(blocked.reason instanceof ChangeNotSetError);
+  assert.equal(
+    blocked.reason.message,
+    'confirm.change is not set; on dev the leader on nDCG@10 is words',
+  );
 });
 
 void test('an abort ends the event stream of a run with the reason of the signal', async () => {
@@ -187,7 +291,9 @@ void test('a host that stops reading a run early is not crashed when the run the
   const loaded = await openRoot(folder.path);
   const controller = new AbortController();
   const unhandled: unknown[] = [];
-  const collect = (reason: unknown) => unhandled.push(reason);
+  const collect = (reason: unknown) => {
+    unhandled.push(reason);
+  };
   process.on('unhandledRejection', collect);
   try {
     // Act: the host stops after the first event, then aborts, so the run
@@ -197,7 +303,7 @@ void test('a host that stops reading a run early is not crashed when the run the
       parallelism,
       controller.signal,
     )) {
-      assert.ok(event);
+      assert.equal(event.type, 'start');
       break;
     }
     controller.abort(new Error('stopped by the host'));

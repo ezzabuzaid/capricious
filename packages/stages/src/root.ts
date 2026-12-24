@@ -245,7 +245,9 @@ class Root {
       steps: planned,
       pipeline,
       loadCollection,
-      emit: (warning) => warnings.push(warning),
+      emit: (warning) => {
+        warnings.push(warning);
+      },
     });
     return {
       steps: planned.map((step) => {
@@ -299,7 +301,9 @@ class Root {
       picked.split,
       this.#config.outDir,
       loadEachCollectionOnce(),
-      (warning) => warnings.push(warning),
+      (warning) => {
+        warnings.push(warning);
+      },
     );
     return { qrels: collection.qrels, warnings };
   }
@@ -738,7 +742,9 @@ async function* streamed<Event>(
   const channel = new EventEmitter();
   const events = on(channel, 'event', { close: ['end'] });
   let reading = true;
-  body((event) => channel.emit('event', event)).then(
+  body((event) => {
+    channel.emit('event', event);
+  }).then(
     () => channel.emit('end'),
     (error: unknown) => {
       if (reading) channel.emit('error', error);

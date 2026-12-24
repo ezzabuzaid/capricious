@@ -10,10 +10,20 @@ type Errors = typeof errors;
 // package, as the bin from src beside a declaration whose
 // @capricious/cli/collection resolves to dist holds (#8552).
 async function otherCopy(): Promise<Errors> {
-  const copy: Errors = await import(
-    `${import.meta.url.replace('.test.ts', '.ts')}?copy`
-  );
+  const file = `${import.meta.url.replace('.test.ts', '.ts')}?copy`;
+  const copy: unknown = await import(file);
+  if (!isErrors(copy)) {
+    throw new Error(`${file} lacks an export of errors.ts`);
+  }
   return copy;
+}
+
+function isErrors(module: unknown): module is Errors {
+  return (
+    typeof module === 'object' &&
+    module !== null &&
+    Object.keys(errors).every((name) => name in module)
+  );
 }
 
 const cases = [

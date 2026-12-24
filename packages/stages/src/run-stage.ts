@@ -14,6 +14,7 @@ import {
 } from '@capricious/declarations';
 import type { LoadedEvaluation } from '@capricious/declarations/loaders';
 import {
+  type Answered,
   type Answering,
   InThread,
   OnWorkers,
@@ -63,7 +64,7 @@ export async function runSystem(
   );
   const journal = await runJournal(identity, paths.journals, name);
   const earlier = (await journal?.earlier()) ?? {
-    answers: new Map(),
+    answers: new Map<string, Answered>(),
     segments: [],
   };
   const queries = [...topics.queries.keys()];
