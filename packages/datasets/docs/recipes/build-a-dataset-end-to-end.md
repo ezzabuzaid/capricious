@@ -290,6 +290,8 @@ import pipeline from './pipeline.ts';
 {
   using helpDesk = open('help-desk.sqlite');
   helpDesk.exec(`
+    drop table if exists articles;
+    drop table if exists questions;
     create table articles (id integer primary key, title text, body text);
     create table questions (
       id integer primary key, customer text, text text, asked_at text, article_id integer
