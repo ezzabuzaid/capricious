@@ -9,40 +9,25 @@ import {
   readFile,
   readdir,
   stat,
-  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { text } from 'node:stream/consumers';
-import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 
 import {
   JsonQrels,
-  JsonQrelsLayout,
   JsonVerdicts,
   TrecRes,
   TrecRun,
 } from '@zukhruf/evals/ranking';
-import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
+import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { z } from 'zod';
 
-import {
-  type Graded,
-  type JudgeModel,
-  JudgmentsFile,
-  UmbrelaJudge,
-} from '@capricious/assessor';
-import {
-  CollectionLoader,
-  HumanGrades,
-} from '@capricious/declarations/collection';
-
-const cli = fileURLToPath(new URL('./cli.ts', import.meta.url));
-const nodeModules = fileURLToPath(
-  new URL('../../../node_modules', import.meta.url),
-);
+import { capricious, cli } from './testing/capricious.ts';
+import { writeJudgments } from './testing/judgments.ts';
+import { temporaryRoot } from './testing/temporary-root.ts';
 
 // A tiny collection, two systems that rank it in opposite orders, one
 // evaluation and one comparison: every stage up to the report runs on it,
@@ -126,29 +111,6 @@ function system(name: string, scores: string): string {
 `;
 }
 
-async function root(files: Record<string, string>) {
-  const folder = await new TemporaryFiles().directory('capricious-', {
-    files,
-  });
-  // The declarations import the workspace's packages, which Node finds
-  // through node_modules beside them.
-  await symlink(nodeModules, join(folder.path, 'node_modules'), 'junction');
-  return folder;
-}
-
-// The CLI as the bin runs it, in its own process, so its exit code is its own.
-async function capricious(...args: string[]) {
-  const child = spawn(process.execPath, [cli, ...args], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const [stdout, stderr] = await Promise.all([
-    text(child.stdout),
-    text(child.stderr),
-    once(child, 'close'),
-  ]);
-  return { code: child.exitCode, stdout, stderr };
-}
-
 const lock = z.object({
   stages: z.record(
     z.string(),
@@ -185,7 +147,7 @@ const outputs = [
 ];
 
 void test('a root with no config reads its declarations under src/ and writes its outputs under output/', async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
 
   const result = await capricious(
     'report',
@@ -194,7 +156,7 @@ void test('a root with no config reads its declarations under src/ and writes it
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(
     await lockedPaths(folder.path),
     outputs.map((output) => `output/${output}`),
@@ -204,7 +166,7 @@ void test('a root with no config reads its declarations under src/ and writes it
 });
 
 void test('a config with srcDir decl and outDir out reads its declarations under decl/, writes every output under out/ and locks paths relative to the root', async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('decl'),
     'capricious.config.ts': `import type { Config } from '@capricious/cli';
 
@@ -219,7 +181,7 @@ export default { srcDir: 'decl', outDir: 'out' } satisfies Config;
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(
     await lockedPaths(folder.path),
     outputs.map((output) => `out/${output}`),
@@ -272,14 +234,14 @@ void test.each<Refusal>(
   ],
   ({ name, config, problem }) =>
     test(`a config with ${name} is refused, and the config file is named`, async () => {
-      await using folder = await root({
+      await using folder = await temporaryRoot({
         ...declarations('decl'),
         'capricious.config.ts': config,
       });
 
       const result = await capricious('list', '--root', folder.path);
 
-      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.exitCode, 1, result.stdout);
       assert.equal(
         result.stderr,
         `capricious: ${join(folder.path, 'capricious.config.ts')} has 1 problem:\n- ${problem(folder.path)}\n`,
@@ -293,14 +255,14 @@ const withUnjudged = evaluationWith(
 );
 
 void test('a comparison of an evaluation that declares Unjudged@10 loads when its design does not name it', async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     'src/evaluations/tiny-eval.ts': withUnjudged,
   });
 
   const result = await capricious('list', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.match(result.stdout, /words-vs-reverse/);
 });
 
@@ -356,14 +318,14 @@ void test.each<{
   ],
   ({ name, measures, problem }) =>
     test(`an evaluation with ${name} is refused`, async () => {
-      await using folder = await root({
+      await using folder = await temporaryRoot({
         ...declarations('src'),
         'src/evaluations/tiny-eval.ts': evaluationWith(measures),
       });
 
       const result = await capricious('list', '--root', folder.path);
 
-      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.exitCode, 1, result.stdout);
       assert.ok(
         result.stderr.split('\n').includes(`- ${problem}`),
         result.stderr,
@@ -401,14 +363,14 @@ void test.each<{ readonly design: string; readonly problem: string }>(
   ],
   ({ design, problem }) =>
     test(`a comparison whose design names a measure that no measure of its evaluation gives itself is refused: ${problem}`, async () => {
-      await using folder = await root({
+      await using folder = await temporaryRoot({
         ...declarations('src'),
         'src/comparisons/words-vs-reverse.ts': comparisonWith(design),
       });
 
       const result = await capricious('list', '--root', folder.path);
 
-      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.exitCode, 1, result.stdout);
       assert.ok(
         result.stderr.split('\n').includes(`- ${problem}`),
         result.stderr,
@@ -417,7 +379,7 @@ void test.each<{ readonly design: string; readonly problem: string }>(
 );
 
 void test("score writes each measure's lines under the name the measure gives itself, and the coverage under Unjudged@<pool depth>", async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     'src/evaluations/tiny-eval.ts': evaluationWith(
       '[new NormalizedDcg({ k: 10 }), new ReciprocalRank(), new RankedRecall({ k: 100 }), new Unjudged({ k: 10 })]',
@@ -426,7 +388,7 @@ void test("score writes each measure's lines under the name the measure gives it
 
   const result = await capricious('score', 'tiny-eval', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const scoredMeasures = async (file: string) => {
     const text = await readFile(
       join(folder.path, 'output/scores/tiny-eval/test', file),
@@ -484,7 +446,7 @@ function plannedStages(stdout: string): string[] {
 
 void test("an evaluation with neither a pool nor a judge has no judge stage, and report runs its run, score, compare and report stages on its collection's qrels", async () => {
   // Arrange
-  await using folder = await root(unjudgedDeclarations());
+  await using folder = await temporaryRoot(unjudgedDeclarations());
 
   // Act
   const planned = await capricious('plan', '--root', folder.path);
@@ -496,7 +458,7 @@ void test("an evaluation with neither a pool nor a judge has no judge stage, and
   );
 
   // Assert
-  assert.equal(planned.code, 0, planned.stderr);
+  assert.equal(planned.exitCode, 0, planned.stderr);
   assert.deepEqual(plannedStages(planned.stdout), [
     'run:tiny@test/words',
     'run:tiny@test/reverse',
@@ -504,7 +466,7 @@ void test("an evaluation with neither a pool nor a judge has no judge stage, and
     'compare:words-vs-reverse',
     'report:words-vs-reverse',
   ]);
-  assert.equal(reported.code, 0, reported.stderr);
+  assert.equal(reported.exitCode, 0, reported.stderr);
   assert.deepEqual(
     await lockedPaths(folder.path),
     outputs.map((output) => `output/${output}`),
@@ -541,14 +503,14 @@ void test("an evaluation with neither a pool nor a judge has no judge stage, and
 
 void test('list names an evaluation with no judge as one with no judge, and --json gives its judge as null', async () => {
   // Arrange
-  await using folder = await root(unjudgedDeclarations());
+  await using folder = await temporaryRoot(unjudgedDeclarations());
 
   // Act
   const listed = await capricious('list', '--root', folder.path);
   const json = await capricious('list', '--json', '--root', folder.path);
 
   // Assert
-  assert.equal(listed.code, 0, listed.stderr);
+  assert.equal(listed.exitCode, 0, listed.stderr);
   assert.ok(
     listed.stdout
       .split('\n')
@@ -557,7 +519,7 @@ void test('list names an evaluation with no judge as one with no judge, and --js
       ),
     listed.stdout,
   );
-  assert.equal(json.code, 0, json.stderr);
+  assert.equal(json.exitCode, 0, json.stderr);
   const { evaluations } = z
     .object({
       evaluations: z.array(z.object({ name: z.string(), judge: z.null() })),
@@ -571,7 +533,7 @@ void test.each(
   ({ command }) =>
     test(`${command} of an evaluation with no judge is refused in one line, and runs nothing`, async () => {
       // Arrange
-      await using folder = await root(unjudgedDeclarations());
+      await using folder = await temporaryRoot(unjudgedDeclarations());
 
       // Act
       const result = await capricious(
@@ -582,7 +544,7 @@ void test.each(
       );
 
       // Assert
-      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.exitCode, 1, result.stdout);
       assert.equal(result.stderr, 'capricious: tiny-eval declares no judge\n');
       await assert.rejects(readdir(join(folder.path, 'output')), {
         code: 'ENOENT',
@@ -651,13 +613,16 @@ export default new CollectionLoader(
   ({ name, files, problem }) =>
     test(`an evaluation with ${name} is refused, and the problem names the field`, async () => {
       // Arrange
-      await using folder = await root({ ...declarations('src'), ...files });
+      await using folder = await temporaryRoot({
+        ...declarations('src'),
+        ...files,
+      });
 
       // Act
       const result = await capricious('list', '--root', folder.path);
 
       // Assert
-      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.exitCode, 1, result.stdout);
       assert.ok(
         result.stderr.split('\n').includes(`- ${problem}`),
         result.stderr,
@@ -683,7 +648,7 @@ void test.each<StageCommand>(
   ],
   ({ command, name }) =>
     test(`${command} loads --env-file before it imports a system file that reads a key from it`, async () => {
-      await using folder = await root({
+      await using folder = await temporaryRoot({
         ...declarations('src'),
         'src/systems/words.ts': `if (process.env.WORDS_KEY !== 'from-env-file') throw new Error('WORDS_KEY is not set');
 ${system('words', '2 : 1')}`,
@@ -699,7 +664,7 @@ ${system('words', '2 : 1')}`,
         join(folder.path, '.env'),
       );
 
-      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.exitCode, 0, result.stderr);
     }),
 );
 
@@ -709,7 +674,7 @@ void test('list loads --env-file before it imports a collection file that reads 
   const collection = files['src/collections/tiny.ts'];
   if (collection === undefined)
     throw new Error('The files hold no src/collections/tiny.ts');
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...files,
     'src/collections/tiny.ts': `if (process.env.TINY_KEY !== 'from-env-file') throw new Error('TINY_KEY is not set');
 ${collection}`,
@@ -727,9 +692,9 @@ ${collection}`,
   const withoutFile = await capricious('list', '--root', folder.path);
 
   // Assert
-  assert.equal(withFile.code, 0, withFile.stderr);
+  assert.equal(withFile.exitCode, 0, withFile.stderr);
   assert.match(withFile.stdout, /^tiny-eval /m);
-  assert.equal(withoutFile.code, 1, withoutFile.stdout);
+  assert.equal(withoutFile.exitCode, 1, withoutFile.stdout);
   assert.match(withoutFile.stderr, /TINY_KEY is not set/);
 });
 
@@ -748,7 +713,7 @@ async function lockedStages(folder: string): Promise<string[]> {
 }
 
 void test('repro of one run stage runs only that system and locks only that stage', async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
 
   const result = await capricious(
     'repro',
@@ -757,7 +722,7 @@ void test('repro of one run stage runs only that system and locks only that stag
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(eventLines(result.stdout), [
     'run:tiny@test/words: running',
     'run:tiny@test/words: done',
@@ -818,7 +783,7 @@ export default new CollectionLoader(
 
 void test.each([{ workers: '1' }, { workers: '2' }], ({ workers }) =>
   test(`a system of a collection whose queries are records gets each record as its layout read it, with --workers ${workers}`, async () => {
-    await using folder = await root({
+    await using folder = await temporaryRoot({
       ...declarations('src'),
       ...recordQueries,
     });
@@ -832,7 +797,7 @@ void test.each([{ workers: '1' }, { workers: '2' }], ({ workers }) =>
       folder.path,
     );
 
-    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.exitCode, 0, result.stderr);
     const firsts = (
       await readFile(
         join(folder.path, 'output/runs/tiny/test/words.txt'),
@@ -852,7 +817,7 @@ void test.each([{ workers: '1' }, { workers: '2' }], ({ workers }) =>
 );
 
 void test('repro of a score stage whose runs are stale runs the runs first, then the score', async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
 
   const result = await capricious(
     'repro',
@@ -861,7 +826,7 @@ void test('repro of a score stage whose runs are stale runs the runs first, then
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(eventLines(result.stdout), [
     'run:tiny@test/words: running',
     'run:tiny@test/words: done',
@@ -878,14 +843,14 @@ void test('repro of a score stage whose runs are stale runs the runs first, then
 });
 
 void test('repro of a score stage whose inputs did not change does not run it, and says so', async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
   const first = await capricious(
     'repro',
     'score:tiny-eval@test',
     '--root',
     folder.path,
   );
-  assert.equal(first.code, 0, first.stderr);
+  assert.equal(first.exitCode, 0, first.stderr);
   const scores = join(folder.path, 'output/scores/tiny-eval/test/words.txt');
   const before = await stat(scores);
 
@@ -896,7 +861,7 @@ void test('repro of a score stage whose inputs did not change does not run it, a
     folder.path,
   );
 
-  assert.equal(second.code, 0, second.stderr);
+  assert.equal(second.exitCode, 0, second.stderr);
   assert.equal(
     eventLines(second.stdout).at(-1),
     'score:tiny-eval@test: up to date',
@@ -915,11 +880,11 @@ void test.each<{ readonly stage: string; readonly command: string }>(
   ],
   ({ stage, command }) =>
     test(`repro of ${stage} is refused with the command that sends its paid batch, and runs nothing`, async () => {
-      await using folder = await root(declarations('src'));
+      await using folder = await temporaryRoot(declarations('src'));
 
       const result = await capricious('repro', stage, '--root', folder.path);
 
-      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.exitCode, 1, result.stdout);
       assert.equal(result.stdout, '');
       assert.equal(
         result.stderr,
@@ -932,7 +897,7 @@ void test.each<{ readonly stage: string; readonly command: string }>(
 );
 
 void test('repro of a name that no stage has is refused, with the command that prints every stage', async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
 
   const result = await capricious(
     'repro',
@@ -941,7 +906,7 @@ void test('repro of a name that no stage has is refused, with the command that p
     folder.path,
   );
 
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
     'capricious: no stage is named "run:tiny@test/word"; capricious plan prints every stage\n',
@@ -954,13 +919,13 @@ function runStepLines(stdout: string): string[] {
 }
 
 void test('plan after a complete run shows every run stage up to date', async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.equal(ran.code, 0, ran.stderr);
+  assert.equal(ran.exitCode, 0, ran.stderr);
 
   const result = await capricious('plan', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(runStepLines(result.stdout), [
     'run:tiny@test/words: skip (automatic): up to date',
     'run:tiny@test/reverse: skip (automatic): up to date',
@@ -968,7 +933,7 @@ void test('plan after a complete run shows every run stage up to date', async ()
 });
 
 void test('a system that retrieves nothing for every query writes an empty run file, and score gives it 0 on every judged query', async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     'src/systems/reverse.ts': `export default async function reverse() {
   return { retrieve: async () => ({ passages: [], failures: new Map() }) };
@@ -978,7 +943,7 @@ void test('a system that retrieves nothing for every query writes an empty run f
 
   const result = await capricious('score', 'tiny-eval', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(
     await readFile(
       join(folder.path, 'output/runs/tiny/test/reverse.txt'),
@@ -1004,13 +969,13 @@ void test('a system that retrieves nothing for every query writes an empty run f
 });
 
 void test('a second run of an evaluation runs none of its systems', async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
   const first = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.equal(first.code, 0, first.stderr);
+  assert.equal(first.exitCode, 0, first.stderr);
 
   const second = await capricious('run', 'tiny-eval', '--root', folder.path);
 
-  assert.equal(second.code, 0, second.stderr);
+  assert.equal(second.exitCode, 0, second.stderr);
   assert.deepEqual(eventLines(second.stdout), [
     'run:tiny@test/words: up to date',
     'run:tiny@test/reverse: up to date',
@@ -1018,14 +983,14 @@ void test('a second run of an evaluation runs none of its systems', async () => 
 });
 
 void test("an edit of one system's file after a run makes only that system's run stage stale", async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.equal(ran.code, 0, ran.stderr);
+  assert.equal(ran.exitCode, 0, ran.stderr);
   await appendFile(join(folder.path, 'src/systems/words.ts'), '// edited\n');
 
   const result = await capricious('plan', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(runStepLines(result.stdout), [
     'run:tiny@test/words: run (automatic): module "src/systems/words.ts" modified',
     'run:tiny@test/reverse: skip (automatic): up to date',
@@ -1044,24 +1009,24 @@ async function runEveryAutomaticStage(folder: string): Promise<void> {
     '--root',
     folder,
   );
-  assert.equal(reported.code, 0, reported.stderr);
-  await writeCheck(folder);
+  assert.equal(reported.exitCode, 0, reported.stderr);
+  await writeJudgments(folder, check, everyPair2);
   const agreed = await capricious(
     'repro',
     'agreement:tiny@test/judge',
     '--root',
     folder,
   );
-  assert.equal(agreed.code, 0, agreed.stderr);
+  assert.equal(agreed.exitCode, 0, agreed.stderr);
 }
 
 void test('plan --check after every automatic stage ran exits 0 and names the stale manual stages in its last line', async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
   await runEveryAutomaticStage(folder.path);
 
   const result = await capricious('plan', '--check', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(result.stderr, '');
   assert.equal(
     result.stdout.trimEnd().split('\n').at(-1),
@@ -1071,14 +1036,14 @@ void test('plan --check after every automatic stage ran exits 0 and names the st
 
 void test('repro with no stage brings every stale automatic stage up to date with the judge check that would send no request, holds and names the judge that would send, and plan --check then exits 0', async () => {
   // Arrange
-  await using folder = await root(declarations('src'));
-  await writeCheck(folder.path);
+  await using folder = await temporaryRoot(declarations('src'));
+  await writeJudgments(folder.path, check, everyPair2);
 
   // Act
   const result = await capricious('repro', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const lines = result.stdout.trimEnd().split('\n');
   for (const stage of [
     'run:tiny@test/words',
@@ -1090,7 +1055,7 @@ void test('repro with no stage brings every stale automatic stage up to date wit
     assert.ok(lines.includes(`${stage}: done`), result.stdout);
   assert.equal(lines.at(-1), 'manual stages held: judge:tiny@test/judge');
   const checked = await capricious('plan', '--check', '--root', folder.path);
-  assert.equal(checked.code, 0, checked.stderr);
+  assert.equal(checked.exitCode, 0, checked.stderr);
   assert.equal(
     checked.stdout.trimEnd().split('\n').at(-1),
     'manual stages not checked: judge:tiny@test/judge',
@@ -1099,7 +1064,7 @@ void test('repro with no stage brings every stale automatic stage up to date wit
 
 void test('the agreement of a judge whose routes send the same request counts each check once, as SciFact fails over between three providers of one model', async () => {
   // Arrange
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     'src/judges/judge.ts': `import { Failover, NoNewCompletedFor, Route } from '@zukhruf/batch';
 import { UmbrelaJudge } from '@capricious/assessor';
@@ -1108,13 +1073,13 @@ const route = () => new Route({ api: { provider: 'none', doStartBatch() {} }, mo
 export default { prompt: new UmbrelaJudge(), sending: new Failover([route(), route()], new NoNewCompletedFor(60_000)), sampling: { kind: 'fixed' } };
 `,
   });
-  await writeCheck(folder.path);
+  await writeJudgments(folder.path, check, everyPair2);
 
   // Act
   const result = await capricious('repro', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.ok(
     result.stdout.split('\n').includes('agreement:tiny@test/judge: done'),
     result.stdout,
@@ -1122,13 +1087,13 @@ export default { prompt: new UmbrelaJudge(), sending: new Failover([route(), rou
 });
 
 void test("plan --check after an edit of one system's file exits 1, names each stale automatic stage and the repro of the root that brings them up to date", async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
   await runEveryAutomaticStage(folder.path);
   await appendFile(join(folder.path, 'src/systems/words.ts'), '// edited\n');
 
   const result = await capricious('plan', '--check', '--root', folder.path);
 
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
     `capricious: 4 automatic stages are stale: run:tiny@test/words, score:tiny-eval@test, compare:words-vs-reverse, report:words-vs-reverse; bring them up to date with capricious repro --root ${relative(process.cwd(), folder.path)}\n`,
@@ -1163,7 +1128,7 @@ export default new CollectionLoader(
 
 void test('plan --check reads no collection to estimate a held judge stage: on a collection that cannot be read, it exits 0 when every automatic stage is up to date', async () => {
   // Arrange
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     'src/collections/tiny.ts': offlineTiny,
   });
@@ -1171,14 +1136,14 @@ void test('plan --check reads no collection to estimate a held judge stage: on a
   await writeFile(join(folder.path, 'offline'), '');
   // plan estimates the held judge stages, so it reads the collection.
   const planned = await capricious('plan', '--root', folder.path);
-  assert.equal(planned.code, 1, planned.stdout);
+  assert.equal(planned.exitCode, 1, planned.stdout);
   assert.match(planned.stderr, /fetch failed/);
 
   // Act
   const result = await capricious('plan', '--check', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(result.stderr, '');
   assert.ok(
     result.stdout
@@ -1189,7 +1154,7 @@ void test('plan --check reads no collection to estimate a held judge stage: on a
 });
 
 void test('plan --check --json prints the plan with the check: the stale automatic stages and the stale manual stages', async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
   await runEveryAutomaticStage(folder.path);
   await appendFile(join(folder.path, 'src/systems/words.ts'), '// edited\n');
 
@@ -1201,7 +1166,7 @@ void test('plan --check --json prints the plan with the check: the stale automat
     folder.path,
   );
 
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.deepEqual(
     z.object({ check: z.unknown() }).parse(JSON.parse(result.stdout)).check,
     {
@@ -1218,62 +1183,11 @@ void test('plan --check --json prints the plan with the check: the stale automat
   );
 });
 
-// A check file of the tiny collection, id.json, that grades each pair that
-// people graded with grade(document). Its grades carry the requests of
-// UmbrelaJudge on the model "none" at a fixed sampling with the given
-// settings: with none, the requests that the declared judge sends now.
-async function writeCheck(
-  folder: string,
-  {
-    id = 'check',
-    grade = () => 2,
-    settings = {},
-  }: {
-    readonly id?: string;
-    readonly grade?: (document: string) => number;
-    readonly settings?: JudgeModel['settings'];
-  } = {},
-): Promise<void> {
-  const { collection } = await new CollectionLoader(
-    new DirFileSystem(join(folder, 'data')),
-    () => new JsonQrelsLayout(),
-    new HumanGrades({ relevance: 'graded' }),
-    { ignoreIdenticalIds: false, splits: ['test'] },
-  ).load('test');
-  const judge: JudgeModel = {
-    model: 'none',
-    sampling: { kind: 'fixed' },
-    settings,
-  };
-  const pairs = [...collection.qrels.queries].flatMap((query) =>
-    [...collection.qrels.case(query).expected.keys()].map((document) => ({
-      query,
-      document,
-    })),
-  );
-  const qrels = new Map<string, Map<string, Graded<number>>>();
-  for (const {
-    query,
-    document,
-    requests: [request],
-  } of await new UmbrelaJudge().prompts(collection, pairs, [judge]))
-    qrels
-      .getOrInsertComputed(query, () => new Map())
-      .set(document, {
-        grade: grade(document),
-        request,
-        rationale: 'The passage answers the query.',
-      });
-  await new JudgmentsFile(
-    join(folder, `output/judge-checks/tiny/test/judge/${id}.json`),
-  ).write({
-    id,
-    judge: { ...judge, prompt: new UmbrelaJudge().prompt },
-    qrels,
-    failed: [],
-    usage: { calls: pairs.length, inputTokens: 0, outputTokens: 0, cost: 0 },
-  });
-}
+// The check file of tiny that most tests write.
+const check = 'output/judge-checks/tiny/test/judge/check.json';
+
+// A grade of 2 for each pair that people graded.
+const everyPair2 = { q1: { d1: 2 }, q2: { d2: 2 }, q3: { d3: 2 } };
 
 // The number of pairs that plan says the held judge check sends.
 function checkPairs(stdout: string): string | undefined {
@@ -1286,14 +1200,14 @@ function checkPairs(stdout: string): string | undefined {
 }
 
 void test('plan of a judge check whose every graded pair a check holds with the request the judge sends now shows 0 pairs', async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.equal(ran.code, 0, ran.stderr);
-  await writeCheck(folder.path);
+  assert.equal(ran.exitCode, 0, ran.stderr);
+  await writeJudgments(folder.path, check, everyPair2);
 
   const result = await capricious('plan', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(checkPairs(result.stdout), '0 pairs');
 });
 
@@ -1326,17 +1240,17 @@ export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}
   ],
   ({ change, judge }) =>
     test(`plan of a judge check after a change of the judge's ${change} shows every graded pair again`, async () => {
-      await using folder = await root({
+      await using folder = await temporaryRoot({
         ...declarations('src'),
         'src/judges/judge.ts': judge,
       });
       const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
-      assert.equal(ran.code, 0, ran.stderr);
-      await writeCheck(folder.path);
+      assert.equal(ran.exitCode, 0, ran.stderr);
+      await writeJudgments(folder.path, check, everyPair2);
 
       const result = await capricious('plan', '--root', folder.path);
 
-      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.exitCode, 0, result.stderr);
       assert.equal(checkPairs(result.stdout), '3 pairs');
     }),
 );
@@ -1353,7 +1267,7 @@ async function readAgreement(folder: string): Promise<unknown> {
 
 // People grade tiny's d1 2, d2 2 and d3 1 (q1, q2 and q3); this check grades
 // d1 2, d2 1 and d3 1.
-const gradedCheck = (document: string) => (document === 'd1' ? 2 : 1);
+const gradedCheck = { q1: { d1: 2 }, q2: { d2: 1 }, q3: { d3: 1 } };
 
 // The agreement of tiny's people with gradedCheck: rows are the people's
 // grade, columns the judge's, both 0 to 3. Kappa and alpha are the values of
@@ -1390,8 +1304,8 @@ const gradedAgreement = {
 
 void test('the agreement of a check with people who gave more than one grade holds the matrix, the quadratic kappa, the kappa at each relevance level and the ordinal alpha, and no tau of fewer than 5 systems', async () => {
   // Arrange
-  await using folder = await root(declarations('src'));
-  await writeCheck(folder.path, { grade: gradedCheck });
+  await using folder = await temporaryRoot(declarations('src'));
+  await writeJudgments(folder.path, check, gradedCheck);
 
   // Act
   const result = await capricious(
@@ -1402,7 +1316,7 @@ void test('the agreement of a check with people who gave more than one grade hol
   );
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(await readAgreement(folder.path), gradedAgreement);
   const lines = result.stdout.split('\n');
   assert.ok(
@@ -1425,12 +1339,14 @@ void test('the agreement of a check with people who gave more than one grade hol
 
 void test('the agreement of a check with people who gave every pair one grade holds the true positive rate of the judge at each level that their grade reaches, its false positive rate at each level above, and no kappa', async () => {
   // Arrange
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     'data/qrels.json': '{"q1":{"d1":1},"q2":{"d2":1},"q3":{"d3":1}}\n',
   });
-  await writeCheck(folder.path, {
-    grade: (document) => ({ d1: 3, d2: 1 })[document] ?? 0,
+  await writeJudgments(folder.path, check, {
+    q1: { d1: 3 },
+    q2: { d2: 1 },
+    q3: { d3: 0 },
   });
 
   // Act
@@ -1442,7 +1358,7 @@ void test('the agreement of a check with people who gave every pair one grade ho
   );
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(await readAgreement(folder.path), {
     kind: 'one-class',
     pairs: 3,
@@ -1476,7 +1392,7 @@ void test('the agreement of a binary collection holds both rates and the kappa o
   const collection = files['src/collections/tiny.ts'];
   if (collection === undefined)
     throw new Error('The files hold no src/collections/tiny.ts');
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...files,
     'data/qrels.json': '{"q1":{"d1":1},"q2":{"d2":1},"q3":{"d3":0}}\n',
     'src/collections/tiny.ts': collection.replace(
@@ -1484,7 +1400,7 @@ void test('the agreement of a binary collection holds both rates and the kappa o
       "{ relevance: 'binary', relevanceLevel: 2 }",
     ),
   });
-  await writeCheck(folder.path, { grade: gradedCheck });
+  await writeJudgments(folder.path, check, gradedCheck);
 
   // Act
   const result = await capricious(
@@ -1495,7 +1411,7 @@ void test('the agreement of a binary collection holds both rates and the kappa o
   );
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   // People [1, 1, 0] and the judge [2, 1, 1]: at level 1 the judge says
   // relevant to all three, at 2 to d1 alone, at 3 to none.
   assert.deepEqual(await readAgreement(folder.path), {
@@ -1536,13 +1452,18 @@ void test('the agreement of a binary collection holds both rates and the kappa o
 
 void test('the agreement counts only the grades of a check that the judge would send as the same request now, not those of a check with other settings', async () => {
   // Arrange
-  await using folder = await root(declarations('src'));
-  await writeCheck(folder.path, {
-    id: 'shorter',
-    grade: () => 0,
-    settings: { maxOutputTokens: 5 },
-  });
-  await writeCheck(folder.path, { id: 'current', grade: gradedCheck });
+  await using folder = await temporaryRoot(declarations('src'));
+  await writeJudgments(
+    folder.path,
+    'output/judge-checks/tiny/test/judge/shorter.json',
+    { q1: { d1: 0 }, q2: { d2: 0 }, q3: { d3: 0 } },
+    { maxOutputTokens: 5 },
+  );
+  await writeJudgments(
+    folder.path,
+    'output/judge-checks/tiny/test/judge/current.json',
+    gradedCheck,
+  );
 
   // Act
   const result = await capricious(
@@ -1553,7 +1474,7 @@ void test('the agreement counts only the grades of a check that the judge would 
   );
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(await readAgreement(folder.path), gradedAgreement);
   assert.ok(
     result.stdout
@@ -1567,8 +1488,8 @@ void test('the agreement counts only the grades of a check that the judge would 
 
 void test('the agreement of checks that hold no grade with the request the judge sends now is of kind no-pairs, printed in one line, and the stage succeeds', async () => {
   // Arrange
-  await using folder = await root(declarations('src'));
-  await writeCheck(folder.path, { settings: { maxOutputTokens: 5 } });
+  await using folder = await temporaryRoot(declarations('src'));
+  await writeJudgments(folder.path, check, everyPair2, { maxOutputTokens: 5 });
 
   // Act
   const result = await capricious(
@@ -1579,7 +1500,7 @@ void test('the agreement of checks that hold no grade with the request the judge
   );
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(await readAgreement(folder.path), { kind: 'no-pairs' });
   assert.ok(
     result.stdout
@@ -1593,7 +1514,7 @@ void test('the agreement of checks that hold no grade with the request the judge
 
 void test("the agreement of a graded collection whose people gave a grade the judge cannot give is refused in one line that names the query, the document, the grade and the judge's grades", async () => {
   // Arrange
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     'data/qrels.json': '{"q1":{"d1":2},"q2":{"d2":2},"q3":{"d3":3}}\n',
     'src/judges/judge.ts': `import { Route, WaitForEnd } from '@zukhruf/batch';
@@ -1602,7 +1523,7 @@ import { RubricJudge } from '@capricious/assessor';
 export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}?', grades: [0, 1, 2] }), sending: new WaitForEnd(new Route({ api: { provider: 'none', doStartBatch() {} }, model: 'none' })), sampling: { kind: 'fixed' } };
 `,
   });
-  await writeCheck(folder.path);
+  await writeJudgments(folder.path, check, everyPair2);
 
   // Act
   const result = await capricious(
@@ -1613,7 +1534,7 @@ export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}
   );
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
     `capricious: The stage "agreement:tiny@test/judge" failed: A graded collection's people grade on its judge's grades, 0, 1, 2: the grade of "d3" for query "q3" is 3\n`,
@@ -1626,7 +1547,7 @@ void test('the agreement of 5 systems holds, for each measure, the tau of their 
   const evaluation = files['src/evaluations/tiny-eval.ts'];
   if (evaluation === undefined)
     throw new Error('The files hold no src/evaluations/tiny-eval.ts');
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...files,
     'src/evaluations/tiny-eval.ts': evaluation
       .replace(
@@ -1638,7 +1559,7 @@ void test('the agreement of 5 systems holds, for each measure, the tau of their 
         'measures: [new NormalizedDcg({ k: 10 }), new NormalizedDcg({ k: 1 })]',
       ),
   });
-  await writeCheck(folder.path, { grade: gradedCheck });
+  await writeJudgments(folder.path, check, gradedCheck);
 
   // Act
   const result = await capricious(
@@ -1649,7 +1570,7 @@ void test('the agreement of 5 systems holds, for each measure, the tau of their 
   );
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const { ranking } = z
     .object({
       ranking: z.object({
@@ -1680,15 +1601,15 @@ void test('the agreement of 5 systems holds, for each measure, the tau of their 
 
 void test('the agreement is up to date when no check changed, and stale when a check file is added', async () => {
   // Arrange
-  await using folder = await root(declarations('src'));
-  await writeCheck(folder.path, { grade: gradedCheck });
+  await using folder = await temporaryRoot(declarations('src'));
+  await writeJudgments(folder.path, check, gradedCheck);
   const first = await capricious(
     'repro',
     'agreement:tiny@test/judge',
     '--root',
     folder.path,
   );
-  assert.equal(first.code, 0, first.stderr);
+  assert.equal(first.exitCode, 0, first.stderr);
 
   // Act
   const again = await capricious(
@@ -1697,18 +1618,20 @@ void test('the agreement is up to date when no check changed, and stale when a c
     '--root',
     folder.path,
   );
-  await writeCheck(folder.path, {
-    id: 'shorter',
-    settings: { maxOutputTokens: 5 },
-  });
+  await writeJudgments(
+    folder.path,
+    'output/judge-checks/tiny/test/judge/shorter.json',
+    everyPair2,
+    { maxOutputTokens: 5 },
+  );
   const planned = await capricious('plan', '--root', folder.path);
 
   // Assert
-  assert.equal(again.code, 0, again.stderr);
+  assert.equal(again.exitCode, 0, again.stderr);
   assert.deepEqual(eventLines(again.stdout), [
     'agreement:tiny@test/judge: up to date',
   ]);
-  assert.equal(planned.code, 0, planned.stderr);
+  assert.equal(planned.exitCode, 0, planned.stderr);
   const step = planned.stdout
     .split('\n')
     .find((line) => line.startsWith('agreement:tiny@test/judge: '));
@@ -1727,7 +1650,7 @@ function agreementStep(stdout: string): string | undefined {
 
 void test('plan shows the agreement of a judge that no check ran for as a stage to run, and repro of it writes no pairs and names the judge-check command', async () => {
   // Arrange
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
 
   // Act
   const planned = await capricious('plan', '--root', folder.path);
@@ -1739,12 +1662,12 @@ void test('plan shows the agreement of a judge that no check ran for as a stage 
   );
 
   // Assert
-  assert.equal(planned.code, 0, planned.stderr);
+  assert.equal(planned.exitCode, 0, planned.stderr);
   assert.match(
     agreementStep(planned.stdout) ?? planned.stdout,
     /^agreement:tiny@test\/judge: run \(automatic\): /,
   );
-  assert.equal(reproduced.code, 0, reproduced.stderr);
+  assert.equal(reproduced.exitCode, 0, reproduced.stderr);
   assert.ok(
     reproduced.stdout
       .split('\n')
@@ -1757,26 +1680,26 @@ void test('plan shows the agreement of a judge that no check ran for as a stage 
 
 void test('repro with no stage before any judge-check writes the agreement with no pairs, and plan --check then exits 0', async () => {
   // Arrange
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
 
   // Act
   const reproduced = await capricious('repro', '--root', folder.path);
   const checked = await capricious('plan', '--check', '--root', folder.path);
 
   // Assert
-  assert.equal(reproduced.code, 0, reproduced.stderr);
+  assert.equal(reproduced.exitCode, 0, reproduced.stderr);
   assert.ok(
     eventLines(reproduced.stdout).includes('agreement:tiny@test/judge: done'),
     reproduced.stdout,
   );
   assert.deepEqual(await readAgreement(folder.path), { kind: 'no-pairs' });
-  assert.equal(checked.code, 0, checked.stderr);
+  assert.equal(checked.exitCode, 0, checked.stderr);
   assert.equal(checked.stderr, '');
 });
 
 void test('plan shows the agreement of a judge that a check ran for as a stage to run, also when the check folder holds no file', async () => {
   // Arrange
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
   await mkdir(join(folder.path, 'output/judge-checks/tiny/test/judge'), {
     recursive: true,
   });
@@ -1785,7 +1708,7 @@ void test('plan shows the agreement of a judge that a check ran for as a stage t
   const planned = await capricious('plan', '--root', folder.path);
 
   // Assert
-  assert.equal(planned.code, 0, planned.stderr);
+  assert.equal(planned.exitCode, 0, planned.stderr);
   assert.match(
     agreementStep(planned.stdout) ?? planned.stdout,
     /^agreement:tiny@test\/judge: run \(automatic\): /,
@@ -1794,15 +1717,15 @@ void test('plan shows the agreement of a judge that a check ran for as a stage t
 
 void test("the agreement is stale when the collection's files change, as the people's grades it compares with may have", async () => {
   // Arrange
-  await using folder = await root(declarations('src'));
-  await writeCheck(folder.path, { grade: gradedCheck });
+  await using folder = await temporaryRoot(declarations('src'));
+  await writeJudgments(folder.path, check, gradedCheck);
   const first = await capricious(
     'repro',
     'agreement:tiny@test/judge',
     '--root',
     folder.path,
   );
-  assert.equal(first.code, 0, first.stderr);
+  assert.equal(first.exitCode, 0, first.stderr);
   // The same grades in other bytes: a new snapshot of the collection.
   await writeFile(
     join(folder.path, 'data/qrels.json'),
@@ -1813,7 +1736,7 @@ void test("the agreement is stale when the collection's files change, as the peo
   const planned = await capricious('plan', '--root', folder.path);
 
   // Assert
-  assert.equal(planned.code, 0, planned.stderr);
+  assert.equal(planned.exitCode, 0, planned.stderr);
   assert.match(
     agreementStep(planned.stdout) ?? planned.stdout,
     /^agreement:tiny@test\/judge: run \(automatic\): .*definition/,
@@ -1863,7 +1786,7 @@ async function runQueries(path: string): Promise<string[]> {
 }
 
 void test('a collection of two splits runs each split as stages of its own, each with a run file of its own queries', async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     ...twoSplits(`['dev', 'test']`),
     'src/comparisons/words-vs-reverse.ts': comparisonOfSplit('test'),
@@ -1872,7 +1795,7 @@ void test('a collection of two splits runs each split as stages of its own, each
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
   const planned = await capricious('plan', '--root', folder.path);
 
-  assert.equal(ran.code, 0, ran.stderr);
+  assert.equal(ran.exitCode, 0, ran.stderr);
   assert.deepEqual(eventLines(ran.stdout).toSorted(), [
     'run:tiny@dev/reverse: done',
     'run:tiny@dev/reverse: running',
@@ -1886,7 +1809,7 @@ void test('a collection of two splits runs each split as stages of its own, each
   const runs = join(folder.path, 'output/runs/tiny');
   assert.deepEqual(await runQueries(join(runs, 'dev/words.txt')), ['q1', 'q2']);
   assert.deepEqual(await runQueries(join(runs, 'test/words.txt')), ['q3']);
-  assert.equal(planned.code, 0, planned.stderr);
+  assert.equal(planned.exitCode, 0, planned.stderr);
   assert.deepEqual(
     planned.stdout
       .split('\n')
@@ -1922,7 +1845,7 @@ void test.each<{
   ],
   ({ name, split, problem }) =>
     test(`a comparison of a collection of two splits that ${name} is refused, and the problem names the splits`, async () => {
-      await using folder = await root({
+      await using folder = await temporaryRoot({
         ...declarations('src'),
         ...twoSplits(`['dev', 'test']`),
         'src/comparisons/words-vs-reverse.ts': comparisonOfSplit(split),
@@ -1930,7 +1853,7 @@ void test.each<{
 
       const result = await capricious('list', '--root', folder.path);
 
-      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.exitCode, 1, result.stdout);
       assert.ok(
         result.stderr.split('\n').includes(`- ${problem}`),
         result.stderr,
@@ -1970,14 +1893,14 @@ void test.each<{
   ],
   ({ name, splits, problem }) =>
     test(`a collection with ${name} is refused, and its evaluation names the problem`, async () => {
-      await using folder = await root({
+      await using folder = await temporaryRoot({
         ...declarations('src'),
         ...twoSplits(splits),
       });
 
       const result = await capricious('list', '--root', folder.path);
 
-      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.exitCode, 1, result.stdout);
       assert.ok(
         result.stderr.split('\n').includes(`- ${problem}`),
         result.stderr,
@@ -1986,7 +1909,7 @@ void test.each<{
 );
 
 void test('qrels of a collection of two splits with no --split is refused, and the error names the splits', async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     ...twoSplits(`['dev', 'test']`),
     'src/comparisons/words-vs-reverse.ts': comparisonOfSplit('test'),
@@ -1994,7 +1917,7 @@ void test('qrels of a collection of two splits with no --split is refused, and t
 
   const result = await capricious('qrels', 'tiny-eval', '--root', folder.path);
 
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
     'capricious: no split is named, and the collection has 2: dev, test\n',
@@ -2005,7 +1928,7 @@ void test('qrels of a collection of two splits with no --split is refused, and t
 // resolves to dist: the error comes from the other copy of the package.
 void test('a collection whose qrels judge a document its corpus lacks is refused in one line by the bin from src, whose declaration loads the dist CollectionLoader', async () => {
   // Arrange
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     'data/qrels.json': '{"q1":{"d1":2,"d9":1},"q2":{"d2":2},"q3":{"d3":1}}\n',
   });
@@ -2014,7 +1937,7 @@ void test('a collection whose qrels judge a document its corpus lacks is refused
   const result = await capricious('qrels', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
     `capricious: The test collection in ${join(folder.path, 'data')} has 1 problem:\n- The qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks\n`,
@@ -2022,7 +1945,7 @@ void test('a collection whose qrels judge a document its corpus lacks is refused
 });
 
 void test('run on 2 workers writes each split a run file of its own queries', async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     ...twoSplits(`['dev', 'test']`),
     'src/comparisons/words-vs-reverse.ts': comparisonOfSplit('test'),
@@ -2037,7 +1960,7 @@ void test('run on 2 workers writes each split a run file of its own queries', as
     '2',
   );
 
-  assert.equal(ran.code, 0, ran.stderr);
+  assert.equal(ran.exitCode, 0, ran.stderr);
   const runs = join(folder.path, 'output/runs/tiny');
   assert.deepEqual(await runQueries(join(runs, 'dev/words.txt')), ['q1', 'q2']);
   assert.deepEqual(await runQueries(join(runs, 'test/words.txt')), ['q3']);
@@ -2050,7 +1973,7 @@ async function scoredQueries(path: string): Promise<string[]> {
 }
 
 void test('score of a collection of two splits scores each split on its own queries only', async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     ...twoSplits(`['dev', 'test']`),
     'src/comparisons/words-vs-reverse.ts': comparisonOfSplit('test'),
@@ -2058,7 +1981,7 @@ void test('score of a collection of two splits scores each split on its own quer
 
   const scored = await capricious('score', 'tiny-eval', '--root', folder.path);
 
-  assert.equal(scored.code, 0, scored.stderr);
+  assert.equal(scored.exitCode, 0, scored.stderr);
   const scores = join(folder.path, 'output/scores/tiny-eval');
   assert.deepEqual(await scoredQueries(join(scores, 'dev/words.txt')), [
     'q1',
@@ -2068,7 +1991,7 @@ void test('score of a collection of two splits scores each split on its own quer
 });
 
 void test('qrels --split dev prints the qrels of the dev split only', async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     ...twoSplits(`['dev', 'test']`),
     'src/comparisons/words-vs-reverse.ts': comparisonOfSplit('test'),
@@ -2083,7 +2006,7 @@ void test('qrels --split dev prints the qrels of the dev split only', async () =
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(
     [...new JsonQrels().parse(result.stdout).queries],
     ['q1', 'q2'],
@@ -2097,7 +2020,7 @@ void test.each<{ readonly split: string; readonly queries: number }>(
   ],
   ({ split, queries }) =>
     test(`compare of a comparison of the ${split} split tests the queries of that split`, async () => {
-      await using folder = await root({
+      await using folder = await temporaryRoot({
         ...declarations('src'),
         ...twoSplits(`['dev', 'test']`),
         'src/comparisons/words-vs-reverse.ts': comparisonOfSplit(split),
@@ -2110,7 +2033,7 @@ void test.each<{ readonly split: string; readonly queries: number }>(
         folder.path,
       );
 
-      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.exitCode, 0, result.stderr);
       const verdicts = new JsonVerdicts().parse(
         await readFile(
           join(folder.path, 'output/verdicts/words-vs-reverse.json'),
@@ -2192,7 +2115,7 @@ function simultaneousIntervals(stdout: string): string[][] {
 }
 
 void test('compare of a many-to-one family of two changes prints each change its simultaneous interval: a half-line on the side of the observed difference when rejected, two-sided when not', async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     ...twelveQueries(
       `{ kind: 'many-to-one', baseline: 'words', changes: ['reverse', 'near'], primary: 'nDCG@10', secondaries: [] }`,
@@ -2206,7 +2129,7 @@ void test('compare of a many-to-one family of two changes prints each change its
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(simultaneousIntervals(result.stdout), [
     ['nDCG@10: worse (primary)', '(−∞, 0]'],
     ['nDCG@10: inconclusive (primary)', 'holds 0'],
@@ -2214,7 +2137,7 @@ void test('compare of a many-to-one family of two changes prints each change its
 });
 
 void test('compare of an all-pairs family prints each pair its simultaneous interval: a half-line on the side of the observed difference when rejected, two-sided when not', async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     ...twelveQueries(
       `{ kind: 'all-pairs', systems: ['words', 'reverse', 'near'], measures: ['nDCG@10'] }`,
@@ -2228,7 +2151,7 @@ void test('compare of an all-pairs family prints each pair its simultaneous inte
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(
     simultaneousIntervals(result.stdout).toSorted(([a], [b]) =>
       String(a).localeCompare(String(b)),
@@ -2257,7 +2180,7 @@ function verdictLines(stdout: string): string[] {
 }
 
 void test('compare of a root with a fresh compare stage prints its verdicts once', async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     ...twelveQueries(
       `{ kind: 'many-to-one', baseline: 'words', changes: ['reverse', 'near'], primary: 'nDCG@10', secondaries: [] }`,
@@ -2271,7 +2194,7 @@ void test('compare of a root with a fresh compare stage prints its verdicts once
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.ok(eventLines(result.stdout).includes('compare:three-systems: done'));
   assert.deepEqual(
     result.stdout.split('\n').filter((line) => line.includes(': gate ')),
@@ -2283,7 +2206,7 @@ void test('compare of a root with a fresh compare stage prints its verdicts once
 });
 
 void test('compare of a root whose compare stage is up to date prints the verdicts of the run that wrote them and exits 0 on a worse primary', async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     ...twelveQueries(
       `{ kind: 'many-to-one', baseline: 'words', changes: ['reverse', 'near'], primary: 'nDCG@10', secondaries: [] }`,
@@ -2295,7 +2218,7 @@ void test('compare of a root whose compare stage is up to date prints the verdic
     '--root',
     folder.path,
   );
-  assert.equal(fresh.code, 0, fresh.stderr);
+  assert.equal(fresh.exitCode, 0, fresh.stderr);
 
   const cached = await capricious(
     'compare',
@@ -2304,7 +2227,7 @@ void test('compare of a root whose compare stage is up to date prints the verdic
     folder.path,
   );
 
-  assert.equal(cached.code, 0, cached.stderr);
+  assert.equal(cached.exitCode, 0, cached.stderr);
   assert.ok(
     eventLines(cached.stdout).includes('compare:three-systems: up to date'),
   );
@@ -2316,7 +2239,7 @@ void test('compare of a root whose compare stage is up to date prints the verdic
 });
 
 void test('compare of a better verdict on a lower-is-better measure prints the half-line below 0, the side of change − baseline', async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     ...twelveQueries(
       `{ kind: 'many-to-one', baseline: 'reverse', changes: ['words'], primary: 'Unjudged@10', secondaries: [] }`,
@@ -2330,14 +2253,14 @@ void test('compare of a better verdict on a lower-is-better measure prints the h
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(simultaneousIntervals(result.stdout), [
     ['Unjudged@10: better (primary)', '(−∞, 0]'],
   ]);
 });
 
 void test('compare of closed gates prints each secondary measure the whole line, at its local level of 0, beside its primary measure', async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     ...twelveQueries(
       `{ kind: 'many-to-one', baseline: 'words', changes: ['reverse', 'near'], primary: 'nDCG@10', secondaries: ['Unjudged@10'] }`,
@@ -2351,7 +2274,7 @@ void test('compare of closed gates prints each secondary measure the whole line,
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(simultaneousIntervals(result.stdout), [
     ['nDCG@10: worse (primary)', '(−∞, 0]'],
     ['Unjudged@10: inconclusive', '(−∞, ∞)'],
@@ -2361,7 +2284,7 @@ void test('compare of closed gates prints each secondary measure the whole line,
 });
 
 void test('compare of an all-pairs family at 100 resamples says of each pair that its smallest p is above its local level', async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...declarations('src'),
     ...twelveQueries(
       `{ kind: 'all-pairs', systems: ['words', 'reverse', 'near'], measures: ['nDCG@10'] }`,
@@ -2376,7 +2299,7 @@ void test('compare of an all-pairs family at 100 resamples says of each pair tha
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   // Holm over three pairs: each pair's local level is 0.05 / 3 until one is
   // rejected, and none is.
   assert.deepEqual(
@@ -2412,7 +2335,7 @@ async function files(folder: string): Promise<Map<string, string>> {
 }
 
 void test('run --limit 2 prints a smoke run of each system on the first 2 queries and writes no file under the root', async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
   const before = await files(folder.path);
 
   const result = await capricious(
@@ -2424,7 +2347,7 @@ void test('run --limit 2 prints a smoke run of each system on the first 2 querie
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const [first, second] = result.stdout.split('\n');
   assert.equal(
     first,
@@ -2444,7 +2367,7 @@ void test.each<{ readonly given: string }>(
   [{ given: '0' }, { given: '-1' }, { given: 'abc' }, { given: '1.5' }],
   ({ given }) =>
     test(`run --limit ${given} is a usage error`, async () => {
-      await using folder = await root(declarations('src'));
+      await using folder = await temporaryRoot(declarations('src'));
 
       const result = await capricious(
         'run',
@@ -2454,7 +2377,7 @@ void test.each<{ readonly given: string }>(
         folder.path,
       );
 
-      assert.equal(result.code, 2, result.stdout);
+      assert.equal(result.exitCode, 2, result.stdout);
       assert.match(
         result.stderr,
         new RegExp(
@@ -2466,7 +2389,7 @@ void test.each<{ readonly given: string }>(
 );
 
 void test('compare --limit is a usage error: only run takes it', async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
 
   const result = await capricious(
     'compare',
@@ -2477,7 +2400,7 @@ void test('compare --limit is a usage error: only run takes it', async () => {
     folder.path,
   );
 
-  assert.equal(result.code, 2, result.stdout);
+  assert.equal(result.exitCode, 2, result.stdout);
   assert.match(result.stderr, /^capricious: Unknown option '--limit'/);
 });
 
@@ -2497,7 +2420,7 @@ void test.each<{ readonly args: readonly string[] }>(
       const result = await capricious(...args);
 
       // Assert
-      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.exitCode, 0, result.stderr);
       assert.equal(result.stderr, '');
       assert.match(
         result.stdout,
@@ -2522,7 +2445,7 @@ void test.each<{ readonly args: readonly string[]; readonly message: string }>(
       const result = await capricious(...args);
 
       // Assert
-      assert.equal(result.code, 2, result.stdout);
+      assert.equal(result.exitCode, 2, result.stdout);
       assert.equal(result.stdout, '');
       assert.equal(result.stderr, `capricious: ${message}\n\n${help.stdout}`);
     }),
@@ -2607,7 +2530,7 @@ void test.each<{ readonly args: readonly string[]; readonly message: string }>(
       const result = await capricious(...args, '--root', folder.path);
 
       // Assert
-      assert.equal(result.code, 2, result.stdout);
+      assert.equal(result.exitCode, 2, result.stdout);
       assert.equal(result.stdout, '');
       assert.equal(result.stderr, `capricious: ${message}\n\n${help.stdout}`);
     }),
@@ -2638,7 +2561,7 @@ void test.each<{
   ({ args, option, given }) =>
     test(`${args.join(' ')} ${option} ${given} is a usage error, and runs nothing`, async () => {
       // Arrange
-      await using folder = await root(declarations('src'));
+      await using folder = await temporaryRoot(declarations('src'));
       const help = await capricious('--help');
 
       // Act
@@ -2651,7 +2574,7 @@ void test.each<{
       );
 
       // Assert
-      assert.equal(result.code, 2, result.stdout);
+      assert.equal(result.exitCode, 2, result.stdout);
       assert.equal(
         result.stderr,
         `capricious: ${option} is "${given}", not a whole number of 1 or more\n\n${help.stdout}`,
@@ -2685,14 +2608,14 @@ void test.each<{
   ({ args, option, given }) =>
     test(`${args.join(' ')} names ${option} first: --limit, then --concurrency, then --workers`, async () => {
       // Arrange
-      await using folder = await root(declarations('src'));
+      await using folder = await temporaryRoot(declarations('src'));
       const help = await capricious('--help');
 
       // Act
       const result = await capricious(...args, '--root', folder.path);
 
       // Assert
-      assert.equal(result.code, 2, result.stdout);
+      assert.equal(result.exitCode, 2, result.stdout);
       assert.equal(
         result.stderr,
         `capricious: ${option} is "${given}", not a whole number of 1 or more\n\n${help.stdout}`,
@@ -2726,7 +2649,7 @@ void test.each<{ readonly args: readonly string[]; readonly option: string }>(
       const result = await capricious(...args, '--root', folder.path);
 
       // Assert
-      assert.equal(result.code, 2, result.stdout);
+      assert.equal(result.exitCode, 2, result.stdout);
       assert.equal(result.stdout, '');
       assert.ok(
         result.stderr.startsWith(`capricious: Unknown option '${option}'`),
@@ -2738,7 +2661,7 @@ void test.each<{ readonly args: readonly string[]; readonly option: string }>(
 
 void test('a reader that closes stdout before qrels writes ends the bin with exit 0 and nothing on stderr', async () => {
   // Arrange
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
   const child = spawn(
     process.execPath,
     [cli, 'qrels', 'tiny-eval', '--root', folder.path],
@@ -2756,7 +2679,7 @@ void test('a reader that closes stdout before qrels writes ends the bin with exi
 });
 
 void test('run --limit 2 --workers 2 prints the means of one thread', async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
 
   const thread = await capricious(
     'run',
@@ -2777,13 +2700,13 @@ void test('run --limit 2 --workers 2 prints the means of one thread', async () =
     folder.path,
   );
 
-  assert.equal(thread.code, 0, thread.stderr);
-  assert.equal(workers.code, 0, workers.stderr);
+  assert.equal(thread.exitCode, 0, thread.stderr);
+  assert.equal(workers.exitCode, 0, workers.stderr);
   assert.equal(workers.stdout, thread.stdout);
 });
 
 void test('run --limit 2 puts Unjudged@k, the coverage at the pool depth, beside the declared measures', async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
 
   const result = await capricious(
     'run',
@@ -2794,7 +2717,7 @@ void test('run --limit 2 puts Unjudged@k, the coverage at the pool depth, beside
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   // Each system ranks all 3 documents, and the qrels grade 1 of each query.
   const table = stripVTControlCharacters(result.stdout);
   assert.match(table, /│ \(index\) │ nDCG@10 │ Unjudged@2 │/);
@@ -2806,7 +2729,7 @@ void test('run --limit 2 puts Unjudged@k, the coverage at the pool depth, beside
 });
 
 void test('run --limit 2 of an evaluation with no system prints nothing, as run does', async () => {
-  await using folder = await root({
+  await using folder = await temporaryRoot({
     ...Object.fromEntries(
       Object.entries(declarations('src')).filter(
         ([path]) => !path.startsWith('src/comparisons/'),
@@ -2836,13 +2759,13 @@ export default {
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(result.stdout, '');
   assert.equal(result.stderr, '');
 });
 
 void test("score warns of each run's unjudged coverage after it names the scores and coverage files", async () => {
-  await using folder = await root(declarations('src'));
+  await using folder = await temporaryRoot(declarations('src'));
   const path = join(folder.path, 'score.log');
 
   // stdout and stderr into one file, so the lines keep the order they were

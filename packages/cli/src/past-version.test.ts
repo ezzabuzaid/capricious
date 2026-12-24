@@ -8,37 +8,25 @@ import {
   readFile,
   readdir,
   rm,
-  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { devNull } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { text } from 'node:stream/consumers';
-import { fileURLToPath } from 'node:url';
 
 import { type BatchApi, ModelPrices } from '@zukhruf/batch';
-import { JsonDecision, JsonQrelsLayout, TrecRes } from '@zukhruf/evals/ranking';
-import { DirFileSystem, TemporaryFiles, isErrno } from '@zukhruf/fs';
+import { JsonDecision, TrecRes } from '@zukhruf/evals/ranking';
+import { isErrno } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { Command, ExitError } from '@zukhruf/process';
 import { z } from 'zod';
 
-import {
-  type JudgeModel,
-  JudgmentsFile,
-  UmbrelaJudge,
-} from '@capricious/assessor';
-import {
-  CollectionLoader,
-  HumanGrades,
-  NoGrades,
-} from '@capricious/declarations/collection';
+import { JudgmentsFile } from '@capricious/assessor';
 import { SpeedRecord } from '@capricious/run';
 
-const cli = fileURLToPath(new URL('./cli.ts', import.meta.url));
-const nodeModules = fileURLToPath(
-  new URL('../../../node_modules', import.meta.url),
-);
+import { capricious, cli } from './testing/capricious.ts';
+import { writeJudgments } from './testing/judgments.ts';
+import { temporaryRoot } from './testing/temporary-root.ts';
 
 // A tiny collection and one system, words, that ranks first the document
 // holding the query's word.
@@ -118,12 +106,7 @@ export default {
 
 // A git repository with no commit yet.
 async function root() {
-  const folder = await new TemporaryFiles().directory('past-version-', {
-    files,
-  });
-  // The declarations import the workspace's packages, which Node finds
-  // through node_modules beside them.
-  await symlink(nodeModules, join(folder.path, 'node_modules'), 'junction');
+  const folder = await temporaryRoot(files);
   await git(folder.path, 'init', '--quiet');
   return folder;
 }
@@ -148,23 +131,10 @@ async function git(folder: string, ...args: string[]): Promise<string> {
   return run.stdout;
 }
 
-// The CLI as the bin runs it, in its own process, so its exit code is its own.
-async function capricious(...args: string[]) {
-  const child = spawn(process.execPath, [cli, ...args], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const [stdout, stderr] = await Promise.all([
-    text(child.stdout),
-    text(child.stderr),
-    once(child, 'close'),
-  ]);
-  return { code: child.exitCode, stdout, stderr, lines: stdout.split('\n') };
-}
-
 // Runs words and commits its run file, changed first by edit.
 async function commitRun(folder: string, edit = (run: string) => run) {
   const ran = await capricious('run', 'tiny-eval', '--root', folder);
-  assert.equal(ran.code, 0, ran.stderr);
+  assert.equal(ran.exitCode, 0, ran.stderr);
   const path = join(folder, 'output/runs/tiny/test/words.txt');
   await writeFile(path, edit(await readFile(path, 'utf8')));
   await git(folder, 'add', 'output/runs');
@@ -203,7 +173,7 @@ void test('a revision that does not hold the run file is a problem of the compar
     folder.path,
   );
 
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(result.stdout, '');
   assert.equal(
     result.stderr,
@@ -249,7 +219,7 @@ void test('a run of an evaluation succeeds while a comparison names a revision t
 
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const run = await readFile(
     join(folder.path, 'output/runs/tiny/test/new-system.txt'),
     'utf8',
@@ -277,7 +247,7 @@ void test('a comparison whose revision lacks the run file is refused in one line
     folder.path,
   );
 
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(result.stdout, '');
   assert.equal(
     result.stderr,
@@ -292,7 +262,7 @@ void test('plan shows the stages of a comparison whose revision lacks the run fi
 
   const result = await capricious('plan', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   // Each line is "<stage>: <action> (<trigger>): <why>".
   const steps = result.lines
     .filter(Boolean)
@@ -328,7 +298,7 @@ void test('repro with no stage runs every stage that is not blocked, then names 
   const result = await capricious('repro', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   for (const stage of [
     'run:tiny@test/words',
     'run:tiny@test/new-system',
@@ -354,7 +324,7 @@ void test('plan --check after repro of a root with a blocked automatic stage exi
   await git(folder.path, 'tag', 'v1');
   const reason = `${file}: the revision v1 has no output/runs/tiny/test/new-system.txt`;
   const reproduced = await capricious('repro', '--root', folder.path);
-  assert.equal(reproduced.code, 1, reproduced.stdout);
+  assert.equal(reproduced.exitCode, 1, reproduced.stdout);
 
   // Act
   const checked = await capricious('plan', '--check', '--root', folder.path);
@@ -367,12 +337,12 @@ void test('plan --check after repro of a root with a blocked automatic stage exi
   );
 
   // Assert
-  assert.equal(checked.code, 1, checked.stdout);
+  assert.equal(checked.exitCode, 1, checked.stdout);
   assert.equal(
     checked.stderr,
     `capricious: compare:new-system-vs-v1: blocked (automatic): ${reason}; report:new-system-vs-v1: blocked (automatic): ${reason}\n`,
   );
-  assert.equal(json.code, 1, json.stdout);
+  assert.equal(json.exitCode, 1, json.stdout);
   const { check } = z
     .object({
       check: z.object({
@@ -404,7 +374,7 @@ void test('repro of a blocked stage runs nothing and exits 1 with its line', asy
   );
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(result.stdout, '');
   assert.equal(
     result.stderr,
@@ -422,13 +392,13 @@ void test('a comparison whose revision gains the run file compares it', async ()
   const compare = () =>
     capricious('compare', 'new-system-vs-v1', '--root', folder.path);
   const blocked = await compare();
-  assert.equal(blocked.code, 1, blocked.stdout);
+  assert.equal(blocked.exitCode, 1, blocked.stdout);
 
   await commitRun(folder.path);
   await git(folder.path, 'tag', 'v1');
   const result = await compare();
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.ok(
     result.lines.includes(
       'new-system against new-system@v1: unchanged (3 of 3 queries tied on every measure)',
@@ -493,7 +463,7 @@ void test.each<Version & { readonly revision: string; readonly pin: Pin }>(
         folder.path,
       );
 
-      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.exitCode, 0, result.stderr);
       assert.ok(
         result.lines.includes(`words against words@${at}: ${verdict}`),
         result.stdout,
@@ -535,7 +505,7 @@ void test.each<Moving>(
         folder.path,
       );
 
-      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.exitCode, 1, result.stdout);
       assert.equal(
         result.stderr,
         `${file} has 1 problem:\n- design.baseline: words@${at} is at ${moves}, which moves with each commit: name a commit sha or a tag, or compare words as it runs now with ${at} by capricious diff <comparison> --at ${at}, of a comparison that names words\ncapricious: 1 of 1 comparisons do not load\n`,
@@ -561,7 +531,7 @@ void test.each<Version>(
         '--root',
         folder.path,
       );
-      assert.equal(scored.code, 0, scored.stderr);
+      assert.equal(scored.exitCode, 0, scored.stderr);
       const lock = join(folder.path, 'capricious.lock.json');
       // As text: a failing deepEqual of two Buffers diffs them byte by byte,
       // which runs Node out of memory on a lock.
@@ -576,7 +546,7 @@ void test.each<Version>(
         folder.path,
       );
 
-      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.exitCode, 0, result.stderr);
       assert.ok(
         result.lines.includes(`words against words@HEAD: ${verdict}`),
         result.stdout,
@@ -596,45 +566,11 @@ void test('a past run is scored with the judgments added after its commit', asyn
   await using folder = await root();
   await commitRun(folder.path);
   // A judge grades a hole of q1, the third document that words ranks.
-  const { collection } = await new CollectionLoader(
-    new DirFileSystem(join(folder.path, 'data')),
-    () => new JsonQrelsLayout(),
-    new HumanGrades({ relevance: 'graded' }),
-    { ignoreIdenticalIds: false, splits: ['test'] },
-  ).load('test');
-  const judge = new UmbrelaJudge();
-  // The model of the root's judge, which declares a fixed sampling and no
-  // settings.
-  const model: JudgeModel = {
-    model: 'none',
-    sampling: { kind: 'fixed' },
-    settings: {},
-  };
-  await new JudgmentsFile(
-    join(folder.path, 'output/judgments/tiny/test/judge/later.json'),
-  ).write({
-    id: 'later',
-    judge: { ...model, prompt: judge.prompt },
-    qrels: new Map([
-      [
-        'q1',
-        new Map(
-          (
-            await judge.prompts(
-              collection,
-              [{ query: 'q1', document: 'd3' }],
-              [model],
-            )
-          ).map(({ document, requests: [request] }) => [
-            document,
-            { grade: 3 as const, request, rationale: 'It answers q1.' },
-          ]),
-        ),
-      ],
-    ]),
-    failed: [],
-    usage: { calls: 1, inputTokens: 0, outputTokens: 0, cost: 0 },
-  });
+  await writeJudgments(
+    folder.path,
+    'output/judgments/tiny/test/judge/later.json',
+    { q1: { d3: 3 } },
+  );
   await git(folder.path, 'tag', 'v1');
   await declareComparison(
     folder.path,
@@ -649,7 +585,7 @@ void test('a past run is scored with the judgments added after its commit', asyn
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const [past, ...others] = await Array.fromAsync(
     glob('output/scores/tiny-eval/test/words@*.txt', { cwd: folder.path }),
   );
@@ -682,7 +618,7 @@ void test('a comparison with a tag stays up to date when the tag moves to a comm
   const compare = () =>
     capricious('compare', 'words-vs-v1', '--root', folder.path);
   const first = await compare();
-  assert.equal(first.code, 0, first.stderr);
+  assert.equal(first.exitCode, 0, first.stderr);
 
   await git(folder.path, 'commit', '--quiet', '--allow-empty', '-m', 'next');
   await git(folder.path, 'tag', '--force', 'v1');
@@ -691,14 +627,14 @@ void test('a comparison with a tag stays up to date when the tag moves to a comm
   await git(folder.path, 'tag', '--force', 'v1');
   const changed = await compare();
 
-  assert.equal(moved.code, 0, moved.stderr);
+  assert.equal(moved.exitCode, 0, moved.stderr);
   assert.ok(
     moved.lines.some((line) =>
       line.startsWith('compare:words-vs-v1: up to date'),
     ),
     moved.stdout,
   );
-  assert.equal(changed.code, 0, changed.stderr);
+  assert.equal(changed.exitCode, 0, changed.stderr);
   assert.ok(
     changed.lines.includes('compare:words-vs-v1: done'),
     changed.stdout,
@@ -731,7 +667,7 @@ void test('a past run file that the TREC reader refuses fails its score in one l
     folder.path,
   );
 
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
     new RegExp(
@@ -786,7 +722,7 @@ void test.each<Refusal>(
 
       const result = await capricious('list', '--root', folder.path);
 
-      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.exitCode, 1, result.stdout);
       assert.ok(
         result.stderr.split('\n').includes(`- ${problem}`),
         result.stderr,
@@ -891,7 +827,7 @@ void test('judge refuses a model that genai-prices has no price for in one line 
 
   const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
 
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
     'capricious: The stage "judge:tiny@test/judge" failed: genai-prices has no price for the model fake-judge of anthropic\n',
@@ -922,7 +858,7 @@ void test('judge prints a line when its batch starts and when it ends, naming th
   const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const lines = result.stdout.split('\n');
   assert.ok(
     lines.includes(
@@ -963,7 +899,7 @@ export default {
   const result = await capricious('list', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
 });
 
 void test('judge prints a line when a route refuses to start its batch, and grades every pair on the next route', async () => {
@@ -1056,7 +992,7 @@ export default {
   const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.ok(
     result.lines.includes(
       'batch on route 1 (claude-haiku-5-5, anthropic.batch) refused: 404 No endpoints found for claude-haiku-5-5; its pairs go to route 2',
@@ -1216,7 +1152,7 @@ export default {
       );
 
       // Assert
-      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.exitCode, 0, result.stderr);
       assert.ok(
         result.lines.includes(
           `batch fake-batch on route 1 (claude-haiku-5-5) ended ${ended}`,
@@ -1258,7 +1194,7 @@ export default {
   const result = await capricious('list', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.ok(
     result.stderr
       .split('\n')
@@ -1310,7 +1246,7 @@ export default {
   const result = await capricious('list', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   const lines = result.stderr.split('\n');
   assert.ok(
     lines.includes(
@@ -1338,7 +1274,7 @@ void test('judge sends the temperature and the seed that its judge declares with
   const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   // People graded one document of each query: six holes.
   assert.deepEqual(
     (await readFile(join(folder.path, 'sampling.log'), 'utf8')).split('\n'),
@@ -1355,7 +1291,7 @@ void test('judge of a judge whose sampling is fixed sends no temperature and no 
   const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(
     (await readFile(join(folder.path, 'sampling.log'), 'utf8')).split('\n'),
     [...Array.from({ length: 6 }, () => '{}'), ''],
@@ -1377,7 +1313,7 @@ void test("judge keeps each grade's rationale, trimmed, and fails a reply whose 
   const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const [path] = await Array.fromAsync(
     glob(join(folder.path, 'output/judgments/tiny/test/judge/*.json')),
   );
@@ -1403,7 +1339,7 @@ void test('judge after one passage of the collection changed grades only the pai
   await using folder = await root();
   await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
   const first = await capricious('judge', 'tiny-eval', '--root', folder.path);
-  assert.equal(first.code, 0, first.stderr);
+  assert.equal(first.exitCode, 0, first.stderr);
   const corpus = join(folder.path, 'data/corpus.jsonl');
   await writeFile(
     corpus,
@@ -1414,7 +1350,7 @@ void test('judge after one passage of the collection changed grades only the pai
   const second = await capricious('judge', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(second.code, 0, second.stderr);
+  assert.equal(second.exitCode, 0, second.stderr);
   // People graded one document of each query; d3 is a hole of q1 and of q2.
   assert.ok(
     second.lines.includes('9 pairs: 7 judged, 2 to grade'),
@@ -1425,7 +1361,7 @@ void test('judge after one passage of the collection changed grades only the pai
     /: 2 judged pairs are holes again, as their query, their passage, or the judge's model, sampling, settings, prompt or grades changed since they were graded, the first query q1 and document d3; capricious judge tiny-eval grades them\n/,
   );
   const filled = await capricious('qrels', 'tiny-eval', '--root', folder.path);
-  assert.equal(filled.code, 0, filled.stderr);
+  assert.equal(filled.exitCode, 0, filled.stderr);
   assert.deepEqual(JSON.parse(filled.stdout), {
     q1: { d1: 2, d2: 2, d3: 2 },
     q2: { d1: 2, d2: 2, d3: 2 },
@@ -1438,14 +1374,14 @@ void test('judge after the model of the judge changed grades every judged pair a
   await using folder = await root();
   await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
   const first = await capricious('judge', 'tiny-eval', '--root', folder.path);
-  assert.equal(first.code, 0, first.stderr);
+  assert.equal(first.exitCode, 0, first.stderr);
   await declareJudge(folder.path, 'claude-sonnet-5', umbrela);
 
   // Act
   const second = await capricious('judge', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(second.code, 0, second.stderr);
+  assert.equal(second.exitCode, 0, second.stderr);
   // People graded one document of each query, and no judge grade holds.
   assert.ok(
     second.lines.includes('9 pairs: 3 judged, 6 to grade'),
@@ -1471,7 +1407,7 @@ void test('judge-check grades the pairs that people graded, then writes the agre
   );
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.ok(
     result.lines.includes('agreement:tiny@test/judge: done'),
     result.stdout,
@@ -1524,7 +1460,7 @@ void test('judge-check of a pool that holds no pair that people graded checks no
   );
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.ok(result.lines.includes('0 pairs to grade'), result.stdout);
   assert.ok(
     result.lines.includes('agreement:tiny@test/judge: done'),
@@ -1549,22 +1485,22 @@ void test('plan --check after the judge, its check and the score ran, with every
   await using folder = await root();
   await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
   const judged = await capricious('judge', 'tiny-eval', '--root', folder.path);
-  assert.equal(judged.code, 0, judged.stderr);
+  assert.equal(judged.exitCode, 0, judged.stderr);
   const checked = await capricious(
     'judge-check',
     'tiny-eval',
     '--root',
     folder.path,
   );
-  assert.equal(checked.code, 0, checked.stderr);
+  assert.equal(checked.exitCode, 0, checked.stderr);
   const scored = await capricious('score', 'tiny-eval', '--root', folder.path);
-  assert.equal(scored.code, 0, scored.stderr);
+  assert.equal(scored.exitCode, 0, scored.stderr);
 
   // Act
   const result = await capricious('plan', '--check', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(result.stderr, '');
   assert.deepEqual(result.lines, [
     'run:tiny@test/words: skip (automatic): up to date',
@@ -1581,16 +1517,16 @@ void test('the repro of the root that plan --check names after a change of the c
   await using folder = await root();
   await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
   const judged = await capricious('judge', 'tiny-eval', '--root', folder.path);
-  assert.equal(judged.code, 0, judged.stderr);
+  assert.equal(judged.exitCode, 0, judged.stderr);
   const checked = await capricious(
     'judge-check',
     'tiny-eval',
     '--root',
     folder.path,
   );
-  assert.equal(checked.code, 0, checked.stderr);
+  assert.equal(checked.exitCode, 0, checked.stderr);
   const scored = await capricious('score', 'tiny-eval', '--root', folder.path);
-  assert.equal(scored.code, 0, scored.stderr);
+  assert.equal(scored.exitCode, 0, scored.stderr);
   const judgments = join(folder.path, 'output/judgments/tiny/test/judge');
   const checks = join(folder.path, 'output/judge-checks/tiny/test/judge');
   const graded = [await readdir(judgments), await readdir(checks)];
@@ -1602,7 +1538,7 @@ void test('the repro of the root that plan --check names after a change of the c
     '--root',
     folder.path,
   );
-  assert.equal(planned.code, 1, planned.stdout);
+  assert.equal(planned.exitCode, 1, planned.stdout);
   const { check } = z
     .object({
       check: z.object({
@@ -1617,11 +1553,11 @@ void test('the repro of the root that plan --check names after a change of the c
 
   // Act
   const refreshed = await capricious('repro', '--root', folder.path);
-  assert.equal(refreshed.code, 0, refreshed.stderr);
+  assert.equal(refreshed.exitCode, 0, refreshed.stderr);
 
   // Assert
   const result = await capricious('plan', '--check', '--root', folder.path);
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.lines, [
     'run:tiny@test/words: skip (automatic): up to date',
     'judge:tiny@test/judge: hold (manual): up to date',
@@ -1659,13 +1595,13 @@ void test.each<{
       await using folder = await root();
       await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
       const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
-      assert.equal(ran.code, 0, ran.stderr);
+      assert.equal(ran.exitCode, 0, ran.stderr);
 
       // Act
       const result = await capricious('repro', stage, '--root', folder.path);
 
       // Assert
-      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.exitCode, 1, result.stdout);
       assert.equal(result.stdout, '');
       assert.equal(
         result.stderr,
@@ -1691,7 +1627,7 @@ void test('repro of a score whose judge would send requests scores with the judg
   );
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(result.lines.at(-2), 'score:tiny-eval@test: done');
   await assert.rejects(readFile(join(folder.path, 'provider.log')), {
     code: 'ENOENT',
@@ -1729,7 +1665,7 @@ void test('repro of the agreement after a change of the collection file counts t
     '--root',
     folder.path,
   );
-  assert.equal(checked.code, 0, checked.stderr);
+  assert.equal(checked.exitCode, 0, checked.stderr);
   // An edit of the collection's file stales the check and its agreement;
   // words now ranks first a document of another word: d2 for q1 and d1 for
   // q3, which people graded.
@@ -1748,7 +1684,7 @@ void test('repro of the agreement after a change of the collection file counts t
   );
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.ok(result.lines.includes('run:tiny@test/words: done'), result.stdout);
   assert.ok(
     !result.lines.includes('judge-check:tiny@test/judge: running'),
@@ -1779,7 +1715,7 @@ void test("judge with a RubricJudge on 0 to 2 counts each of its grades, fails a
   const judged = await capricious('judge', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(judged.code, 0, judged.stderr);
+  assert.equal(judged.exitCode, 0, judged.stderr);
   // People graded one document of each query: six holes, answered 0, 1, 2,
   // 3, 0 and 1 in the order of their requests.
   assert.ok(
@@ -1804,7 +1740,7 @@ void test("judge with a RubricJudge on 0 to 2 counts each of its grades, fails a
   );
   assert.equal(judgments.failed.length, 1);
   const filled = await capricious('qrels', 'tiny-eval', '--root', folder.path);
-  assert.equal(filled.code, 0, filled.stderr);
+  assert.equal(filled.exitCode, 0, filled.stderr);
   // The three grades of people, and the five of the judge: the failed pair
   // stays a hole.
   const qrels = z
@@ -1837,7 +1773,7 @@ void test("an evaluation whose binary collection's relevance level is a grade it
   const result = await capricious('qrels', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
     /\n- collection\.grades\.scale\.relevanceLevel: is 3, not a grade of the judge above its least: 1, 2\n/,
@@ -1874,7 +1810,7 @@ void test('a judgments file written before judges declared their sampling is ref
   const result = await capricious('qrels', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
     `capricious: ${relative(process.cwd(), old)} is not a judgments file: ${beforeSampling}\n`,
@@ -1885,14 +1821,14 @@ void test("plan with a judgments file written before judges declared their sampl
   // Arrange
   await using folder = await root();
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.equal(ran.code, 0, ran.stderr);
+  assert.equal(ran.exitCode, 0, ran.stderr);
   const old = await writeBeforeSampling(folder.path);
 
   // Act
   const result = await capricious('plan', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const line = result.lines.find((each) =>
     each.startsWith('judge:tiny@test/judge: '),
   );
@@ -1919,7 +1855,7 @@ void test('a judge declared without its sampling is refused at judge.sampling', 
   const result = await capricious('list', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.ok(
     result.stderr
       .split('\n')
@@ -1951,7 +1887,7 @@ void test('run writes the run file in the system order and beside it the speed r
 
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(
     await readFile(
       join(folder.path, 'output/runs/tiny/test/words.txt'),
@@ -2021,7 +1957,7 @@ void test('a new speed record stales the report and not the scores', async () =>
   const report = () =>
     capricious('report', 'words-vs-v1', '--root', folder.path);
   const first = await report();
-  assert.equal(first.code, 0, first.stderr);
+  assert.equal(first.exitCode, 0, first.stderr);
   const path = join(folder.path, 'output/runs/tiny/test/words.json');
   const before = await readFile(path, 'utf8');
 
@@ -2030,7 +1966,7 @@ void test('a new speed record stales the report and not the scores', async () =>
   await writeFile(path, before.replace(/"wallMs": [\d.]+/, '"wallMs": 1'));
   const second = await report();
 
-  assert.equal(second.code, 0, second.stderr);
+  assert.equal(second.exitCode, 0, second.stderr);
   assert.notEqual(await readFile(path, 'utf8'), before);
   assert.ok(
     second.lines.some((line) =>
@@ -2058,7 +1994,7 @@ void test('the report shows the build, the latency, the cost and the throughput 
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const html = await readFile(
     join(folder.path, 'output/reports/words-vs-v1.html'),
     'utf8',
@@ -2081,7 +2017,7 @@ void test('the report shows the build, the latency, the cost and the throughput 
 void test('a revision with the run file and no speed record blocks the report with an error that names the revision, the path and the command, and runs nothing', async () => {
   await using folder = await root();
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.equal(ran.code, 0, ran.stderr);
+  assert.equal(ran.exitCode, 0, ran.stderr);
   await git(folder.path, 'add', 'output/runs/tiny/test/words.txt');
   await git(folder.path, 'commit', '--quiet', '--message', 'run file only');
   await git(folder.path, 'tag', 'v1');
@@ -2098,7 +2034,7 @@ void test('a revision with the run file and no speed record blocks the report wi
     folder.path,
   );
 
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(result.stdout, '');
   assert.equal(
     result.stderr,
@@ -2228,7 +2164,7 @@ void test.each<{ readonly workers: number; readonly concurrency: number }>(
         String(concurrency),
       );
 
-      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.exitCode, 0, result.stderr);
       const { build, calls } = recordedCalls.parse(
         JSON.parse(
           await readFile(
@@ -2296,7 +2232,7 @@ void test("the report's cost shows the model calls of each run's queries and the
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const html = await readFile(
     join(folder.path, 'output/reports/words-vs-v1.html'),
     'utf8',
@@ -2312,7 +2248,7 @@ void test("the report's cost shows the model calls of each run's queries and the
 void test('a past speed record of the format before it held model calls reads as a run of no model call', async () => {
   await using folder = await root();
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.equal(ran.code, 0, ran.stderr);
+  assert.equal(ran.exitCode, 0, ran.stderr);
   const path = join(folder.path, 'output/runs/tiny/test/words.json');
   // That format held no kind and no retries either: they came with #8429.
   const { kind, retries, build, calls, ...older } = z
@@ -2343,7 +2279,7 @@ void test('a past speed record of the format before it held model calls reads as
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.ok(
     (
       await readFile(
@@ -2479,7 +2415,7 @@ void test.each<{ readonly how: string; readonly broken: string }>(
         '--root',
         folder.path,
       );
-      assert.notEqual(failed.code, 0, failed.stdout);
+      assert.notEqual(failed.exitCode, 0, failed.stdout);
       assert.deepEqual(await journaled(folder.path), ['q1']);
       await rm(join(folder.path, 'die-at'));
 
@@ -2490,7 +2426,7 @@ void test.each<{ readonly how: string; readonly broken: string }>(
         folder.path,
       );
 
-      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.exitCode, 0, result.stderr);
       assert.deepEqual(await asked(folder.path), [
         'apple',
         'banana',
@@ -2531,7 +2467,7 @@ void test('a run on 2 workers that fails at a query asks again only the queries 
     '--workers',
     '2',
   );
-  assert.notEqual(failed.code, 0, failed.stdout);
+  assert.notEqual(failed.exitCode, 0, failed.stdout);
   const kept = await journaled(folder.path);
   assert.notEqual(kept.length, 0);
   assert.ok(!kept.includes('q3'), kept.join(', '));
@@ -2547,7 +2483,7 @@ void test('a run on 2 workers that fails at a query asks again only the queries 
     '2',
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const texts: Record<string, string> = {
     q1: 'apple',
     q2: 'banana',
@@ -2581,7 +2517,7 @@ void test("an edit of a system's file after its run stopped starts its run again
   await writeFile(system, dyingWords('process.exit(1)'));
   await writeFile(join(folder.path, 'die-at'), 'banana');
   const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.notEqual(failed.code, 0, failed.stdout);
+  assert.notEqual(failed.exitCode, 0, failed.stdout);
   const [earlier] = await journalFiles(folder.path);
   assert.notEqual(earlier, undefined);
   await rm(join(folder.path, 'die-at'));
@@ -2591,7 +2527,7 @@ void test("an edit of a system's file after its run stopped starts its run again
 
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
 
-  assert.notEqual(result.code, 0, result.stdout);
+  assert.notEqual(result.exitCode, 0, result.stdout);
   assert.deepEqual(await asked(folder.path), [
     'apple',
     'banana',
@@ -2617,13 +2553,13 @@ void test('a run whose system file imports a module by an expression, which the 
   );
   await writeFile(join(folder.path, 'die-at'), 'banana');
   const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.notEqual(failed.code, 0, failed.stdout);
+  assert.notEqual(failed.exitCode, 0, failed.stdout);
   assert.deepEqual(await journalFiles(folder.path), []);
   await rm(join(folder.path, 'die-at'));
 
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(await asked(folder.path), [
     'apple',
     'banana',
@@ -2646,7 +2582,7 @@ void test('a journal whose last line a crash cut short drops that line, and the 
   );
   await writeFile(join(folder.path, 'die-at'), 'cherry');
   const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.notEqual(failed.code, 0, failed.stdout);
+  assert.notEqual(failed.exitCode, 0, failed.stdout);
   assert.deepEqual(await journaled(folder.path), ['q1', 'q2']);
   const [file = ''] = await journalFiles(folder.path);
   const path = join(folder.path, journals, file);
@@ -2657,7 +2593,7 @@ void test('a journal whose last line a crash cut short drops that line, and the 
 
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual((await asked(folder.path)).slice(3), ['banana', 'cherry']);
   assert.equal(
     await readFile(
@@ -2707,13 +2643,13 @@ export default async function words(collection) {
   const run = () =>
     capricious('run', 'tiny-eval', '--root', folder.path, '--workers', '2');
   const failed = await run();
-  assert.notEqual(failed.code, 0, failed.stdout);
+  assert.notEqual(failed.exitCode, 0, failed.stdout);
   assert.deepEqual(await journaled(folder.path), ['q2']);
   await rm(join(folder.path, 'fail'));
 
   const result = await run();
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual((await asked(folder.path)).slice(2).toSorted(), [
     'apple',
     'cherry',
@@ -2810,13 +2746,13 @@ export default async function words(collection) {
   );
   await writeFile(join(folder.path, 'die-at'), 'cherry');
   const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.notEqual(failed.code, 0, failed.stdout);
+  assert.notEqual(failed.exitCode, 0, failed.stdout);
   const kept = await journalAnswers(folder.path);
   await rm(join(folder.path, 'die-at'));
 
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const record = resumedRecord.parse(await speedRecord(folder.path));
   for (const query of ['q1', 'q2']) {
     const answer = kept.get(query);
@@ -2841,13 +2777,13 @@ void test('a process that stopped before its first answer is no segment of the r
   for (const query of ['apple', 'cherry']) {
     await writeFile(join(folder.path, 'die-at'), query);
     const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
-    assert.notEqual(failed.code, 0, failed.stdout);
+    assert.notEqual(failed.exitCode, 0, failed.stdout);
   }
   await rm(join(folder.path, 'die-at'));
 
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(await asked(folder.path), [
     'apple',
     'apple',
@@ -2872,13 +2808,13 @@ void test('a rerun whose journal holds every answer builds no system, and writes
   const runFile = join(folder.path, 'output/runs/tiny/test/words.txt');
   await mkdir(runFile, { recursive: true });
   const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.notEqual(failed.code, 0, failed.stdout);
+  assert.notEqual(failed.exitCode, 0, failed.stdout);
   assert.deepEqual(await journaled(folder.path), ['q1', 'q2', 'q3']);
   await rm(runFile, { recursive: true });
 
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(await built(folder.path), 1);
   assert.deepEqual(await asked(folder.path), ['apple', 'banana', 'cherry']);
   assert.equal(await readFile(runFile, 'utf8'), wordsRun);
@@ -2898,20 +2834,20 @@ void test('a rerun whose journal holds every answer of two processes asks no que
   );
   await writeFile(join(folder.path, 'die-at'), 'banana');
   const died = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.notEqual(died.code, 0, died.stdout);
+  assert.notEqual(died.exitCode, 0, died.stdout);
   await rm(join(folder.path, 'die-at'));
   // A folder where the run file goes fails its write after every answer.
   const runFile = join(folder.path, 'output/runs/tiny/test/words.txt');
   await mkdir(runFile, { recursive: true });
   const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.notEqual(failed.code, 0, failed.stdout);
+  assert.notEqual(failed.exitCode, 0, failed.stdout);
   await rm(runFile, { recursive: true });
   const builds = await built(folder.path);
   const queries = await asked(folder.path);
 
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(await built(folder.path), builds);
   assert.deepEqual(await asked(folder.path), queries);
   const record = new SpeedRecord().parse(
@@ -2935,7 +2871,7 @@ void test('a run whose code the lock cannot follow deletes the journal that a tr
   await writeFile(system, dyingWords('process.exit(1)'));
   await writeFile(join(folder.path, 'die-at'), 'banana');
   const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.notEqual(failed.code, 0, failed.stdout);
+  assert.notEqual(failed.exitCode, 0, failed.stdout);
   assert.equal((await journalFiles(folder.path)).length, 1);
   await rm(join(folder.path, 'die-at'));
   await writeFile(
@@ -2948,7 +2884,7 @@ void test('a run whose code the lock cannot follow deletes the journal that a tr
 
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(await journalFiles(folder.path), []);
 });
 
@@ -2969,7 +2905,7 @@ void test('the report of a resumed run shows the build and the wall time of each
   await rm(join(folder.path, 'output/runs/tiny/test/words.txt'));
   await writeFile(join(folder.path, 'die-at'), 'banana');
   const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.notEqual(failed.code, 0, failed.stdout);
+  assert.notEqual(failed.exitCode, 0, failed.stdout);
   await rm(join(folder.path, 'die-at'));
 
   const result = await capricious(
@@ -2979,7 +2915,7 @@ void test('the report of a resumed run shows the build and the wall time of each
     folder.path,
   );
 
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const html = await readFile(
     join(folder.path, 'output/reports/words-vs-v1.html'),
     'utf8',
@@ -3054,7 +2990,7 @@ void test.each<{ readonly workers: number; readonly concurrency: number }>(
         String(concurrency),
       );
 
-      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.exitCode, 0, result.stderr);
       assert.equal(
         await readFile(
           join(folder.path, 'output/runs/tiny/test/words.txt'),
@@ -3111,12 +3047,12 @@ void test('a query whose answer fails ends a run on workers as it ends a run on 
   );
 
   const [one, two] = runs;
-  assert.equal(one?.code, 1, one?.stdout);
+  assert.equal(one?.exitCode, 1, one?.stdout);
   assert.ok(
     one.stderr.includes('words failed on 1 queries:\n- q2: words: no bananas'),
     one.stderr,
   );
-  assert.equal(two?.code, one.code);
+  assert.equal(two?.exitCode, one.exitCode);
   assert.equal(two.stderr, one.stderr);
   assert.deepEqual([one.disposed, two.disposed], [1, 2]);
 });
@@ -3139,7 +3075,7 @@ void test('an error thrown by a retrieve on a worker ends the run with that erro
     '2',
   );
 
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.ok(result.stderr.includes('the cherry index is gone'), result.stderr);
   assert.equal((await disposals(folder.path)).length, 2);
   await assert.rejects(
@@ -3222,7 +3158,7 @@ void test('a collection of topics, a folder with no qrels file, plans each stage
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(planned.code, 0, planned.stderr);
+  assert.equal(planned.exitCode, 0, planned.stderr);
   assert.deepEqual(
     planned.lines
       .filter(Boolean)
@@ -3234,7 +3170,7 @@ void test('a collection of topics, a folder with no qrels file, plans each stage
       'score:tiny-eval@test: run (automatic)',
     ],
   );
-  assert.equal(ran.code, 0, ran.stderr);
+  assert.equal(ran.exitCode, 0, ran.stderr);
   assert.equal(
     await readFile(
       join(folder.path, 'output/runs/tiny/test/words.txt'),
@@ -3248,13 +3184,13 @@ void test("plan's estimate of the judge of a collection of topics pools every pa
   // Arrange
   await using folder = await topicsRoot();
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.equal(ran.code, 0, ran.stderr);
+  assert.equal(ran.exitCode, 0, ran.stderr);
 
   // Act
   const result = await capricious('plan', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   // words ranks each of the 3 documents for each of the 3 queries.
   const judge = result.lines.find((line) => line.startsWith('judge:'));
   if (judge === undefined)
@@ -3270,66 +3206,24 @@ void test('after a judgments file that grades two pairs of q1 in a collection of
   // Arrange
   await using folder = await topicsRoot();
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.equal(ran.code, 0, ran.stderr);
-  const { topics } = await new CollectionLoader(
-    new DirFileSystem(join(folder.path, 'data')),
-    () => new JsonQrelsLayout(),
-    new NoGrades(),
-    { ignoreIdenticalIds: false, splits: ['test'] },
-  ).load('test');
-  const judge = new UmbrelaJudge();
-  // The model of the root's judge, which declares a fixed sampling and no
-  // settings.
-  const model: JudgeModel = {
-    model: 'none',
-    sampling: { kind: 'fixed' },
-    settings: {},
-  };
-  // A judge, by hand, grades q1's d1 3 and its d2 0.
-  await new JudgmentsFile(
-    join(folder.path, 'output/judgments/tiny/test/judge/by-hand.json'),
-  ).write({
-    id: 'by-hand',
-    judge: { ...model, prompt: judge.prompt },
-    qrels: new Map([
-      [
-        'q1',
-        new Map(
-          (
-            await judge.prompts(
-              topics,
-              [
-                { query: 'q1', document: 'd1' },
-                { query: 'q1', document: 'd2' },
-              ],
-              [model],
-            )
-          ).map(({ document, requests: [request] }) => [
-            document,
-            {
-              grade: document === 'd1' ? 3 : 0,
-              request,
-              rationale: 'By hand.',
-            },
-          ]),
-        ),
-      ],
-    ]),
-    failed: [],
-    usage: { calls: 2, inputTokens: 0, outputTokens: 0, cost: 0 },
-  });
+  assert.equal(ran.exitCode, 0, ran.stderr);
+  await writeJudgments(
+    folder.path,
+    'output/judgments/tiny/test/judge/by-hand.json',
+    { q1: { d1: 3, d2: 0 } },
+  );
 
   // Act
   const planned = await capricious('plan', '--root', folder.path);
   const scored = await capricious('score', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(planned.code, 0, planned.stderr);
+  assert.equal(planned.exitCode, 0, planned.stderr);
   const judgeLine = planned.lines.find((line) => line.startsWith('judge:'));
   if (judgeLine === undefined)
     throw new Error(`plan prints no judge stage: ${planned.stdout}`);
   assert.match(judgeLine, /; 7 pairs, /);
-  assert.equal(scored.code, 0, scored.stderr);
+  assert.equal(scored.exitCode, 0, scored.stderr);
   const scores = new TrecRes().parse(
     await readFile(
       join(folder.path, 'output/scores/tiny-eval/test/words.txt'),
@@ -3340,7 +3234,7 @@ void test('after a judgments file that grades two pairs of q1 in a collection of
   assert.ok(nDcg, [...scores.keys()].join(', '));
   assert.deepEqual([...nDcg.keys()], ['q1']);
   const filled = await capricious('qrels', 'tiny-eval', '--root', folder.path);
-  assert.equal(filled.code, 0, filled.stderr);
+  assert.equal(filled.exitCode, 0, filled.stderr);
   assert.deepEqual(JSON.parse(filled.stdout), { q1: { d1: 3, d2: 0 } });
 });
 
@@ -3348,13 +3242,13 @@ void test('score of a collection of topics that no judge graded yet is refused i
   // Arrange
   await using folder = await topicsRoot();
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
-  assert.equal(ran.code, 0, ran.stderr);
+  assert.equal(ran.exitCode, 0, ran.stderr);
 
   // Act
   const result = await capricious('score', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
     `capricious: The stage "score:tiny-eval@test" failed: ${relative(process.cwd(), join(folder.path, 'output/judgments/tiny/test/judge'))} holds no grade, and the collection of tiny-eval has no human grade: a score needs one graded query or more; capricious judge tiny-eval grades the pool\n`,
@@ -3396,7 +3290,7 @@ void test('run --limit 2 on a collection of topics that no judge graded yet runs
   );
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(
     await readFile(join(folder.path, 'built-words'), 'utf8'),
     'built\n',
@@ -3412,46 +3306,11 @@ void test('run --limit 2 on a collection of topics whose judge graded only its t
   // Arrange
   await using folder = await topicsRoot();
   await writeFile(join(folder.path, 'src/systems/words.ts'), markedWords);
-  // Copied from the judgments file of the test 'after a judgments file that
-  // grades two pairs of q1 ...' above: it grades q3's d3 in place of q1's d1
-  // and d2.
-  const { topics } = await new CollectionLoader(
-    new DirFileSystem(join(folder.path, 'data')),
-    () => new JsonQrelsLayout(),
-    new NoGrades(),
-    { ignoreIdenticalIds: false, splits: ['test'] },
-  ).load('test');
-  const judge = new UmbrelaJudge();
-  const model: JudgeModel = {
-    model: 'none',
-    sampling: { kind: 'fixed' },
-    settings: {},
-  };
-  await new JudgmentsFile(
-    join(folder.path, 'output/judgments/tiny/test/judge/by-hand.json'),
-  ).write({
-    id: 'by-hand',
-    judge: { ...model, prompt: judge.prompt },
-    qrels: new Map([
-      [
-        'q3',
-        new Map(
-          (
-            await judge.prompts(
-              topics,
-              [{ query: 'q3', document: 'd3' }],
-              [model],
-            )
-          ).map(({ document, requests: [request] }) => [
-            document,
-            { grade: 3, request, rationale: 'By hand.' },
-          ]),
-        ),
-      ],
-    ]),
-    failed: [],
-    usage: { calls: 1, inputTokens: 0, outputTokens: 0, cost: 0 },
-  });
+  await writeJudgments(
+    folder.path,
+    'output/judgments/tiny/test/judge/by-hand.json',
+    { q3: { d3: 3 } },
+  );
 
   // Act
   const two = await capricious(
@@ -3472,13 +3331,13 @@ void test('run --limit 2 on a collection of topics whose judge graded only its t
   );
 
   // Assert
-  assert.equal(two.code, 0, two.stderr);
+  assert.equal(two.exitCode, 0, two.stderr);
   assert.deepEqual(two.lines.slice(1), [
     'test: words answered 2 queries, 3 documents deep at most',
     'test: nothing is scored, as none of its first 2 queries is graded',
     '',
   ]);
-  assert.equal(three.code, 0, three.stderr);
+  assert.equal(three.exitCode, 0, three.stderr);
   assert.equal(three.lines[1], 'test: means over 1 queries');
   assert.equal(
     await readFile(join(folder.path, 'built-words'), 'utf8'),
@@ -3495,7 +3354,7 @@ void test('a CollectionLoader of a folder with no qrels file is refused, and the
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.match(result.stderr, /- qrels\.json is missing\n/);
 });
 
@@ -3532,7 +3391,7 @@ export default async function words(collection) {
       );
 
       // Assert
-      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.exitCode, 0, result.stderr);
       const seen = (await readFile(join(folder.path, 'seen.log'), 'utf8'))
         .split('\n')
         .filter(Boolean);
@@ -3673,7 +3532,7 @@ void test.each<{ readonly rule: string; readonly problem: string }>(
       const result = await capricious('list', '--root', folder.path);
 
       // Assert
-      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.exitCode, 1, result.stdout);
       assert.ok(
         result.stderr.split('\n').includes(`- ${problem}`),
         result.stderr,
@@ -3699,14 +3558,14 @@ void test("a decision of an evaluation with neither a pool nor a judge plans no 
   const result = await capricious('confirm', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(planned.code, 0, planned.stderr);
+  assert.equal(planned.exitCode, 0, planned.stderr);
   assert.deepEqual(
     planned.lines
       .filter((line) => line !== '')
       .map((line) => line.slice(0, line.indexOf(': '))),
     ['run:tiny@test/words', 'run:tiny@test/reverse', 'confirm:pick@test'],
   );
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.ok(
     result.lines.includes('test: ship, words against reverse'),
     result.stdout,
@@ -3730,7 +3589,7 @@ void test('confirm of an evaluation with a judge warns of the unjudged share of 
   const result = await capricious('confirm', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const warned =
     'the top holds pairs no one graded; they count as not relevant in this confirmation; capricious judge tiny-eval grades them before confirm';
   assert.equal(
@@ -3756,7 +3615,7 @@ void test('confirm of an evaluation with no judge warns of the unjudged share of
   const result = await capricious('confirm', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const warned =
     'the top holds pairs no one graded; they count as not relevant, as tiny-eval declares no judge';
   assert.equal(
@@ -3774,7 +3633,7 @@ void test('run of an evaluation runs no stage of a split that a decision holds o
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(
     result.lines.filter((line) => /^\w+:\S+: /.test(line)).toSorted(),
     [
@@ -3811,7 +3670,7 @@ export default {
   const result = await capricious('list', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
     `${file} has 1 problem:\n- split: test is held out by decision pick, ${pick}: only its confirm reads the split's scores\ncapricious: 1 of 1 comparisons do not load\n`,
@@ -3823,13 +3682,13 @@ void test('plan holds every stage of a held-out split while the change is not se
   await using folder = await root();
   await declareDecision(folder.path, unset);
   const scored = await capricious('score', 'tiny-eval', '--root', folder.path);
-  assert.equal(scored.code, 0, scored.stderr);
+  assert.equal(scored.exitCode, 0, scored.stderr);
 
   // Act
   const result = await capricious('plan', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.lines.filter(Boolean), [
     'confirm:pick@test: blocked (manual): confirm.change is not set; on dev the leader on nDCG@10 is words',
   ]);
@@ -3840,13 +3699,13 @@ void test('confirm while the change is not set runs nothing and exits 1 with the
   await using folder = await root();
   await declareDecision(folder.path, unset);
   const scored = await capricious('score', 'tiny-eval', '--root', folder.path);
-  assert.equal(scored.code, 0, scored.stderr);
+  assert.equal(scored.exitCode, 0, scored.stderr);
 
   // Act
   const result = await capricious('confirm', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(result.stdout, '');
   assert.equal(
     result.stderr,
@@ -3859,7 +3718,7 @@ void test('a scores file that the trec_eval reader refuses fails the command in 
   await using folder = await root();
   await declareDecision(folder.path, unset);
   const scored = await capricious('score', 'tiny-eval', '--root', folder.path);
-  assert.equal(scored.code, 0, scored.stderr);
+  assert.equal(scored.exitCode, 0, scored.stderr);
   const scores = join(folder.path, 'output/scores/tiny-eval/dev/words.txt');
   // A merge conflict committed in the scores file.
   await writeFile(scores, `<<<<<<< HEAD\n${await readFile(scores, 'utf8')}`);
@@ -3868,7 +3727,7 @@ void test('a scores file that the trec_eval reader refuses fails the command in 
   const result = await capricious('plan', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
     `capricious: ${relative(process.cwd(), scores)}: Line 1 of the trec_eval -q scores has 3 fields, measure query value, not 2: "<<<<<<< HEAD"\n`,
@@ -3908,7 +3767,7 @@ void test.each<{
       const result = await capricious('confirm', 'pick', '--root', folder.path);
 
       // Assert
-      assert.equal(result.code, code, result.stderr);
+      assert.equal(result.exitCode, code, result.stderr);
       assert.ok(
         result.lines.includes(
           `test: ${decided}, ${change} against ${baseline}`,
@@ -3951,7 +3810,7 @@ const committedConfirm = `{ splits: ['test'], baseline: 'reverse', change: 'word
 async function committedPick(folder: string): Promise<string> {
   const pick = await declareDecision(folder, committedConfirm);
   const first = await capricious('confirm', 'pick', '--root', folder);
-  assert.equal(first.code, 0, first.stderr);
+  assert.equal(first.exitCode, 0, first.stderr);
   await git(folder, 'add', '.');
   await git(folder, 'commit', '--quiet', '--message', 'confirm pick');
   return pick;
@@ -4006,7 +3865,7 @@ void test.each<{ readonly name: string; readonly source: string }>(
       const result = await capricious('confirm', 'pick', '--root', folder.path);
 
       // Assert
-      assert.equal(result.code, 1, result.stdout);
+      assert.equal(result.exitCode, 1, result.stdout);
       assert.match(result.stderr, spentAtCommit);
       assert.equal(await readFile(path, 'utf8'), committed);
     }),
@@ -4058,7 +3917,7 @@ export default {
       const result = await capricious('confirm', 'pick', '--root', folder.path);
 
       // Assert
-      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.exitCode, 0, result.stderr);
       assert.match(result.lines[0] ?? '', confirmedAtCommit);
       assert.equal(await readFile(path, 'utf8'), committed);
     }),
@@ -4083,7 +3942,7 @@ void test('confirm of a renamed decision with another declaration refuses the sp
   );
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
     /^capricious: The stage "confirm:pick-again@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test at [\da-f]{12}; add a new held-out split\n$/,
@@ -4099,7 +3958,7 @@ void test('confirm of a second decision on a held-out split that a record on dis
   await using folder = await root();
   await declareDecision(folder.path, confirmSource('reverse', 'words'));
   const first = await capricious('confirm', 'pick', '--root', folder.path);
-  assert.equal(first.code, 0, first.stderr);
+  assert.equal(first.exitCode, 0, first.stderr);
   await writeFile(
     join(folder.path, 'src/decisions/other.ts'),
     decision(confirmSource('words', 'reverse')),
@@ -4109,7 +3968,7 @@ void test('confirm of a second decision on a held-out split that a record on dis
   const result = await capricious('confirm', 'other', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
     /^capricious: The stage "confirm:other@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.json; add a new held-out split\n$/,
@@ -4161,7 +4020,7 @@ void test.each<{
       await using folder = await root();
       await declareDecision(folder.path, confirmSource('words', 'reverse'));
       const first = await capricious('confirm', 'pick', '--root', folder.path);
-      assert.equal(first.code, 3, first.stderr);
+      assert.equal(first.exitCode, 3, first.stderr);
       await git(folder.path, 'add', '.');
       await git(folder.path, 'commit', '--quiet', '--message', 'confirm pick');
       const path = join(folder.path, 'output/decisions/pick/test.json');
@@ -4172,7 +4031,7 @@ void test.each<{
       const result = await capricious('confirm', 'pick', '--root', folder.path);
 
       // Assert
-      assert.equal(result.code, 3, result.stderr);
+      assert.equal(result.exitCode, 3, result.stderr);
       assert.ok(
         result.lines.some((line) => confirmedAtCommit.test(line)),
         result.stdout,
@@ -4194,7 +4053,7 @@ void test('confirm of a renamed held-out split of the same queries refuses, and 
   await using folder = await root();
   await declareDecision(folder.path, confirmSource('reverse', 'words'));
   const first = await capricious('confirm', 'pick', '--root', folder.path);
-  assert.equal(first.code, 0, first.stderr);
+  assert.equal(first.exitCode, 0, first.stderr);
   const collection = join(folder.path, 'src/collections/tiny.ts');
   await writeFile(
     collection,
@@ -4213,7 +4072,7 @@ void test('confirm of a renamed held-out split of the same queries refuses, and 
   const result = await capricious('confirm', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
     /^capricious: The stage "confirm:pick@holdout" failed: split 'holdout' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.json; add a new held-out split\n$/,
@@ -4228,7 +4087,7 @@ void test('confirm of a decision with another declaration under another outDir r
     confirmSource('reverse', 'words'),
   );
   const first = await capricious('confirm', 'pick', '--root', folder.path);
-  assert.equal(first.code, 0, first.stderr);
+  assert.equal(first.exitCode, 0, first.stderr);
   await writeFile(
     join(folder.path, 'capricious.config.ts'),
     "export default { outDir: 'out2' };\n",
@@ -4242,7 +4101,7 @@ void test('confirm of a decision with another declaration under another outDir r
   const result = await capricious('confirm', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
     /^capricious: The stage "confirm:pick@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.json; add a new held-out split\n$/,
@@ -4260,7 +4119,7 @@ void test('confirm of a record that a reset left only in the reflog refuses anot
   await git(folder.path, 'add', '.');
   await git(folder.path, 'commit', '--quiet', '--message', 'declare pick');
   const first = await capricious('confirm', 'pick', '--root', folder.path);
-  assert.equal(first.code, 0, first.stderr);
+  assert.equal(first.exitCode, 0, first.stderr);
   await git(folder.path, 'add', '.');
   await git(folder.path, 'commit', '--quiet', '--message', 'confirm pick');
   await git(folder.path, 'reset', '--quiet', '--hard', 'HEAD~1');
@@ -4274,7 +4133,7 @@ void test('confirm of a record that a reset left only in the reflog refuses anot
   const result = await capricious('confirm', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.match(result.stderr, spentAtCommit);
 });
 
@@ -4320,7 +4179,7 @@ void test('a held-out split added with new documents to a committed decision con
   const result = await capricious('confirm', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.ok(
     result.lines.some((line) => confirmedAtCommit.test(line)),
     result.stdout,
@@ -4367,7 +4226,7 @@ void test.each<{
       const result = await capricious('confirm', 'pick', '--root', folder.path);
 
       // Assert
-      assert.equal(result.code, code, result.stdout + result.stderr);
+      assert.equal(result.exitCode, code, result.stdout + result.stderr);
       if (code === 0) {
         assert.match(result.lines[0] ?? '', confirmedAtCommit);
         assert.ok(
@@ -4402,7 +4261,7 @@ void test('confirm of a second root of the same repository over the same data is
   const result = await capricious('confirm', 'other', '--root', second);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
     /^capricious: The stage "confirm:other@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test at [\da-f]{12}; add a new held-out split\n$/,
@@ -4418,7 +4277,7 @@ void test('plan of a decision whose split git holds a record of prints the split
   const result = await capricious('plan', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(result.lines.filter(Boolean).length, 1, result.stdout);
   assert.match(result.lines[0] ?? '', confirmedAtCommit);
 });
@@ -4426,14 +4285,13 @@ void test('plan of a decision whose split git holds a record of prints the split
 // A repository whose roots sit at the given folders, each with the files of
 // the tests' root, and node_modules at its top.
 async function repository(...roots: readonly string[]) {
-  const folder = await new TemporaryFiles().directory('past-version-', {
-    files: Object.fromEntries(
+  const folder = await temporaryRoot(
+    Object.fromEntries(
       roots.flatMap((each) =>
         Object.entries(files).map(([path, text]) => [`${each}/${path}`, text]),
       ),
     ),
-  });
-  await symlink(nodeModules, join(folder.path, 'node_modules'), 'junction');
+  );
   await git(folder.path, 'init', '--quiet');
   return folder;
 }
@@ -4459,7 +4317,7 @@ void test('confirm of a second root of the same repository over other data with 
   const result = await capricious('confirm', 'pick', '--root', second);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.ok(result.lines.includes('confirm:pick@test: done'), result.stdout);
   assert.equal(
     new JsonDecision().parse(
@@ -4478,13 +4336,13 @@ void test('plan of a decision whose record is under a dot outDir prints the spli
     "export default { outDir: '.out' };\n",
   );
   const first = await capricious('confirm', 'pick', '--root', folder.path);
-  assert.equal(first.code, 0, first.stderr);
+  assert.equal(first.exitCode, 0, first.stderr);
 
   // Act
   const result = await capricious('plan', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.lines.filter(Boolean), [
     'confirm:pick@test: confirmed in .out/decisions/pick/test.json',
   ]);
@@ -4501,7 +4359,7 @@ void test('plan of a decision whose record git holds under a root of a non-ASCII
   const result = await capricious('plan', 'pick', '--root', first);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(result.lines.filter(Boolean).length, 1, result.stdout);
   assert.match(
     result.lines[0] ?? '',
@@ -4514,7 +4372,7 @@ void test('plan of a decision whose record git holds under a root of a non-ASCII
 async function committedPickWithExtraKey(folder: string): Promise<void> {
   await declareDecision(folder, committedConfirm);
   const first = await capricious('confirm', 'pick', '--root', folder);
-  assert.equal(first.code, 0, first.stderr);
+  assert.equal(first.exitCode, 0, first.stderr);
   const path = join(folder, 'output/decisions/pick/test.json');
   const record = z
     .looseObject({ confirmation: z.looseObject({}) })
@@ -4536,7 +4394,7 @@ void test('plan of a decision reads a committed record with a key it does not kn
   const result = await capricious('plan', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(result.lines.filter(Boolean).length, 1, result.stdout);
   assert.match(result.lines[0] ?? '', confirmedAtCommit);
 });
@@ -4550,7 +4408,7 @@ void test('run of an evaluation reads a committed record with a key it does not 
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.ok(
     result.lines.every((line) => !line.includes('@test')),
     result.stdout,
@@ -4566,7 +4424,7 @@ void test('confirm of a committed record with a key it does not know fails, and 
   const result = await capricious('confirm', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
     /^capricious: [\da-f]{40}:output\/decisions\/pick\/test\.json: /,
@@ -4575,10 +4433,7 @@ void test('confirm of a committed record with a key it does not know fails, and 
 
 void test('run and plan of a root outside git with a decision whose change is set read the records on disk', async () => {
   // Arrange
-  await using folder = await new TemporaryFiles().directory('past-version-', {
-    files,
-  });
-  await symlink(nodeModules, join(folder.path, 'node_modules'), 'junction');
+  await using folder = await temporaryRoot(files);
   await declareDecision(folder.path, committedConfirm);
 
   // Act
@@ -4586,8 +4441,8 @@ void test('run and plan of a root outside git with a decision whose change is se
   const planned = await capricious('plan', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(ran.code, 0, ran.stderr);
-  assert.equal(planned.code, 0, planned.stderr);
+  assert.equal(ran.exitCode, 0, ran.stderr);
+  assert.equal(planned.exitCode, 0, planned.stderr);
   assert.ok(
     planned.lines.includes(
       'confirm:pick@test: run (manual): never run, upstream "run:tiny@test/words", upstream "run:tiny@test/reverse"',
@@ -4613,7 +4468,7 @@ void test('confirm after the data changed restores the record that only git hold
   const result = await capricious('confirm', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.ok(
     result.lines.some((line) => confirmedAtCommit.test(line)),
     result.stdout,
@@ -4639,7 +4494,7 @@ void test('repro of the confirm stage of a confirmed split prints the confirmed 
   );
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(result.lines.filter(Boolean).length, 1, result.stdout);
   assert.match(result.lines[0] ?? '', confirmedAtCommit);
 });
@@ -4653,7 +4508,7 @@ void test('dag of a decision whose split is confirmed draws no stage of the spli
   const result = await capricious('dag', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.ok(result.stdout.includes('@dev'), result.stdout);
   assert.ok(!result.stdout.includes('@test'), result.stdout);
 });
@@ -4673,7 +4528,7 @@ void test('plan --json of a decision whose split is confirmed gives the place of
   );
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   const { steps } = z
     .object({ steps: z.array(z.unknown()) })
     .parse(JSON.parse(result.stdout));
@@ -4702,7 +4557,7 @@ void test('judge of an evaluation judges no split that a record confirmed', asyn
   const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(
     result.lines.filter((line) => line.startsWith('judge:')),
     ['judge:tiny@dev/judge: running', 'judge:tiny@dev/judge: done'],
@@ -4745,12 +4600,12 @@ export default {
   const compared = await capricious('list', '--root', folder.path);
 
   // Assert
-  assert.equal(scored.code, 0, scored.stderr);
+  assert.equal(scored.exitCode, 0, scored.stderr);
   assert.deepEqual(
     scored.lines.filter((line) => /^score:/.test(line)),
     ['score:peek@dev: running', 'score:peek@dev: done'],
   );
-  assert.equal(compared.code, 1, compared.stdout);
+  assert.equal(compared.exitCode, 1, compared.stdout);
   assert.equal(
     compared.stderr,
     `${file} has 1 problem:\n- split: test is held out by decision pick, ${pick}: only its confirm reads the split's scores\ncapricious: 1 of 1 comparisons do not load\n`,
@@ -4776,7 +4631,7 @@ void test('qrels of a held-out split is refused, as a comparison of it is', asyn
   );
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(result.stdout, '');
   assert.equal(
     result.stderr,
@@ -4798,7 +4653,7 @@ void test('confirm whose rule fails on the held-out scores writes no record', as
   const result = await capricious('confirm', 'pick', '--root', folder.path);
 
   // Assert
-  assert.equal(result.code, 1, result.stdout);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
     new RegExp(
