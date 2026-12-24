@@ -6,6 +6,7 @@ import {
   BatchMismatchError,
   ProviderBatch,
   UnknownPriceError,
+  UnknownStartError,
 } from '@zukhruf/batch';
 import { DepthPool, Pool, Topics } from '@zukhruf/evals/ranking';
 import type { QueryType } from '@zukhruf/retrieval';
@@ -177,8 +178,9 @@ export async function judge(
 }
 
 // A rerun after a crash or an abort attaches to the batch at reference and
-// pays nothing twice. The batch refuses a model it has no price for before
-// it starts, so the refusal costs nothing.
+// pays nothing twice, and refuses a start there that got no batch. The batch
+// refuses a model it has no price for before it starts, so the refusal costs
+// nothing.
 function newBatch(
   judge: Judge,
   pendingBatch: string,
@@ -291,6 +293,13 @@ export type JudgeEstimate =
       readonly pairs: number;
       readonly attempts: number;
     }
+  // The stage's batch file holds a start that got no batch, which judge refuses
+  // too. The reason is the batch package's own text: a reader needs it whole.
+  | {
+      readonly status: 'unknown-start';
+      readonly pairs: number;
+      readonly reason: string;
+    }
   | {
       readonly status: 'not-counted';
       readonly pairs: number;
@@ -321,6 +330,12 @@ export async function estimateJudging(
     ).estimate(collectionJudge.routed.options(sending.prompts, undefined));
     return estimated(estimate, collectionJudge.budget?.usd);
   } catch (error) {
+    if (error instanceof UnknownStartError)
+      return {
+        status: 'unknown-start',
+        pairs: sending.prompts.length,
+        reason: error.message,
+      };
     // What judge would refuse with, a count the provider refused, or no key
     // to count with (the counter reads ANTHROPIC_API_KEY itself and fails with
     // the AI SDK's LoadAPIKeyError): the plan names it and goes on.

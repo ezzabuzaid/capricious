@@ -157,6 +157,10 @@ export type JudgeEstimate = {
     readonly pairs: number;
     readonly attempts: number;
 } | {
+    readonly status: 'unknown-start';
+    readonly pairs: number;
+    readonly reason: string;
+} | {
     readonly status: 'not-counted';
     readonly pairs: number;
     readonly reason: string;

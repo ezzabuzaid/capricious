@@ -144,6 +144,8 @@ export const Stages = {
         stages.push({
           name: stage,
           trigger: 'automatic',
+          // A system can call a paid model, so its run may cost money again.
+          removalPolicy: 'retain',
           inputs: [],
           // The speed record changes with each run, and no stage but report
           // reads it, so a new time stales no score (ADR 0003).
@@ -227,6 +229,7 @@ export const Stages = {
       stages.push({
         name: stageNames.score(name, split),
         trigger: 'automatic',
+        removalPolicy: 'delete',
         inputs: [...runFiles, ...scoring.judgments],
         outputs: systems.flatMap((system) => [
           under(paths.scores(system)),
@@ -284,6 +287,7 @@ export const Stages = {
         stages.push({
           name: stage,
           trigger: 'automatic',
+          removalPolicy: 'delete',
           inputs: [...scoring.judgments],
           outputs: [
             under(operand.scoresFile(paths)),
@@ -316,6 +320,7 @@ export const Stages = {
       stages.push({
         name: stageNames.compare(name),
         trigger: 'automatic',
+        removalPolicy: 'delete',
         inputs: [...scoresFiles, ...coverageFiles],
         outputs: [verdicts],
         definition: {
@@ -340,6 +345,7 @@ export const Stages = {
       stages.push({
         name: stageNames.report(name),
         trigger: 'automatic',
+        removalPolicy: 'delete',
         inputs: [
           ...scoresFiles,
           ...operands.now.flatMap(({ system }) => [
@@ -427,6 +433,7 @@ function judgeStages(
     {
       name: stageNames.judge(collection.name, split, judgeFile.name),
       trigger: 'manual',
+      removalPolicy: 'retain',
       // Its earlier judgments are its output, not an input: an edit of one
       // makes it stale through its output fingerprints.
       inputs: runFiles,
@@ -444,6 +451,7 @@ function judgeStages(
     {
       name: stageNames['judge-check'](collection.name, split, judgeFile.name),
       trigger: 'manual',
+      removalPolicy: 'retain',
       inputs: runFiles,
       outputs: [under(paths.judgeChecks)],
       definition,
@@ -504,6 +512,7 @@ function agreementStage(
   return {
     name: stageNames.agreement(collection.name, split, judgeFile.name),
     trigger: 'automatic',
+    removalPolicy: 'delete',
     inputs: [
       { glob: `${checks}/*.json`, exclude: [`${checks}/*.batch.json`] },
       ...(ranked
@@ -611,6 +620,9 @@ function confirmStage(
   return {
     name: stageNames.confirm(decision.name, split),
     trigger: 'manual',
+    // The record spends its held-out split: without it, an uncommitted
+    // confirmation could be made a second time (ADR 0007).
+    removalPolicy: 'retain',
     inputs: [...runFiles, ...scoring.judgments],
     outputs: [under(record)],
     definition: {

@@ -15,7 +15,7 @@ import {
   Unjudged,
 } from '@zukhruf/evals/ranking';
 import { Plan, type RunEvent } from '@zukhruf/incremental';
-import type { APICallError, Experimental_BatchStatus } from 'ai';
+import type { Experimental_BatchStatus } from 'ai';
 
 import {
   type Agreement,
@@ -208,8 +208,8 @@ function eventLine(event: RunEvent): string {
 const pollsPerStatusLine = 20;
 
 // A line for each batch that starts, stalls or ends, a line for each route
-// that refuses to start its batch, with the route that takes its pairs, and a
-// line of a running batch's counts once in pollsPerStatusLine of its polls.
+// whose start gave no batch, with what happens to its pairs, and a line of a
+// running batch's counts once in pollsPerStatusLine of its polls.
 // Each route by its place in the judge's sending, from 1, and its model.
 function batchLines(): (
   progress: BatchProgress,
@@ -217,15 +217,7 @@ function batchLines(): (
 ) => string | undefined {
   const polls = new Map<string, number>();
   return (progress, routes) => {
-    if (progress.kind === 'refused') {
-      const { route: refused, error } = progress;
-      const place = routes.indexOf(refused) + 1;
-      const next =
-        place === routes.length
-          ? 'no route is left'
-          : `its pairs go to route ${place + 1}`;
-      return `batch on route ${place} (${refused.model}, ${refused.api.provider}) refused: ${statusLine(error)}; ${next}`;
-    }
+    if (progress.kind === 'refused') return unstartedLine(progress, routes);
     const { route } = progress;
     const on = `batch ${progress.batch} on route ${routes.indexOf(route) + 1} (${route.model})`;
     switch (progress.kind) {
@@ -245,12 +237,35 @@ function batchLines(): (
   };
 }
 
-// A refusal with no response, such as a failed fetch, has no status: the AI
-// SDK's APICallError declares statusCode optional.
-function statusLine(error: APICallError): string {
-  const message = foreign(error.message);
-  if (error.statusCode === undefined) return message;
-  return `${error.statusCode} ${message}`;
+// After an unknown outcome the batch may run, so no other route starts and the
+// send rejects (@zukhruf/batch ADR 0013). A start that got no response, such as
+// a failed fetch, has no status code.
+function unstartedLine(
+  {
+    route,
+    outcome,
+    statusCode,
+    message,
+  }: Extract<BatchProgress, { readonly kind: 'refused' }>,
+  routes: readonly Route[],
+): string {
+  const place = routes.indexOf(route) + 1;
+  const on = `batch on route ${place} (${route.model}, ${route.api.provider})`;
+  const answer =
+    statusCode === undefined
+      ? foreign(message)
+      : `${statusCode} ${foreign(message)}`;
+  switch (outcome) {
+    case 'nothing-started': {
+      const next =
+        place === routes.length
+          ? 'no route is left'
+          : `its pairs go to route ${place + 1}`;
+      return `${on} refused: ${answer}; ${next}`;
+    }
+    case 'unknown':
+      return `${on}: the outcome of its start is unknown: ${answer}; the send stops, and no other route starts`;
+  }
 }
 
 // The AI SDK calls an expired or a cancelled batch failed, and only its raw
@@ -434,6 +449,8 @@ function estimateLine(estimate: JudgeEstimate): string {
       return `${estimate.pairs} pairs in a batch that runs already, nothing new to pay`;
     case 'uncounted':
       return `${estimate.pairs} pairs ${attemptsLine(estimate.attempts)}, cost unknown: a route of the judge has no counter`;
+    case 'unknown-start':
+      return `${estimate.pairs} pairs, not counted: ${estimate.reason}`;
     case 'not-counted':
       return `${estimate.pairs} pairs, not counted: ${foreign(estimate.reason)}`;
   }

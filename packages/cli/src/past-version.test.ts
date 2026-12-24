@@ -14,7 +14,7 @@ import { devNull } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { text } from 'node:stream/consumers';
 
-import { type BatchApi, ModelPrices } from '@zukhruf/batch';
+import { type BatchApi, ModelPrices, UnknownStartError } from '@zukhruf/batch';
 import { JsonDecision, TrecRes } from '@zukhruf/evals/ranking';
 import { isErrno } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
@@ -26,6 +26,7 @@ import { SpeedRecord } from '@capricious/run';
 
 import { capricious, cli } from './testing/capricious.ts';
 import { writeJudgments } from './testing/judgments.ts';
+import { lockedStages } from './testing/lock.ts';
 import { temporaryRoot } from './testing/temporary-root.ts';
 
 // A tiny collection and one system, words, that ranks first the document
@@ -902,11 +903,20 @@ export default {
   assert.equal(result.exitCode, 0, result.stderr);
 });
 
-void test('judge prints a line when a route refuses to start its batch, and grades every pair on the next route', async () => {
-  // Arrange
-  await using folder = await root();
+// tiny-eval's judge on two routes: the start of the first fails with an
+// APICallError of the message, with the status code or the code of its cause
+// when given, and the second answers each pair 2. Each start writes a line into
+// provider.log at the root, and nothing reaches the network.
+async function declareFailover(
+  folder: string,
+  failure: {
+    readonly message: string;
+    readonly statusCode?: number;
+    readonly code?: string;
+  },
+): Promise<void> {
   await writeFile(
-    join(folder.path, 'src/judges/judge.ts'),
+    join(folder, 'src/judges/judge.ts'),
     `import { appendFileSync } from 'node:fs';
 import { APICallError } from 'ai';
 import { Failover, NoNewCompletedFor, Route } from '@zukhruf/batch';
@@ -921,24 +931,26 @@ const log = (line) =>
 const started = [];
 const reply = JSON.stringify({ rationale: 'The passage answers the query.', score: 2 });
 
-const refusing = {
+const { message, statusCode, code } = ${JSON.stringify(failure)};
+const failing = {
   specificationVersion: 'v4',
   provider: 'anthropic.batch',
   supportedUrls: {},
   async doStartBatch() {
-    log('refused');
+    log('failed');
     throw new APICallError({
-      message: 'No endpoints found for claude-haiku-5-5',
+      message,
       url: 'https://example.com/batches',
       requestBodyValues: {},
-      statusCode: 404,
+      statusCode,
+      cause: Object.assign(new Error(message), { code }),
     });
   },
   async doGetBatchStatus() {
-    throw new Error('a refused route has no batch');
+    throw new Error('the failed start has no batch');
   },
   async doGetBatchResults() {
-    throw new Error('a refused route has no batch');
+    throw new Error('the failed start has no batch');
   },
 };
 
@@ -978,7 +990,7 @@ export default {
   prompt: new UmbrelaJudge(),
   sending: new Failover(
     [
-      new Route({ api: refusing, model: 'claude-haiku-5-5' }),
+      new Route({ api: failing, model: 'claude-haiku-5-5' }),
       new Route({ api: answering, model: 'claude-haiku-5-5' }),
     ],
     new NoNewCompletedFor(60_000),
@@ -987,34 +999,268 @@ export default {
 };
 `,
   );
+}
+
+void test.each<{
+  readonly name: string;
+  readonly failure: Parameters<typeof declareFailover>[1];
+  readonly answer: string;
+}>(
+  [
+    {
+      name: 'a model with no endpoint',
+      failure: {
+        message: 'No endpoints found for claude-haiku-5-5',
+        statusCode: 404,
+      },
+      answer: '404 No endpoints found for claude-haiku-5-5',
+    },
+    {
+      name: 'an overloaded provider, whose text has several lines',
+      failure: { message: 'Overloaded\nrequest 7', statusCode: 529 },
+      answer: '529 Overloaded…',
+    },
+    {
+      name: 'a connection that was never made, which has no status code',
+      failure: { message: 'Cannot connect to API', code: 'ECONNREFUSED' },
+      answer: 'Cannot connect to API',
+    },
+  ],
+  ({ name, failure, answer }) =>
+    test(`judge prints a line when a route refuses to start its batch, and grades every pair on the next route: ${name}`, async () => {
+      // Arrange
+      await using folder = await root();
+      await declareFailover(folder.path, failure);
+
+      // Act
+      const result = await capricious(
+        'judge',
+        'tiny-eval',
+        '--root',
+        folder.path,
+      );
+
+      // Assert
+      assert.equal(result.exitCode, 0, result.stderr);
+      assert.ok(
+        result.lines.includes(
+          `batch on route 1 (claude-haiku-5-5, anthropic.batch) refused: ${answer}; its pairs go to route 2`,
+        ),
+        result.stdout,
+      );
+      assert.equal(
+        await readFile(join(folder.path, 'provider.log'), 'utf8'),
+        'failed\nbatch\n',
+      );
+      const [path] = await Array.fromAsync(
+        glob(join(folder.path, 'output/judgments/tiny/test/judge/*.json')),
+      );
+      if (path === undefined)
+        throw new Error('The judge wrote no judgments file');
+      const judgments = await new JudgmentsFile(path).read();
+      assert.deepEqual(
+        [...judgments.qrels.values()]
+          .flatMap((documents) => [...documents.values()])
+          .map(({ grade }) => grade),
+        Array.from({ length: 6 }, () => 2),
+      );
+      assert.deepEqual(judgments.failed, []);
+    }),
+);
+
+void test('judge prints a line when the outcome of a start is unknown, and starts no batch on the next route', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareFailover(folder.path, {
+    message: 'Internal Server Error',
+    statusCode: 500,
+  });
 
   // Act
   const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.ok(
     result.lines.includes(
-      'batch on route 1 (claude-haiku-5-5, anthropic.batch) refused: 404 No endpoints found for claude-haiku-5-5; its pairs go to route 2',
+      'batch on route 1 (claude-haiku-5-5, anthropic.batch): the outcome of its start is unknown: 500 Internal Server Error; the send stops, and no other route starts',
     ),
     result.stdout,
   );
   assert.equal(
     await readFile(join(folder.path, 'provider.log'), 'utf8'),
-    'refused\nbatch\n',
+    'failed\n',
   );
-  const [path] = await Array.fromAsync(
-    glob(join(folder.path, 'output/judgments/tiny/test/judge/*.json')),
+});
+
+// Writes at file, under the root, the record of a start that no batch was
+// recorded for, as @zukhruf/batch leaves it when the process ends while it
+// asks the provider. Gives the error that refuses it.
+async function writeUnknownStart(
+  root: string,
+  file: string,
+): Promise<UnknownStartError> {
+  const path = join(root, file);
+  const start = {
+    provider: 'anthropic.batch',
+    model: 'claude-haiku-5-5',
+    startedAt: '2026-12-24T10:00:00.000Z',
+  };
+  const ids = ['0', '1'];
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(
+    path,
+    JSON.stringify({
+      attempts: [{ route: 0, ...start, ids, sha256: 'none' }],
+    }),
   );
-  if (path === undefined) throw new Error('The judge wrote no judgments file');
-  const judgments = await new JudgmentsFile(path).read();
-  assert.deepEqual(
-    [...judgments.qrels.values()]
-      .flatMap((documents) => [...documents.values()])
-      .map(({ grade }) => grade),
-    Array.from({ length: 6 }, () => 2),
+  return new UnknownStartError({ path, ...start, requests: ids.length });
+}
+
+// Each command that sends a batch, the file that holds its start and the pairs
+// it would send.
+const senders = [
+  {
+    command: 'judge',
+    pending: 'output/judgments/tiny/test/judge/pending.batch.json',
+    pairs: 6,
+  },
+  {
+    command: 'judge-check',
+    pending: 'output/judge-checks/tiny/test/judge/pending.batch.json',
+    pairs: 3,
+  },
+] as const;
+
+void test.each(senders, ({ command, pending }) =>
+  test(`${command} refuses a start whose outcome is unknown in one line that holds the whole way out, and asks the provider for no batch`, async () => {
+    // Arrange
+    await using folder = await root();
+    await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
+    const refusal = await writeUnknownStart(folder.path, pending);
+
+    // Act
+    const result = await capricious(
+      command,
+      'tiny-eval',
+      '--root',
+      folder.path,
+    );
+
+    // Assert
+    assert.equal(result.exitCode, 1, result.stdout);
+    assert.equal(
+      result.stderr,
+      `capricious: The stage "${command}:tiny@test/judge" failed: ${refusal.message}\n`,
+    );
+    await assert.rejects(readFile(join(folder.path, 'provider.log')), {
+      code: 'ENOENT',
+    });
+  }),
+);
+
+void test.each(senders, ({ command, pending, pairs }) =>
+  test(`plan names a start of ${command} whose outcome is unknown with the whole way out, and plans every other stage`, async () => {
+    // Arrange
+    await using folder = await root();
+    await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
+    const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+    assert.equal(ran.exitCode, 0, ran.stderr);
+    const refusal = await writeUnknownStart(folder.path, pending);
+
+    // Act
+    const result = await capricious('plan', '--root', folder.path);
+
+    // Assert
+    assert.equal(result.exitCode, 0, result.stderr);
+    const line = result.lines.find((each) =>
+      each.startsWith(`${command}:tiny@test/judge: hold (manual): `),
+    );
+    assert.ok(
+      line?.endsWith(`; ${pairs} pairs, not counted: ${refusal.message}`),
+      result.stdout,
+    );
+    assert.ok(
+      result.lines.some((each) => each.startsWith('score:tiny-eval@test: ')),
+      result.stdout,
+    );
+    await assert.rejects(readFile(join(folder.path, 'provider.log')), {
+      code: 'ENOENT',
+    });
+  }),
+);
+
+// The removal policy that the lock records for each of its stages.
+async function lockedPolicies(root: string): Promise<Record<string, string>> {
+  const stages = await lockedStages(root);
+  return Object.fromEntries(
+    Object.entries(stages).map(([stage, { removalPolicy }]) => [
+      stage,
+      removalPolicy,
+    ]),
   );
-  assert.deepEqual(judgments.failed, []);
+}
+
+void test('the lock retains the runs, the judgments and the judge checks of a root, and lets a prune delete what is free to make again', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
+  await commitRun(folder.path);
+  await git(folder.path, 'tag', 'v1');
+  const run = await git(
+    folder.path,
+    'rev-parse',
+    'v1:output/runs/tiny/test/words.txt',
+  );
+  await declareComparison(
+    folder.path,
+    'words-vs-v1',
+    comparison(`{ system: 'words', at: 'v1' }`, `['words']`),
+  );
+
+  // Act
+  const judged = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  const checked = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+  const reported = await capricious(
+    'report',
+    'words-vs-v1',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(judged.exitCode, 0, judged.stderr);
+  assert.equal(checked.exitCode, 0, checked.stderr);
+  assert.equal(reported.exitCode, 0, reported.stderr);
+  assert.deepEqual(await lockedPolicies(folder.path), {
+    'run:tiny@test/words': 'retain',
+    'judge:tiny@test/judge': 'retain',
+    'judge-check:tiny@test/judge': 'retain',
+    'agreement:tiny@test/judge': 'delete',
+    'score:tiny-eval@test': 'delete',
+    [`score:tiny-eval@test:words@${run.slice(0, 12)}`]: 'delete',
+    'compare:words-vs-v1': 'delete',
+    'report:words-vs-v1': 'delete',
+  });
+});
+
+void test('the lock retains the record of a confirmed split', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareDecision(folder.path, confirmSource('reverse', 'words'));
+
+  // Act
+  const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  const policies = await lockedPolicies(folder.path);
+  assert.equal(policies['confirm:pick@test'], 'retain');
 });
 
 void test.each<{
@@ -1632,13 +1878,7 @@ void test('repro of a score whose judge would send requests scores with the judg
   await assert.rejects(readFile(join(folder.path, 'provider.log')), {
     code: 'ENOENT',
   });
-  const { stages } = z
-    .object({ stages: z.record(z.string(), z.unknown()) })
-    .parse(
-      JSON.parse(
-        await readFile(join(folder.path, 'capricious.lock.json'), 'utf8'),
-      ),
-    );
+  const stages = await lockedStages(folder.path);
   assert.ok(!('judge:tiny@test/judge' in stages), Object.keys(stages).join());
 });
 

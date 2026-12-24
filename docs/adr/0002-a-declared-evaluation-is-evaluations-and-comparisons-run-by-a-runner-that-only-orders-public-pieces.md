@@ -108,6 +108,8 @@ Changed 2026-12-16 (#8777, Ezz's decision of 2026-12-16, "learn from leaders", d
 
 Changed 2026-12-24 (#10026): under `ignoreIdenticalIds` (#7845 above) the query's own document leaves at retrieval, by a filter that `Runner.answer` gives each call, and an answer that still holds it fails the query. The flag is in the run stage's definition too. The drop at scoring stays ([ADR 0016](./0016-a-run-leaves-the-querys-own-document-out-at-retrieval.md)).
 
+Changed 2026-12-24 (#10210, on zukhruf #10035: `@zukhruf/incremental` 0.8.759 and its ADR 0013): each stage declares a `removalPolicy`, and the lock is format 3, which records it and the stage's former outputs. The policy is `'retain'` for the run, judge, judge-check and confirm stages, whose outputs can cost money or cannot be made again, and `'delete'` for the agreement, score, compare and report stages. A run keeps the lock entry of a stage that the root no longer declares, where it dropped it before, so the #7846 note's reason for building every stage of the root no longer holds: the whole list is built because the coming prune (#9178) needs it, as a prune takes a missing stage as a removed one. SciFact's lock was converted by hand.
+
 The text below is the decision as accepted.
 
 Decision-makers: Ezz, on four splits that the evidence did not decide: the evaluation and the comparison are apart (his intuition, which the survey then confirmed in 13 of 14 tools); the framework does not use Nx, and it becomes public later; two layers, so the pieces stay public and the runner only orders them; and the order of the work: deficits, then risks, then Anserini. The session retrieval-eval-report-page decided the rest from the evidence below.

@@ -1,6 +1,6 @@
 import { relative, resolve } from 'node:path';
 
-import { UnknownPriceError } from '@zukhruf/batch';
+import { UnknownPriceError, UnknownStartError } from '@zukhruf/batch';
 import { JsonQrels } from '@zukhruf/evals/ranking';
 import {
   InvalidPipelineError,
@@ -310,6 +310,7 @@ export const userErrors = [
   BlockedStageError,
   SpentSplitError,
   UnknownPriceError,
+  UnknownStartError,
   OverBudgetError,
   UnresolvedOperandError,
   NothingToDiffError,

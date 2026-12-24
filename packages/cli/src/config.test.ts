@@ -27,6 +27,7 @@ import { z } from 'zod';
 
 import { capricious, cli } from './testing/capricious.ts';
 import { writeJudgments } from './testing/judgments.ts';
+import { lockedStages } from './testing/lock.ts';
 import { temporaryRoot } from './testing/temporary-root.ts';
 
 // A tiny collection, two systems that rank it in opposite orders, one
@@ -111,21 +112,9 @@ function system(name: string, scores: string): string {
 `;
 }
 
-const lock = z.object({
-  stages: z.record(
-    z.string(),
-    z.object({
-      inputs: z.record(z.string(), z.string()),
-      outputs: z.record(z.string(), z.string()),
-    }),
-  ),
-});
-
 // Every path the lock records as an input or an output of a stage.
 async function lockedPaths(folder: string): Promise<string[]> {
-  const { stages } = lock.parse(
-    JSON.parse(await readFile(join(folder, 'capricious.lock.json'), 'utf8')),
-  );
+  const stages = await lockedStages(folder);
   const paths = Object.values(stages).flatMap((stage) => [
     ...Object.keys(stage.inputs),
     ...Object.keys(stage.outputs),
@@ -705,13 +694,6 @@ function eventLines(stdout: string): string[] {
     .filter((line) => /^[a-z-]+:\S+: (?:running|done|up to date)/.test(line));
 }
 
-async function lockedStages(folder: string): Promise<string[]> {
-  const { stages } = lock.parse(
-    JSON.parse(await readFile(join(folder, 'capricious.lock.json'), 'utf8')),
-  );
-  return Object.keys(stages);
-}
-
 void test('repro of one run stage runs only that system and locks only that stage', async () => {
   await using folder = await temporaryRoot(declarations('src'));
 
@@ -727,7 +709,9 @@ void test('repro of one run stage runs only that system and locks only that stag
     'run:tiny@test/words: running',
     'run:tiny@test/words: done',
   ]);
-  assert.deepEqual(await lockedStages(folder.path), ['run:tiny@test/words']);
+  assert.deepEqual(Object.keys(await lockedStages(folder.path)), [
+    'run:tiny@test/words',
+  ]);
   await readFile(join(folder.path, 'output/runs/tiny/test/words.txt'), 'utf8');
   await assert.rejects(
     stat(join(folder.path, 'output/runs/tiny/test/reverse.txt')),
@@ -835,7 +819,7 @@ void test('repro of a score stage whose runs are stale runs the runs first, then
     'score:tiny-eval@test: running',
     'score:tiny-eval@test: done',
   ]);
-  assert.deepEqual((await lockedStages(folder.path)).toSorted(), [
+  assert.deepEqual(Object.keys(await lockedStages(folder.path)).toSorted(), [
     'run:tiny@test/reverse',
     'run:tiny@test/words',
     'score:tiny-eval@test',

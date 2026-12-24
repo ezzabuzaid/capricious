@@ -590,8 +590,9 @@ class Root {
     });
   }
 
-  // Every stage: the lock keeps an entry only for a declared stage, so fewer
-  // stages would drop the others' entries at the first write.
+  // Every stage: the coming prune (#9178) needs the whole list, because it takes
+  // a stage that the list lacks as removed. A run does not: it no longer drops
+  // the entry of an undeclared stage.
   #pipeline(
     parallelism: Parallelism,
     run: {
