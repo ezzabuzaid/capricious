@@ -4,6 +4,8 @@ Retrieval evaluation scores what a retrieval system returns for the queries of a
 
 The examples name two roots that use these packages: SciFact, the example root of this repo in `apps/scifact`, and agent-backlog, whose root lives in the [agent-backlog repo](https://github.com/ezzabuzaid/agent-backlog), in `apps/eval/search`.
 
+The words of `@capricious/datasets`, which builds a dataset before any system is evaluated, are in [its own glossary](./packages/datasets/GLOSSARY.md) ([ADR 0017](./docs/adr/0017-the-dataset-framework-is-capricious-datasets-and-no-other-package-imports-it.md)): "dataset" and "split" mean something else there.
+
 ## Language
 
 ### Test collection

@@ -37,7 +37,18 @@ export default [
         'error',
         {
           enforceBuildableLibDependency: true,
-          depConstraints: [{ sourceTag: '*', onlyDependOnLibsWithTags: ['*'] }],
+          // To source a dataset is not to evaluate a system (ADR 0017).
+          depConstraints: [
+            {
+              sourceTag: '*',
+              onlyDependOnLibsWithTags: ['*'],
+              notDependOnLibsWithTags: ['scope:datasets'],
+            },
+            {
+              sourceTag: 'scope:datasets',
+              onlyDependOnLibsWithTags: ['scope:datasets'],
+            },
+          ],
         },
       ],
     },

@@ -223,7 +223,7 @@ Patterns: `HeldOutSet`, `HoldoutUse` and `SpendRecord` are Value Objects (Evans,
 
 ## Words for the glossary
 
-These go into the root [GLOSSARY.md](../../GLOSSARY.md) with the code; capricious keeps one glossary for the repo.
+These go into the root [GLOSSARY.md](../../GLOSSARY.md) with the code.
 
 **Held-out set**:
 The items kept apart from all tuning, to score a decision once: a set of item digests (`HeldOutSet`). capricious's held-out split is one; ladder's `test` split and offers-evals' store rows are others.

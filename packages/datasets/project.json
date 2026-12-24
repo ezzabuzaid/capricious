@@ -1,0 +1,7 @@
+{
+  "name": "datasets",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/datasets/src",
+  "projectType": "library",
+  "tags": ["npm:public", "scope:datasets"]
+}

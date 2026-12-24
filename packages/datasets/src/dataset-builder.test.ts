@@ -1,0 +1,1569 @@
+import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { inspect } from 'node:util';
+
+import {
+  Connection,
+  Copy,
+  type DerivedDataset,
+  IterableSource,
+  type LoadedRow,
+  Pipeline,
+  type RuleResult,
+  UniformRule,
+} from '@eltjs/elt';
+import {
+  ComputedDataset,
+  SQLiteDestination,
+  SQLiteSyncHistory,
+  type SQLiteTable,
+  View,
+  warehouse,
+} from '@eltjs/elt-sqlite';
+import { SemaphoreSlim } from '@zukhruf/async';
+import { HfDatasetLayout, type QueryFormat } from '@zukhruf/evals/ranking';
+import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
+import { open } from '@zukhruf/sqlite-open';
+
+import {
+  DatasetBuilder,
+  GroupRoles,
+  InvalidDeclaration,
+  Split,
+  Subset,
+} from './index.ts';
+import { lockFile } from './release/release-lock.ts';
+
+type DocumentRow = { _id: string; title: string | null; text: string };
+type QueryRow = {
+  _id: string;
+  text: string;
+  at: string;
+  kept: 0 | 1;
+  reason: string | null;
+  group_key: string;
+};
+type AnswerRow = { query_id: string; corpus_id: string; score: number };
+type Rows = {
+  documents: DocumentRow[];
+  queries: QueryRow[];
+  answers: AnswerRow[];
+};
+
+type Published = Readonly<Record<string, unknown>>;
+const everyField: QueryFormat<Published> = {
+  fields: [],
+  parse: (fields) => ({ ...fields }),
+  stringify: (query) => query,
+};
+
+const bothRoles = [
+  new Split({ name: 'dev', role: 'dev' }),
+  new Split({ name: 'test', role: 'test' }),
+];
+
+function document(id: string): DocumentRow {
+  return { _id: id, title: `Title ${id}`, text: `The text of ${id}` };
+}
+
+function query(id: string, changes: Partial<QueryRow> = {}): QueryRow {
+  return {
+    _id: id,
+    text: `words of ${id}`,
+    at: '2026-12-01T10:00:00.000Z',
+    kept: 1,
+    reason: null,
+    group_key: `group-${id}`,
+    ...changes,
+  };
+}
+
+function manyQueries(prefix: string, count = 12): QueryRow[] {
+  return Array.from({ length: count }, (_, index) =>
+    query(`${prefix}${index}`),
+  );
+}
+
+const text = { type: 'string', description: 'A text.' } as const;
+const nullableText = {
+  type: ['string', 'null'],
+  description: 'A text.',
+} as const;
+const integer = { type: 'integer', description: 'A number.' } as const;
+
+function datasetIn(path: string) {
+  const destination = new SQLiteDestination({
+    path: join(path, 'warehouse.sqlite'),
+  });
+  using database = open(destination.path);
+  warehouse.apply(database, { rows: 'keep' });
+  return declareIn(path, destination);
+}
+
+function declareIn(path: string, destination: SQLiteDestination) {
+  const groups = new View({
+    into: destination,
+    name: 'silver_groups',
+    description: 'The group of each query.',
+    columns: { query_id: 'The query.', group_key: 'Its group.' },
+    sql: 'SELECT _id AS query_id, group_key FROM queries',
+  });
+  const corpusView = (name: string) =>
+    new View({
+      into: destination,
+      name,
+      description: 'The documents.',
+      columns: { _id: 'The id.', title: 'The title.', text: 'The text.' },
+      sql: 'SELECT _id, title, text FROM documents',
+    });
+  const queriesView = (name: string, prefix: string) =>
+    new View({
+      into: destination,
+      name,
+      description: 'The queries.',
+      columns: {
+        _id: 'The id.',
+        text: 'The text.',
+        at: 'The time.',
+        kept: 'Whether the query is published.',
+        reason: 'Why not.',
+      },
+      sql: `SELECT _id, text, at, kept, reason FROM queries WHERE _id LIKE '${prefix}%'`,
+    });
+  const qrels = new View({
+    into: destination,
+    name: 'gold_qrels',
+    description: 'The answers.',
+    columns: {
+      'query-id': 'The query.',
+      'corpus-id': 'The document.',
+      score: 'The grade.',
+    },
+    sql: 'SELECT query_id AS "query-id", corpus_id AS "corpus-id", score FROM answers',
+  });
+  const roles = new GroupRoles({
+    salt: 'builder-test',
+    devShare: 0.5,
+    groups,
+  });
+  return {
+    destination,
+    groups,
+    corpus: corpusView('gold_corpus'),
+    corpusView,
+    queriesView,
+    qrels,
+    roles,
+    options: {
+      name: 'gold',
+      roles,
+      repo: 'owner/gold',
+      releases: join(path, 'releases'),
+      card: { prose: join(path, 'card.md') },
+      output: join(path, 'output', 'gold'),
+    },
+  };
+}
+
+async function load(
+  destination: SQLiteDestination,
+  { documents, queries, answers }: Rows,
+  derived: readonly (DerivedDataset<SQLiteTable> | DatasetBuilder)[],
+) {
+  const source = new IterableSource({
+    identity: 'gold-test',
+    streams: {
+      documents: {
+        description: 'The documents.',
+        jsonSchema: {
+          type: 'object',
+          description: 'A document.',
+          properties: { _id: text, title: nullableText, text },
+          required: ['_id', 'title', 'text'],
+        },
+        primaryKey: ['_id'],
+        snapshot: () => documents,
+      },
+      queries: {
+        description: 'The queries.',
+        jsonSchema: {
+          type: 'object',
+          description: 'A query.',
+          properties: {
+            _id: text,
+            text,
+            at: text,
+            kept: integer,
+            reason: nullableText,
+            group_key: text,
+          },
+          required: ['_id', 'text', 'at', 'kept', 'reason', 'group_key'],
+        },
+        primaryKey: ['_id'],
+        snapshot: () => queries,
+      },
+      answers: {
+        description: 'The answers.',
+        jsonSchema: {
+          type: 'object',
+          description: 'An answer.',
+          properties: { query_id: text, corpus_id: text, score: integer },
+          required: ['query_id', 'corpus_id', 'score'],
+        },
+        primaryKey: ['query_id', 'corpus_id'],
+        snapshot: () => answers,
+      },
+    },
+  });
+  const mode = {
+    syncMode: 'incremental',
+    destinationSyncMode: 'append_dedup',
+  } as const;
+  const { streams } = source;
+  await new Pipeline({
+    clock: globalThis,
+    history: new SQLiteSyncHistory(),
+    connections: [
+      new Connection({
+        name: 'gold-test',
+        source,
+        destination,
+        steps: [
+          new Copy(streams.documents, destination.table('documents'), {
+            id: 'documents',
+            ...mode,
+          }),
+          new Copy(streams.queries, destination.table('queries'), {
+            id: 'queries',
+            ...mode,
+          }),
+          new Copy(streams.answers, destination.table('answers'), {
+            id: 'answers',
+            ...mode,
+          }),
+        ],
+      }),
+    ],
+    derived,
+    admission: new SemaphoreSlim(1),
+  }).run();
+}
+
+function scratchFolder() {
+  return new TemporaryFiles().directory('dataset-builder-', {
+    files: {
+      'card.md': '# Gold\n\nWhat the dataset is.\n',
+      'releases/.gitkeep': '',
+    },
+  });
+}
+
+async function readQueries(folder: string, subset: string, split: string) {
+  const { queries } = await new HfDatasetLayout<Published>({
+    subset,
+    split,
+    queries: everyField,
+  }).readTopics(new DirFileSystem(folder));
+  return queries;
+}
+
+// Each query of the subset, with the split it was read from as its role.
+async function readSides(folder: string, subset: string) {
+  const dev = await readQueries(folder, subset, 'dev');
+  const held = await readQueries(folder, subset, 'test');
+  assert.ok(dev.size > 0);
+  assert.ok(held.size > 0);
+  assert.ok(dev.values().every(({ role }) => role === 'dev'));
+  assert.ok(held.values().every(({ role }) => role === 'test'));
+  return {
+    published: Object.fromEntries(
+      [...dev, ...held].map(([id, { role: _role, ...fields }]) => [id, fields]),
+    ),
+    sizes: { dev: dev.size, test: held.size },
+  };
+}
+
+function publishedRows(prefix: string, release: string) {
+  return Object.fromEntries(
+    manyQueries(prefix).map(({ _id, text, at, group_key }) => [
+      _id,
+      { text, at, release, group: group_key },
+    ]),
+  );
+}
+
+async function hashFiles(folder: string): Promise<Record<string, string>> {
+  const entries = await readdir(folder, {
+    recursive: true,
+    withFileTypes: true,
+  });
+  const files = entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name))
+    .sort();
+  return Object.fromEntries(
+    await Promise.all(
+      files.map(
+        async (file) =>
+          [
+            file.slice(folder.length + 1),
+            hash('sha256', await readFile(file)),
+          ] as const,
+      ),
+    ),
+  );
+}
+
+test('two subsets that share a corpus and have no qrels give one corpus file, a queries file for each split, and the prose', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, options } = datasetIn(
+    scratch.path,
+  );
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+      new Subset({
+        name: 'similar',
+        corpus,
+        queries: queriesView('gold_similar', 's'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    {
+      documents: [document('d1'), { ...document('d2'), title: null }],
+      queries: [...manyQueries('k'), ...manyQueries('s')],
+      answers: [],
+    },
+    [groups, builder],
+  );
+
+  const lock = await builder.build();
+
+  const files = Object.keys(await hashFiles(options.output));
+  assert.deepEqual(files, [
+    'README.md',
+    'corpus.parquet',
+    'queries/keyword/dev.parquet',
+    'queries/keyword/test.parquet',
+    'queries/similar/dev.parquet',
+    'queries/similar/test.parquet',
+    'release.lock.json',
+  ]);
+  assert.match(
+    await readFile(join(options.output, 'README.md'), 'utf8'),
+    /---\n# Gold\n\nWhat the dataset is\.\n$/,
+  );
+  const keyword = await readSides(options.output, 'keyword');
+  const similar = await readSides(options.output, 'similar');
+  assert.deepEqual(keyword.published, publishedRows('k', lock.release));
+  assert.deepEqual(similar.published, publishedRows('s', lock.release));
+  assert.deepEqual(lock.splits, {
+    keyword: keyword.sizes,
+    similar: similar.sizes,
+  });
+  const topics = await new HfDatasetLayout({
+    subset: 'similar',
+    split: 'dev',
+  }).readTopics(new DirFileSystem(options.output));
+  assert.equal(topics.corpus.size, 2);
+  assert.deepEqual(await topics.corpus.get('d1'), {
+    title: 'Title d1',
+    text: 'The text of d1',
+  });
+  assert.deepEqual(await topics.corpus.get('d2'), {
+    title: undefined,
+    text: 'The text of d2',
+  });
+});
+
+test('a second corpus goes to a file with the name of its subset', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, corpusView, queriesView, options } =
+    datasetIn(scratch.path);
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+      new Subset({
+        name: 'similar',
+        corpus: corpusView('gold_other_corpus'),
+        queries: queriesView('gold_similar', 's'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    {
+      documents: [document('d1')],
+      queries: [...manyQueries('k'), ...manyQueries('s')],
+      answers: [],
+    },
+    [groups, builder],
+  );
+
+  const lock = await builder.build();
+
+  assert.deepEqual(
+    Object.keys(lock.tables).filter((path) => path.startsWith('corpus')),
+    ['corpus.parquet', 'corpus/similar.parquet'],
+  );
+  const { corpus: read } = await new HfDatasetLayout({
+    subset: 'similar',
+    split: 'dev',
+  }).readTopics(new DirFileSystem(options.output));
+  assert.equal(read.size, 1);
+});
+
+test('a dataset with qrels keeps both answers of one query and drops the answers of a query that is left out', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, qrels, options } =
+    datasetIn(scratch.path);
+  const queries = manyQueries('q');
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'duplicates',
+        corpus,
+        queries: queriesView('gold_queries', 'q'),
+        qrels,
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    {
+      documents: [document('d1'), document('d2')],
+      queries: [...queries, query('q-out', { kept: 0, reason: 'empty' })],
+      answers: [
+        ...queries.map(({ _id }) => ({
+          query_id: _id,
+          corpus_id: 'd1',
+          score: 1,
+        })),
+        { query_id: 'q0', corpus_id: 'd2', score: 2 },
+        { query_id: 'q-out', corpus_id: 'd2', score: 1 },
+      ],
+    },
+    [groups, builder],
+  );
+
+  const lock = await builder.build();
+
+  const answers = new Map<string, Record<string, number>>();
+  for (const split of ['dev', 'test']) {
+    const { qrels: grades } = await new HfDatasetLayout({
+      subset: 'duplicates',
+      split,
+    }).read(new DirFileSystem(options.output));
+    for (const id of grades.queries)
+      answers.set(id, Object.fromEntries(grades.case(id).expected));
+  }
+  assert.equal(answers.size, queries.length);
+  assert.deepEqual(answers.get('q0'), { d1: 1, d2: 2 });
+  assert.deepEqual(answers.get('q1'), { d1: 1 });
+  const rows = ['dev', 'test'].map(
+    (split) => lock.tables[`qrels/duplicates/${split}.parquet`]?.rows ?? 0,
+  );
+  assert.equal(
+    rows.reduce((sum, count) => sum + count, 0),
+    queries.length + 1,
+  );
+});
+
+test('the queries of one group are on one side', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, options } = datasetIn(
+    scratch.path,
+  );
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    {
+      documents: [document('d1')],
+      queries: Array.from({ length: 40 }, (_, index) =>
+        query(`k${index}`, { group_key: `session-${index % 8}` }),
+      ),
+      answers: [],
+    },
+    [groups, builder],
+  );
+
+  await builder.build();
+
+  const readGroups = async (split: string) =>
+    new Set(
+      (await readQueries(options.output, 'keyword', split))
+        .values()
+        .map(({ group }) => group),
+    );
+  const dev = await readGroups('dev');
+  const held = await readGroups('test');
+  assert.ok(dev.size > 0);
+  assert.ok(held.size > 0);
+  assert.equal(dev.size + held.size, 8);
+  assert.ok(dev.isDisjointFrom(held));
+});
+
+test('a query with kept 0 is left out and counted by its reason', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, options } = datasetIn(
+    scratch.path,
+  );
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    {
+      documents: [document('d1')],
+      queries: [
+        ...manyQueries('k'),
+        query('k-out-1', { kept: 0, reason: 'too short' }),
+        query('k-out-2', { kept: 0, reason: 'a ticket number' }),
+        query('k-out-3', { kept: 0, reason: 'too short' }),
+      ],
+      answers: [],
+    },
+    [groups, builder],
+  );
+
+  const lock = await builder.build();
+
+  const published = [
+    ...(await readQueries(options.output, 'keyword', 'dev')).keys(),
+    ...(await readQueries(options.output, 'keyword', 'test')).keys(),
+  ];
+  assert.deepEqual(
+    published.sort(),
+    manyQueries('k')
+      .map(({ _id }) => _id)
+      .sort(),
+  );
+  assert.deepEqual(lock.funnel, {
+    gold_keyword: { 'a ticket number': 1, 'too short': 2 },
+  });
+});
+
+test('a kept query that no split takes is counted as no_split', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, options } = datasetIn(
+    scratch.path,
+  );
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: [new Split({ name: 'test', role: 'test' })],
+      }),
+    ],
+  });
+  await load(
+    destination,
+    {
+      documents: [document('d1')],
+      queries: [
+        ...manyQueries('k'),
+        query('k-out', { kept: 0, reason: 'too short' }),
+      ],
+      answers: [],
+    },
+    [groups, builder],
+  );
+
+  const lock = await builder.build();
+
+  const held = lock.splits['keyword']?.['test'] ?? 0;
+  assert.ok(held > 0);
+  assert.ok(held < 12);
+  assert.deepEqual(lock.funnel, {
+    gold_keyword: { no_split: 12 - held, 'too short': 1 },
+  });
+});
+
+test('a query that one of two subsets of a View takes is not counted as no_split', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, options } = datasetIn(
+    scratch.path,
+  );
+  const queries = queriesView('gold_keyword', 'k');
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'tune',
+        corpus,
+        queries,
+        splits: [new Split({ name: 'dev', role: 'dev' })],
+      }),
+      new Subset({
+        name: 'confirm',
+        corpus,
+        queries,
+        splits: [new Split({ name: 'test', role: 'test' })],
+      }),
+    ],
+  });
+  await load(
+    destination,
+    { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
+    [groups, builder],
+  );
+
+  const lock = await builder.build();
+
+  assert.deepEqual(lock.funnel, { gold_keyword: {} });
+});
+
+test('all and newest take the queries of the draft, a list takes them by its name, and closed takes none', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, options } = datasetIn(
+    scratch.path,
+  );
+  await load(
+    destination,
+    { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
+    [groups],
+  );
+  const answer = destination.reading();
+  assert.ok(!('expired' in answer));
+  using reading = answer;
+  const today = reading.at.toString().slice(0, 10);
+  const queries = queriesView('gold_keyword', 'k');
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries,
+        splits: [
+          new Split({ name: 'every', role: 'test' }),
+          new Split({ name: 'fresh', role: 'test', releases: 'newest' }),
+          new Split({ name: 'named', role: 'test', releases: [today] }),
+          new Split({ name: 'frozen', role: 'test', releases: 'closed' }),
+        ],
+      }),
+    ],
+  });
+  await load(
+    destination,
+    { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
+    [groups, builder],
+  );
+
+  const lock = await builder.build();
+
+  const every = await readQueries(options.output, 'keyword', 'every');
+  assert.equal(lock.release, today);
+  assert.ok(every.size > 0);
+  assert.deepEqual(
+    await readQueries(options.output, 'keyword', 'fresh'),
+    every,
+  );
+  assert.deepEqual(
+    await readQueries(options.output, 'keyword', 'named'),
+    every,
+  );
+  assert.equal(lock.splits['keyword']?.['frozen'], 0);
+});
+
+test('a split that names a release the dataset does not have stops the build with InvalidDeclaration', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, options } = datasetIn(
+    scratch.path,
+  );
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: [
+          new Split({ name: 'test', role: 'test', releases: ['2020-01-01'] }),
+        ],
+      }),
+    ],
+  });
+  await load(
+    destination,
+    { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
+    [groups, builder],
+  );
+
+  await assert.rejects(builder.build(), InvalidDeclaration);
+});
+
+test('the lock on the disk names the point, the rules, and the rows and sha256 of each parquet file', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, roles, options } =
+    datasetIn(scratch.path);
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+  const computed = new ComputedDataset({
+    into: destination,
+    name: 'silver_clean',
+    description: 'A computed dataset of the warehouse.',
+    from: [groups],
+    compute: new CleanTexts((text) => ({ value: { clean: text } })),
+  });
+  await load(
+    destination,
+    {
+      documents: [document('d1'), document('d2')],
+      queries: manyQueries('k'),
+      answers: [],
+    },
+    [groups, computed, builder],
+  );
+
+  const lock = await builder.build();
+
+  const stored = lockFile.parse(
+    JSON.parse(
+      await readFile(join(options.output, 'release.lock.json'), 'utf8'),
+    ),
+  );
+  assert.deepEqual(stored, Object.fromEntries(Object.entries(lock)));
+  const answer = destination.reading();
+  assert.ok(!('expired' in answer));
+  using reading = answer;
+  assert.equal(stored.asOf, reading.position);
+  assert.deepEqual(stored.rules, {
+    silver_clean: 'clean',
+    roles: roles.rule,
+  });
+  assert.deepEqual(stored.checks, [
+    { name: 'query-on-two-sides', severity: 'error', failing: 0 },
+    { name: 'missing-or-doubled-row', severity: 'error', failing: 0 },
+    { name: 'published-copy-changed', severity: 'error', failing: 0 },
+    { name: 'near-duplicates-on-two-sides', severity: 'warn', failing: 0 },
+  ]);
+  const files = await hashFiles(options.output);
+  assert.deepEqual(
+    Object.keys(stored.tables).sort(),
+    Object.keys(files).filter((path) => path.endsWith('.parquet')),
+  );
+  assert.deepEqual(
+    Object.entries(stored.tables).map(([path, { sha256 }]) => [path, sha256]),
+    Object.keys(stored.tables).map((path) => [path, files[path]]),
+  );
+  assert.equal(stored.tables['corpus.parquet']?.rows, 2);
+  assert.equal(
+    stored.tables['queries/keyword/dev.parquet']?.rows,
+    stored.splits['keyword']?.['dev'],
+  );
+});
+
+test('two builds from one point give the same digest and the same bytes', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, options } = datasetIn(
+    scratch.path,
+  );
+  const subsets = [
+    new Subset({
+      name: 'keyword',
+      corpus,
+      queries: queriesView('gold_keyword', 'k'),
+      splits: bothRoles,
+    }),
+  ];
+  const first = new DatasetBuilder({ ...options, subsets });
+  const second = new DatasetBuilder({
+    ...options,
+    subsets,
+    output: join(scratch.path, 'again'),
+  });
+  await load(
+    destination,
+    {
+      documents: [document('d2'), document('d1')],
+      queries: manyQueries('k'),
+      answers: [],
+    },
+    [groups, first],
+  );
+
+  const one = await first.build();
+  const other = await second.build();
+
+  assert.equal(other.digest, one.digest);
+  assert.deepEqual(
+    await hashFiles(join(scratch.path, 'again')),
+    await hashFiles(options.output),
+  );
+});
+
+test('a build after new rows replaces the folder and keeps the side of each old query', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, options } = datasetIn(
+    scratch.path,
+  );
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+  const documents = [document('d1')];
+  await load(
+    destination,
+    { documents, queries: manyQueries('k'), answers: [] },
+    [groups, builder],
+  );
+  const before = await builder.build();
+  const oldDev = await readQueries(options.output, 'keyword', 'dev');
+  const oldTest = await readQueries(options.output, 'keyword', 'test');
+  await writeFile(join(options.output, 'stray.txt'), 'of the old folder');
+  await load(
+    destination,
+    { documents, queries: manyQueries('k', 24), answers: [] },
+    [groups, builder],
+  );
+
+  const after = await builder.build();
+
+  const dev = await readQueries(options.output, 'keyword', 'dev');
+  const held = await readQueries(options.output, 'keyword', 'test');
+  assert.notEqual(after.digest, before.digest);
+  assert.equal(dev.size + held.size, 24);
+  assert.ok(new Set(oldDev.keys()).isSubsetOf(new Set(dev.keys())));
+  assert.ok(new Set(oldTest.keys()).isSubsetOf(new Set(held.keys())));
+  assert.ok(!(await readdir(options.output)).includes('stray.txt'));
+  assert.deepEqual(await readdir(join(scratch.path, 'output')), ['gold']);
+});
+
+test('a failure while writing leaves the old folder as it was and no draft beside it', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, options } = datasetIn(
+    scratch.path,
+  );
+  const queries = queriesView('gold_keyword', 'k');
+  const good = new Subset({
+    name: 'keyword',
+    corpus,
+    queries,
+    splits: bothRoles,
+  });
+  // Longer than the 255 bytes that a file name may have, so the write of the
+  // split after `dev` fails.
+  const bad = new Subset({
+    name: 'keyword',
+    corpus,
+    queries,
+    splits: [
+      new Split({ name: 'dev', role: 'dev' }),
+      new Split({ name: 'x'.repeat(300), role: 'test' }),
+    ],
+  });
+  const builder = new DatasetBuilder({ ...options, subsets: [good] });
+  await load(
+    destination,
+    { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
+    [groups, builder],
+  );
+  await builder.build();
+  const before = await hashFiles(options.output);
+
+  await assert.rejects(
+    new DatasetBuilder({ ...options, subsets: [bad] }).build(),
+    (error) => inspect(error).includes('ENAMETOOLONG'),
+  );
+
+  assert.deepEqual(await hashFiles(options.output), before);
+  assert.deepEqual(await readdir(join(scratch.path, 'output')), ['gold']);
+});
+
+test('a missing releases folder and a record that is not one each stop the build', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, options } = datasetIn(
+    scratch.path,
+  );
+  const subsets = [
+    new Subset({
+      name: 'keyword',
+      corpus,
+      queries: queriesView('gold_keyword', 'k'),
+      splits: bothRoles,
+    }),
+  ];
+  const withRecord = join(scratch.path, 'uploaded');
+  await mkdir(withRecord);
+  await writeFile(join(withRecord, '2026-12-01.json'), '{}');
+  const missing = new DatasetBuilder({
+    ...options,
+    subsets,
+    releases: join(scratch.path, 'nowhere'),
+  });
+  await load(
+    destination,
+    { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
+    [groups, missing],
+  );
+
+  await assert.rejects(missing.build(), { code: 'ENOENT' });
+  await assert.rejects(
+    new DatasetBuilder({ ...options, subsets, releases: withRecord }).build(),
+    {
+      name: 'InvalidReleaseLock',
+      message: /2026-12-01\.json is not the record of a release/,
+    },
+  );
+});
+
+const cleanText = { clean: { type: 'text', description: 'A text.' } } as const;
+
+class CleanTexts extends UniformRule<
+  string,
+  typeof cleanText,
+  readonly ['query_id', 'group_key']
+> {
+  readonly key = { name: 'query_id', description: 'The query.' };
+  readonly output = cleanText;
+  readonly batch = 1;
+  readonly concurrency = 1;
+  readonly reads = ['query_id', 'group_key'] as const;
+  readonly #clean: (text: string) => RuleResult<{ readonly clean: string }>;
+
+  constructor(clean: (text: string) => RuleResult<{ readonly clean: string }>) {
+    super();
+    this.#clean = clean;
+  }
+
+  read(row: LoadedRow<'query_id' | 'group_key'>) {
+    return { key: String(row.query_id), input: String(row.group_key) };
+  }
+
+  async madeBy() {
+    return 'clean';
+  }
+
+  async compute(texts: readonly string[]) {
+    return texts.map(this.#clean);
+  }
+}
+
+// A dataset whose queries are only those that the rule has computed.
+function cleanedDatasetIn(
+  path: string,
+  clean: (text: string) => RuleResult<{ readonly clean: string }>,
+) {
+  const { destination, groups, corpus, options } = datasetIn(path);
+  const cleaned = new ComputedDataset({
+    into: destination,
+    name: 'silver_clean',
+    description: 'The clean text of each query.',
+    from: [groups],
+    compute: new CleanTexts(clean),
+  });
+  const queries = new View({
+    into: destination,
+    name: 'gold_keyword',
+    description: 'The queries.',
+    columns: {
+      _id: 'The id.',
+      text: 'The text.',
+      at: 'The time.',
+      kept: 'Whether the query is published.',
+      reason: 'Why not.',
+    },
+    sql: `
+      SELECT queries._id, silver_clean.clean AS text, at, kept, reason
+      FROM queries JOIN silver_clean ON silver_clean.query_id = queries._id
+      WHERE silver_clean.status = 'computed'`,
+  });
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({ name: 'keyword', corpus, queries, splits: bothRoles }),
+    ],
+  });
+  return { destination, builder, derived: [groups, cleaned, builder] };
+}
+
+const twelve: Rows = {
+  documents: [document('d1')],
+  queries: manyQueries('k'),
+  answers: [],
+};
+
+test('a build after a pipeline run that failed half-way is refused, and names the dataset, its state and its counts', async () => {
+  await using scratch = await scratchFolder();
+  let calls = 0;
+  const { destination, builder, derived } = cleanedDatasetIn(
+    scratch.path,
+    (text) => {
+      calls += 1;
+      if (calls > 5) throw new Error('The model is down.');
+      return { value: { clean: text } };
+    },
+  );
+  await assert.rejects(
+    load(destination, twelve, derived),
+    /^DerivedDatasetError: Derived dataset silver_clean failed: The model is down\.$/,
+  );
+
+  await assert.rejects(
+    builder.build(),
+    /silver_clean is failed, with 0 failed and 7 pending of 12 inputs.*run the pipeline to the end first/s,
+  );
+
+  assert.ok(!(await readdir(scratch.path)).includes('output'));
+});
+
+test('a build after a rule failed on one input is refused, and names the dataset, its state and its counts', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, builder, derived } = cleanedDatasetIn(
+    scratch.path,
+    (text) =>
+      text === 'group-k3'
+        ? { error: 'The answer is not JSON.' }
+        : { value: { clean: text } },
+  );
+  await load(destination, twelve, derived);
+
+  await assert.rejects(
+    builder.build(),
+    /silver_clean is current, with 1 failed and 0 pending of 12 inputs.*run the pipeline to the end first/s,
+  );
+
+  assert.ok(!(await readdir(scratch.path)).includes('output'));
+});
+
+test('a failed dataset whose relation is gone does not stop the build', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, options } = datasetIn(
+    scratch.path,
+  );
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+  const dropped = new ComputedDataset({
+    into: destination,
+    name: 'silver_dropped',
+    description: 'No longer declared.',
+    from: [groups],
+    compute: new CleanTexts(() => ({ error: 'Always.' })),
+  });
+  await load(destination, twelve, [groups, dropped, builder]);
+  {
+    using database = open(destination.path);
+    database.exec('DROP VIEW silver_dropped');
+  }
+
+  const lock = await builder.build();
+
+  assert.equal(lock.tables['corpus.parquet']?.rows, 1);
+});
+
+test('a build from a warehouse with loaded tables whose derived datasets never ran is refused, and says so', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, builder } = cleanedDatasetIn(scratch.path, (text) => ({
+    value: { clean: text },
+  }));
+  await load(destination, twelve, []);
+
+  await assert.rejects(
+    builder.build(),
+    /not complete: it records no derived dataset: run the pipeline to the end first/,
+  );
+
+  assert.ok(!(await readdir(scratch.path)).includes('output'));
+});
+
+test('a build from a complete computed dataset with no rule on record is refused, and names the dataset', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, builder, derived } = cleanedDatasetIn(
+    scratch.path,
+    (text) => ({ value: { clean: text } }),
+  );
+  await load(destination, twelve, derived);
+  {
+    using database = open(destination.path);
+    // elt records the rule in the run that makes the rows, so no run in this
+    // test can leave it out. A warehouse made before elt had the column can.
+    database.exec(
+      "UPDATE _elt_derived_status SET rule = NULL WHERE dataset = 'silver_clean'",
+    );
+  }
+
+  await assert.rejects(
+    builder.build(),
+    /silver_clean has no rule on record.*drop its table and run the pipeline again/s,
+  );
+
+  assert.ok(!(await readdir(scratch.path)).includes('output'));
+});
+
+test('a warehouse that no load has filled stops the build', async () => {
+  await using scratch = await scratchFolder();
+  const { corpus, queriesView, options } = declareIn(
+    scratch.path,
+    new SQLiteDestination({ path: join(scratch.path, 'none') }),
+  );
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+
+  await assert.rejects(builder.build(), /No load has committed/);
+});
+
+test('gold views of two warehouses are refused with InvalidDeclaration, which names two views and their files', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, corpus, options } = datasetIn(scratch.path);
+  const other = new SQLiteDestination({
+    path: join(scratch.path, 'other.sqlite'),
+  });
+  const subset = new Subset({
+    name: 'keyword',
+    corpus,
+    queries: declareIn(scratch.path, other).queriesView('gold_keyword', 'k'),
+    splits: bothRoles,
+  });
+
+  assert.throws(
+    () => new DatasetBuilder({ ...options, subsets: [subset] }),
+    (error) => {
+      assert.ok(error instanceof InvalidDeclaration);
+      const { message } = error;
+      assert.deepEqual(
+        ['gold_corpus', destination.path, 'gold_keyword', other.path].filter(
+          (words) => !message.includes(words),
+        ),
+        [],
+      );
+      return true;
+    },
+  );
+});
+
+test('groups that are a View of another warehouse are refused with InvalidDeclaration', async () => {
+  await using scratch = await scratchFolder();
+  const { corpus, queriesView, options } = datasetIn(scratch.path);
+  const other = new SQLiteDestination({
+    path: join(scratch.path, 'other.sqlite'),
+  });
+  const { groups } = declareIn(scratch.path, other);
+  const subset = new Subset({
+    name: 'keyword',
+    corpus,
+    queries: queriesView('gold_keyword', 'k'),
+    splits: bothRoles,
+  });
+
+  assert.throws(
+    () =>
+      new DatasetBuilder({
+        ...options,
+        roles: new GroupRoles({ salt: 'other', devShare: 0.5, groups }),
+        subsets: [subset],
+      }),
+    { name: InvalidDeclaration.name, message: /silver_groups/ },
+  );
+});
+
+test('the members are each distinct View once, in the order of the subsets', async () => {
+  await using scratch = await scratchFolder();
+  const { corpus, queriesView, qrels, options } = datasetIn(scratch.path);
+  const keyword = queriesView('gold_keyword', 'k');
+  const similar = queriesView('gold_similar', 's');
+
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: keyword,
+        splits: bothRoles,
+      }),
+      new Subset({
+        name: 'similar',
+        corpus,
+        queries: similar,
+        qrels,
+        splits: bothRoles,
+      }),
+    ],
+  });
+
+  assert.deepEqual(
+    builder.members.map(({ name }) => name),
+    ['gold_corpus', 'gold_keyword', 'gold_similar', 'gold_qrels'],
+  );
+});
+
+test('an empty name is refused with InvalidDeclaration', async () => {
+  await using scratch = await scratchFolder();
+  const { corpus, queriesView, options } = datasetIn(scratch.path);
+  const subset = new Subset({
+    name: 'keyword',
+    corpus,
+    queries: queriesView('gold_keyword', 'k'),
+    splits: bothRoles,
+  });
+
+  assert.throws(
+    () => new DatasetBuilder({ ...options, subsets: [subset], name: ' ' }),
+    InvalidDeclaration,
+  );
+});
+
+test('no subset is refused with InvalidDeclaration', async () => {
+  await using scratch = await scratchFolder();
+  const { options } = datasetIn(scratch.path);
+
+  assert.throws(
+    () => new DatasetBuilder({ ...options, subsets: [] }),
+    InvalidDeclaration,
+  );
+});
+
+test('a repo with no owner is refused with InvalidDeclaration', async () => {
+  await using scratch = await scratchFolder();
+  const { corpus, queriesView, options } = datasetIn(scratch.path);
+  const subset = new Subset({
+    name: 'keyword',
+    corpus,
+    queries: queriesView('gold_keyword', 'k'),
+    splits: bothRoles,
+  });
+
+  assert.throws(
+    () => new DatasetBuilder({ ...options, subsets: [subset], repo: 'gold' }),
+    InvalidDeclaration,
+  );
+});
+
+test('a repo with two slashes is refused with InvalidDeclaration', async () => {
+  await using scratch = await scratchFolder();
+  const { corpus, queriesView, options } = datasetIn(scratch.path);
+  const subset = new Subset({
+    name: 'keyword',
+    corpus,
+    queries: queriesView('gold_keyword', 'k'),
+    splits: bothRoles,
+  });
+
+  assert.throws(
+    () =>
+      new DatasetBuilder({
+        ...options,
+        subsets: [subset],
+        repo: 'owner/gold/more',
+      }),
+    InvalidDeclaration,
+  );
+});
+
+async function assertOutputRefused(
+  outputIn: (paths: {
+    warehouse: string;
+    releases: string;
+    prose: string;
+  }) => string,
+  words: RegExp,
+) {
+  await using scratch = await scratchFolder();
+  const { destination, corpus, queriesView, options } = datasetIn(scratch.path);
+  const subset = new Subset({
+    name: 'keyword',
+    corpus,
+    queries: queriesView('gold_keyword', 'k'),
+    splits: bothRoles,
+  });
+  const releases = join(scratch.path, 'records', 'releases');
+  const prose = join(scratch.path, 'cards', 'card.md');
+
+  assert.throws(
+    () =>
+      new DatasetBuilder({
+        ...options,
+        subsets: [subset],
+        releases,
+        card: { prose },
+        output: outputIn({
+          warehouse: destination.path,
+          releases,
+          prose,
+        }),
+      }),
+    { name: InvalidDeclaration.name, message: words },
+  );
+}
+
+test('an empty output is refused with InvalidDeclaration', async () => {
+  await assertOutputRefused(() => '', /needs an output folder/);
+});
+
+test('a blank output is refused with InvalidDeclaration', async () => {
+  await assertOutputRefused(() => '  ', /needs an output folder/);
+});
+
+test('an output that is the working directory is refused with InvalidDeclaration', async () => {
+  await assertOutputRefused(() => '.', /is or holds the working directory/);
+});
+
+test('an output that holds the working directory is refused with InvalidDeclaration', async () => {
+  await assertOutputRefused(() => '..', /is or holds the working directory/);
+});
+
+test('an output that holds the warehouse is refused with InvalidDeclaration', async () => {
+  await assertOutputRefused(
+    ({ warehouse }) => dirname(warehouse),
+    /is or holds its warehouse/,
+  );
+});
+
+test('an output that is the releases folder is refused with InvalidDeclaration', async () => {
+  await assertOutputRefused(
+    ({ releases }) => `${releases}/`,
+    /is or holds its releases folder/,
+  );
+});
+
+test('an output that holds the releases folder is refused with InvalidDeclaration', async () => {
+  await assertOutputRefused(
+    ({ releases }) => dirname(releases),
+    /is or holds its releases folder/,
+  );
+});
+
+test('an output that is the prose file is refused with InvalidDeclaration', async () => {
+  await assertOutputRefused(({ prose }) => prose, /is or holds its prose file/);
+});
+
+test('an output that holds the prose file is refused with InvalidDeclaration', async () => {
+  await assertOutputRefused(
+    ({ prose }) => dirname(prose),
+    /is or holds its prose file/,
+  );
+});
+
+test('an output beside the releases folder whose name starts with the same letters is accepted', async () => {
+  await using scratch = await scratchFolder();
+  const { corpus, queriesView, options } = datasetIn(scratch.path);
+  const output = join(scratch.path, 'rel');
+
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+    ],
+    output,
+  });
+
+  assert.equal(builder.output, output);
+});
+
+test('two subsets of one name are refused with InvalidDeclaration', async () => {
+  await using scratch = await scratchFolder();
+  const { corpus, queriesView, options } = datasetIn(scratch.path);
+  const subset = new Subset({
+    name: 'keyword',
+    corpus,
+    queries: queriesView('gold_keyword', 'k'),
+    splits: bothRoles,
+  });
+
+  assert.throws(
+    () => new DatasetBuilder({ ...options, subsets: [subset, subset] }),
+    InvalidDeclaration,
+  );
+});
+
+test('a subset publishes a column for each of its features, and a subset without features publishes only the fields of a query', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, options } = datasetIn(
+    scratch.path,
+  );
+  const withFeatures = new View({
+    into: destination,
+    name: 'gold_keyword',
+    description: 'The queries.',
+    columns: {
+      _id: 'The id.',
+      text: 'The text.',
+      at: 'The time.',
+      kept: 'Whether the query is published.',
+      reason: 'Why not.',
+      automated: 'Whether no person asked.',
+      project: 'The project.',
+    },
+    sql: `
+      SELECT _id, text, at, kept, reason,
+        CASE _id WHEN 'k0' THEN NULL WHEN 'k1' THEN 0 ELSE 1 END AS automated,
+        CASE _id WHEN 'k1' THEN NULL ELSE 'project of ' || _id END AS project
+      FROM queries WHERE _id LIKE 'k%'`,
+  });
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: withFeatures,
+        features: { project: 'string', automated: 'bool' },
+        splits: bothRoles,
+      }),
+      new Subset({
+        name: 'similar',
+        corpus,
+        queries: queriesView('gold_similar', 's'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    {
+      documents: [document('d1')],
+      queries: [...manyQueries('k'), ...manyQueries('s')],
+      answers: [],
+    },
+    [groups, builder],
+  );
+
+  const lock = await builder.build();
+
+  const keyword = await readSides(options.output, 'keyword');
+  const similar = await readSides(options.output, 'similar');
+  const fields = publishedRows('k', lock.release);
+  assert.deepEqual(Object.keys(keyword.published['k2'] ?? {}), [
+    'text',
+    'at',
+    'release',
+    'group',
+    'project',
+    'automated',
+  ]);
+  // HfDatasetLayout gives a row without its null fields.
+  assert.deepEqual(keyword.published, {
+    ...Object.fromEntries(
+      Object.entries(fields).map(([id, row]) => [
+        id,
+        { ...row, project: `project of ${id}`, automated: true },
+      ]),
+    ),
+    k0: { ...fields['k0'], project: 'project of k0' },
+    k1: { ...fields['k1'], automated: false },
+  });
+  assert.deepEqual(similar.published, publishedRows('s', lock.release));
+});
+
+test('a bool feature with a value other than 0, 1 or NULL is refused, and the error names the View', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, options } = datasetIn(scratch.path);
+  const queries = new View({
+    into: destination,
+    name: 'gold_keyword',
+    description: 'The queries.',
+    columns: {
+      _id: 'The id.',
+      text: 'The text.',
+      at: 'The time.',
+      kept: 'Whether the query is published.',
+      reason: 'Why not.',
+      automated: 'Whether no person asked.',
+    },
+    sql: 'SELECT _id, text, at, kept, reason, 2 AS automated FROM queries',
+  });
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries,
+        features: { automated: 'bool' },
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
+    [groups, builder],
+  );
+
+  await assert.rejects(builder.build(), {
+    name: 'TypeError',
+    message: /^gold_keyword gives the row .*features\.automated/s,
+  });
+});
