@@ -5,12 +5,15 @@ import {
   JsonQrels,
   MemoryCorpus,
   TestCollection,
+  Topics,
   TrecRun,
 } from '@zukhruf/evals/ranking';
 import { test } from '@zukhruf/parameterized-test';
 import {
+  FusionRetriever,
   type Passage,
   type RankedPassage,
+  type RetrieveOptions,
   RetrieverUnavailableError,
   type ScoredPassage,
 } from '@zukhruf/retrieval';
@@ -32,6 +35,21 @@ function collection(): TestCollection {
 
 function passage(id: string, source: string): Passage {
   return { id, source, text: id, metadata: {} };
+}
+
+// q1 is also a document of the corpus, under the same id.
+function ownDocumentTopics(options: {
+  readonly ignoreIdenticalIds: boolean;
+}): Topics {
+  return new Topics({
+    ...options,
+    corpus: new MemoryCorpus(
+      new Map(
+        ['q1', 'd1', 'd2', 'd3'].map((id) => [id, { title: '', text: id }]),
+      ),
+    ),
+    queries: new Map([['q1', 'the query']]),
+  });
 }
 
 // A clock whose every timer fires at once and moves the time by its ms, so a
@@ -414,5 +432,113 @@ test('a query whose answer has no passages has no line in the run file, and the 
   assert.equal(
     new TrecRun().stringify(run),
     'q1 Q0 d1 1 1 sparse\nq3 Q0 d3 1 1 sparse\n',
+  );
+});
+
+test("under ignoreIdenticalIds the query's own document takes no place of the run, nor of a fusion's window", async () => {
+  // Arrange
+  const leg = {
+    retrieve: async (
+      _query: string,
+      { topK, filter }: RetrieveOptions = {},
+    ) => {
+      if (filter !== undefined)
+        assert.deepEqual(filter, {
+          field: 'source',
+          operator: '!=',
+          value: 'q1',
+        });
+      return {
+        passages: ['q1', 'd1', 'd2', 'd3']
+          .filter((id) => filter === undefined || id !== 'q1')
+          .slice(0, topK)
+          .map((id) => ({ passage: passage(id, id) })),
+        failures: new Map(),
+      };
+    },
+  };
+  const fused = new FusionRetriever({
+    retrievers: { words: { retriever: leg }, vectors: { retriever: leg } },
+  });
+
+  // Act
+  const outcome = await new Runner({
+    depth: 2,
+    concurrency: 1,
+    clock: globalThis,
+  }).answer(ownDocumentTopics({ ignoreIdenticalIds: true }), fused, [
+    'q1',
+    'the query',
+  ]);
+
+  // Assert
+  assert.ok('documents' in outcome);
+  assert.deepEqual(
+    outcome.documents.map(({ id }) => id),
+    ['d1', 'd2'],
+  );
+});
+
+test("under ignoreIdenticalIds a system that answers with the query's own document fails the query at once, and its run is an OwnDocumentError that names the system, the query and the document", async () => {
+  // Arrange
+  const clock = instantClock();
+  const retriever = {
+    calls: 0,
+    retrieve: async () => {
+      retriever.calls++;
+      return {
+        passages: ['d1', 'q1'].map((id) => ({ passage: passage(id, id) })),
+        failures: new Map(),
+      };
+    },
+  };
+  const runner = new Runner({ depth: 2, concurrency: 1, clock });
+
+  // Act
+  const outcome = await runner.answer(
+    ownDocumentTopics({ ignoreIdenticalIds: true }),
+    retriever,
+    ['q1', 'the query'],
+  );
+
+  // Assert
+  assert.equal(retriever.calls, 1);
+  assert.deepEqual(clock.waits, []);
+  assert.throws(() => runner.assemble('unfiltered', [outcome], 0), {
+    name: 'OwnDocumentError',
+    message:
+      'unfiltered failed on 1 queries:\n- q1: the answer holds the query\'s own document "q1", which the filter of the retrieve options leaves out: give the filter to each retriever, or leave the document out before any cut, fusion or rerank',
+  });
+});
+
+test("without ignoreIdenticalIds a system gets no filter, and the document of the query's id keeps its place", async () => {
+  // Arrange
+  const asked: RetrieveOptions[] = [];
+  const retriever = {
+    retrieve: async (_query: string, options: RetrieveOptions = {}) => {
+      asked.push(options);
+      return {
+        passages: ['q1', 'd1'].map((id) => ({ passage: passage(id, id) })),
+        failures: new Map(),
+      };
+    },
+  };
+
+  // Act
+  const outcome = await new Runner({
+    depth: 2,
+    concurrency: 1,
+    clock: globalThis,
+  }).answer(ownDocumentTopics({ ignoreIdenticalIds: false }), retriever, [
+    'q1',
+    'the query',
+  ]);
+
+  // Assert
+  assert.deepEqual(asked, [{ topK: 2, signal: undefined }]);
+  assert.ok('documents' in outcome);
+  assert.deepEqual(
+    outcome.documents.map(({ id }) => id),
+    ['q1', 'd1'],
   );
 });

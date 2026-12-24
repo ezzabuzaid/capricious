@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { devNull } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -224,4 +224,58 @@ void test('a host that stops reading a run early is not crashed when the run the
   } finally {
     process.off('unhandledRejection', collect);
   }
+});
+
+void test('a run made before its collection ignored identical ids is stale, for its definition', async () => {
+  // Arrange: the flag is in a file that is no code of a stage and no file of
+  // the collection, so only the definition of a stage can hold it.
+  await using folder = await root();
+  const collectionFile = join(folder.path, 'src/collections/tiny.ts');
+  const collection = await readFile(collectionFile, 'utf8');
+  await writeFile(
+    collectionFile,
+    `import { readFileSync } from 'node:fs';\n${collection.replace(
+      'ignoreIdenticalIds: false',
+      "ignoreIdenticalIds: readFileSync(new URL('../../flag', import.meta.url), 'utf8') === 'true'",
+    )}`,
+  );
+  await writeFile(join(folder.path, 'flag'), 'false');
+  await Array.fromAsync(
+    (await openRoot(folder.path)).run(
+      { stage: 'score', evaluation: 'tiny-eval' },
+      parallelism,
+      new AbortController().signal,
+    ),
+  );
+  // Node keeps a module it imported, so the root with the other flag is a
+  // copy, and a copy with the same flag shows that copying makes nothing stale.
+  const runStep = async (flag: string) => {
+    await using copy = await new TemporaryFiles().directory('root-');
+    await cp(folder.path, copy.path, {
+      recursive: true,
+      verbatimSymlinks: true,
+    });
+    await writeFile(join(copy.path, 'flag'), flag);
+    const { steps } = await (
+      await openRoot(copy.path)
+    ).plan({ kind: 'root' }, 'check');
+    return steps.find(({ stage }) => stage === 'run:tiny@test/words');
+  };
+
+  // Act
+  const same = await runStep('false');
+  const flipped = await runStep('true');
+
+  // Assert
+  assert.deepEqual(same, {
+    action: 'skip',
+    stage: 'run:tiny@test/words',
+    trigger: 'automatic',
+  });
+  assert.deepEqual(flipped, {
+    action: 'run',
+    stage: 'run:tiny@test/words',
+    trigger: 'automatic',
+    reasons: [{ kind: 'definition' }],
+  });
 });

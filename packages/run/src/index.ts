@@ -7,6 +7,7 @@ export {
   type SystemModule,
   type WorkerSystem,
 } from './on-workers.ts';
+export { OwnDocumentError } from './own-document-error.ts';
 export { RunError } from './run-error.ts';
 export {
   type Answered,

@@ -1,6 +1,7 @@
 import { Backoff, type Clock, delay } from '@zukhruf/async';
 import { Run, type ScoredDocument, type Topics } from '@zukhruf/evals/ranking';
 import {
+  type Filter,
   type Passage,
   type QueryType,
   type RankedPassage,
@@ -10,17 +11,21 @@ import {
 } from '@zukhruf/retrieval';
 import { APICallError, RetryError } from 'ai';
 
+import { OwnDocumentError } from './own-document-error.ts';
 import { RunError } from './run-error.ts';
 
 // One query's answer reduced to what a run keeps: a failure, or each
 // document's id and score, and how many times the query was asked again. It
-// is plain data, so a worker thread can send it (ADR 0004).
+// is plain data, so a worker thread can send it (ADR 0004). `ownDocument`
+// marks the failure of an answer that holds the query's own document
+// (ADR 0016).
 export type Outcome = {
   readonly query: string;
   readonly latencyMs: number;
   readonly retries: number;
 } & (
   | { readonly failure: string }
+  | { readonly failure: string; readonly ownDocument: true }
   | { readonly documents: readonly ScoredDocument[] }
 );
 
@@ -53,9 +58,10 @@ const backoff = new Backoff({
 // outcomes of its queries; an Answering asks the queries with it. A query
 // that fails transiently is asked again after a wait on the clock (ADR 0008).
 // Failed queries, and queries answered with a source the corpus does not
-// hold, end up in one RunError of the system; any other thrown error rejects
-// the query. An abort of the signal gives the retrieval and the wait the
-// abort, and rejects with the signal's reason.
+// hold, end up in one RunError of the system, an OwnDocumentError when a query
+// is answered with its own document under ignoreIdenticalIds; any other thrown
+// error rejects the query. An abort of the signal gives the retrieval and the
+// wait the abort, and rejects with the signal's reason.
 export class Runner {
   // The documents a run keeps of each query's answer.
   readonly depth: number;
@@ -94,6 +100,7 @@ export class Runner {
         const answer = await retriever.retrieve(topic, {
           topK: this.depth,
           signal,
+          ...(topics.ignoreIdenticalIds && { filter: otherThan(query) }),
         });
         const latencyMs = performance.now() - asked;
         if (answer.failures.size === 0 || retries === RETRIES)
@@ -124,7 +131,12 @@ export class Runner {
         results.set(outcome.query, outcome.documents);
       }
     }
-    if (failed.size > 0) throw new RunError(new Map([[name, failed]]));
+    if (failed.size > 0) {
+      const failures = new Map([[name, failed]]);
+      throw outcomes.some((outcome) => 'ownDocument' in outcome)
+        ? new OwnDocumentError(failures)
+        : new RunError(failures);
+    }
     return {
       run: new Run(results, { name }),
       wallMs,
@@ -133,6 +145,12 @@ export class Runner {
       ),
     };
   }
+}
+
+// Every document but the query's own, for the retriever to leave it out before
+// any cut, fusion window or rerank of its own (ADR 0016).
+function otherThan(query: string): Filter {
+  return { field: 'source', operator: '!=', value: query };
 }
 
 // A failure that may pass when the query is asked again: the retrieval
@@ -165,6 +183,18 @@ function reduce<Q extends QueryType>(
       failure: [...failures]
         .map(([failure, { message }]) => `${failure}: ${message}`)
         .join('\n'),
+    };
+  }
+  // The call's filter leaves this document out, so the system did not give the
+  // filter to each of its retrievers: asking again cannot mend it.
+  if (
+    topics.ignoreIdenticalIds &&
+    passages.some(({ passage }) => passage.source === timed.query)
+  ) {
+    return {
+      ...timed,
+      ownDocument: true,
+      failure: `the answer holds the query's own document "${timed.query}", which the filter of the retrieve options leaves out: give the filter to each retriever, or leave the document out before any cut, fusion or rerank`,
     };
   }
   // A run line names a document: a passage's source. A source the corpus

@@ -148,7 +148,11 @@ export const Stages = {
           // The speed record changes with each run, and no stage but report
           // reads it, so a new time stales no score (ADR 0003).
           outputs: [under(paths.run(system)), under(paths.speed(system))],
-          definition: { depth: evaluation.depth, collection: collectionKey },
+          definition: {
+            depth: evaluation.depth,
+            ignoreIdenticalIds: evaluation.collection.ignoreIdenticalIds,
+            collection: collectionKey,
+          },
           code: [
             stagesModule,
             ...OnWorkers.modules,

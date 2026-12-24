@@ -80,8 +80,16 @@ export type Outcome = {
 } & ({
     readonly failure: string;
 } | {
+    readonly failure: string;
+    readonly ownDocument: true;
+} | {
     readonly documents: readonly ScoredDocument[];
 });
+
+// @public (undocumented)
+export class OwnDocumentError extends RunError {
+    constructor(failures: ReadonlyMap<string, ReadonlyMap<string, string>>);
+}
 
 // @public (undocumented)
 export type Process = {
