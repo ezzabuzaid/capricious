@@ -37,6 +37,6 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 **The test that an error of another copy of the package is one of this copy (test code).**
 
 - Places: `src/errors.test.ts` of `@capricious/stages` and its copy `src/errors.test.ts` of this package (#9220 step C1, 2026-12-18, when the loader errors moved here with their own `ErrorScope('@capricious/declarations')`; the first copy moved from `@capricious/cli` with the engine's errors in #9220 step C5).
-- Same: `otherCopy`, a second module record of `errors.ts` through a `?copy` query, and the three tests of each case: an error of either copy is an instance of the class of the other, of no other class of the package, and a plain `Error` with its name and fields is none.
-- Changed: the cases, one for each error class of the package.
+- Same: `otherCopy`, a second module record of `errors.ts` through a `?copy` query, `isErrors`, the type guard that checks that this record has every export of `errors.ts`, and the three tests of each case: an error of either copy is an instance of the class of the other, of no other class of the package, and a plain `Error` with its name and fields is none.
+- Changed: the cases, one for each error class of the package, and what `otherCopy` throws when `isErrors` fails: an `Error` that names the file in this package, a `TypeError` with a fixed text in `@capricious/stages`.
 - A fix to one copy is made in both, and the commit names both files. A third package with branded errors moves the tests into one test helper, designed from `@zukhruf/errors`' `ErrorScope`, not from these copies.

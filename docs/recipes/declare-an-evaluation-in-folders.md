@@ -37,11 +37,9 @@ export default {
 A collection file default-exports a `CollectionLoader`: the file system, the collection layout of each split, its grades (`new HumanGrades(scale)` with the grade scale of its qrels, [GLOSSARY.md](../../GLOSSARY.md), or `new NoGrades()`), whether its queries are documents of its corpus and its splits. SciFact reads the test split of `mteb/scifact`'s Hugging Face dataset card at one commit, from the folder that `hf download` of Python's huggingface_hub prints (`@zukhruf/fs` ADR 0018). Its qrels are binary at relevance level 2, and its queries are not documents of its corpus:
 
 ```ts title="apps/scifact/src/collections/scifact.ts"
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-
 import { HfDatasetLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
+import { Command, ExitError } from '@zukhruf/process';
 
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
@@ -49,21 +47,26 @@ import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 // huggingface_hub: hf download prints the folder of the commit there (fs ADR
 // 0018 of @zukhruf/fs). The whole commit, so the folder and its snapshot are
 // the same on every machine.
-const { stdout } = await promisify(execFile)('hf', [
-  'download',
-  'mteb/scifact',
-  '--repo-type',
-  'dataset',
-  '--revision',
-  'd56462d0e63a25450459c4f213e49ffdb866f7f9',
-  '--format',
-  'quiet',
-]);
+const download = await new Command(
+  'hf',
+  [
+    'download',
+    'mteb/scifact',
+    '--repo-type',
+    'dataset',
+    '--revision',
+    'd56462d0e63a25450459c4f213e49ffdb866f7f9',
+    '--format',
+    'quiet',
+  ],
+  { env: process.env, clock: globalThis },
+).run();
+if (download.exitCode !== 0) throw new ExitError('hf download', download);
 
 // People graded only the pairs they found relevant, as 1. A judge's 2 or more
 // counts as that 1: TREC DL's relevance level for UMBRELA's 0 to 3.
 export default new CollectionLoader(
-  new DirFileSystem(stdout.trim()),
+  new DirFileSystem(download.stdout.trim()),
   (split) => new HfDatasetLayout({ split }),
   new HumanGrades({ relevance: 'binary', relevanceLevel: 2 }),
   { ignoreIdenticalIds: false, splits: ['test'] },
@@ -85,7 +88,7 @@ export type System<Q extends QueryType = string> = (
   collection: Topics<Q>,
   scope: AsyncDisposableStack,
   snapshot: string,
-) => Promise<Retriever<Q, Passage, RankedPassage<Passage>>>;
+) => Promise<Retriever<Q>>;
 ```
 
 `Q` is the collection's query: a string, as SciFact's, or a record that the collection's layout reads with a `QueryFormat` of `@zukhruf/evals/ranking` ([A collection whose queries are records](../../packages/cli/docs/recipes/load-a-test-collection.md#a-collection-whose-queries-are-records)). The retriever gets each query as the layout read it, so a record that is a `QueryBundle` of `@zukhruf/retrieval` (`query`, `keywords`, `customEmbeddings`) reaches it whole: a keyword retriever matches its `keywords`, and the judge's `{query}` is its `query` ([ADR 0005](../adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md)). Such an evaluation writes `satisfies Evaluation<ItsRecord>`.
