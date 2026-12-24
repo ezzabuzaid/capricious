@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { setImmediate } from 'node:timers/promises';
 
 import type { ModelCall } from '@zukhruf/evals';
 import { MemoryCorpus, Topics } from '@zukhruf/evals/ranking';
@@ -243,10 +244,11 @@ void test("InThread, on an abort while queries remain, starts no further retriev
     ]),
   });
   const asked = Promise.withResolvers<void>();
+  const settle = Promise.withResolvers<void>();
   const events: string[] = [];
-  // A retrieval that settles only once its signal aborts, a step later, with
-  // the answer it already had: the reason comes from the strategy, not from
-  // it.
+  // A retrieval that settles only once the test lets it, after its signal
+  // aborted, with the answer it already had: the reason comes from the
+  // strategy, not from it.
   const slow = {
     retrieve: async (query: QueryType, options?: RetrieveOptions) => {
       events.push(`retrieve ${String(query)}`);
@@ -254,15 +256,11 @@ void test("InThread, on an abort while queries remain, starts no further retriev
       const signal = options?.signal;
       if (signal === undefined) throw new Error('the retrieval got no signal');
       signal.throwIfAborted();
-      await new Promise<void>((resolve) => {
-        signal.addEventListener('abort', () => {
-          events.push(`abort ${String(query)}`);
-          setTimeout(() => {
-            events.push(`settled ${String(query)}`);
-            resolve();
-          }, 0);
-        });
+      signal.addEventListener('abort', () => {
+        events.push(`abort ${String(query)}`);
       });
+      await settle.promise;
+      events.push(`settled ${String(query)}`);
       return {
         passages: [
           { passage: { id: 'd1#1', source: 'd1', text: 'd1', metadata: {} } },
@@ -279,12 +277,16 @@ void test("InThread, on an abort while queries remain, starts no further retriev
     new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
   ).answer(topics, { signal: controller.signal });
   await asked.promise;
-  controller.abort(reason);
-
-  await assert.rejects(running, (thrown) => {
+  const rejected = assert.rejects(running, (thrown) => {
     events.push('rejected');
     return thrown === reason;
   });
+  controller.abort(reason);
+  // A strategy that does not wait for the retrieval rejects in this turn.
+  await setImmediate();
+  settle.resolve();
+
+  await rejected;
   assert.deepEqual(events, [
     'retrieve first',
     'abort first',

@@ -1,4 +1,4 @@
-name: CI
+name: Check and test
 
 on:
   pull_request:
@@ -30,13 +30,9 @@ permissions:
   actions: read
   contents: read
 
-# Nx runs as many tasks at once as the runner has processors (#6729): every
-# nx call here reads NX_PARALLEL, which wins over nx.json.
-#
 # A full run gives the nx call run-many in place of affected, and Nx reads
 # NX_SKIP_NX_CACHE only when it is 'true'.
 env:
-  NX_PARALLEL: 100%
   SELECTION: ${{ github.event_name == 'workflow_dispatch' && 'run-many' || 'affected' }}
   NX_SKIP_NX_CACHE: ${{ github.event_name == 'workflow_dispatch' }}
 

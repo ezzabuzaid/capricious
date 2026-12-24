@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { devNull } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { Command, ExitError } from '@zukhruf/process';
+import { waitFor } from '@zukhruf/testing/async';
 
 import { UnresolvedOperandError } from './errors.ts';
 import type { StagesEvent } from './events.ts';
@@ -181,7 +181,7 @@ void test('each path that an event of a run names is absolute', async () => {
   for (const { path } of paths) assert.ok(isAbsolute(path), path);
 });
 
-void test('a host that stops reading a run early is not crashed when the run then fails', async () => {
+void test('a host that stops reading a run early is not crashed when the run then fails', async (t) => {
   // Arrange
   await using folder = await root();
   const loaded = await openRoot(folder.path);
@@ -201,7 +201,23 @@ void test('a host that stops reading a run early is not crashed when the run the
       break;
     }
     controller.abort(new Error('stopped by the host'));
-    await setTimeout(1000);
+    // The failed run holds the root's lock until it ends, and a run that
+    // finds the lock taken rejects as busy, before it reads its own signal.
+    const free = new Error('the lock is free');
+    await waitFor(
+      () =>
+        assert.rejects(
+          Array.fromAsync(
+            loaded.reproduce(
+              { kind: 'every' },
+              parallelism,
+              AbortSignal.abort(free),
+            ),
+          ),
+          (error) => error === free,
+        ),
+      { signal: t.signal },
+    );
 
     // Assert
     assert.deepEqual(unhandled, []);

@@ -50,7 +50,8 @@
     "@zukhruf/nx/lint",
     "@zukhruf/nx/format",
     "@zukhruf/nx/test",
-    "@zukhruf/nx/api-report"
+    "@zukhruf/nx/api-report",
+    "@zukhruf/nx/dataset"
   ],
   "targetDefaults": {
     "typecheck": {
