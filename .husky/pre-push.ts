@@ -13,7 +13,7 @@ await prePush([
   new MergeUpstream(),
   new NewestRelease({ scopes: ['@zukhruf'] }),
   new Build({
-    targets: ['build', 'api-report'],
+    targets: ['build', 'typecheck', 'api-report'],
     env: { NODE_ENV: 'production' },
   }),
 ]);
