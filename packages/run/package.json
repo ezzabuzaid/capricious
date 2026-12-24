@@ -28,17 +28,17 @@
     "access": "public"
   },
   "dependencies": {
-    "@zukhruf/async": "^0.8.747",
-    "@zukhruf/batch": "^0.8.747",
-    "@zukhruf/evals": "^0.8.747",
-    "@zukhruf/fs": "^0.8.747",
-    "@zukhruf/journal": "^0.8.747",
-    "@zukhruf/retrieval": "^0.8.747",
+    "@zukhruf/async": "^0.8.748",
+    "@zukhruf/batch": "^0.8.748",
+    "@zukhruf/evals": "^0.8.748",
+    "@zukhruf/fs": "^0.8.748",
+    "@zukhruf/journal": "^0.8.748",
+    "@zukhruf/retrieval": "^0.8.748",
     "ai": "^7.1.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
-    "@zukhruf/parameterized-test": "^0.8.747"
+    "@zukhruf/parameterized-test": "^0.8.748"
   }
 }
