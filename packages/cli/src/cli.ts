@@ -1,6 +1,7 @@
 import { relative, resolve } from 'node:path';
 
 import { UnknownPriceError, UnknownStartError } from '@zukhruf/batch';
+import { report } from '@zukhruf/errors';
 import { JsonQrels } from '@zukhruf/evals/ranking';
 import {
   InvalidPipelineError,
@@ -284,14 +285,30 @@ function exitCode(error: unknown): Refused {
   }
   const failed = error instanceof StageFailedError ? `${error.message}: ` : '';
   // Along the cause chain: StageFailedError wraps the stage's own error.
-  for (let link = error; Error.isError(link); link = link.cause) {
+  const seen = new Set<unknown>();
+  for (
+    let link = error;
+    Error.isError(link) && !seen.has(link);
+    link = link.cause
+  ) {
+    seen.add(link);
     const line = userErrorLine(link);
     if (line !== undefined) {
       console.error(`capricious: ${failed}${line}`);
       return exit.failed;
     }
   }
-  throw error;
+  const reported = report(error);
+  const text =
+    reported.kind === 'operational'
+      ? `capricious: ${reported.message}`
+      : reported.stack;
+  // The code that broke may have left a timer or a socket open, so the exit
+  // code alone would not end the process. A write to a pipe is asynchronous on
+  // POSIX and process.exit cuts it, so the exit waits for the write
+  // (https://nodejs.org/api/process.html#a-note-on-process-io).
+  process.stderr.write(`${text}\n`, () => process.exit(exit.failed));
+  return exit.failed;
 }
 
 // The errors a user causes, whose message is their one line; the recipe's

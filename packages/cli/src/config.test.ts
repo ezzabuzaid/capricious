@@ -800,6 +800,208 @@ void test.each([{ workers: '1' }, { workers: '2' }], ({ workers }) =>
   }),
 );
 
+// A system file whose retrieve runs the statements, which throw.
+function failingSystem(statements: string): string {
+  return `import { DirFileSystem } from '@zukhruf/fs';
+import { APICallError } from 'ai';
+
+export default async function words() {
+  return {
+    retrieve: async () => {
+      ${statements}
+    },
+  };
+}
+`;
+}
+
+void test.each([{ workers: '1' }, { workers: '2' }], ({ workers }) =>
+  test(`a refused model call in a system prints its stack without the request, with --workers ${workers}`, async () => {
+    // Arrange
+    await using folder = await temporaryRoot({
+      ...declarations('src'),
+      'src/systems/words.ts': failingSystem(
+        "throw new APICallError({ message: 'Incorrect API key provided', url: 'https://example.com', requestBodyValues: { input: 'the request body' }, responseBody: 'the response body', statusCode: 401 });",
+      ),
+    });
+
+    // Act
+    const result = await capricious(
+      'repro',
+      'run:tiny@test/words',
+      '--workers',
+      workers,
+      '--root',
+      folder.path,
+    );
+
+    // Assert
+    assert.equal(result.exitCode, 1, result.stderr);
+    assert.match(
+      result.stderr,
+      /AI_APICallError: Incorrect API key provided\n\s+at .*words\.ts/,
+    );
+    for (const field of [
+      'the request body',
+      'requestBodyValues',
+      'https://example.com',
+      'the response body',
+      'responseBody',
+    ])
+      assert.ok(!result.stderr.includes(field), result.stderr);
+  }),
+);
+
+void test.each<{
+  readonly name: string;
+  readonly statements: string;
+  readonly printed: string;
+}>(
+  [
+    {
+      name: 'an error whose cause is an AggregateError with no message',
+      statements:
+        "throw new TypeError('fetch failed', { cause: new AggregateError([new Error('connect ECONNREFUSED 127.0.0.1:59999')], '') });",
+      printed: 'Error: connect ECONNREFUSED 127.0.0.1:59999',
+    },
+    {
+      name: 'a number',
+      statements: 'throw 42;',
+      printed: 'a value of type number',
+    },
+    {
+      name: 'null',
+      statements: 'throw null;',
+      printed: 'a value of type null',
+    },
+    {
+      name: 'an error that is its own cause',
+      statements:
+        "const error = new Error('cyclic'); error.cause = error; throw error;",
+      printed: 'Error: cyclic',
+    },
+  ],
+  ({ name, statements, printed }) =>
+    test(`a system that throws ${name} ends the bin with exit 1 and "${printed}" on stderr`, async () => {
+      // Arrange
+      await using folder = await temporaryRoot({
+        ...declarations('src'),
+        'src/systems/words.ts': failingSystem(statements),
+      });
+
+      // Act
+      const result = await capricious(
+        'repro',
+        'run:tiny@test/words',
+        '--root',
+        folder.path,
+      );
+
+      // Assert
+      assert.equal(result.exitCode, 1, result.stderr);
+      assert.ok(
+        result.stderr.split('\n').includes(`Caused by: ${printed}`),
+        result.stderr,
+      );
+    }),
+);
+
+void test('a system that throws an error whose stack is no string prints its message and not the value of its stack', async () => {
+  // Arrange
+  await using folder = await temporaryRoot({
+    ...declarations('src'),
+    'src/systems/words.ts': failingSystem(
+      "const error = new Error('odd'); error.stack = ['a secret']; throw error;",
+    ),
+  });
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'run:tiny@test/words',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stderr);
+  assert.match(result.stderr, /^Caused by: Error: odd$/m);
+  assert.ok(!result.stderr.includes('a secret'), result.stderr);
+});
+
+void test('a system that reads a missing file prints one line, as a person can put the file there', async () => {
+  // Arrange
+  await using folder = await temporaryRoot({
+    ...declarations('src'),
+    'src/systems/words.ts': failingSystem(
+      "await new DirFileSystem('/none').open('missing.txt');",
+    ),
+  });
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'run:tiny@test/words',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stderr);
+  assert.equal(
+    result.stderr,
+    'capricious: The stage "run:tiny@test/words" failed: /none has no file "missing.txt": put it there, or correct the name\n',
+  );
+});
+
+void test('a bug in a system that left a timer running ends the bin with exit 1 before the timer fires', async () => {
+  // Arrange
+  await using folder = await temporaryRoot({
+    ...declarations('src'),
+    'src/systems/words.ts': failingSystem(
+      "setTimeout(() => process.exit(9), 5_000); throw new Error('broken');",
+    ),
+  });
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'run:tiny@test/words',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stderr);
+});
+
+// 720,000 characters: more than a pipe or a socket holds, so an exit that does
+// not wait for the write cuts the text at any speed of the reader.
+void test('a stack text longer than a pipe holds arrives whole', async () => {
+  // Arrange
+  await using folder = await temporaryRoot({
+    ...declarations('src'),
+    'src/systems/words.ts': failingSystem(
+      "throw new AggregateError(Array.from({ length: 90 }, () => new Error('z'.repeat(8_000))), 'many', { cause: new Error('the last cause') });",
+    ),
+  });
+  const child = spawn(
+    process.execPath,
+    [cli, 'repro', 'run:tiny@test/words', '--root', folder.path],
+    { stdio: ['ignore', 'ignore', 'pipe'] },
+  );
+
+  // Act
+  const closed: Promise<unknown[]> = once(child, 'close');
+  const [stderr, [code]] = await Promise.all([text(child.stderr), closed]);
+
+  // Assert
+  assert.equal(code, 1);
+  assert.equal(stderr.split('z'.repeat(8_000)).length - 1, 90);
+  assert.match(stderr, /^Caused by: Error: the last cause$/m);
+  assert.ok(stderr.endsWith('\n'));
+});
+
 void test('repro of a score stage whose runs are stale runs the runs first, then the score', async () => {
   await using folder = await temporaryRoot(declarations('src'));
 
