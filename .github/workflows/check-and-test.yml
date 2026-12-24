@@ -80,14 +80,15 @@ jobs:
           advanced-security: false
           annotations: true
 
-      - name: Lint, type check, test and build what changed
-        run: npx nx "$SELECTION" -t lint typecheck test build
-
       # SciFact reads mteb/scifact through the hf CLI (`hf download` of a
       # pinned commit, then DirFileSystem; #9028), which the Hub reads need
       # since @zukhruf/fs deleted HfFileSystem (fs ADR 0018).
+      # The tests of @capricious/datasets run it too, so it comes before them.
       - name: Install the Hugging Face CLI
         run: pipx install 'huggingface_hub>=2.7.0'
+
+      - name: Lint, type check, test and build what changed
+        run: npx nx "$SELECTION" -t lint typecheck test build
 
       # SciFact commits its lock, and a commit that changes the code or the
       # packages a stage reaches without refreshing it must turn CI red (#8549).
