@@ -3,13 +3,9 @@
 // query. Its build and each query's retrieve make one model call each, on
 // the AI SDK's mock embedding model, so no call leaves the process. The query
 // "hang" answers only an abort, with the abort's reason.
+import { untilAborted } from '@zukhruf/async';
 import { MemoryCorpus, Topics } from '@zukhruf/evals/ranking';
-import {
-  type Passage,
-  type QueryType,
-  type RankedPassage,
-  type Retriever,
-} from '@zukhruf/retrieval';
+import { type QueryType, type Retriever } from '@zukhruf/retrieval';
 import { embed } from 'ai';
 import { MockEmbeddingModelV4 } from 'ai/test';
 
@@ -46,20 +42,14 @@ export function wordTopics({ documents, queries }: Words): Topics<QueryType> {
   });
 }
 
-export function wordBuild(
-  words: Words,
-): () => Promise<Retriever<QueryType, Passage, RankedPassage<Passage>>> {
+export function wordBuild(words: Words): () => Promise<Retriever> {
   return async () => {
     await embed({ model, value: 'build' });
     return {
       retrieve: async (asked, { signal } = {}) => {
         const query = typeof asked === 'string' ? asked : asked.query;
         if (query === 'hang')
-          await new Promise((_, reject) =>
-            signal?.addEventListener('abort', () => reject(signal.reason), {
-              once: true,
-            }),
-          );
+          await untilAborted(new Promise<never>(() => {}), signal);
         await embed({ model, value: query });
         return {
           passages: words.documents

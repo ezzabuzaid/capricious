@@ -93,7 +93,7 @@ export class RoutedJudge<G extends number> {
   }
 }
 
-function routeModel(judge: Judge<number>, route: Route): JudgeModel {
+function routeModel(judge: Judge, route: Route): JudgeModel {
   const { providerOptions } = route;
   const { maxOutputTokens } = judge;
   return {

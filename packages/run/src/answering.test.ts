@@ -243,24 +243,25 @@ void test("InThread, on an abort while queries remain, starts no further retriev
       ['q3', 'third'],
     ]),
   });
-  const asked = Promise.withResolvers<void>();
-  const settle = Promise.withResolvers<void>();
+  const asked: PromiseWithResolvers<void> = Promise.withResolvers();
+  const settle: PromiseWithResolvers<void> = Promise.withResolvers();
   const events: string[] = [];
   // A retrieval that settles only once the test lets it, after its signal
   // aborted, with the answer it already had: the reason comes from the
   // strategy, not from it.
   const slow = {
-    retrieve: async (query: QueryType, options?: RetrieveOptions) => {
-      events.push(`retrieve ${String(query)}`);
+    retrieve: async (topic: QueryType, options?: RetrieveOptions) => {
+      const query = typeof topic === 'string' ? topic : topic.query;
+      events.push(`retrieve ${query}`);
       asked.resolve();
       const signal = options?.signal;
       if (signal === undefined) throw new Error('the retrieval got no signal');
       signal.throwIfAborted();
       signal.addEventListener('abort', () => {
-        events.push(`abort ${String(query)}`);
+        events.push(`abort ${query}`);
       });
       await settle.promise;
-      events.push(`settled ${String(query)}`);
+      events.push(`settled ${query}`);
       return {
         passages: [
           { passage: { id: 'd1#1', source: 'd1', text: 'd1', metadata: {} } },

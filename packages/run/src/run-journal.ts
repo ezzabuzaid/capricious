@@ -59,7 +59,7 @@ export class RunJournal implements Progress {
 
   // RunJournals' open gives one.
   constructor(path: string) {
-    this.#journal = new Journal(path, entry.parse);
+    this.#journal = new Journal(path, (line) => entry.parse(line));
   }
 
   async earlier(): Promise<Earlier> {

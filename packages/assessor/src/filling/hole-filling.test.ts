@@ -72,10 +72,12 @@ async function q1Judgments(
       [
         'q1',
         new Map(
-          prompts.map(({ document, requests: [request] }) => [
-            document,
-            { grade: grades[document]!, request, rationale: 'a rationale' },
-          ]),
+          prompts.map(({ document, requests: [request] }) => {
+            const grade = grades[document];
+            if (grade === undefined)
+              throw new Error(`The prompt of ${document} has no grade`);
+            return [document, { grade, request, rationale: 'a rationale' }];
+          }),
         ),
       ],
     ]),
@@ -192,22 +194,27 @@ test('grades that answer the prompt of another template are all holes again', as
                     [...grades.keys()].map((document) => ({ query, document })),
                     [judgeModel],
                   )
-                ).map(({ document, prompt }) => [
-                  document,
-                  {
-                    grade: grades.get(document)!.grade,
-                    rationale: 'a rationale',
-                    request: `sha256:${hash(
-                      'sha256',
-                      JSON.stringify({
-                        model: 'a-model',
-                        prompt: `${prompt}\nDo not provide any code in result. Provide each score in the format of: ##final score: score without providing any reasoning.`,
-                        settings: {},
-                      }),
-                      'hex',
-                    )}`,
-                  },
-                ]),
+                ).map(({ document, prompt }) => {
+                  const graded = grades.get(document);
+                  if (graded === undefined)
+                    throw new Error(`The prompt of ${document} has no grade`);
+                  return [
+                    document,
+                    {
+                      grade: graded.grade,
+                      rationale: 'a rationale',
+                      request: `sha256:${hash(
+                        'sha256',
+                        JSON.stringify({
+                          model: 'a-model',
+                          prompt: `${prompt}\nDo not provide any code in result. Provide each score in the format of: ##final score: score without providing any reasoning.`,
+                          settings: {},
+                        }),
+                        'hex',
+                      )}`,
+                    },
+                  ];
+                }),
               ),
             ],
           ),
@@ -422,7 +429,7 @@ test('a grade of a route that the judge no longer declares makes its pair a hole
   );
 });
 
-test('a binary scale must name its relevance level, and a graded one cannot', async () => {
+test('a binary scale must name its relevance level, and a graded one cannot', () => {
   // Act
   const scales: GradeScale[] = [
     // @ts-expect-error a binary collection maps the judge's grade at its level

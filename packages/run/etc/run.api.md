@@ -6,9 +6,7 @@
 
 import { Clock } from '@zukhruf/async';
 import type { ModelCall } from '@zukhruf/evals';
-import { Passage } from '@zukhruf/retrieval';
 import { QueryType } from '@zukhruf/retrieval';
-import { RankedPassage } from '@zukhruf/retrieval';
 import { Retriever } from '@zukhruf/retrieval';
 import { Run } from '@zukhruf/evals/ranking';
 import { ScoredDocument } from '@zukhruf/evals/ranking';
@@ -32,7 +30,7 @@ export interface Answering<Q extends QueryType> {
 }
 
 // @public (undocumented)
-export type BuildSystem<Q extends QueryType> = (scope: AsyncDisposableStack) => Promise<Retriever<Q, Passage, RankedPassage<Passage>>>;
+export type BuildSystem<Q extends QueryType> = (scope: AsyncDisposableStack) => Promise<Retriever<Q>>;
 
 // @public (undocumented)
 export type Built = {
@@ -146,7 +144,7 @@ export class Runner {
         readonly clock: Clock;
     });
     // (undocumented)
-    answer<Q extends QueryType>(topics: Topics<Q>, retriever: Retriever<Q, Passage, RankedPassage<Passage>>, input: readonly [string, Q], input2?: {
+    answer<Q extends QueryType>(topics: Topics<Q>, retriever: Retriever<Q>, input: readonly [string, Q], input2?: {
         readonly signal?: AbortSignal;
     }): Promise<Outcome>;
     // (undocumented)

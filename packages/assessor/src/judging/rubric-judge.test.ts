@@ -66,10 +66,12 @@ async function q1Judgments<G extends number>(
       [
         'q1',
         new Map(
-          prompts.map(({ document, requests: [request] }) => [
-            document,
-            { grade: grades[document]!, request, rationale: 'a rationale' },
-          ]),
+          prompts.map(({ document, requests: [request] }) => {
+            const grade = grades[document];
+            if (grade === undefined)
+              throw new Error(`The prompt of ${document} has no grade`);
+            return [document, { grade, request, rationale: 'a rationale' }];
+          }),
         ),
       ],
     ]),
@@ -155,7 +157,7 @@ test("a string query's request is the SHA-256 of the model, its sampling, its se
     fromText?.requests[0],
     'sha256:ed4e393d0fb6b5cedd5dca2966e6ae347689856a7907e4957475cd0201f1c192',
   );
-  assert.equal(fromRecord?.requests[0], fromText?.requests[0]);
+  assert.equal(fromRecord?.requests[0], fromText.requests[0]);
 });
 
 test("a pair's request changes with the kind of the judge's sampling, its temperature and its seed", async () => {
@@ -231,22 +233,22 @@ test('a RubricJudge whose template lacks {query} or {passage} is refused when it
 
 test('a RubricJudge whose grades are repeated, negative, not whole or not least first is refused when it is built, and the refusal names the grade', () => {
   // Act
-  const built = (grades: JudgeGrades<number>) => () =>
+  const built = (grades: JudgeGrades<number>) =>
     new RubricJudge({ template, grades });
 
   // Assert
-  assert.throws(built([0, 1, 1]), {
+  assert.throws(() => built([0, 1, 1]), {
     message: 'A RubricJudge is refused: its grade 1 is repeated',
   });
-  assert.throws(built([-1, 0, 1]), {
+  assert.throws(() => built([-1, 0, 1]), {
     message:
       'A RubricJudge is refused: its grade -1 is not a whole number of 0 or more',
   });
-  assert.throws(built([0, 0.5, 1]), {
+  assert.throws(() => built([0, 0.5, 1]), {
     message:
       'A RubricJudge is refused: its grade 0.5 is not a whole number of 0 or more',
   });
-  assert.throws(built([0, 2, 1]), {
+  assert.throws(() => built([0, 2, 1]), {
     message:
       'A RubricJudge is refused: its grade 1 comes after 2: give the grades least first',
   });
@@ -307,11 +309,10 @@ test('a judgments file of a RubricJudge on 0 to 2 keeps its grades, and a graded
   }).fill({ collection, scale: { relevance: 'graded' } }, [read]);
 
   // Assert
+  const grades = read.qrels.get('q1');
+  if (grades === undefined) throw new Error('The file has no grades of q1');
   assert.deepEqual(
-    [...read.qrels.get('q1')!].map(([document, { grade }]) => [
-      document,
-      grade,
-    ]),
+    [...grades].map(([document, { grade }]) => [document, grade]),
     [
       ['d2', 0],
       ['d3', 2],

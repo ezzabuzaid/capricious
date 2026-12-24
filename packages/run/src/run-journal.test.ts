@@ -105,7 +105,7 @@ void test('a torn last line, as a process that dies mid-write leaves, is dropped
   await died.answered(answered, [], 9);
   // No operation of the package writes part of a line; a crash does.
   const [file] = await readdir(folder.path);
-  assert.ok(file !== undefined);
+  if (file === undefined) throw new Error('the run left no journal');
   await appendFile(join(folder.path, file), '{"kind":"answer","query":"q');
 
   const resumed = await new RunJournals({

@@ -140,11 +140,17 @@ export class OnWorkers implements Answering<QueryType> {
     );
     const exits = threads.map(
       (thread) =>
-        new Promise<void>((resolve) => thread.once('exit', () => resolve())),
+        new Promise<void>((resolve) => {
+          thread.once('exit', () => resolve());
+        }),
     );
     const send = (thread: Worker, message: ToWorker) =>
       thread.postMessage(message);
-    const { promise: done, resolve, reject } = Promise.withResolvers<void>();
+    const {
+      promise: done,
+      resolve,
+      reject,
+    }: PromiseWithResolvers<void> = Promise.withResolvers();
     let settled = false;
     const stop = (error: unknown) => {
       if (settled) return;
@@ -209,7 +215,10 @@ export class OnWorkers implements Answering<QueryType> {
               }),
             );
             started = performance.now();
-            if (queries.length === 0) return finish();
+            if (queries.length === 0) {
+              finish();
+              return;
+            }
             for (const each of threads) dispatch(each);
             return;
           case 'outcome':
@@ -223,10 +232,15 @@ export class OnWorkers implements Answering<QueryType> {
             );
             inFlight.set(thread, (inFlight.get(thread) ?? 1) - 1);
             if (settled) return;
-            if (outcomes.size === queries.length) return finish();
-            return dispatch(thread);
+            if (outcomes.size === queries.length) {
+              finish();
+              return;
+            }
+            dispatch(thread);
+            return;
           case 'failed':
-            return stop(message.error);
+            stop(message.error);
+            return;
         }
       });
       thread.on('error', stop);

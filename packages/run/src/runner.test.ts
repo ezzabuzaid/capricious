@@ -152,8 +152,10 @@ void test.each<{
       assert.equal(retriever.calls, 3);
       assert.equal(clock.waits.length, 2);
       const [first = -1, second = -1] = clock.waits;
-      assert.ok(first >= 0 && first <= 10_000, `first wait ${first}`);
-      assert.ok(second >= 0 && second <= 20_000, `second wait ${second}`);
+      assert.ok(first >= 0, `first wait ${first}`);
+      assert.ok(first <= 10_000, `first wait ${first}`);
+      assert.ok(second >= 0, `second wait ${second}`);
+      assert.ok(second <= 20_000, `second wait ${second}`);
     }),
 );
 
@@ -293,7 +295,7 @@ test('a transient failure after the signal aborted fails the query at once, with
 });
 
 test('an abort during the wait before a retry stops the wait at once and rejects with the reason', async () => {
-  const waiting = Promise.withResolvers<void>();
+  const waiting: PromiseWithResolvers<void> = Promise.withResolvers();
   const cleared: unknown[] = [];
   // A clock whose timer never fires: only the abort ends the wait.
   const clock: Clock = {
@@ -301,7 +303,9 @@ test('an abort during the wait before a retry stops the wait at once and rejects
       waiting.resolve();
       return 'timer';
     },
-    clearTimeout: (timer) => cleared.push(timer),
+    clearTimeout: (timer) => {
+      cleared.push(timer);
+    },
     performance: { now: () => 0 },
   };
   const controller = new AbortController();

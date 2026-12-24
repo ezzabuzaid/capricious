@@ -1,11 +1,6 @@
 import type { ModelCall } from '@zukhruf/evals';
 import type { Topics } from '@zukhruf/evals/ranking';
-import type {
-  Passage,
-  QueryType,
-  RankedPassage,
-  Retriever,
-} from '@zukhruf/retrieval';
+import type { QueryType, Retriever } from '@zukhruf/retrieval';
 
 import type { Outcome } from './runner.ts';
 import type { Built } from './speed-record.ts';
@@ -15,7 +10,7 @@ import type { Built } from './speed-record.ts';
 // index(corpus)) and its model calls are the build's (#7989, #8119).
 export type BuildSystem<Q extends QueryType> = (
   scope: AsyncDisposableStack,
-) => Promise<Retriever<Q, Passage, RankedPassage<Passage>>>;
+) => Promise<Retriever<Q>>;
 
 // What a process of a run is before its first query: the build of its
 // system, its workers and the retrievals in flight on each.

@@ -2,9 +2,7 @@ import { Backoff, type Clock, delay } from '@zukhruf/async';
 import { Run, type ScoredDocument, type Topics } from '@zukhruf/evals/ranking';
 import {
   type Filter,
-  type Passage,
   type QueryType,
-  type RankedPassage,
   type RetrievalResult,
   type Retriever,
   RetrieverUnavailableError,
@@ -90,7 +88,7 @@ export class Runner {
   // system's query time; the waits and what follows are the runner's.
   async answer<Q extends QueryType>(
     topics: Topics<Q>,
-    retriever: Retriever<Q, Passage, RankedPassage<Passage>>,
+    retriever: Retriever<Q>,
     [query, topic]: readonly [string, Q],
     { signal }: { readonly signal?: AbortSignal } = {},
   ): Promise<Outcome> {
@@ -170,7 +168,7 @@ function transient(error: unknown): boolean {
 // One answer reduced to its outcome.
 function reduce<Q extends QueryType>(
   topics: Topics<Q>,
-  { passages, failures }: RetrievalResult<Passage, RankedPassage<Passage>>,
+  { passages, failures }: RetrievalResult,
   timed: {
     readonly query: string;
     readonly latencyMs: number;

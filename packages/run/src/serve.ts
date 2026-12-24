@@ -24,7 +24,7 @@ export async function serve(
 ): Promise<void> {
   const send = (message: FromWorker) => port.postMessage(message);
   const controller = new AbortController();
-  const ended = Promise.withResolvers<void>();
+  const ended: PromiseWithResolvers<void> = Promise.withResolvers();
   const tasks = new Set<Promise<void>>();
   const fail = (error: unknown) => {
     if (controller.signal.aborted) return;
@@ -42,9 +42,11 @@ export async function serve(
         return answering.answer?.(message.query);
       case 'abort':
         controller.abort();
-        return ended.resolve();
+        ended.resolve();
+        return;
       case 'close':
-        return ended.resolve();
+        ended.resolve();
+        return;
     }
   });
 
@@ -76,7 +78,9 @@ export async function serve(
             send({ kind: 'outcome', outcome, calls }),
           fail,
         )
-        .finally(() => tasks.delete(task));
+        .finally(() => {
+          tasks.delete(task);
+        });
       tasks.add(task);
     };
     send({ kind: 'ready', buildMs, buildCalls });
