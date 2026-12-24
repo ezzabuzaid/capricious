@@ -356,7 +356,7 @@
         "@zukhruf/process": "sha256:8ae216eb6358b4ded75f8b1f305c18068cf5b41b319f4053233687ea5a798f6c",
         "@zukhruf/python": "sha256:7e73cfcefb4c77e76f5e4c86faaee3d9c6f1233809e2ce261dd616b6dd44bc66",
         "@zukhruf/random": "sha256:a242372879f0345246ca043bdb1e2b2118db300bca5f472245c06c42c8c86b20",
-        "@zukhruf/retrieval": "sha256:487ea6bc77557daaccad1195f9fe1308e1476af10dfb6b4d300f74ee6ed7ffce",
+        "@zukhruf/retrieval": "sha256:ad47a382e2d68f74f5186614fd9ed0db02bb5e81619e84b9b7deef22b3f14314",
         "@zukhruf/sql": "sha256:781cbfe15a7610cf1094b46c4dd494a0b037069105219f33a60f428c8ef40b10",
         "@zukhruf/sqlite-open": "sha256:2741706e95ee08c03e06d2013bb05b58b1c2e378d17f15323611734337d3bf78",
         "@zukhruf/statistics": "sha256:36f96c59921e374bd3e221e5237323641e5e6ca1f18ff14ee05a058214c18032",
@@ -800,7 +800,7 @@
         "@zukhruf/process": "sha256:8ae216eb6358b4ded75f8b1f305c18068cf5b41b319f4053233687ea5a798f6c",
         "@zukhruf/python": "sha256:7e73cfcefb4c77e76f5e4c86faaee3d9c6f1233809e2ce261dd616b6dd44bc66",
         "@zukhruf/random": "sha256:a242372879f0345246ca043bdb1e2b2118db300bca5f472245c06c42c8c86b20",
-        "@zukhruf/retrieval": "sha256:487ea6bc77557daaccad1195f9fe1308e1476af10dfb6b4d300f74ee6ed7ffce",
+        "@zukhruf/retrieval": "sha256:ad47a382e2d68f74f5186614fd9ed0db02bb5e81619e84b9b7deef22b3f14314",
         "@zukhruf/sql": "sha256:781cbfe15a7610cf1094b46c4dd494a0b037069105219f33a60f428c8ef40b10",
         "@zukhruf/sqlite-open": "sha256:2741706e95ee08c03e06d2013bb05b58b1c2e378d17f15323611734337d3bf78",
         "@zukhruf/statistics": "sha256:36f96c59921e374bd3e221e5237323641e5e6ca1f18ff14ee05a058214c18032",
@@ -1252,7 +1252,7 @@
         "@zukhruf/process": "sha256:8ae216eb6358b4ded75f8b1f305c18068cf5b41b319f4053233687ea5a798f6c",
         "@zukhruf/python": "sha256:7e73cfcefb4c77e76f5e4c86faaee3d9c6f1233809e2ce261dd616b6dd44bc66",
         "@zukhruf/random": "sha256:a242372879f0345246ca043bdb1e2b2118db300bca5f472245c06c42c8c86b20",
-        "@zukhruf/retrieval": "sha256:487ea6bc77557daaccad1195f9fe1308e1476af10dfb6b4d300f74ee6ed7ffce",
+        "@zukhruf/retrieval": "sha256:ad47a382e2d68f74f5186614fd9ed0db02bb5e81619e84b9b7deef22b3f14314",
         "@zukhruf/sql": "sha256:781cbfe15a7610cf1094b46c4dd494a0b037069105219f33a60f428c8ef40b10",
         "@zukhruf/sqlite-open": "sha256:2741706e95ee08c03e06d2013bb05b58b1c2e378d17f15323611734337d3bf78",
         "@zukhruf/statistics": "sha256:36f96c59921e374bd3e221e5237323641e5e6ca1f18ff14ee05a058214c18032",
@@ -1703,7 +1703,7 @@
         "@zukhruf/process": "sha256:8ae216eb6358b4ded75f8b1f305c18068cf5b41b319f4053233687ea5a798f6c",
         "@zukhruf/python": "sha256:7e73cfcefb4c77e76f5e4c86faaee3d9c6f1233809e2ce261dd616b6dd44bc66",
         "@zukhruf/random": "sha256:a242372879f0345246ca043bdb1e2b2118db300bca5f472245c06c42c8c86b20",
-        "@zukhruf/retrieval": "sha256:487ea6bc77557daaccad1195f9fe1308e1476af10dfb6b4d300f74ee6ed7ffce",
+        "@zukhruf/retrieval": "sha256:ad47a382e2d68f74f5186614fd9ed0db02bb5e81619e84b9b7deef22b3f14314",
         "@zukhruf/sql": "sha256:781cbfe15a7610cf1094b46c4dd494a0b037069105219f33a60f428c8ef40b10",
         "@zukhruf/sqlite-open": "sha256:2741706e95ee08c03e06d2013bb05b58b1c2e378d17f15323611734337d3bf78",
         "@zukhruf/statistics": "sha256:36f96c59921e374bd3e221e5237323641e5e6ca1f18ff14ee05a058214c18032",
@@ -2148,7 +2148,7 @@
         "@zukhruf/process": "sha256:8ae216eb6358b4ded75f8b1f305c18068cf5b41b319f4053233687ea5a798f6c",
         "@zukhruf/python": "sha256:7e73cfcefb4c77e76f5e4c86faaee3d9c6f1233809e2ce261dd616b6dd44bc66",
         "@zukhruf/random": "sha256:a242372879f0345246ca043bdb1e2b2118db300bca5f472245c06c42c8c86b20",
-        "@zukhruf/retrieval": "sha256:487ea6bc77557daaccad1195f9fe1308e1476af10dfb6b4d300f74ee6ed7ffce",
+        "@zukhruf/retrieval": "sha256:ad47a382e2d68f74f5186614fd9ed0db02bb5e81619e84b9b7deef22b3f14314",
         "@zukhruf/sql": "sha256:781cbfe15a7610cf1094b46c4dd494a0b037069105219f33a60f428c8ef40b10",
         "@zukhruf/sqlite-open": "sha256:2741706e95ee08c03e06d2013bb05b58b1c2e378d17f15323611734337d3bf78",
         "@zukhruf/statistics": "sha256:36f96c59921e374bd3e221e5237323641e5e6ca1f18ff14ee05a058214c18032",
@@ -2236,16 +2236,16 @@
         "zwitch": "sha256:85b75fa32afb1e5332addc68e9df6ff79e674a13d7f362e68e70d7c119e6f276"
       },
       "inputs": {
-        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:d38b485f16f022af04a3c061eb039533ad2cef96488977bcafddf29ec9ec3901",
+        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:c07862073ef7910ca63857ad80d47b132b8c77dfa0de76f74af4f584f635afe6",
         "output/runs/scifact/test/sqlite-bm25-unicode61.txt": "sha256:a91af8e94824de528f37f22766d91d92ae0cb0eebc5c105d81dc6c04ac96d70a",
-        "output/runs/scifact/test/sqlite-bm25.json": "sha256:5422d3605fd9a358a1a1745b590be7f12692e0690d02899f65cfd9bfd7005adb",
+        "output/runs/scifact/test/sqlite-bm25.json": "sha256:38a16c718479d803e84ed5341572c237800fb7059b0c0caf6cffaa7ee73c1ef2",
         "output/runs/scifact/test/sqlite-bm25.txt": "sha256:a17fea03dfa1894ceb9d28d724968d81803cae414f18f741756d596b56dc45b8",
         "output/scores/scifact-bm25/test/sqlite-bm25-unicode61.txt": "sha256:afada64873e243f2bc486c5b41be6ef9ecfcf65518784b5462cfb4876d662136",
         "output/scores/scifact-bm25/test/sqlite-bm25.txt": "sha256:f7233e3d98158adedc6c423d47e7a49734d7c9dbc0f8ff49fc3e17b44272d712",
         "output/verdicts/porter-vs-unicode61.json": "sha256:6ffd6a90875efcb89a53c6ebf33be8db8f43900487d56f422120cf218dd8116a"
       },
       "outputs": {
-        "output/reports/porter-vs-unicode61.html": "sha256:b1e3fcd27cb4ba823aab7d4c2f497d76c4af776863093db727f8788f300e4245"
+        "output/reports/porter-vs-unicode61.html": "sha256:aeae288b8667ff920124e676663b6b5abe834a27f548bfdb76a80160b35b08ca"
       }
     },
     "run:scifact@test/sqlite-bm25": {
@@ -2606,7 +2606,7 @@
         "@zukhruf/process": "sha256:8ae216eb6358b4ded75f8b1f305c18068cf5b41b319f4053233687ea5a798f6c",
         "@zukhruf/python": "sha256:7e73cfcefb4c77e76f5e4c86faaee3d9c6f1233809e2ce261dd616b6dd44bc66",
         "@zukhruf/random": "sha256:a242372879f0345246ca043bdb1e2b2118db300bca5f472245c06c42c8c86b20",
-        "@zukhruf/retrieval": "sha256:487ea6bc77557daaccad1195f9fe1308e1476af10dfb6b4d300f74ee6ed7ffce",
+        "@zukhruf/retrieval": "sha256:ad47a382e2d68f74f5186614fd9ed0db02bb5e81619e84b9b7deef22b3f14314",
         "@zukhruf/schema-drift": "sha256:4e0b1d4f86ab951d3b203c44359452ac4b21a9ab1a25037ca3976638fadf59f0",
         "@zukhruf/sql": "sha256:781cbfe15a7610cf1094b46c4dd494a0b037069105219f33a60f428c8ef40b10",
         "@zukhruf/sqlite-open": "sha256:2741706e95ee08c03e06d2013bb05b58b1c2e378d17f15323611734337d3bf78",
@@ -2697,7 +2697,7 @@
       },
       "inputs": {},
       "outputs": {
-        "output/runs/scifact/test/sqlite-bm25.json": "sha256:5422d3605fd9a358a1a1745b590be7f12692e0690d02899f65cfd9bfd7005adb",
+        "output/runs/scifact/test/sqlite-bm25.json": "sha256:38a16c718479d803e84ed5341572c237800fb7059b0c0caf6cffaa7ee73c1ef2",
         "output/runs/scifact/test/sqlite-bm25.txt": "sha256:a17fea03dfa1894ceb9d28d724968d81803cae414f18f741756d596b56dc45b8"
       }
     },
@@ -3059,7 +3059,7 @@
         "@zukhruf/process": "sha256:8ae216eb6358b4ded75f8b1f305c18068cf5b41b319f4053233687ea5a798f6c",
         "@zukhruf/python": "sha256:7e73cfcefb4c77e76f5e4c86faaee3d9c6f1233809e2ce261dd616b6dd44bc66",
         "@zukhruf/random": "sha256:a242372879f0345246ca043bdb1e2b2118db300bca5f472245c06c42c8c86b20",
-        "@zukhruf/retrieval": "sha256:487ea6bc77557daaccad1195f9fe1308e1476af10dfb6b4d300f74ee6ed7ffce",
+        "@zukhruf/retrieval": "sha256:ad47a382e2d68f74f5186614fd9ed0db02bb5e81619e84b9b7deef22b3f14314",
         "@zukhruf/schema-drift": "sha256:4e0b1d4f86ab951d3b203c44359452ac4b21a9ab1a25037ca3976638fadf59f0",
         "@zukhruf/sql": "sha256:781cbfe15a7610cf1094b46c4dd494a0b037069105219f33a60f428c8ef40b10",
         "@zukhruf/sqlite-open": "sha256:2741706e95ee08c03e06d2013bb05b58b1c2e378d17f15323611734337d3bf78",
@@ -3150,7 +3150,7 @@
       },
       "inputs": {},
       "outputs": {
-        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:d38b485f16f022af04a3c061eb039533ad2cef96488977bcafddf29ec9ec3901",
+        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:c07862073ef7910ca63857ad80d47b132b8c77dfa0de76f74af4f584f635afe6",
         "output/runs/scifact/test/sqlite-bm25-unicode61.txt": "sha256:a91af8e94824de528f37f22766d91d92ae0cb0eebc5c105d81dc6c04ac96d70a"
       }
     },
@@ -3514,7 +3514,7 @@
         "@zukhruf/process": "sha256:8ae216eb6358b4ded75f8b1f305c18068cf5b41b319f4053233687ea5a798f6c",
         "@zukhruf/python": "sha256:7e73cfcefb4c77e76f5e4c86faaee3d9c6f1233809e2ce261dd616b6dd44bc66",
         "@zukhruf/random": "sha256:a242372879f0345246ca043bdb1e2b2118db300bca5f472245c06c42c8c86b20",
-        "@zukhruf/retrieval": "sha256:487ea6bc77557daaccad1195f9fe1308e1476af10dfb6b4d300f74ee6ed7ffce",
+        "@zukhruf/retrieval": "sha256:ad47a382e2d68f74f5186614fd9ed0db02bb5e81619e84b9b7deef22b3f14314",
         "@zukhruf/schema-drift": "sha256:4e0b1d4f86ab951d3b203c44359452ac4b21a9ab1a25037ca3976638fadf59f0",
         "@zukhruf/sql": "sha256:781cbfe15a7610cf1094b46c4dd494a0b037069105219f33a60f428c8ef40b10",
         "@zukhruf/sqlite-open": "sha256:2741706e95ee08c03e06d2013bb05b58b1c2e378d17f15323611734337d3bf78",
