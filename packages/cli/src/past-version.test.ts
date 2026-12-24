@@ -16,7 +16,7 @@ import { dirname, join, relative } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 
-import { ModelPrices } from '@zukhruf/batch';
+import { type BatchApi, ModelPrices } from '@zukhruf/batch';
 import { JsonDecision, JsonQrelsLayout, TrecRes } from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles, isErrno } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
@@ -1080,6 +1080,158 @@ export default {
   );
   assert.deepEqual(judgments.failed, []);
 });
+
+void test.each<{
+  readonly name: string;
+  readonly command: 'judge' | 'judge-check';
+  // How the batch API ends the batch, and what it gives for each request, none
+  // when it gives no result.
+  readonly status: Awaited<ReturnType<BatchApi['doGetBatchStatus']>>;
+  readonly items: readonly (
+    | { readonly status: 'expired' }
+    | {
+        readonly status: 'failed';
+        readonly error: { readonly message: string };
+      }
+  )[];
+  readonly ended: string;
+  readonly reasons: readonly string[];
+}>(
+  [
+    {
+      name: 'a failed batch',
+      command: 'judge',
+      status: { status: 'failed', error: { message: 'HTTP 401: /jobs/1' } },
+      items: [],
+      ended: 'failed: HTTP 401: /jobs/1',
+      reasons: [
+        '  1 failed: Batch fake-batch ended as failed with no result for request 0: HTTP 401: /jobs/1',
+        '  1 failed: Batch fake-batch ended as failed with no result for request 1: HTTP 401: /jobs/1',
+        '  1 failed: Batch fake-batch ended as failed with no result for request 2: HTTP 401: /jobs/1',
+        '  1 failed: Batch fake-batch ended as failed with no result for request 3: HTTP 401: /jobs/1',
+        '  1 failed: Batch fake-batch ended as failed with no result for request 4: HTTP 401: /jobs/1',
+        '  and 1 more reason',
+      ],
+    },
+    {
+      name: 'an expired batch, which gives no error',
+      command: 'judge-check',
+      status: { status: 'failed', rawStatus: 'expired' },
+      items: [],
+      ended: 'expired',
+      reasons: [
+        '  1 failed: Batch fake-batch ended as failed (expired) with no result for request 0',
+        '  1 failed: Batch fake-batch ended as failed (expired) with no result for request 1',
+        '  1 failed: Batch fake-batch ended as failed (expired) with no result for request 2',
+      ],
+    },
+    {
+      name: 'a completed batch whose requests all expired',
+      command: 'judge',
+      status: {
+        status: 'completed',
+        rawStatus: 'ended',
+        requestCounts: { total: 6, pending: 0, completed: 0, failed: 6 },
+      },
+      items: Array.from({ length: 6 }, () => ({ status: 'expired' })),
+      ended: 'completed (0 of 6 completed, 6 failed)',
+      reasons: ['  6 failed: expired'],
+    },
+    {
+      name: 'two reasons, the most frequent first',
+      command: 'judge',
+      status: { status: 'completed' },
+      items: [
+        'overloaded',
+        ...Array.from({ length: 5 }, () => 'no credit'),
+      ].map((message) => ({ status: 'failed', error: { message } })),
+      ended: 'completed',
+      reasons: ['  5 failed: no credit', '  1 failed: overloaded'],
+    },
+    {
+      name: 'texts of several lines, with escape codes, and longer than a line',
+      command: 'judge',
+      status: {
+        status: 'failed',
+        error: {
+          message: '\u{1b}[31mout of\tcredit\u{1b}[0m\u{7}\r\nrequest 7',
+        },
+      },
+      items: Array.from({ length: 6 }, () => ({
+        status: 'failed',
+        error: { message: `not JSON: ${'😀'.repeat(300)}\n"score": 2` },
+      })),
+      ended: 'failed: out of credit …',
+      reasons: [`  6 failed: not JSON: ${'😀'.repeat(189)}…`],
+    },
+  ],
+  ({ name, command, status, items, ended, reasons }) =>
+    test(`${command} prints why its pairs have no grade: ${name}`, async () => {
+      // Arrange
+      await using folder = await root();
+      await writeFile(
+        join(folder.path, 'src/judges/judge.ts'),
+        `import { Route, WaitForEnd } from '@zukhruf/batch';
+import { UmbrelaJudge } from '@capricious/assessor';
+
+globalThis.fetch = async (url) => {
+  throw new TypeError(\`this test reaches no network: \${url}\`);
+};
+
+const started = [];
+const items = ${JSON.stringify(items)};
+
+const api = {
+  specificationVersion: 'v4',
+  provider: 'anthropic.batch',
+  supportedUrls: {},
+  async doStartBatch({ requests }) {
+    started.push(...requests);
+    return { batchId: 'fake-batch', status: 'pending', warnings: [] };
+  },
+  async doGetBatchStatus() {
+    return ${JSON.stringify(status)};
+  },
+  async doGetBatchResults() {
+    return ReadableStream.from(
+      items.map((item, at) => ({ type: 'text', id: started[at].id, ...item })),
+    );
+  },
+};
+
+export default {
+  prompt: new UmbrelaJudge(),
+  sending: new WaitForEnd(new Route({ api, model: 'claude-haiku-5-5' })),
+  sampling: { kind: 'fixed' },
+};
+`,
+      );
+
+      // Act
+      const result = await capricious(
+        command,
+        'tiny-eval',
+        '--root',
+        folder.path,
+      );
+
+      // Assert
+      assert.equal(result.code, 0, result.stderr);
+      assert.ok(
+        result.lines.includes(
+          `batch fake-batch on route 1 (claude-haiku-5-5) ended ${ended}`,
+        ),
+        result.stdout,
+      );
+      const grades = result.lines.findIndex((line) =>
+        line.startsWith('grades: '),
+      );
+      const graded = result.lines.findIndex((line) =>
+        line.startsWith('graded 1 or more: '),
+      );
+      assert.deepEqual(result.lines.slice(grades + 1, graded), reasons);
+    }),
+);
 
 void test('a judge whose sending has no refused method is refused at judge.sending', async () => {
   // Arrange

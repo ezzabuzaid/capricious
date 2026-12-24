@@ -1,4 +1,5 @@
 import { relative } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 
 import type { BatchProgress, RequestCounts, Route } from '@zukhruf/batch';
 import {
@@ -14,7 +15,7 @@ import {
   Unjudged,
 } from '@zukhruf/evals/ranking';
 import { Plan, type RunEvent } from '@zukhruf/incremental';
-import type { APICallError } from 'ai';
+import type { APICallError, Experimental_BatchStatus } from 'ai';
 
 import {
   type Agreement,
@@ -48,6 +49,18 @@ function shown(path: string): string {
 // whose OverBudgetError prints them (docs/copied-code.md).
 function usd(amount: number): string {
   return `$${amount.toFixed(4)}`;
+}
+
+// A text that a provider or a model wrote, as a part of one line of the bin: it
+// can hold line breaks, terminal codes, any length, and private text, such as a
+// reply that quotes a passage. An … ends a text that is cut. A JudgmentsFileError
+// is not such a text, and prints whole: its remedy is at its end.
+function foreign(text: string): string {
+  return stripVTControlCharacters(text)
+    .trim()
+    .replace(/[\r\n].*/s, '…')
+    .replace(/\p{Cc}+/gu, ' ')
+    .replace(/^(.{199}).{2,}$/su, '$1…');
 }
 
 // Each event of a run as the lines it prints: a warning on stderr, as
@@ -227,7 +240,7 @@ function batchLines(): (
       case 'stalled':
         return `${on} stalled at ${countsLine(progress.counts)}: batch ${progress.successor} sends the pairs with no answer yet, and the stalled batch runs on beside it`;
       case 'ended':
-        return `${on} ended ${progress.status.status}`;
+        return `${on} ended ${endLine(progress.status)}`;
     }
   };
 }
@@ -235,8 +248,28 @@ function batchLines(): (
 // A refusal with no response, such as a failed fetch, has no status: the AI
 // SDK's APICallError declares statusCode optional.
 function statusLine(error: APICallError): string {
-  if (error.statusCode === undefined) return error.message;
-  return `${error.statusCode} ${error.message}`;
+  const message = foreign(error.message);
+  if (error.statusCode === undefined) return message;
+  return `${error.statusCode} ${message}`;
+}
+
+// The AI SDK calls an expired or a cancelled batch failed, and only its raw
+// status tells them apart. Anthropic's batch whose requests all expired is
+// completed, and only its counts tell.
+function endLine({
+  status,
+  rawStatus,
+  requestCounts,
+  error,
+}: Experimental_BatchStatus): string {
+  let line: string =
+    status === 'failed' && rawStatus !== undefined
+      ? foreign(rawStatus)
+      : status;
+  if (requestCounts !== undefined && requestCounts.failed > 0)
+    line += ` (${countsLine(requestCounts)})`;
+  if (error !== undefined) line += `: ${foreign(error.message)}`;
+  return line;
 }
 
 // A provider that gives no counts while a batch runs is a state of its own.
@@ -265,6 +298,7 @@ function judgmentsLines({
     shown(path),
     `judging: ${judgments.id}`,
     `grades: ${grades.map((grade) => `${grade} ${givenGrades.filter((given) => given === grade).length}`).join(', ')}, failed ${judgments.failed.length}`,
+    ...reasonLines(judgments.failed),
     above
       .map(
         (grade) =>
@@ -273,6 +307,25 @@ function judgmentsLines({
       .join('; '),
     `${judgments.usage.calls} calls: ${judgments.usage.inputTokens} input tokens, ${judgments.usage.outputTokens} output tokens, $${judgments.usage.cost}`,
   ];
+}
+
+// The most items that a list shows, as the Vercel CLI's lists do
+// (https://vercel.com/design/cli).
+const reasonsShown = 5;
+
+// Most frequent first, as that reason decides what to do next. The judgments
+// file holds every reason whole, with its pair.
+function reasonLines(failed: Judgments<number>['failed']): string[] {
+  const reasons = [...Map.groupBy(failed, ({ reason }) => reason)].toSorted(
+    ([, a], [, b]) => b.length - a.length,
+  );
+  const lines = reasons
+    .slice(0, reasonsShown)
+    .map(([reason, pairs]) => `  ${pairs.length} failed: ${foreign(reason)}`);
+  const more = reasons.length - reasonsShown;
+  if (more > 0)
+    lines.push(`  and ${more} more ${more === 1 ? 'reason' : 'reasons'}`);
+  return lines;
 }
 
 // One line for the pairs, one for the judge's rates, one for the ranking.
@@ -382,7 +435,7 @@ function estimateLine(estimate: JudgeEstimate): string {
     case 'uncounted':
       return `${estimate.pairs} pairs ${attemptsLine(estimate.attempts)}, cost unknown: a route of the judge has no counter`;
     case 'not-counted':
-      return `${estimate.pairs} pairs, not counted: ${estimate.reason}`;
+      return `${estimate.pairs} pairs, not counted: ${foreign(estimate.reason)}`;
   }
 }
 
