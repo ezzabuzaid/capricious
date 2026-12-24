@@ -88,8 +88,8 @@ export async function score(
   unjudgedWarnings(unjudged, scoredRemedy(loaded)).forEach(emit);
 }
 
-// What score scores, and what a smoke run shows and writes nowhere: each
-// run under the evaluation's measures, and its coverage.
+// How score, a past operand, confirm and a smoke run score runs: each run
+// under the evaluation's measures, and its coverage.
 export function evaluateRuns(
   evaluation: Evaluation<QueryType>,
   collection: TestCollection<QueryType>,

@@ -1,8 +1,4 @@
-import {
-  ComparisonDesign,
-  RelevanceEvaluator,
-  Run,
-} from '@zukhruf/evals/ranking';
+import { ComparisonDesign, Run } from '@zukhruf/evals/ranking';
 import type { JsonValue } from '@zukhruf/incremental';
 import { ExitError } from '@zukhruf/process';
 
@@ -27,11 +23,7 @@ import {
 } from './files.ts';
 import { git } from './git.ts';
 import { Paths } from './paths.ts';
-import {
-  coverageDepth,
-  filledCollection,
-  unjudgedCoverage,
-} from './score-stage.ts';
+import { evaluateRuns, filledCollection } from './score-stage.ts';
 
 // A comparison's operand: the scores and the coverage of one system that
 // compare reads, by the label that the comparison gives it.
@@ -125,24 +117,21 @@ class Past implements Operand {
       emit,
     );
     const run = await this.systemRun();
-    const scores = new RelevanceEvaluator(
+    const { evaluated, coverage, unjudged } = evaluateRuns(
+      loaded.evaluation,
       collection,
-      loaded.evaluation.measures,
-    ).evaluate(run);
-    const path = this.scoresFile(paths);
-    await writeScores(path, scores);
-    emit({ type: 'scores-written', path, measures: scores.scores.size });
-    const coverage = unjudgedCoverage(coverageDepth(loaded.evaluation));
-    const unjudged = new RelevanceEvaluator(collection, [coverage]).evaluate(
-      run,
+      [run],
     );
-    const coveragePath = this.coverageFile(paths);
-    await writeScores(coveragePath, unjudged);
-    emit({
-      type: 'coverage-written',
-      path: coveragePath,
-      measure: coverage.name,
-    });
+    for (const scores of evaluated) {
+      const path = this.scoresFile(paths);
+      await writeScores(path, scores);
+      emit({ type: 'scores-written', path, measures: scores.scores.size });
+    }
+    for (const scores of unjudged) {
+      const path = this.coverageFile(paths);
+      await writeScores(path, scores);
+      emit({ type: 'coverage-written', path, measure: coverage.name });
+    }
   }
 
   // The run named by its system, not by its label: the scores file of one

@@ -3538,6 +3538,58 @@ void test("a decision of an evaluation with neither a pool nor a judge plans no 
   );
 });
 
+void test('confirm of an evaluation with a judge warns of the unjudged share of each run at the pool depth, and that the judge grades before confirm', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareDecision(folder.path, confirmSource('reverse', 'words'));
+  const evaluation = join(folder.path, 'src/evaluations/tiny-eval.ts');
+  await writeFile(
+    evaluation,
+    (await readFile(evaluation, 'utf8')).replace(
+      'pool: { depth: 3 }',
+      'pool: { depth: 2 }',
+    ),
+  );
+
+  // Act
+  const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  const warned =
+    'the top holds pairs no one graded; they count as not relevant in this confirmation; capricious judge tiny-eval grades them before confirm';
+  assert.equal(
+    result.stderr,
+    `reverse: Unjudged@2 1 > 0: ${warned}\nwords: Unjudged@2 0.5 > 0: ${warned}\n`,
+  );
+});
+
+void test('confirm of an evaluation with no judge warns of the unjudged share of each run at its whole depth', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareDecision(folder.path, confirmSource('reverse', 'words'));
+  const evaluation = join(folder.path, 'src/evaluations/tiny-eval.ts');
+  await writeFile(
+    evaluation,
+    (await readFile(evaluation, 'utf8'))
+      .replace("import judge from '../judges/judge.ts';\n", '')
+      .replace('  pool: { depth: 3 },\n  judge,\n', ''),
+  );
+  await rm(join(folder.path, 'src/judges'), { recursive: true });
+
+  // Act
+  const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.code, 0, result.stderr);
+  const warned =
+    'the top holds pairs no one graded; they count as not relevant, as tiny-eval declares no judge';
+  assert.equal(
+    result.stderr,
+    `reverse: Unjudged@3 1 > 0: ${warned}\nwords: Unjudged@3 0.6667 > 0: ${warned}\n`,
+  );
+});
+
 void test('run of an evaluation runs no stage of a split that a decision holds out', async () => {
   // Arrange
   await using folder = await root();

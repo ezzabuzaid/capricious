@@ -5,7 +5,6 @@ import { basename, dirname, join } from 'node:path';
 import {
   type DecisionResult,
   JsonDecision,
-  RelevanceEvaluator,
   type RunScores,
   decideRuns,
 } from '@zukhruf/evals/ranking';
@@ -45,9 +44,8 @@ import { git } from './git.ts';
 import type { HeldOut } from './held-out.ts';
 import { DecisionPaths, Paths, posixPath } from './paths.ts';
 import {
-  coverageDepth,
+  evaluateRuns,
   filledCollection,
-  unjudgedCoverage,
   unjudgedWarnings,
 } from './score-stage.ts';
 import { stageNames } from './stage-names.ts';
@@ -111,18 +109,16 @@ export async function confirmSplit(
     emit,
   );
   const runs = await readRuns([confirm.baseline, change], paths);
-  const evaluator = new RelevanceEvaluator(collection, measures);
-  const scores = runs.map((run) => evaluator.evaluate(run));
-  const coverage = unjudgedCoverage(coverageDepth(loaded.evaluation));
-  const coverageEvaluator = new RelevanceEvaluator(collection, [coverage]);
+  const { evaluated, unjudged } = evaluateRuns(
+    loaded.evaluation,
+    collection,
+    runs,
+  );
   // The record is final, so a later grade changes nothing in it.
-  unjudgedWarnings(
-    runs.map((run) => coverageEvaluator.evaluate(run)),
-    {
-      kind: loaded.judge === undefined ? 'no-judge' : 'judge-before-confirm',
-      evaluation: loaded.name,
-    },
-  ).forEach(emit);
+  unjudgedWarnings(unjudged, {
+    kind: loaded.judge === undefined ? 'no-judge' : 'judge-before-confirm',
+    evaluation: loaded.name,
+  }).forEach(emit);
   let result: DecisionResult;
   try {
     result = decideRuns(
@@ -134,7 +130,7 @@ export async function confirmSplit(
         rule: confirm.rule,
         test,
       },
-      scores,
+      evaluated,
       measures,
     );
   } catch (error) {
