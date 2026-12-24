@@ -109,17 +109,15 @@ export type HumanAgreement = {
     readonly matrix: Matrix;
     readonly kappa: {
         readonly quadratic: number;
-        readonly atRelevanceLevel: ByLevel<number | null>;
     };
     readonly alpha: number;
+    readonly atRelevanceLevel: ByLevel<BothClassesRates | OneClassRate>;
 } | {
     readonly kind: 'binary';
     readonly pairs: number;
     readonly relevanceLevel: number;
     readonly matrix: Matrix;
-    readonly kappa: {
-        readonly atRelevanceLevel: ByLevel<number>;
-    };
+    readonly atRelevanceLevel: ByLevel<BothClassesRates>;
 } | {
     readonly kind: 'one-class';
     readonly pairs: number;
@@ -127,7 +125,7 @@ export type HumanAgreement = {
     readonly judgeGrades: {
         readonly [grade: string]: number;
     };
-    readonly recallAt: ByLevel<number>;
+    readonly atRelevanceLevel: ByLevel<OneClassRate>;
 };
 
 // @public (undocumented)
@@ -300,8 +298,10 @@ export type UngradedTopics = {
 
 // Warnings were encountered during analysis:
 //
-// src/checking/agreement.ts:44:7 - (ae-forgotten-export) The symbol "Matrix" needs to be exported by the entry point index.d.ts
-// src/checking/agreement.ts:48:9 - (ae-forgotten-export) The symbol "ByLevel" needs to be exported by the entry point index.d.ts
+// src/checking/agreement.ts:61:7 - (ae-forgotten-export) The symbol "Matrix" needs to be exported by the entry point index.d.ts
+// src/checking/agreement.ts:64:7 - (ae-forgotten-export) The symbol "ByLevel" needs to be exported by the entry point index.d.ts
+// src/checking/agreement.ts:64:7 - (ae-forgotten-export) The symbol "BothClassesRates" needs to be exported by the entry point index.d.ts
+// src/checking/agreement.ts:64:7 - (ae-forgotten-export) The symbol "OneClassRate" needs to be exported by the entry point index.d.ts
 // src/filling/hole-filling.ts:66:3 - (ae-forgotten-export) The symbol "Grades_2" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)

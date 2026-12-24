@@ -436,7 +436,7 @@ void test("score writes each measure's lines under the name the measure gives it
       .split('\n')
       .filter((line) => line !== '' && !line.startsWith('runid\t'))
       .map((line) => line.split('\t')[0]);
-    return [...new Set(names)].toSorted();
+    return [...new Set(names.map(String))].toSorted();
   };
   assert.deepEqual(
     await scoredMeasures('words.txt'),
@@ -706,10 +706,13 @@ ${system('words', '2 : 1')}`,
 void test('list loads --env-file before it imports a collection file that reads a key from it, and without it the collection does not load', async () => {
   // Arrange
   const files = declarations('src');
+  const collection = files['src/collections/tiny.ts'];
+  if (collection === undefined)
+    throw new Error('The files hold no src/collections/tiny.ts');
   await using folder = await root({
     ...files,
     'src/collections/tiny.ts': `if (process.env.TINY_KEY !== 'from-env-file') throw new Error('TINY_KEY is not set');
-${files['src/collections/tiny.ts']}`,
+${collection}`,
     '.env': 'TINY_KEY=from-env-file\n',
   });
 
@@ -734,7 +737,7 @@ ${files['src/collections/tiny.ts']}`,
 function eventLines(stdout: string): string[] {
   return stdout
     .split('\n')
-    .filter((line) => /^[a-z-]+:\S+: (running|done|up to date)/.test(line));
+    .filter((line) => /^[a-z-]+:\S+: (?:running|done|up to date)/.test(line));
 }
 
 async function lockedStages(folder: string): Promise<string[]> {
@@ -1355,7 +1358,8 @@ const gradedCheck = (document: string) => (document === 'd1' ? 2 : 1);
 // The agreement of tiny's people with gradedCheck: rows are the people's
 // grade, columns the judge's, both 0 to 3. Kappa and alpha are the values of
 // scikit-learn and krippendorff for people [2, 2, 1] and judge [2, 1, 1]; at
-// levels 1 and 3 both sides give one class, so kappa has no value.
+// level 1 people found every pair relevant and at level 3 none, so each holds
+// one rate and no kappa.
 const gradedAgreement = {
   kind: 'graded',
   pairs: 3,
@@ -1369,11 +1373,18 @@ const gradedAgreement = {
       [0, 0, 0, 0],
     ],
   },
-  kappa: {
-    quadratic: 0.3999999999999999,
-    atRelevanceLevel: { 1: null, 2: 0.3999999999999999, 3: null },
-  },
+  kappa: { quadratic: 0.3999999999999999 },
   alpha: 0.4444444444444444,
+  atRelevanceLevel: {
+    1: { people: 'all-relevant', truePositiveRate: 1 },
+    2: {
+      people: 'both',
+      truePositiveRate: 0.5,
+      falsePositiveRate: 0,
+      kappa: 0.3999999999999999,
+    },
+    3: { people: 'none-relevant', falsePositiveRate: 0 },
+  },
   ranking: { systems: ['words', 'reverse'], tooFew: true },
 };
 
@@ -1396,7 +1407,13 @@ void test('the agreement of a check with people who gave more than one grade hol
   const lines = result.stdout.split('\n');
   assert.ok(
     lines.includes(
-      '3 pairs: quadratic kappa 0.4000, ordinal alpha 0.4444; kappa at relevance level 1 none, 2 0.4000, 3 none',
+      '3 pairs: quadratic kappa 0.4000, ordinal alpha 0.4444; kappa at relevance level 2 0.4000',
+    ),
+    result.stdout,
+  );
+  assert.ok(
+    lines.includes(
+      'true positive rate at relevance level 1 100.0%, 2 50.0%; false positive rate at relevance level 2 0.0%, 3 0.0%',
     ),
     result.stdout,
   );
@@ -1406,7 +1423,7 @@ void test('the agreement of a check with people who gave more than one grade hol
   );
 });
 
-void test('the agreement of a check with people who gave every pair one grade holds the share of the pairs that the judge gave each grade or more, and no kappa', async () => {
+void test('the agreement of a check with people who gave every pair one grade holds the true positive rate of the judge at each level that their grade reaches, its false positive rate at each level above, and no kappa', async () => {
   // Arrange
   await using folder = await root({
     ...declarations('src'),
@@ -1431,27 +1448,38 @@ void test('the agreement of a check with people who gave every pair one grade ho
     pairs: 3,
     humanGrade: 1,
     judgeGrades: { 0: 1, 1: 1, 2: 0, 3: 1 },
-    recallAt: { 1: 2 / 3, 2: 1 / 3, 3: 1 / 3 },
+    atRelevanceLevel: {
+      1: { people: 'all-relevant', truePositiveRate: 2 / 3 },
+      2: { people: 'none-relevant', falsePositiveRate: 1 / 3 },
+      3: { people: 'none-relevant', falsePositiveRate: 1 / 3 },
+    },
     ranking: { systems: ['words', 'reverse'], tooFew: true },
   });
+  const lines = result.stdout.split('\n');
   assert.ok(
-    result.stdout
-      .split('\n')
-      .includes(
-        '3 pairs, people graded each 1: the judge graded 0 1, 1 1, 2 0, 3 1; 1 or more 66.7%, 2 or more 33.3%, 3 or more 33.3%',
-      ),
+    lines.includes(
+      '3 pairs, people graded each 1: the judge graded 0 1, 1 1, 2 0, 3 1',
+    ),
+    result.stdout,
+  );
+  assert.ok(
+    lines.includes(
+      'true positive rate at relevance level 1 66.7%; false positive rate at relevance level 2 33.3%, 3 33.3%',
+    ),
     result.stdout,
   );
 });
 
-void test('the agreement of a binary collection holds the kappa of the people with the judge at each relevance level, and names the level of the collection', async () => {
+void test('the agreement of a binary collection holds both rates and the kappa of the judge with the people at each relevance level, and names the level of the collection', async () => {
   // Arrange
+  const files = declarations('src');
+  const collection = files['src/collections/tiny.ts'];
+  if (collection === undefined)
+    throw new Error('The files hold no src/collections/tiny.ts');
   await using folder = await root({
-    ...declarations('src'),
+    ...files,
     'data/qrels.json': '{"q1":{"d1":1},"q2":{"d2":1},"q3":{"d3":0}}\n',
-    'src/collections/tiny.ts': declarations('src')[
-      'src/collections/tiny.ts'
-    ]!.replace(
+    'src/collections/tiny.ts': collection.replace(
       "{ relevance: 'graded' }",
       "{ relevance: 'binary', relevanceLevel: 2 }",
     ),
@@ -1482,7 +1510,26 @@ void test('the agreement of a binary collection holds the kappa of the people wi
         [0, 1, 1, 0],
       ],
     },
-    kappa: { atRelevanceLevel: { 1: 0, 2: 0.3999999999999999, 3: 0 } },
+    atRelevanceLevel: {
+      1: {
+        people: 'both',
+        truePositiveRate: 1,
+        falsePositiveRate: 1,
+        kappa: 0,
+      },
+      2: {
+        people: 'both',
+        truePositiveRate: 0.5,
+        falsePositiveRate: 0,
+        kappa: 0.3999999999999999,
+      },
+      3: {
+        people: 'both',
+        truePositiveRate: 0,
+        falsePositiveRate: 0,
+        kappa: 0,
+      },
+    },
     ranking: { systems: ['words', 'reverse'], tooFew: true },
   });
 });
@@ -1576,17 +1623,20 @@ export default { prompt: new RubricJudge({ template: 'Is {passage} about {query}
 void test('the agreement of 5 systems holds, for each measure, the tau of their mean scores under the people grades and under the judge grades of the same pairs', async () => {
   // Arrange
   const files = declarations('src');
+  const evaluation = files['src/evaluations/tiny-eval.ts'];
+  if (evaluation === undefined)
+    throw new Error('The files hold no src/evaluations/tiny-eval.ts');
   await using folder = await root({
     ...files,
-    'src/evaluations/tiny-eval.ts': files[
-      'src/evaluations/tiny-eval.ts'
-    ]!.replace(
-      'systems: { words, reverse }',
-      "systems: { words, reverse, 'words-2': words, 'reverse-2': reverse, 'words-3': words }",
-    ).replace(
-      'measures: [new NormalizedDcg({ k: 10 })]',
-      'measures: [new NormalizedDcg({ k: 10 }), new NormalizedDcg({ k: 1 })]',
-    ),
+    'src/evaluations/tiny-eval.ts': evaluation
+      .replace(
+        'systems: { words, reverse }',
+        "systems: { words, reverse, 'words-2': words, 'reverse-2': reverse, 'words-3': words }",
+      )
+      .replace(
+        'measures: [new NormalizedDcg({ k: 10 })]',
+        'measures: [new NormalizedDcg({ k: 10 }), new NormalizedDcg({ k: 1 })]',
+      ),
   });
   await writeCheck(folder.path, { grade: gradedCheck });
 
@@ -1840,7 +1890,7 @@ void test('a collection of two splits runs each split as stages of its own, each
   assert.deepEqual(
     planned.stdout
       .split('\n')
-      .filter((line) => /^(run|score):/.test(line))
+      .filter((line) => /^(?:run|score):/.test(line))
       .toSorted(),
     [
       'run:tiny@dev/reverse: skip (automatic): up to date',
@@ -2068,7 +2118,7 @@ void test.each<{ readonly split: string; readonly queries: number }>(
         ),
       );
       assert.ok('verdicts' in verdicts);
-      assert.equal(verdicts.verdicts[0]?.primary.verdict.tests, queries);
+      assert.equal(verdicts.verdicts[0].primary.verdict.tests, queries);
     }),
 );
 
@@ -2179,21 +2229,27 @@ void test('compare of an all-pairs family prints each pair its simultaneous inte
   );
 
   assert.equal(result.code, 0, result.stderr);
-  assert.deepEqual(simultaneousIntervals(result.stdout).toSorted(), [
-    ['nDCG@10: near against reverse: better', '[0, ∞)'],
-    ['nDCG@10: near against words: inconclusive', 'holds 0'],
-    ['nDCG@10: reverse against words: worse', '(−∞, 0]'],
-  ]);
+  assert.deepEqual(
+    simultaneousIntervals(result.stdout).toSorted(([a], [b]) =>
+      String(a).localeCompare(String(b)),
+    ),
+    [
+      ['nDCG@10: near against reverse: better', '[0, ∞)'],
+      ['nDCG@10: near against words: inconclusive', 'holds 0'],
+      ['nDCG@10: reverse against words: worse', '(−∞, 0]'],
+    ],
+  );
 });
 
 // What the compare stage's lines are followed by, up to the next stage's: the
 // verdicts and the file that holds them.
 function verdictLines(stdout: string): string[] {
-  const stage = /^[a-z-]+:\S+: (running|done|up to date)/;
+  const stage = /^[a-z-]+:\S+: (?:running|done|up to date)/;
   const lines = stdout.split('\n');
   const from =
-    lines.findIndex((line) => /^compare:\S+: (running|up to date)/.test(line)) +
-    1;
+    lines.findIndex((line) =>
+      /^compare:\S+: (?:running|up to date)/.test(line),
+    ) + 1;
   const to = lines.findIndex((line, at) => at >= from && stage.test(line));
   return lines
     .slice(from, to === -1 ? undefined : to)
@@ -2691,10 +2747,8 @@ void test('a reader that closes stdout before qrels writes ends the bin with exi
 
   // Act
   child.stdout.destroy();
-  const [stderr, [code]] = await Promise.all([
-    text(child.stderr),
-    once(child, 'close'),
-  ]);
+  const closed: Promise<unknown[]> = once(child, 'close');
+  const [stderr, [code]] = await Promise.all([text(child.stderr), closed]);
 
   // Assert
   assert.equal(stderr, '');
@@ -2800,7 +2854,8 @@ void test("score warns of each run's unjudged coverage after it names the scores
       [cli, 'score', 'tiny-eval', '--root', folder.path],
       { stdio: ['ignore', log.fd, log.fd] },
     );
-    const [code] = await once(child, 'close');
+    const closed: unknown[] = await once(child, 'close');
+    const [code] = closed;
     assert.equal(code, 0, await readFile(path, 'utf8'));
   }
 
@@ -2811,5 +2866,6 @@ void test("score warns of each run's unjudged coverage after it names the scores
   const warning = lines.findIndex((line) =>
     line.startsWith('words: Unjudged@2 0.5 > 0'),
   );
-  assert.ok(coverageFile >= 0 && warning > coverageFile, lines.join('\n'));
+  assert.notEqual(coverageFile, -1, lines.join('\n'));
+  assert.ok(warning > coverageFile, lines.join('\n'));
 });

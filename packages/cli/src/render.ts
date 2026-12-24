@@ -61,36 +61,44 @@ export function renderer(): (event: StagesEvent | SmokeEvent) => void {
       case 'done':
       case 'skip':
       case 'cutoff':
-        return console.log(eventLine(event));
+        console.log(eventLine(event));
+        return;
       case 'resumed':
-        return console.log(
+        console.log(
           `${event.system}: resumed with ${event.answered} of ${event.queries} queries answered`,
         );
+        return;
       case 'indexed':
         // Each worker builds its own system; the build is the slowest
         // worker's factory (ADR 0004).
-        return console.log(
+        console.log(
           `${event.system}: indexed in ${Math.round(event.buildMs)} ms${event.workers === 1 ? '' : `, the slowest of ${event.workers} workers`}`,
         );
+        return;
       case 'run-written':
-        return console.log(`${shown(event.path)}: ${event.queries} queries`);
+        console.log(`${shown(event.path)}: ${event.queries} queries`);
+        return;
       case 'speed-written':
-        return console.log(`${shown(event.path)}: ${event.times} query times`);
+        console.log(`${shown(event.path)}: ${event.times} query times`);
+        return;
       case 'sending':
-        return console.log(
+        console.log(
           event.stage === 'judge'
             ? `${event.pool.pairs} pairs: ${event.pool.judged} judged, ${event.pool.toGrade} to grade`
             : `${event.pool.judged} graded pairs: ${event.pool.judged - event.toCheck} checked with the same request, ${event.toCheck} to check`,
         );
+        return;
       case 'batch': {
         const line = batches(event.progress, event.routes);
         if (line !== undefined) console.log(line);
         return;
       }
       case 'estimated':
-        return console.log(estimateLine(event.estimate));
+        console.log(estimateLine(event.estimate));
+        return;
       case 'nothing-to-grade':
-        return console.log('0 pairs to grade');
+        console.log('0 pairs to grade');
+        return;
       case 'judgments-written':
         for (const line of judgmentsLines(event)) console.log(line);
         return;
@@ -98,56 +106,73 @@ export function renderer(): (event: StagesEvent | SmokeEvent) => void {
         console.log(
           `no judge-check yet: run capricious judge-check ${event.evaluation}`,
         );
-        return console.log(shown(event.path));
+        console.log(shown(event.path));
+        return;
       case 'agreement':
         console.log(
           `${event.checks} checks: ${event.agreement.kind === 'no-pairs' ? 0 : event.agreement.pairs} of their grades are of pairs that people graded, with the request the judge sends now`,
         );
         for (const line of agreementLines(event.agreement)) console.log(line);
-        return console.log(shown(event.path));
+        console.log(shown(event.path));
+        return;
       case 'means':
-        return printMeans(event.evaluations);
+        printMeans(event.evaluations);
+        return;
       case 'scores-written':
-        return console.log(`${shown(event.path)}: ${event.measures} measures`);
+        console.log(`${shown(event.path)}: ${event.measures} measures`);
+        return;
       case 'coverage-written':
-        return console.log(`${shown(event.path)}: ${event.measure}`);
+        console.log(`${shown(event.path)}: ${event.measure}`);
+        return;
       case 'unjudged':
       case 'pairs-outside':
       case 'holes-again':
-        return console.warn(warningLine(event));
+        console.warn(warningLine(event));
+        return;
       case 'verdicts':
         for (const line of verdictLines(event.result)) console.log(line);
-        return console.log(shown(event.path));
+        console.log(shown(event.path));
+        return;
       case 'report-written':
-        return console.log(shown(event.path));
+        console.log(shown(event.path));
+        return;
       case 'confirmed':
-        return console.log(confirmedLine(event.confirmed));
+        console.log(confirmedLine(event.confirmed));
+        return;
       case 'record-written':
-        return console.log(shown(event.path));
+        console.log(shown(event.path));
+        return;
       case 'record-restored':
-        return console.log(`${shown(event.path)}: restored`);
+        console.log(`${shown(event.path)}: restored`);
+        return;
       case 'confirmation':
         for (const line of confirmationLines(event.record)) console.log(line);
         return;
       case 'held':
-        return console.log(`manual stages held: ${event.stages.join(', ')}`);
+        console.log(`manual stages held: ${event.stages.join(', ')}`);
+        return;
       case 'blocked':
-        return console.log(blockedLine(event.blocked));
+        console.log(blockedLine(event.blocked));
+        return;
       case 'smoke':
-        return console.log(
+        console.log(
           `smoke run of the first ${event.limit} queries of each split: its means are not a result, and it writes no file`,
         );
+        return;
       case 'smoke-answered':
-        return console.log(
+        console.log(
           `${event.split}: ${event.run} answered ${event.queries} queries, ${event.depth} documents deep at most`,
         );
+        return;
       case 'smoke-ungraded':
-        return console.log(
+        console.log(
           `${event.split}: nothing is scored, as none of its first ${event.queries} queries is graded`,
         );
+        return;
       case 'smoke-means':
         console.log(`${event.split}: means over ${event.judged} queries`);
-        return printMeans([event.evaluated, event.unjudged]);
+        printMeans([event.evaluated, event.unjudged]);
+        return;
     }
   };
 }
@@ -250,28 +275,30 @@ function judgmentsLines({
   ];
 }
 
-// One line for the pairs, one for the ranking.
+// One line for the pairs, one for the judge's rates, one for the ranking.
 function agreementLines(agreement: Agreement): string[] {
   if (agreement.kind === 'no-pairs')
     return [
       'no pair: no check holds a grade of a pair that people graded with the request the judge sends now',
     ];
-  return [humanLine(agreement), rankingLine(agreement.ranking)];
+  return [
+    humanLine(agreement),
+    ratesLine(agreement.atRelevanceLevel),
+    rankingLine(agreement.ranking),
+  ];
 }
 
 function humanLine(agreement: HumanAgreement): string {
   switch (agreement.kind) {
     case 'graded':
-      return `${agreement.pairs} pairs: quadratic kappa ${fixed(agreement.kappa.quadratic)}, ordinal alpha ${fixed(agreement.alpha)}; kappa at relevance level ${levelList(agreement.kappa.atRelevanceLevel)}`;
+      return `${agreement.pairs} pairs: quadratic kappa ${fixed(agreement.kappa.quadratic)}, ordinal alpha ${fixed(agreement.alpha)}; ${kappas(agreement.atRelevanceLevel)}`;
     case 'binary':
-      return `${agreement.pairs} pairs, relevance level ${agreement.relevanceLevel}: kappa at relevance level ${levelList(agreement.kappa.atRelevanceLevel)}`;
+      return `${agreement.pairs} pairs, relevance level ${agreement.relevanceLevel}: ${kappas(agreement.atRelevanceLevel)}`;
     case 'one-class':
       return `${agreement.pairs} pairs, people graded each ${agreement.humanGrade}: the judge graded ${Object.entries(
         agreement.judgeGrades,
       )
         .map(([grade, count]) => `${grade} ${count}`)
-        .join(', ')}; ${Object.entries(agreement.recallAt)
-        .map(([level, share]) => `${level} or more ${percent(share)}`)
         .join(', ')}`;
   }
 }
@@ -288,14 +315,44 @@ function rankingLine(ranking: RankingAgreement): string {
     .join(', ')}`;
 }
 
-function levelList(byLevel: {
-  readonly [level: string]: number | null;
-}): string {
-  return Object.entries(byLevel)
-    .map(
-      ([level, kappa]) => `${level} ${kappa === null ? 'none' : fixed(kappa)}`,
+type RatesByLevel = Extract<
+  HumanAgreement,
+  { readonly kind: 'graded' }
+>['atRelevanceLevel'];
+
+// Kappa at the levels that hold one. People who gave more than one grade are
+// of both classes at one level or more, so the list is never empty.
+function kappas(byLevel: RatesByLevel): string {
+  return `kappa at relevance level ${Object.entries(byLevel)
+    .flatMap(([level, rates]) =>
+      rates.people === 'both' ? [`${level} ${fixed(rates.kappa)}`] : [],
     )
-    .join(', ');
+    .join(', ')}`;
+}
+
+// Each rate at the levels where people gave its class, so a rate that no level
+// has is not named.
+function ratesLine(byLevel: RatesByLevel): string {
+  const levels = Object.entries(byLevel);
+  const truePositive = levels.flatMap(([level, rates]) =>
+    rates.people === 'none-relevant'
+      ? []
+      : [`${level} ${percent(rates.truePositiveRate)}`],
+  );
+  const falsePositive = levels.flatMap(([level, rates]) =>
+    rates.people === 'all-relevant'
+      ? []
+      : [`${level} ${percent(rates.falsePositiveRate)}`],
+  );
+  return [
+    { rate: 'true positive rate', shares: truePositive },
+    { rate: 'false positive rate', shares: falsePositive },
+  ]
+    .filter(({ shares }) => shares.length > 0)
+    .map(
+      ({ rate, shares }) => `${rate} at relevance level ${shares.join(', ')}`,
+    )
+    .join('; ');
 }
 
 function fixed(value: number): string {
@@ -615,7 +672,7 @@ export function planText(
     );
   return [
     ...plan.steps.map((step) => {
-      const line = `${new Plan([step])}`;
+      const line = new Plan([step]).toString();
       return 'estimate' in step
         ? `${line}; ${estimateLine(step.estimate)}`
         : line;

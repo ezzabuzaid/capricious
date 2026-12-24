@@ -30,24 +30,38 @@ type Matrix = {
 // binarise at a level, and the levels a reader would pick all show.
 type ByLevel<V> = { readonly [level: string]: V };
 
+// The judge at one relevance level, where people found pairs of both classes.
+// Each rate is of one class of the people, as scikit-learn's roc_curve takes
+// them: the share that the judge graded the level or more, of the pairs that
+// people found relevant there and of those that they did not.
+type BothClassesRates = {
+  readonly people: 'both';
+  readonly truePositiveRate: number;
+  readonly falsePositiveRate: number;
+  readonly kappa: number;
+};
+
+// The judge at one relevance level, where people found every pair relevant or
+// none. The rate of the class that people did not give is 0/0, and kappa is 0
+// or has no value whatever the judge does (statistics ADR 0008), so neither is
+// there.
+type OneClassRate =
+  | { readonly people: 'all-relevant'; readonly truePositiveRate: number }
+  | { readonly people: 'none-relevant'; readonly falsePositiveRate: number };
+
 // The agreement of the judge with people, by what the people's grades allow.
 // People who grade on the judge's grades (a graded collection) give a
 // quadratic kappa and an ordinal alpha; people who grade 0 or 1 (a binary
-// collection) are not on the judge's grades, so only a kappa at each level
-// compares them. People who gave every pair one grade leave kappa at 0 by
-// construction (statistics ADR 0008), so only the share of the pairs that the
-// judge gave each grade or more is reported.
+// collection) are not on the judge's grades, so only each level compares them.
+// People who gave every pair one grade are one class at every level.
 export type HumanAgreement =
   | {
       readonly kind: 'graded';
       readonly pairs: number;
       readonly matrix: Matrix;
-      // null where both sides give one class at the level: kappa has no value.
-      readonly kappa: {
-        readonly quadratic: number;
-        readonly atRelevanceLevel: ByLevel<number | null>;
-      };
+      readonly kappa: { readonly quadratic: number };
       readonly alpha: number;
+      readonly atRelevanceLevel: ByLevel<BothClassesRates | OneClassRate>;
     }
   | {
       readonly kind: 'binary';
@@ -55,14 +69,14 @@ export type HumanAgreement =
       // The level that the filled qrels binarise the judge's grades at.
       readonly relevanceLevel: number;
       readonly matrix: Matrix;
-      readonly kappa: { readonly atRelevanceLevel: ByLevel<number> };
+      readonly atRelevanceLevel: ByLevel<BothClassesRates>;
     }
   | {
       readonly kind: 'one-class';
       readonly pairs: number;
       readonly humanGrade: number;
       readonly judgeGrades: { readonly [grade: string]: number };
-      readonly recallAt: ByLevel<number>;
+      readonly atRelevanceLevel: ByLevel<OneClassRate>;
     };
 
 // Kendall's tau-b between the systems' mean scores under the people's grades
@@ -100,7 +114,18 @@ export function humanAgreement(
 ): HumanAgreement {
   const human = pairs.map((pair) => pair.human);
   const judge = pairs.map((pair) => pair.judge);
-  const [, ...levels] = grades;
+  // The people of a binary collection grade 0 or 1 already, so a level is
+  // never put on their grades.
+  const byLevel = <V>(of: (sides: AtLevel) => V): ByLevel<V> =>
+    Object.fromEntries(
+      grades.slice(1).map((level) => [
+        level,
+        of({
+          human: scale.relevance === 'binary' ? human : atLevel(level, human),
+          judge: atLevel(level, judge),
+        }),
+      ]),
+    );
   const classes = [...new Set(human)].toSorted((one, other) => one - other);
   const [humanGrade] = classes;
   if (classes.length === 1 && humanGrade !== undefined)
@@ -114,23 +139,8 @@ export function humanAgreement(
           judge.filter((given) => given === grade).length,
         ]),
       ),
-      recallAt: Object.fromEntries(
-        levels.map((level) => [
-          level,
-          judge.filter((given) => given >= level).length / pairs.length,
-        ]),
-      ),
+      atRelevanceLevel: byLevel(oneClassRate),
     };
-  const binaryKappa = new CohenKappa({
-    labels: [0, 1],
-    weights: new Unweighted(),
-  });
-  // Each grade made 0 or 1 at the level, as a binary collection's scale
-  // makes a judge's grade.
-  const atLevel = (level: number, given: readonly number[]) =>
-    given.map((grade) =>
-      gradeOnScale(grade, { relevance: 'binary', relevanceLevel: level }),
-    );
   switch (scale.relevance) {
     case 'graded':
       return {
@@ -145,13 +155,6 @@ export function humanAgreement(
             }).of(human, judge),
             'quadratic kappa',
           ),
-          atRelevanceLevel: Object.fromEntries(
-            levels.map((level) => [
-              level,
-              binaryKappa.of(atLevel(level, human), atLevel(level, judge)) ??
-                null,
-            ]),
-          ),
         },
         alpha: valued(
           new KrippendorffAlpha({
@@ -160,6 +163,11 @@ export function humanAgreement(
           }).of([human, judge]),
           'ordinal alpha',
         ),
+        atRelevanceLevel: byLevel((sides) =>
+          new Set(sides.human).size === 1
+            ? oneClassRate(sides)
+            : bothClassesRates(sides),
+        ),
       };
     case 'binary':
       return {
@@ -167,19 +175,51 @@ export function humanAgreement(
         pairs: pairs.length,
         relevanceLevel: scale.relevanceLevel,
         matrix: matrix(pairs, [0, 1], grades),
-        kappa: {
-          atRelevanceLevel: Object.fromEntries(
-            levels.map((level) => [
-              level,
-              valued(
-                binaryKappa.of(human, atLevel(level, judge)),
-                `kappa at level ${level}`,
-              ),
-            ]),
-          ),
-        },
+        atRelevanceLevel: byLevel(bothClassesRates),
       };
   }
+}
+
+// The same pairs on both sides, each 1 (relevant) or 0 at one level.
+type AtLevel = {
+  readonly human: readonly number[];
+  readonly judge: readonly number[];
+};
+
+// Each grade made 0 or 1 at the level, as a binary collection's scale makes a
+// judge's grade.
+function atLevel(level: number, given: readonly number[]): number[] {
+  return given.map((grade) =>
+    gradeOnScale(grade, { relevance: 'binary', relevanceLevel: level }),
+  );
+}
+
+// The share that the judge found relevant, of the pairs of one class of the
+// people.
+function judgedRelevant({ human, judge }: AtLevel, people: 0 | 1): number {
+  const given = judge.filter((_, pair) => human[pair] === people);
+  return given.filter((grade) => grade === 1).length / given.length;
+}
+
+function oneClassRate(sides: AtLevel): OneClassRate {
+  return sides.human.includes(1)
+    ? { people: 'all-relevant', truePositiveRate: judgedRelevant(sides, 1) }
+    : { people: 'none-relevant', falsePositiveRate: judgedRelevant(sides, 0) };
+}
+
+function bothClassesRates(sides: AtLevel): BothClassesRates {
+  return {
+    people: 'both',
+    truePositiveRate: judgedRelevant(sides, 1),
+    falsePositiveRate: judgedRelevant(sides, 0),
+    kappa: valued(
+      new CohenKappa({ labels: [0, 1], weights: new Unweighted() }).of(
+        sides.human,
+        sides.judge,
+      ),
+      'kappa at a relevance level',
+    ),
+  };
 }
 
 function matrix(

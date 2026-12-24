@@ -50,7 +50,7 @@ void test("the recipe's list of the errors of exit 1 is userErrors, in order", a
   );
 
   // Assert
-  assert.ok(listed !== undefined, 'the recipe has no list of exit 1');
+  assert.notEqual(listed, undefined, 'the recipe has no list of exit 1');
   assert.deepEqual(
     names,
     userErrors.map((each) => each.name),

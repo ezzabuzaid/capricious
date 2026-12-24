@@ -144,7 +144,7 @@ async function git(folder: string, ...args: string[]): Promise<string> {
     clock: globalThis,
     cwd: folder,
   }).run();
-  if (run.exitCode !== 0) throw new ExitError(`git ${args[0]}`, run);
+  if (run.exitCode !== 0) throw new ExitError(`git ${String(args[0])}`, run);
   return run.stdout;
 }
 
@@ -653,7 +653,9 @@ void test('a past run is scored with the judgments added after its commit', asyn
   const [past, ...others] = await Array.fromAsync(
     glob('output/scores/tiny-eval/test/words@*.txt', { cwd: folder.path }),
   );
-  assert.ok(past !== undefined && others.length === 0, `${past} ${others}`);
+  if (past === undefined)
+    throw new Error('score wrote no scores of the past version');
+  assert.deepEqual(others, []);
   const nDcgOfQ1 = async (path: string) =>
     new TrecRes()
       .parse(await readFile(join(folder.path, path), 'utf8'))
@@ -662,7 +664,9 @@ void test('a past run is scored with the judgments added after its commit', asyn
   const today = await nDcgOfQ1('output/scores/tiny-eval/test/words.txt');
   // d1, the one document of q1 that people graded, is first: 1 on their
   // grades alone.
-  assert.ok(today !== undefined && today < 1, `${today}`);
+  if (today === undefined)
+    throw new Error('The scores of words hold no nDCG@10 of q1');
+  assert.ok(today < 1, `${today}`);
   assert.equal(await nDcgOfQ1(past), today);
 });
 
@@ -1066,7 +1070,8 @@ export default {
   const [path] = await Array.fromAsync(
     glob(join(folder.path, 'output/judgments/tiny/test/judge/*.json')),
   );
-  const judgments = await new JudgmentsFile(path!).read();
+  if (path === undefined) throw new Error('The judge wrote no judgments file');
+  const judgments = await new JudgmentsFile(path).read();
   assert.deepEqual(
     [...judgments.qrels.values()]
       .flatMap((documents) => [...documents.values()])
@@ -1138,9 +1143,12 @@ export default {
 };
 `,
   );
+  const evaluation = files['src/evaluations/tiny-eval.ts'];
+  if (evaluation === undefined)
+    throw new Error('The files hold no src/evaluations/tiny-eval.ts');
   await writeFile(
     join(folder.path, 'src/evaluations/other-eval.ts'),
-    files['src/evaluations/tiny-eval.ts']!.replace(
+    evaluation.replace(
       "import judge from '../judges/judge.ts';",
       "import judge from '../judges/other.ts';",
     ),
@@ -1221,7 +1229,8 @@ void test("judge keeps each grade's rationale, trimmed, and fails a reply whose 
   const [path] = await Array.fromAsync(
     glob(join(folder.path, 'output/judgments/tiny/test/judge/*.json')),
   );
-  const judgments = await new JudgmentsFile(path!).read();
+  if (path === undefined) throw new Error('The judge wrote no judgments file');
+  const judgments = await new JudgmentsFile(path).read();
   assert.deepEqual(
     [...judgments.qrels.values()]
       .flatMap((documents) => [...documents.values()])
@@ -1319,7 +1328,7 @@ void test('judge-check grades the pairs that people graded, then writes the agre
   // against a judge of one grade, kappa and alpha are 0.
   assert.ok(
     result.lines.includes(
-      '3 pairs: quadratic kappa 0.0000, ordinal alpha 0.0000; kappa at relevance level 1 none, 2 0.0000, 3 none',
+      '3 pairs: quadratic kappa 0.0000, ordinal alpha 0.0000; kappa at relevance level 2 0.0000',
     ),
     result.stdout,
   );
@@ -1346,12 +1355,12 @@ void test('judge-check of a pool that holds no pair that people graded checks no
     join(folder.path, 'data/qrels.json'),
     '{"q1":{"d2":2},"q2":{"d3":2},"q3":{"d1":1}}\n',
   );
+  const evaluation = files['src/evaluations/tiny-eval.ts'];
+  if (evaluation === undefined)
+    throw new Error('The files hold no src/evaluations/tiny-eval.ts');
   await writeFile(
     join(folder.path, 'src/evaluations/tiny-eval.ts'),
-    files['src/evaluations/tiny-eval.ts']!.replace(
-      'pool: { depth: 3 }',
-      'pool: { depth: 1 }',
-    ),
+    evaluation.replace('pool: { depth: 3 }', 'pool: { depth: 1 }'),
   );
 
   // Act
@@ -1555,12 +1564,12 @@ void test('repro of the agreement after a change of the collection file counts t
     join(folder.path, 'data/qrels.json'),
     '{"q1":{"d2":2},"q2":{"d3":2},"q3":{"d1":1}}\n',
   );
+  const evaluation = files['src/evaluations/tiny-eval.ts'];
+  if (evaluation === undefined)
+    throw new Error('The files hold no src/evaluations/tiny-eval.ts');
   await writeFile(
     join(folder.path, 'src/evaluations/tiny-eval.ts'),
-    files['src/evaluations/tiny-eval.ts']!.replace(
-      'pool: { depth: 3 }',
-      'pool: { depth: 1 }',
-    ),
+    evaluation.replace('pool: { depth: 3 }', 'pool: { depth: 1 }'),
   );
   const checked = await capricious(
     'judge-check',
@@ -1632,12 +1641,13 @@ void test("judge with a RubricJudge on 0 to 2 counts each of its grades, fails a
   const [path] = await Array.fromAsync(
     glob(join(folder.path, 'output/judgments/tiny/test/judge/*.json')),
   );
-  const judgments = await new JudgmentsFile(path!).read();
+  if (path === undefined) throw new Error('The judge wrote no judgments file');
+  const judgments = await new JudgmentsFile(path).read();
   assert.deepEqual(
     [...judgments.qrels.values()]
       .flatMap((documents) => [...documents.values()])
       .map(({ grade }) => grade)
-      .toSorted(),
+      .toSorted((a, b) => a - b),
     [0, 0, 1, 1, 2],
   );
   assert.equal(judgments.failed.length, 1);
@@ -1651,7 +1661,7 @@ void test("judge with a RubricJudge on 0 to 2 counts each of its grades, fails a
   assert.deepEqual(
     Object.values(qrels)
       .flatMap((documents) => Object.values(documents))
-      .toSorted(),
+      .toSorted((a, b) => a - b),
     [0, 0, 1, 1, 1, 2, 2, 2],
   );
 });
@@ -1660,9 +1670,12 @@ void test("an evaluation whose binary collection's relevance level is a grade it
   // Arrange
   await using folder = await root();
   await declareJudge(folder.path, 'claude-haiku-5-5', rubric);
+  const collection = files['src/collections/tiny.ts'];
+  if (collection === undefined)
+    throw new Error('The files hold no src/collections/tiny.ts');
   await writeFile(
     join(folder.path, 'src/collections/tiny.ts'),
-    files['src/collections/tiny.ts']!.replace(
+    collection.replace(
       "{ relevance: 'graded' }",
       "{ relevance: 'binary', relevanceLevel: 3 }",
     ),
@@ -1742,9 +1755,12 @@ void test("plan with a judgments file written before judges declared their sampl
 void test('a judge declared without its sampling is refused at judge.sampling', async () => {
   // Arrange
   await using folder = await root();
+  const judge = files['src/judges/judge.ts'];
+  if (judge === undefined)
+    throw new Error('The files hold no src/judges/judge.ts');
   await writeFile(
     join(folder.path, 'src/judges/judge.ts'),
-    files['src/judges/judge.ts']!.replace(", sampling: { kind: 'fixed' }", ''),
+    judge.replace(", sampling: { kind: 'fixed' }", ''),
   );
 
   // Act
@@ -1835,8 +1851,10 @@ void test('run writes the run file in the system order and beside it the speed r
   assert.equal(concurrency, 1);
   assert.ok(wallMs > 0, `${wallMs}`);
   assert.deepEqual(Object.keys(latencyMs).toSorted(), ['q1', 'q2', 'q3']);
-  for (const ms of Object.values(latencyMs))
-    assert.ok(ms >= 0 && ms <= wallMs, `${ms} of ${wallMs}`);
+  for (const ms of Object.values(latencyMs)) {
+    assert.ok(ms >= 0, `${ms}`);
+    assert.ok(ms <= wallMs, `${ms} of ${wallMs}`);
+  }
 });
 
 void test('a new speed record stales the report and not the scores', async () => {
@@ -2091,20 +2109,18 @@ void test.each<{ readonly workers: number; readonly concurrency: number }>(
           ]),
         ),
         Object.fromEntries(
-          [
-            ['q1', 'apple'],
-            ['q2', 'banana'],
-            ['q3', 'cherry'],
-          ].map(([query, text]) => [
-            query,
-            [
-              { requestModel: 'gpt-4o-mini', usage: answer },
-              {
-                requestModel: `mock-${text}`,
-                usage: { input: 7, output: 0, cachedInput: 0 },
-              },
+          Object.entries({ q1: 'apple', q2: 'banana', q3: 'cherry' }).map(
+            ([query, text]) => [
+              query,
+              [
+                { requestModel: 'gpt-4o-mini', usage: answer },
+                {
+                  requestModel: `mock-${text}`,
+                  usage: { input: 7, output: 0, cachedInput: 0 },
+                },
+              ],
             ],
-          ]),
+          ),
         ),
       );
     }),
@@ -2133,10 +2149,12 @@ void test("the report's cost shows the model calls of each run's queries and the
     join(folder.path, 'output/reports/words-vs-v1.html'),
     'utf8',
   );
-  const cost = /<section[^>]* id="cost"[^>]*>([\s\S]*?)<\/section>/.exec(html);
-  assert.ok(cost?.[1], html);
+  const [, cost] =
+    /<section[^>]* id="cost"[^>]*>([\s\S]*?)<\/section>/.exec(html) ?? [];
+  if (cost === undefined)
+    throw new Error(`The report has no cost section: ${html}`);
   for (const cell of ['model calls', 'input tokens', '(3 of 6 calls)'])
-    assert.ok(cost[1].includes(cell), `${cell} in ${cost[1]}`);
+    assert.ok(cost.includes(cell), `${cell} in ${cost}`);
 });
 
 void test('a past speed record of the format before it held model calls reads as a run of no model call', async () => {
@@ -2148,16 +2166,14 @@ void test('a past speed record of the format before it held model calls reads as
   const { kind, retries, build, calls, ...older } = z
     .looseObject({
       kind: z.literal('whole'),
-      retries: z.unknown(),
+      retries: z.record(z.string(), z.number()),
       build: z.looseObject({ calls: z.array(z.unknown()) }),
-      calls: z.unknown(),
+      calls: z.record(z.string(), z.array(z.unknown())),
     })
     .parse(JSON.parse(await readFile(path, 'utf8')));
   const { calls: buildCalls, ...olderBuild } = build;
   assert.equal(kind, 'whole');
-  assert.ok(retries);
   assert.deepEqual(buildCalls, []);
-  assert.ok(calls);
   await writeFile(path, JSON.stringify({ ...older, build: olderBuild }));
   await git(folder.path, 'add', 'output/runs');
   await git(folder.path, 'commit', '--quiet', '--message', 'older record');
@@ -2255,7 +2271,8 @@ async function journalFiles(folder: string): Promise<string[]> {
 // The queries that the one journal of words holds an answer of.
 async function journaled(folder: string): Promise<string[]> {
   const [file, ...more] = await journalFiles(folder);
-  assert.ok(file !== undefined && more.length === 0, `${file} ${more}`);
+  if (file === undefined) throw new Error('The run left no journal');
+  assert.deepEqual(more, []);
   return (await readFile(join(folder, journals, file), 'utf8'))
     .split('\n')
     .filter((line) => line !== '')
@@ -2364,7 +2381,8 @@ void test('a run on 2 workers that fails at a query asks again only the queries 
   );
   assert.notEqual(failed.code, 0, failed.stdout);
   const kept = await journaled(folder.path);
-  assert.ok(kept.length > 0 && !kept.includes('q3'), `${kept}`);
+  assert.notEqual(kept.length, 0);
+  assert.ok(!kept.includes('q3'), kept.join(', '));
   await rm(join(folder.path, 'die-at'));
   const before = (await asked(folder.path)).length;
 
@@ -2413,7 +2431,7 @@ void test("an edit of a system's file after its run stopped starts its run again
   const failed = await capricious('run', 'tiny-eval', '--root', folder.path);
   assert.notEqual(failed.code, 0, failed.stdout);
   const [earlier] = await journalFiles(folder.path);
-  assert.ok(earlier);
+  assert.notEqual(earlier, undefined);
   await rm(join(folder.path, 'die-at'));
   await appendFile(system, '// edited\n');
   // The run of the edited system stops too, so its journal is left.
@@ -2431,7 +2449,8 @@ void test("an edit of a system's file after its run stopped starts its run again
   ]);
   const [now, ...more] = await journalFiles(folder.path);
   assert.deepEqual(more, []);
-  assert.ok(now !== undefined && now !== earlier, `${now} ${earlier}`);
+  assert.notEqual(now, undefined);
+  assert.notEqual(now, earlier);
   assert.deepEqual(await journaled(folder.path), ['q1', 'q2']);
 });
 
@@ -2708,7 +2727,7 @@ void test('a rerun whose journal holds every answer builds no system, and writes
   const result = await capricious('run', 'tiny-eval', '--root', folder.path);
 
   assert.equal(result.code, 0, result.stderr);
-  assert.deepEqual(await built(folder.path), 1);
+  assert.equal(await built(folder.path), 1);
   assert.deepEqual(await asked(folder.path), ['apple', 'banana', 'cherry']);
   assert.equal(await readFile(runFile, 'utf8'), wordsRun);
   assert.equal(
@@ -2749,10 +2768,11 @@ void test('a rerun whose journal holds every answer of two processes asks no que
       'utf8',
     ),
   );
-  assert.ok(record.kind === 'resumed', record.kind);
+  if (record.kind !== 'resumed')
+    throw new Error(`The speed record is of the kind ${record.kind}`);
   // Two processes answered the three queries, each one or more.
   assert.deepEqual(
-    record.segments.map(({ queries }) => queries).toSorted(),
+    record.segments.map(({ queries }) => queries).toSorted((a, b) => a - b),
     [1, 2],
   );
 });
@@ -2941,12 +2961,12 @@ void test('a query whose answer fails ends a run on workers as it ends a run on 
   const [one, two] = runs;
   assert.equal(one?.code, 1, one?.stdout);
   assert.ok(
-    one?.stderr.includes('words failed on 1 queries:\n- q2: words: no bananas'),
-    one?.stderr,
+    one.stderr.includes('words failed on 1 queries:\n- q2: words: no bananas'),
+    one.stderr,
   );
-  assert.equal(two?.code, one?.code);
-  assert.equal(two?.stderr, one?.stderr);
-  assert.deepEqual([one?.disposed, two?.disposed], [1, 2]);
+  assert.equal(two?.code, one.code);
+  assert.equal(two.stderr, one.stderr);
+  assert.deepEqual([one.disposed, two.disposed], [1, 2]);
 });
 
 void test('an error thrown by a retrieve on a worker ends the run with that error, and every worker disposes its system', async () => {
@@ -2994,7 +3014,7 @@ void test('SIGINT during a run on workers aborts the retrievals of every worker,
   const closed = once(child, 'close');
   // The workers are ready once the build is printed. The test reads stdout
   // to its end: a pipe closed early would end the bin on EPIPE.
-  const ready = Promise.withResolvers<void>();
+  const ready: PromiseWithResolvers<void> = Promise.withResolvers();
   let stdout = '';
   child.stdout.on('data', (chunk) => {
     stdout += String(chunk);
@@ -3085,10 +3105,12 @@ void test("plan's estimate of the judge of a collection of topics pools every pa
   assert.equal(result.code, 0, result.stderr);
   // words ranks each of the 3 documents for each of the 3 queries.
   const judge = result.lines.find((line) => line.startsWith('judge:'));
-  assert.ok(judge, result.stdout);
+  if (judge === undefined)
+    throw new Error(`plan prints no judge stage: ${result.stdout}`);
   assert.match(judge, /; 9 pairs, /);
   const check = result.lines.find((line) => line.startsWith('judge-check:'));
-  assert.ok(check, result.stdout);
+  if (check === undefined)
+    throw new Error(`plan prints no judge-check stage: ${result.stdout}`);
   assert.match(check, /; 0 pairs, /);
 });
 
@@ -3152,7 +3174,8 @@ void test('after a judgments file that grades two pairs of q1 in a collection of
   // Assert
   assert.equal(planned.code, 0, planned.stderr);
   const judgeLine = planned.lines.find((line) => line.startsWith('judge:'));
-  assert.ok(judgeLine, planned.stdout);
+  if (judgeLine === undefined)
+    throw new Error(`plan prints no judge stage: ${planned.stdout}`);
   assert.match(judgeLine, /; 7 pairs, /);
   assert.equal(scored.code, 0, scored.stderr);
   const scores = new TrecRes().parse(

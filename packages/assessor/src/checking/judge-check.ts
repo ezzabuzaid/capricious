@@ -10,6 +10,7 @@ import {
 import {
   type GradeScale,
   gradeOnScale,
+  gradesOffScale,
   refuseOffJudge,
 } from '../filling/grade-scale.ts';
 import {
@@ -86,7 +87,8 @@ export class JudgeCheck<G extends number> {
 
   // The agreement of the checks' grades with the people's, of the pairs that
   // people graded and the corpus holds. A graded collection whose people gave
-  // a grade that the judge cannot give: a GradesOffJudgeError.
+  // a grade that the judge cannot give: a GradesOffJudgeError. A binary one
+  // whose people gave a grade other than 0 or 1: a RangeError.
   async agreement(
     { collection, scale }: JudgedCollection,
     checks: readonly Judgments<number>[],
@@ -94,8 +96,17 @@ export class JudgeCheck<G extends number> {
   ): Promise<Agreement> {
     refuseRanking(ranking);
     const { grades } = this.#judge.prompt;
-    if (scale.relevance === 'graded') refuseOffJudge(collection.qrels, grades);
     const { qrels, corpus } = collection;
+    switch (scale.relevance) {
+      case 'graded':
+        refuseOffJudge(qrels, grades);
+        break;
+      case 'binary': {
+        const problems = gradesOffScale(qrels, scale);
+        if (problems.length > 0) throw new RangeError(problems.join('; '));
+        break;
+      }
+    }
     // The checked pairs that people graded: a check pools no other.
     const peopleGraded = judgedGrades(
       checks,

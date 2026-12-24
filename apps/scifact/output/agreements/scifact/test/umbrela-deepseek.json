@@ -8,10 +8,19 @@
     "2": 46,
     "3": 129
   },
-  "recallAt": {
-    "1": 0.9964028776978417,
-    "2": 0.6294964028776978,
-    "3": 0.46402877697841727
+  "atRelevanceLevel": {
+    "1": {
+      "people": "all-relevant",
+      "truePositiveRate": 0.9964028776978417
+    },
+    "2": {
+      "people": "all-relevant",
+      "truePositiveRate": 0.6294964028776978
+    },
+    "3": {
+      "people": "all-relevant",
+      "truePositiveRate": 0.46402877697841727
+    }
   },
   "ranking": {
     "systems": [
