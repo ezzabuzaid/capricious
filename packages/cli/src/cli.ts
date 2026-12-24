@@ -11,6 +11,7 @@ import {
   StageFailedError,
   UnknownTargetError,
 } from '@zukhruf/incremental';
+import { CorruptJournalError } from '@zukhruf/journal';
 import { ExitError } from '@zukhruf/process';
 
 import { GradesOffJudgeError, JudgmentsFileError } from '@capricious/assessor';
@@ -334,6 +335,7 @@ export const userErrors = [
   MissingSpeedRecordError,
   FileContentError,
   JudgmentsFileError,
+  CorruptJournalError,
   TestCollectionError,
   UngradedTopicsError,
   NoJudgeError,

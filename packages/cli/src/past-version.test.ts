@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
   appendFile,
+  copyFile,
   glob,
   mkdir,
   readFile,
@@ -13,18 +14,25 @@ import {
 import { devNull } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { text } from 'node:stream/consumers';
+import { fileURLToPath } from 'node:url';
 
-import { type BatchApi, ModelPrices, UnknownStartError } from '@zukhruf/batch';
+import {
+  type BatchApi,
+  BatchMismatchError,
+  ModelPrices,
+  UnknownStartError,
+} from '@zukhruf/batch';
 import { JsonDecision, TrecRes } from '@zukhruf/evals/ranking';
 import { isErrno } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { Command, ExitError } from '@zukhruf/process';
 import { z } from 'zod';
 
-import { JudgmentsFile } from '@capricious/assessor';
+import { type Judgments, JudgmentsFile } from '@capricious/assessor';
 import { SpeedRecord } from '@capricious/run';
 
 import { capricious, cli } from './testing/capricious.ts';
+import type { FakeBatchesOptions } from './testing/fake-batches.ts';
 import { writeJudgments } from './testing/judgments.ts';
 import { lockedStages } from './testing/lock.ts';
 import { temporaryRoot } from './testing/temporary-root.ts';
@@ -1933,6 +1941,581 @@ void test('repro of the agreement after a change of the collection file counts t
   await assert.rejects(readFile(join(folder.path, 'provider.log')), {
     code: 'ENOENT',
   });
+});
+
+const fakeBatches = fileURLToPath(
+  new URL('./testing/fake-batches.ts', import.meta.url),
+);
+
+// tiny-eval's judge with a route for each of models, all on a FakeBatches
+// whose batches are in provider/ at the root.
+async function declareBatches(
+  folder: string,
+  {
+    prompt,
+    models,
+    ...provider
+  }: Omit<FakeBatchesOptions, 'folder'> & {
+    readonly prompt: string;
+    readonly models: readonly [string, ...string[]];
+  },
+): Promise<void> {
+  const options: FakeBatchesOptions = {
+    folder: join(folder, 'provider'),
+    ...provider,
+  };
+  // A failover waits 30 s on globalThis before it reads the batch of its next
+  // route.
+  const timers =
+    models.length === 1
+      ? ''
+      : `const { setTimeout } = globalThis;
+globalThis.setTimeout = (run, ms, ...args) => setTimeout(run, 0, ...args);
+`;
+  await copyFile(fakeBatches, join(folder, 'fake-batches.ts'));
+  await writeFile(
+    join(folder, 'src/judges/judge.ts'),
+    `import { Failover, NoNewCompletedFor, Route, WaitForEnd } from '@zukhruf/batch';
+import { RubricJudge, UmbrelaJudge } from '@capricious/assessor';
+import { FakeBatches } from '../../fake-batches.ts';
+
+globalThis.fetch = async (url) => {
+  throw new TypeError(\`this test reaches no network: \${url}\`);
+};
+${timers}
+const api = new FakeBatches(${JSON.stringify(options)});
+const [route, ...others] = ${JSON.stringify(models)}.map((model) => new Route({ api, model }));
+
+export default {
+  prompt: ${prompt},
+  sending: others.length === 0 ? new WaitForEnd(route) : new Failover([route, ...others], new NoNewCompletedFor(60_000)),
+  sampling: { kind: 'fixed' },
+};
+`,
+  );
+}
+
+const oneRoute = {
+  prompt: 'new UmbrelaJudge()',
+  models: ['claude-haiku-5-5'],
+} as const;
+
+// The files of tiny's judging, under the root.
+const judging = {
+  judgments: 'output/judgments/tiny/test/judge',
+  record: 'output/judgments/tiny/test/judge/pending.batch.json',
+  journal: 'output/.journal/tiny/test/judgments/judge.jsonl',
+};
+
+// How many batches the provider was asked to start.
+async function startedBatches(folder: string): Promise<number> {
+  return (await readdir(join(folder, 'provider'))).length;
+}
+
+// The judgments of each file of a judge's folder. The record of a batch is no
+// judgments file, so one that is left there fails the read.
+async function readJudgings(
+  root: string,
+  folder: string,
+): Promise<Judgments<number>[]> {
+  const paths = await Array.fromAsync(glob(join(root, folder, '*.json')));
+  return Promise.all(paths.map((path) => new JudgmentsFile(path).read()));
+}
+
+// Every grade of a judgments, as "<query> <document> <grade>".
+function gradedPairs({ qrels }: Judgments<number>): string[] {
+  return qrels
+    .entries()
+    .flatMap(([query, documents]) =>
+      documents
+        .entries()
+        .map(([document, { grade }]) => `${query} ${document} ${grade}`),
+    )
+    .toArray()
+    .toSorted();
+}
+
+// People graded one document of each query: the other six pairs are holes.
+const sixHoles = ['q1 d2', 'q1 d3', 'q2 d1', 'q2 d3', 'q3 d1', 'q3 d2'];
+
+void test.each<{
+  readonly command: string;
+  readonly judgments: string;
+  readonly journal: string;
+  readonly pairs: readonly string[];
+}>(
+  [
+    {
+      command: 'judge',
+      judgments: judging.judgments,
+      journal: judging.journal,
+      pairs: sixHoles,
+    },
+    {
+      command: 'judge-check',
+      judgments: 'output/judge-checks/tiny/test/judge',
+      journal: 'output/.journal/tiny/test/judge-checks/judge.jsonl',
+      pairs: ['q1 d1', 'q2 d2', 'q3 d3'],
+    },
+  ],
+  ({ command, judgments, journal, pairs }) =>
+    test(`${command} after a kill in the middle of its results starts no batch, says how many requests had an answer, and writes one file that holds each pair once`, async () => {
+      // Arrange
+      await using folder = await root();
+      await declareBatches(folder.path, {
+        ...oneRoute,
+        batches: [[2]],
+        killedAfter: 2,
+      });
+      const killed = await capricious(
+        command,
+        'tiny-eval',
+        '--root',
+        folder.path,
+      );
+      assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+      await declareBatches(folder.path, { ...oneRoute, batches: [[2]] });
+
+      // Act
+      const result = await capricious(
+        command,
+        'tiny-eval',
+        '--root',
+        folder.path,
+      );
+
+      // Assert
+      assert.equal(result.exitCode, 0, result.stderr);
+      assert.equal(await startedBatches(folder.path), 1);
+      assert.ok(
+        result.lines.includes(
+          `judge: resumed with 2 of ${pairs.length} requests answered`,
+        ),
+        result.stdout,
+      );
+      const [file, ...more] = await readJudgings(folder.path, judgments);
+      if (file === undefined) throw new Error('The judging wrote no file');
+      assert.deepEqual(more, []);
+      assert.deepEqual(
+        gradedPairs(file),
+        pairs.map((pair) => `${pair} 2`),
+      );
+      // The replies that the file counts, so a reply that is there twice too.
+      assert.equal(file.usage.calls, pairs.length);
+      await assert.rejects(readFile(join(folder.path, journal)), {
+        code: 'ENOENT',
+      });
+    }),
+);
+
+void test.each<{
+  readonly name: string;
+  // The record goes after the last reply is in the journal. No event of the
+  // provider falls between that and the file, so the test takes it away.
+  readonly recordGone: boolean;
+}>(
+  [
+    { name: 'while the batch is still recorded', recordGone: false },
+    { name: 'after the record of the batch is gone', recordGone: true },
+  ],
+  ({ name, recordGone }) =>
+    test(`judge after a kill past its last result, ${name}, starts no batch and writes one file of every pair`, async () => {
+      // Arrange
+      await using folder = await root();
+      await declareBatches(folder.path, {
+        ...oneRoute,
+        batches: [[2]],
+        killedAfter: 6,
+      });
+      const killed = await capricious(
+        'judge',
+        'tiny-eval',
+        '--root',
+        folder.path,
+      );
+      assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+      const record = join(folder.path, judging.record);
+      if (recordGone) await rm(record);
+      else await readFile(record);
+      await declareBatches(folder.path, { ...oneRoute, batches: [[2]] });
+
+      // Act
+      const result = await capricious(
+        'judge',
+        'tiny-eval',
+        '--root',
+        folder.path,
+      );
+
+      // Assert
+      assert.equal(result.exitCode, 0, result.stderr);
+      assert.equal(await startedBatches(folder.path), 1);
+      assert.ok(
+        result.lines.includes('judge: resumed with 6 of 6 requests answered'),
+        result.stdout,
+      );
+      const [file, ...more] = await readJudgings(
+        folder.path,
+        judging.judgments,
+      );
+      if (file === undefined) throw new Error('The judging wrote no file');
+      assert.deepEqual(more, []);
+      assert.deepEqual(
+        gradedPairs(file),
+        sixHoles.map((pair) => `${pair} 2`),
+      );
+      assert.equal(file.usage.calls, 6);
+      await assert.rejects(readFile(join(folder.path, judging.journal)), {
+        code: 'ENOENT',
+      });
+    }),
+);
+
+void test('after a kill between the judgments file and the removal of its journal, plan and score take each pair once, and judge sends nothing and leaves one file', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareBatches(folder.path, {
+    ...oneRoute,
+    batches: [[2]],
+    killedAfter: 6,
+  });
+  const killed = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+  // The journal and the lock as they are until the journal is removed.
+  const kept = await Promise.all(
+    [judging.journal, 'capricious.lock.json'].map(async (file) => {
+      const path = join(folder.path, file);
+      return { path, bytes: await readFile(path) };
+    }),
+  );
+  await declareBatches(folder.path, { ...oneRoute, batches: [[2]] });
+  const judged = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(judged.exitCode, 0, judged.stderr);
+  const files = await readdir(join(folder.path, judging.judgments));
+  for (const { path, bytes } of kept) await writeFile(path, bytes);
+
+  // Act
+  const planned = await capricious('plan', '--root', folder.path);
+  const scored = await capricious('score', 'tiny-eval', '--root', folder.path);
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(planned.exitCode, 0, planned.stderr);
+  assert.match(
+    planned.stdout,
+    /^judge:tiny@test\/judge: hold \(manual\): .*; 0 pairs, /m,
+  );
+  assert.equal(scored.exitCode, 0, scored.stderr);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(await startedBatches(folder.path), 1);
+  assert.equal(files.length, 1);
+  assert.deepEqual(await readdir(join(folder.path, judging.judgments)), files);
+  await assert.rejects(readFile(join(folder.path, judging.journal)), {
+    code: 'ENOENT',
+  });
+});
+
+void test('judge that fails over, after a kill in the results of its second batch, starts no batch and writes a file for each route with the grades it gave', async () => {
+  // Arrange
+  await using folder = await root();
+  const failover = {
+    prompt: 'new UmbrelaJudge()',
+    models: ['claude-haiku-5-5', 'claude-sonnet-5'],
+    batches: [[1, 1, 1, 'expired', 'expired', 'expired'], [3]],
+  } as const;
+  await declareBatches(folder.path, {
+    ...failover,
+    killedAfter: 4,
+  });
+  const killed = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+  assert.equal(await startedBatches(folder.path), 2);
+  await declareBatches(folder.path, failover);
+
+  // Act
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(await startedBatches(folder.path), 2);
+  const files = await readJudgings(folder.path, judging.judgments);
+  assert.deepEqual(
+    files
+      .map(({ judge, qrels, failed, usage }) => ({
+        model: judge.model,
+        grades: [...qrels.values()].flatMap((documents) =>
+          [...documents.values()].map(({ grade }) => grade),
+        ),
+        failed: failed.length,
+        calls: usage.calls,
+      }))
+      .toSorted((one, other) => one.model.localeCompare(other.model)),
+    [
+      { model: 'claude-haiku-5-5', grades: [1, 1, 1], failed: 0, calls: 3 },
+      { model: 'claude-sonnet-5', grades: [3, 3, 3], failed: 0, calls: 3 },
+    ],
+  );
+  assert.deepEqual(
+    files
+      .flatMap(gradedPairs)
+      .map((grade) => grade.slice(0, 5))
+      .toSorted(),
+    sixHoles,
+  );
+});
+
+// tiny-eval's judge with another rubric, on the model of oneRoute. It gives no
+// 3, which UmbrelaJudge does.
+const otherRubric = {
+  ...oneRoute,
+  prompt:
+    "new RubricJudge({ template: 'Is {passage} about {query}?', grades: [0, 1, 2] })",
+};
+
+void test('judge whose rubric changed after a kill that left no recorded batch keeps the earlier answers in a file, counts them with a grade that the rubric no longer has, says that their pairs are holes again, and sends every pair', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareBatches(folder.path, {
+    ...oneRoute,
+    batches: [[3]],
+    killedAfter: 6,
+  });
+  const killed = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+  await rm(join(folder.path, judging.record));
+  await declareBatches(folder.path, { ...otherRubric, batches: [[3], [1]] });
+
+  // Act
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.match(
+    result.stderr,
+    /output\/judgments\/tiny\/test\/judge\/[^/]+\.json: 6 judged pairs are holes again, /,
+  );
+  assert.ok(
+    result.lines.includes('grades: 0 0, 1 0, 2 0, 3 6, failed 0'),
+    result.stdout,
+  );
+  assert.ok(
+    result.lines.includes('9 pairs: 3 judged, 6 to grade'),
+    result.stdout,
+  );
+  assert.equal(await startedBatches(folder.path), 2);
+  const files = await readJudgings(folder.path, judging.judgments);
+  assert.deepEqual(
+    files.map((file) => gradedPairs(file).join()).toSorted(),
+    ['1', '3'].map((grade) =>
+      sixHoles.map((pair) => `${pair} ${grade}`).join(),
+    ),
+  );
+  assert.equal(new Set(files.map(({ judge }) => judge.prompt)).size, 2);
+});
+
+void test('judge whose rubric changed while its batch is recorded refuses, and leaves the journal and the record as they were; the earlier rubric then gets every answer with no new batch', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareBatches(folder.path, {
+    ...oneRoute,
+    batches: [[2]],
+    killedAfter: 2,
+  });
+  const killed = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+  const record = join(folder.path, judging.record);
+  const left = [
+    await readFile(join(folder.path, judging.journal), 'utf8'),
+    await readFile(record, 'utf8'),
+  ];
+  await declareBatches(folder.path, { ...otherRubric, batches: [[2]] });
+
+  // Act
+  const refused = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  const leftByRefusal = await Promise.all([
+    readFile(join(folder.path, judging.journal), 'utf8'),
+    readFile(record, 'utf8'),
+  ]);
+  await declareBatches(folder.path, { ...oneRoute, batches: [[2]] });
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(refused.exitCode, 1, refused.stdout);
+  assert.ok(
+    refused.stderr.includes(new BatchMismatchError(record).message),
+    refused.stderr,
+  );
+  assert.deepEqual(leftByRefusal, left);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(await startedBatches(folder.path), 1);
+  const files = await readJudgings(folder.path, judging.judgments);
+  assert.deepEqual(files.map(gradedPairs), [
+    sixHoles.map((pair) => `${pair} 2`),
+  ]);
+});
+
+void test('judge after a kill that left no recorded batch keeps a failed pair as failed in the first file, sends it alone, and grades it', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareBatches(folder.path, {
+    ...oneRoute,
+    batches: [[2, 'failed', 2, 2, 2, 2]],
+    killedAfter: 6,
+  });
+  const killed = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+  await rm(join(folder.path, judging.record));
+  await declareBatches(folder.path, { ...oneRoute, batches: [[2], [3]] });
+
+  // Act
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.ok(
+    result.lines.includes('9 pairs: 8 judged, 1 to grade'),
+    result.stdout,
+  );
+  const [first, second, ...more] = (
+    await readJudgings(folder.path, judging.judgments)
+  ).toSorted((one, other) => other.usage.calls - one.usage.calls);
+  if (first === undefined || second === undefined)
+    throw new Error('The judging did not write two files');
+  assert.deepEqual(more, []);
+  assert.deepEqual(
+    first.failed.map(({ query, document, reason }) => ({
+      pair: `${query} ${document}`,
+      reason,
+    })),
+    [{ pair: gradedPairs(second).join().slice(0, 5), reason: 'overloaded' }],
+  );
+  assert.equal(gradedPairs(first).length, 5);
+  assert.match(gradedPairs(second).join(), /^q\d d\d 3$/);
+});
+
+void test('plan after a kill that left no recorded batch counts only the pairs with no grade in the journal, and writes nothing', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareBatches(folder.path, {
+    ...oneRoute,
+    batches: [[2, 'failed', 2, 'failed', 2, 2]],
+    killedAfter: 6,
+  });
+  const killed = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+  await rm(join(folder.path, judging.record));
+  const journal = join(folder.path, judging.journal);
+  const before = await readFile(journal, 'utf8');
+
+  // Act
+  const result = await capricious('plan', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.match(
+    result.stdout,
+    /^judge:tiny@test\/judge: hold \(manual\): .*; 2 pairs /m,
+  );
+  assert.equal(await readFile(journal, 'utf8'), before);
+  assert.deepEqual(await readdir(join(folder.path, judging.judgments)), []);
+});
+
+void test('repro of a judge whose journal holds every answer and whose batch is no longer recorded sends nothing and writes the judgments file', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareBatches(folder.path, {
+    ...oneRoute,
+    batches: [[2]],
+    killedAfter: 6,
+  });
+  const killed = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+  await rm(join(folder.path, judging.record));
+  await declareBatches(folder.path, { ...oneRoute, batches: [[2]] });
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'judge:tiny@test/judge',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(await startedBatches(folder.path), 1);
+  const files = await readJudgings(folder.path, judging.judgments);
+  assert.deepEqual(files.map(gradedPairs), [
+    sixHoles.map((pair) => `${pair} 2`),
+  ]);
+  await assert.rejects(readFile(join(folder.path, judging.journal)), {
+    code: 'ENOENT',
+  });
+});
+
+void test('judge on runs that another clone of the root made keeps its journal out of git', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareBatches(folder.path, {
+    ...oneRoute,
+    batches: [[2]],
+    killedAfter: 2,
+  });
+  const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.equal(ran.exitCode, 0, ran.stderr);
+  // What a clone lacks, as git ignores it.
+  await rm(join(folder.path, 'output/.journal'), { recursive: true });
+
+  // Act
+  const killed = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+  assert.equal(
+    (await git(folder.path, 'check-ignore', judging.journal)).trim(),
+    judging.journal,
+  );
+});
+
+void test('a damaged line of a journal is refused by judge in one line that names the file, the line and how to keep the paid replies, which plan names in place of the pairs, and it stays there', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareBatches(folder.path, {
+    ...oneRoute,
+    batches: [[2]],
+    killedAfter: 6,
+  });
+  const killed = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+  await rm(join(folder.path, judging.record));
+  const journal = join(folder.path, judging.journal);
+  const damaged = (await readFile(journal, 'utf8')).replace(
+    '"kind":"graded"',
+    '"kind":"grad"',
+  );
+  await writeFile(journal, damaged);
+
+  // Act
+  const planned = await capricious('plan', '--root', folder.path);
+  const judged = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  const refusal = `${journal}:2 is not an entry of the journal; repair or delete that line, never the file, which holds paid replies; a line that starts a judging, such as line 1, can only be repaired`;
+  assert.equal(planned.exitCode, 0, planned.stderr);
+  assert.ok(
+    planned.lines.some(
+      (line) =>
+        line.startsWith('judge:tiny@test/judge: ') &&
+        line.endsWith(`; pairs unknown: ${refusal}`),
+    ),
+    planned.stdout,
+  );
+  assert.equal(judged.exitCode, 1, judged.stdout);
+  assert.equal(
+    judged.stderr,
+    `capricious: The stage "judge:tiny@test/judge" failed: ${refusal}\n`,
+  );
+  assert.equal(await readFile(journal, 'utf8'), damaged);
 });
 
 // A host's own rubric on 0 to 2.

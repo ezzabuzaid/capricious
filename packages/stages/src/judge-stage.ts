@@ -1,5 +1,6 @@
-import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 import {
   type BatchEstimate,
@@ -9,15 +10,19 @@ import {
   UnknownStartError,
 } from '@zukhruf/batch';
 import { DepthPool, Pool, Topics } from '@zukhruf/evals/ranking';
+import { createExclusive } from '@zukhruf/fs';
+import { CorruptJournalError } from '@zukhruf/journal';
 import type { QueryType } from '@zukhruf/retrieval';
 import { APICallError, LoadAPIKeyError } from 'ai';
 
 import {
+  type EarlierJudging,
   type Judge,
   JudgeCheck,
-  JudgingRoutes,
+  type Judgments,
   JudgmentsFile,
   JudgmentsFileError,
+  JudgmentsJournal,
   type Prompt,
   makeDurableFolder,
 } from '@capricious/assessor';
@@ -25,11 +30,12 @@ import type { LoadCollection } from '@capricious/declarations';
 import type { CollectionLoader } from '@capricious/declarations/collection';
 
 import { CollectionJudge } from './collection-judge.ts';
+import { CorruptJudgingError } from './corrupt-judging-error.ts';
 import { OverBudgetError, PendingRequestsError } from './errors.ts';
 import type { Emit, StagesEvent, Warning } from './events.ts';
 import { readJudgments, readRuns, shown } from './files.ts';
 import { CollectionJudgePaths } from './paths.ts';
-import { filling } from './score-stage.ts';
+import { type ReadJudgments, filling } from './score-stage.ts';
 import { stageNames } from './stage-names.ts';
 
 // Whether a judge or judge-check stage that runs may send its requests: only
@@ -37,23 +43,112 @@ import { stageNames } from './stage-names.ts';
 // when it would send none, and refuses it before the send otherwise (#8387).
 export type Judging = 'send' | 'no-send';
 
+// The files of one judge or judge-check stage: a judgments file of each
+// judging that ended, the journal of one that has not, and the record of the
+// batch that a provider runs for it, which ProviderBatch writes and deletes.
+class JudgingFiles {
+  readonly folder: string;
+  readonly pendingBatch: string;
+  readonly #journalPath: string;
+  readonly #ignore: string;
+  readonly #journal: JudgmentsJournal;
+
+  constructor({
+    folder,
+    pendingBatch,
+    journal,
+    ignore,
+  }: {
+    readonly folder: string;
+    readonly pendingBatch: string;
+    readonly journal: string;
+    // The .gitignore of the journals' root.
+    readonly ignore: string;
+  }) {
+    this.folder = folder;
+    this.pendingBatch = pendingBatch;
+    this.#journalPath = journal;
+    this.#ignore = ignore;
+    this.#journal = new JudgmentsJournal(journal);
+  }
+
+  // A recorded batch attaches to the requests it was sent and to no others. So
+  // while there is one, the pairs that the journal holds count as pairs to
+  // send, and its replies stay in the journal until the batch gave them all.
+  get recorded(): boolean {
+    return existsSync(this.pendingBatch);
+  }
+
+  // What a process that stopped left of its judging; undefined when no reply
+  // had come.
+  async earlier(): Promise<EarlierJudging | undefined> {
+    try {
+      return await this.#journal.earlier();
+    } catch (error) {
+      if (error instanceof CorruptJournalError)
+        throw new CorruptJudgingError(error);
+      throw error;
+    }
+  }
+
+  // The judgments that say which pairs are graded, with nothing written: those
+  // of the files, and those that the journal's files will hold once it is
+  // settled. A process that died while it settled left both, and a pair takes
+  // one grade.
+  async read(): Promise<ReadJudgments> {
+    const written = await readJudgments(this.folder);
+    if (this.recorded) return written;
+    const ids = new Set(written.judgments.map(({ id }) => id));
+    const kept = ((await this.earlier())?.judgments ?? []).filter(
+      ({ id }) => !ids.has(id),
+    );
+    return {
+      sources: [...written.sources, ...kept.map(() => this.#journalPath)],
+      judgments: [...written.judgments, ...kept],
+    };
+  }
+
+  async keep(judging: Parameters<JudgmentsJournal['keep']>[0]): Promise<void> {
+    // The root of the journals ignores itself in git, as pytest's cache folder
+    // does, so no root needs a line of its own for it.
+    await mkdir(dirname(this.#ignore), { recursive: true });
+    await createExclusive(this.#ignore, '*\n', { clock: globalThis });
+    await this.#journal.keep(judging);
+  }
+
+  // Turns the journal into its judgments files. It goes last: a process that
+  // dies before that leaves it to the next one, which writes the same files,
+  // as the journal holds their ids.
+  async settle(): Promise<
+    readonly { readonly path: string; readonly judgments: Judgments<number> }[]
+  > {
+    const written = [];
+    for (const judgments of (await this.earlier())?.judgments ?? []) {
+      const path = join(this.folder, `${judgments.id}.json`);
+      await new JudgmentsFile(path).write(judgments);
+      written.push({ path, judgments });
+    }
+    await this.#journal.ended();
+    return written;
+  }
+}
+
 // What a judge stage sends: the prompts of its pairs, each rendered once with
-// its request, the pool they are drawn from, the folder of its judgments
-// files and the file of its running batch.
+// its request, and the pool they are drawn from.
 type Sending = {
   readonly pool: Pool;
   readonly prompts: readonly Prompt[];
-  readonly folder: string;
-  readonly pendingBatch: string;
 };
 
-// A judge stage: the command that runs it, what it sends and the event it
-// gives before it sends.
+// A judge stage: the command that runs it, its files, what it sends beside the
+// judgments read from them, and the event it gives before it sends.
 export type JudgeStage = {
   readonly command: 'judge' | 'judge-check';
+  files(paths: CollectionJudgePaths): JudgingFiles;
   sending(
     collectionJudge: CollectionJudge,
     paths: CollectionJudgePaths,
+    read: ReadJudgments,
     loadCollection: LoadCollection,
     emit: Emit<Warning>,
   ): Promise<Sending>;
@@ -65,11 +160,18 @@ export type JudgeStage = {
 // an error.
 export const grading: JudgeStage = {
   command: 'judge',
-  async sending(collectionJudge, paths, loadCollection, emit) {
+  files: (paths) =>
+    new JudgingFiles({
+      folder: paths.judgments,
+      pendingBatch: paths.pendingBatch,
+      journal: paths.judgmentsJournal,
+      ignore: paths.journals.ignore,
+    }),
+  async sending(collectionJudge, paths, read, loadCollection, emit) {
     const { pooled } = await filling(
       collectionJudge.evaluations[0],
       collectionJudge.split,
-      paths.judgments,
+      read,
       loadCollection,
       emit,
     );
@@ -80,8 +182,6 @@ export const grading: JudgeStage = {
         pooled,
         pool.select('to-grade'),
       ),
-      folder: paths.judgments,
-      pendingBatch: paths.pendingBatch,
     };
   },
   event: ({ pool }) => ({ type: 'sending', stage: 'judge', pool }),
@@ -91,14 +191,20 @@ export const grading: JudgeStage = {
 // grade of with the request the judge sends now.
 export const checking: JudgeStage = {
   command: 'judge-check',
-  async sending(collectionJudge, paths, loadCollection) {
+  files: (paths) =>
+    new JudgingFiles({
+      folder: paths.judgeChecks,
+      pendingBatch: paths.pendingCheckBatch,
+      journal: paths.judgeChecksJournal,
+      ignore: paths.journals.ignore,
+    }),
+  async sending(collectionJudge, paths, { judgments: checks }, loadCollection) {
     const topics = await humanGraded(
       collectionJudge.declared.collection,
       collectionJudge.split,
       loadCollection,
     );
     const pool = await poolRuns(collectionJudge, paths, topics);
-    const { judgments: checks } = await readJudgments(paths.judgeChecks);
     return {
       pool,
       prompts: await new JudgeCheck(collectionJudge.routed).unchecked(
@@ -106,8 +212,6 @@ export const checking: JudgeStage = {
         pool.select('graded'),
         checks,
       ),
-      folder: paths.judgeChecks,
-      pendingBatch: paths.pendingCheckBatch,
     };
   },
   event: ({ pool, prompts }) => ({
@@ -154,9 +258,22 @@ export async function judge(
     readonly emit: Emit<StagesEvent>;
   },
 ): Promise<void> {
+  const files = stage.files(paths);
+  const earlier = await files.earlier();
+  if (earlier !== undefined)
+    emit({
+      type: 'judging-resumed',
+      judge: collectionJudge.judge.name,
+      answered: earlier.answered,
+      requests: earlier.requests,
+    });
+  // Before the pairs to send are known: each reply that was paid for is in a
+  // file by then, and a pair that failed is sent again.
+  if (!files.recorded) await settle(collectionJudge, files, emit);
   const sending = await stage.sending(
     collectionJudge,
     paths,
+    await files.read(),
     loadCollection,
     emit,
   );
@@ -174,9 +291,9 @@ export async function judge(
         evaluation: collectionJudge.evaluations[0].name,
       },
     );
-  await makeDurableFolder(sending.folder);
+  await makeDurableFolder(files.folder);
   emit(stage.event(sending));
-  await grade(collectionJudge, sending, { signal, emit });
+  await grade(collectionJudge, prompts, files, { signal, emit });
 }
 
 // A rerun after a crash or an abort attaches to the batch at reference and
@@ -202,21 +319,24 @@ const pollInterval = 30_000;
 
 async function grade(
   collectionJudge: CollectionJudge,
-  sending: Sending,
+  prompts: readonly Prompt[],
+  files: JudgingFiles,
   {
     signal,
     emit,
   }: { readonly signal: AbortSignal; readonly emit: Emit<StagesEvent> },
 ): Promise<void> {
-  const { prompts, folder, pendingBatch } = sending;
   if (prompts.length === 0) {
     emit({ type: 'nothing-to-grade' });
     return;
   }
 
   const { routed } = collectionJudge;
-  const declared = collectionJudge.declared.judge;
-  const batch = newBatch(declared, pendingBatch, emit);
+  const batch = newBatch(
+    collectionJudge.declared.judge,
+    files.pendingBatch,
+    emit,
+  );
   // One rendering: the batch is sent these prompts, and each grade keeps the
   // request of the route that answered it.
   const options = routed.options(prompts, signal);
@@ -238,28 +358,33 @@ async function grade(
       });
     emit({ type: 'estimated', estimate: estimated(estimate, budget.usd) });
   }
-  const replies = await Array.fromAsync(
-    routed.judged(prompts, batch.send(options)),
-  );
-  const graded = new JudgingRoutes(
-    routed.judges.map((sent) => ({ id: randomUUID(), judge: sent })),
-  ).judgments(replies);
+  // The batch deletes its record once its last reply is in the journal, so
+  // from here the journal alone holds the judging.
+  await files.keep({
+    prompts,
+    judges: routed.judges,
+    replies: routed.judged(prompts, batch.send(options)),
+  });
+  await settle(collectionJudge, files, emit);
+}
 
-  // The batch's reference is gone once its results are read: nothing that
-  // can fail comes between the grades and their files.
-  const written = [];
-  for (const judgments of graded) {
-    const path = join(folder, `${judgments.id}.json`);
-    await new JudgmentsFile(path).write(judgments);
-    written.push({ path, judgments });
+async function settle(
+  collectionJudge: CollectionJudge,
+  files: JudgingFiles,
+  emit: Emit<StagesEvent>,
+): Promise<void> {
+  const declared = collectionJudge.declared.judge.prompt.grades;
+  for (const { path, judgments } of await files.settle()) {
+    // An earlier process may have graded with grades that the judge no longer
+    // declares.
+    const given = [...judgments.qrels.values()].flatMap((documents) =>
+      [...documents.values()].map(({ grade }) => grade),
+    );
+    const grades = [...new Set([...declared, ...given])].toSorted(
+      (one, other) => one - other,
+    );
+    emit({ type: 'judgments-written', path, judgments, grades });
   }
-  for (const { path, judgments } of written)
-    emit({
-      type: 'judgments-written',
-      path,
-      judgments,
-      grades: declared.prompt.grades,
-    });
 }
 
 // How many requests a judge stage would send, from the pool of its runs as
@@ -272,8 +397,14 @@ export async function pendingRequests(
   loadCollection: LoadCollection,
   emit: Emit<Warning>,
 ): Promise<number> {
-  return (await stage.sending(collectionJudge, paths, loadCollection, emit))
-    .prompts.length;
+  const { prompts } = await stage.sending(
+    collectionJudge,
+    paths,
+    await stage.files(paths).read(),
+    loadCollection,
+    emit,
+  );
+  return prompts.length;
 }
 
 // What a held judge stage would send and pay, for plan: its runs must be up
@@ -283,7 +414,7 @@ export type JudgeEstimate =
   | { readonly status: 'runs-stale' }
   // A judgments file of the stage that the judge would refuse to read, such
   // as one written before judges declared their sampling: the pairs to grade
-  // are known once it is gone.
+  // are known once it is gone. Or its journal, with a damaged line.
   | { readonly status: 'unreadable'; readonly reason: string }
   | {
       readonly status: 'counted';
@@ -320,18 +451,28 @@ export async function estimateJudging(
   loadCollection: LoadCollection,
   emit: Emit<Warning>,
 ): Promise<JudgeEstimate> {
+  const files = stage.files(paths);
   let sending: Sending;
   try {
-    sending = await stage.sending(collectionJudge, paths, loadCollection, emit);
+    sending = await stage.sending(
+      collectionJudge,
+      paths,
+      await files.read(),
+      loadCollection,
+      emit,
+    );
   } catch (error) {
-    if (error instanceof JudgmentsFileError)
+    if (
+      error instanceof JudgmentsFileError ||
+      error instanceof CorruptJournalError
+    )
       return { status: 'unreadable', reason: error.message };
     throw error;
   }
   try {
     const estimate = await newBatch(
       collectionJudge.declared.judge,
-      sending.pendingBatch,
+      files.pendingBatch,
       // An estimate starts no batch, so it gives no progress.
       () => undefined,
     ).estimate(collectionJudge.routed.options(sending.prompts, undefined));

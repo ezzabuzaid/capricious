@@ -391,6 +391,11 @@ export type StagesEvent = RunEvent | {
         readonly status: 'runs-stale' | 'unreadable';
     }>;
 } | {
+    readonly type: 'judging-resumed';
+    readonly judge: string;
+    readonly answered: number;
+    readonly requests: number;
+} | {
     readonly type: 'nothing-to-grade';
 } | {
     readonly type: 'judgments-written';

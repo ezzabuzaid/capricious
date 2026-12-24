@@ -58,6 +58,13 @@ export type StagesEvent =
         { readonly status: 'runs-stale' | 'unreadable' }
       >;
     }
+  // An earlier process of the judge stopped, and its journal holds replies.
+  | {
+      readonly type: 'judging-resumed';
+      readonly judge: string;
+      readonly answered: number;
+      readonly requests: number;
+    }
   | { readonly type: 'nothing-to-grade' }
   | {
       readonly type: 'judgments-written';

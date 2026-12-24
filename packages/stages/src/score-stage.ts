@@ -146,20 +146,29 @@ export async function filledCollection(
     return (await loadCollection(loaded.evaluation.collection, split))
       .collection;
   const folder = judgmentsFolder(outDir, loaded, split);
-  const { scored } = await filling(loaded, split, folder, loadCollection, emit);
+  const { scored } = await filling(
+    loaded,
+    split,
+    await readJudgments(folder),
+    loadCollection,
+    emit,
+  );
   if (scored === undefined)
     throw new UngradedTopicsError(shown(folder), loaded.name);
   return scored;
 }
 
+// Judgments as they were read, each with the file that holds it, which a
+// warning about its grades names.
+export type ReadJudgments = Awaited<ReturnType<typeof readJudgments>>;
+
 export async function filling(
   { name, evaluation }: JudgedLoadedEvaluation,
   split: string,
-  folder: string,
+  { sources, judgments }: ReadJudgments,
   loadCollection: LoadCollection,
   emit: Emit<Warning>,
 ): Promise<FilledSplit<QueryType>> {
-  const { sources, judgments } = await readJudgments(folder);
   const holeFilling = new HoleFilling(new RoutedJudge(evaluation.judge));
   const filled = await evaluation.collection.grades.fill(
     holeFilling,

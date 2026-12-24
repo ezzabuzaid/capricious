@@ -46,6 +46,7 @@
     "@zukhruf/errors": "^0.8.765",
     "@zukhruf/evals": "^0.8.765",
     "@zukhruf/incremental": "^0.8.765",
+    "@zukhruf/journal": "^0.8.765",
     "@zukhruf/process": "^0.8.765",
     "@zukhruf/shutdown": "^0.8.765",
     "ai": "^7.1.5",

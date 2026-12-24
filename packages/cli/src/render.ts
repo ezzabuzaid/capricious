@@ -101,6 +101,11 @@ export function renderer(): (event: StagesEvent | SmokeEvent) => void {
             : `${event.pool.judged} graded pairs: ${event.pool.judged - event.toCheck} checked with the same request, ${event.toCheck} to check`,
         );
         return;
+      case 'judging-resumed':
+        console.log(
+          `${event.judge}: resumed with ${event.answered} of ${event.requests} requests answered`,
+        );
+        return;
       case 'batch': {
         const line = batches(event.progress, event.routes);
         if (line !== undefined) console.log(line);

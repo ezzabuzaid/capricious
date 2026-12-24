@@ -47,6 +47,10 @@ export type CollectionJudgePaths = RunPaths & {
   readonly pendingCheckBatch: string;
   // Not under judgeChecks, for the same reason.
   readonly agreement: string;
+  // The journal of a judging that has not ended, and of a check that has not:
+  // outside the judgments, as score and agreement read each file there.
+  readonly judgmentsJournal: string;
+  readonly judgeChecksJournal: string;
 };
 
 export const CollectionJudgePaths = {
@@ -76,8 +80,10 @@ export const CollectionJudgePaths = {
       split,
       judge.name,
     );
+    const runs = runPaths(outDir, collection, split);
+    const journal = `${judge.name}.jsonl`;
     return {
-      ...runPaths(outDir, collection, split),
+      ...runs,
       judgments,
       pendingBatch: join(judgments, 'pending.batch.json'),
       judgeChecks,
@@ -89,6 +95,8 @@ export const CollectionJudgePaths = {
         split,
         `${judge.name}.json`,
       ),
+      judgmentsJournal: join(runs.journals.folder, 'judgments', journal),
+      judgeChecksJournal: join(runs.journals.folder, 'judge-checks', journal),
     };
   },
 };

@@ -19,6 +19,13 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Changed: the run stage also keeps a journal and writes the TREC run and the speed record; the smoke run answers a few queries and writes nothing.
 - A fix to one copy is made in both, and the commit names both files. A third caller moves the choice into one function of the engine, designed from the Strategy that `@capricious/run` exports, not from these copies (#9364).
 
+**The `.gitignore` of the journals' root (source code).**
+
+- Places: `runJournal` in `src/run-stage.ts`, the source, and its copy `JudgingFiles.keep` in `src/judge-stage.ts` (#10293, 2026-12-25).
+- Same: the folder of `.journal/.gitignore` made, then the file with `*`, unless it is there.
+- Changed: nothing.
+- A fix to one copy is made in both, and the commit names both files. A third consumer moves the two lines into one owner of the journals' root (#10425).
+
 **The file named in a refusal of a text format (source code, a gap of `@zukhruf/evals`).**
 
 - Places: `fromFile` in `src/files.ts`, the one module-private helper of the six readers that name a file in a parse error: `readScores`, `readVerdicts`, `parseRun`, `parseConfirmation`, `SpeedFile.parse` and `SpeedFile.log` (#9220 step C5.1, which replaced the six try/catch copies; three are capricious's own formats; moved from `@capricious/cli` with the engine in #9220 step C5).
