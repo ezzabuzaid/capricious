@@ -1,7 +1,7 @@
 import type { Role } from './group-roles.ts';
 import { InvalidDeclaration } from './invalid-declaration.ts';
 
-export type Releases = 'all' | 'closed' | 'newest' | readonly string[];
+export type SplitReleases = 'all' | 'closed' | 'newest' | readonly string[];
 
 // The split names Hugging Face datasets accepts (datasets/naming.py:29).
 const splitName = /^\w+(?:\.\w+)*$/;
@@ -11,7 +11,7 @@ const splitRoles: ReadonlySet<string> = new Set<Role>(['dev', 'test']);
 export class Split {
   readonly name: string;
   readonly role: Role;
-  readonly releases: Releases;
+  readonly releases: SplitReleases;
 
   constructor({
     name,
@@ -20,7 +20,7 @@ export class Split {
   }: {
     name: string;
     role: Role;
-    releases?: Releases;
+    releases?: SplitReleases;
   }) {
     if (name.trim() === '')
       throw new InvalidDeclaration('A split needs a name.');

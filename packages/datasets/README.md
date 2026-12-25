@@ -202,11 +202,12 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
 }
 
 export class ReleaseRefused extends Error {
-  readonly failures: readonly {
-    readonly check: string;
-    readonly rows: readonly string[];
-  }[];
+  readonly failures: readonly FailedCheck[];
 }
+export type FailedCheck = {
+  readonly check: string;
+  readonly rows: readonly string[];
+};
 
 export class GroupRoles {
   constructor(options: {
@@ -225,9 +226,10 @@ export class Split {
   constructor(options: {
     name: string;
     role: Role;
-    releases?: 'all' | 'closed' | 'newest' | readonly string[]; // default 'all'
+    releases?: SplitReleases; // default 'all'
   });
 }
+export type SplitReleases = 'all' | 'closed' | 'newest' | readonly string[];
 
 export class Subset {
   constructor(options: {
@@ -235,34 +237,33 @@ export class Subset {
     corpus: View;
     queries: View;
     qrels?: View; // absent when the dataset ships no answers
-    features?: Readonly<Record<string, 'string' | 'bool'>>; // more facts of each query
+    features?: Features; // more facts of each query
     splits: readonly Split[]; // one or more, each name once
   });
 }
+export type Features = Readonly<Record<string, FeatureType>>;
+export type FeatureType = 'string' | 'bool';
 
-export class ReleaseLock {
-  readonly release: string;
-  readonly asOf: string; // the point of the warehouse that was read
-  readonly rules: Readonly<Record<string, string>>; // table → rule fingerprint, and roles → GroupRoles.rule
-  readonly card: string; // the sha256 of README.md
-  readonly tables: Readonly<Record<string, { rows: number; sha256: string }>>; // by file
-  readonly subsets: Readonly<
-    Record<
-      string,
-      {
-        features: Readonly<Record<string, 'string' | 'bool'>>;
-        answers: boolean;
-      }
-    >
-  >; // what was declared
-  readonly splits: Readonly<Record<string, Readonly<Record<string, number>>>>; // subset → split → queries
-  readonly funnel: Readonly<Record<string, Readonly<Record<string, number>>>>; // view → reason → rows left out
-  readonly checks: readonly {
+export type ReleaseLockContent = {
+  release: string;
+  asOf: string; // the point of the warehouse that was read
+  rules: Readonly<Record<string, string>>; // table → rule fingerprint, and roles → GroupRoles.rule
+  card: string; // the sha256 of README.md
+  tables: Readonly<Record<string, { rows: number; sha256: string }>>; // by file
+  subsets: Readonly<Record<string, { features: Features; answers: boolean }>>; // what was declared
+  splits: Readonly<Record<string, Readonly<Record<string, number>>>>; // subset → split → queries
+  funnel: Readonly<Record<string, Readonly<Record<string, number>>>>; // view → reason → rows left out
+  checks: readonly {
     name: string;
     severity: 'warn' | 'error';
     failing: number;
   }[];
-  readonly digest: string; // sha256 of all of the above
+};
+
+// Each field of its content is a readonly field of the lock too.
+export class ReleaseLock {
+  constructor(content: ReleaseLockContent);
+  readonly digest: string; // sha256 of the content
   write(path: string): Promise<void>;
 }
 ```

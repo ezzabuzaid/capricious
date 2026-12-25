@@ -5,7 +5,7 @@ import z from 'zod';
 
 import { type Features, featureType } from '../declaration/query-features.ts';
 
-type Content = {
+export type ReleaseLockContent = {
   release: string;
   asOf: string;
   rules: Readonly<Record<string, string>>;
@@ -75,24 +75,24 @@ function deepFreeze<T>(value: T): T {
 }
 
 export class ReleaseLock {
-  readonly release: Content['release'];
+  readonly release: ReleaseLockContent['release'];
   // The bronze as-of point the build read.
-  readonly asOf: Content['asOf'];
+  readonly asOf: ReleaseLockContent['asOf'];
   // Table → rule fingerprint.
-  readonly rules: Content['rules'];
+  readonly rules: ReleaseLockContent['rules'];
   // The sha256 of README.md.
-  readonly card: Content['card'];
-  readonly tables: Content['tables'];
+  readonly card: ReleaseLockContent['card'];
+  readonly tables: ReleaseLockContent['tables'];
   // What the build declared of each subset, also of one with no query.
-  readonly subsets: Content['subsets'];
+  readonly subsets: ReleaseLockContent['subsets'];
   // Subset → split → number of queries.
-  readonly splits: Content['splits'];
+  readonly splits: ReleaseLockContent['splits'];
   // Table → reason → rows not kept.
-  readonly funnel: Content['funnel'];
-  readonly checks: Content['checks'];
+  readonly funnel: ReleaseLockContent['funnel'];
+  readonly checks: ReleaseLockContent['checks'];
   readonly digest: string;
 
-  constructor(content: Content) {
+  constructor(content: ReleaseLockContent) {
     const {
       release,
       asOf,

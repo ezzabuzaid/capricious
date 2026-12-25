@@ -5,23 +5,69 @@
 ```ts
 
 import { AllPairs } from '@capricious/declarations';
+import { ChangedPair } from '@capricious/assessor';
+import { CollectionGrades } from '@capricious/declarations';
+import { CollectionLoader } from '@capricious/declarations';
+import { ComparedEvaluation } from '@capricious/declarations';
 import { Comparison } from '@capricious/declarations';
 import { ComparisonLoader } from '@capricious/declarations/loaders';
+import { ComparisonSplit } from '@capricious/declarations';
 import { Config } from '@capricious/declarations';
+import { ConfirmedSystems } from '@capricious/declarations';
+import { CountedJudge } from '@capricious/declarations';
+import { CountedRoute } from '@capricious/declarations';
 import { Decision } from '@capricious/declarations';
 import { DecisionLoader } from '@capricious/declarations/loaders';
+import { DecisionSplits } from '@capricious/declarations';
 import { DeclarationError } from '@capricious/declarations';
+import { DeclaredConfirmation } from '@capricious/declarations';
+import { DeclaredFile } from '@capricious/declarations';
 import { Evaluation } from '@capricious/declarations';
 import { EvaluationLoader } from '@capricious/declarations/loaders';
+import { Filled } from '@capricious/assessor';
+import { FilledSplit } from '@capricious/declarations';
+import { FilledTopics } from '@capricious/assessor';
+import { Graded } from '@capricious/assessor';
+import { Grades } from '@capricious/assessor';
+import { GradesByQuery } from '@capricious/assessor';
+import { GradeScale } from '@capricious/assessor';
+import { GradesName } from '@capricious/declarations';
+import { HoleFilling } from '@capricious/assessor';
 import { Judge } from '@capricious/assessor';
+import { JudgeAndBudget } from '@capricious/declarations';
+import { JudgedCollection } from '@capricious/assessor';
 import { JudgedEvaluation } from '@capricious/declarations';
 import { JudgedLoadedEvaluation } from '@capricious/declarations/loaders';
+import { JudgedQuery } from '@capricious/assessor';
+import { JudgedReply } from '@capricious/assessor';
+import { JudgeGrades } from '@capricious/assessor';
+import { JudgeModel } from '@capricious/assessor';
+import { Judgments } from '@capricious/assessor';
 import { LoadedComparison } from '@capricious/declarations/loaders';
 import { LoadedDecision } from '@capricious/declarations/loaders';
 import { LoadedEvaluation } from '@capricious/declarations/loaders';
+import { LoadedEvaluationOf } from '@capricious/declarations/loaders';
+import { LoadedSplit } from '@capricious/declarations';
 import { ManyToOne } from '@capricious/declarations';
+import { MeasureNameOf } from '@capricious/declarations';
+import { OutsidePair } from '@capricious/assessor';
+import { Prompt } from '@capricious/assessor';
+import { ReplyOutcome } from '@capricious/assessor';
+import { ReplyUsage } from '@capricious/assessor';
+import { RootedFileSystem } from '@capricious/declarations';
+import { RoutedJudge } from '@capricious/assessor';
+import { RubricJudge } from '@capricious/assessor';
+import { Sampling } from '@capricious/assessor';
+import { ScoredSystems } from '@capricious/declarations';
+import { SplitContents } from '@capricious/declarations';
+import { SplitFiles } from '@capricious/declarations';
+import { SplitNameOf } from '@capricious/declarations';
+import { Splits } from '@capricious/declarations';
 import { System } from '@capricious/declarations';
+import { SystemNameOf } from '@capricious/declarations';
 import { SystemRef } from '@capricious/declarations';
+import { UnfilledPairs } from '@capricious/assessor';
+import { UngradedTopics } from '@capricious/assessor';
 import { UnjudgedEvaluation } from '@capricious/declarations';
 import { UnjudgedLoadedEvaluation } from '@capricious/declarations/loaders';
 import { UnknownComparisonError } from '@capricious/declarations';
@@ -30,27 +76,81 @@ import { UnknownEvaluationError } from '@capricious/declarations';
 
 export { AllPairs }
 
+export { ChangedPair }
+
+export { CollectionGrades }
+
+export { CollectionLoader }
+
+export { ComparedEvaluation }
+
 export { Comparison }
 
 export { ComparisonLoader }
 
+export { ComparisonSplit }
+
 export { Config }
+
+export { ConfirmedSystems }
+
+export { CountedJudge }
+
+export { CountedRoute }
 
 export { Decision }
 
 export { DecisionLoader }
 
+export { DecisionSplits }
+
 export { DeclarationError }
+
+export { DeclaredConfirmation }
+
+export { DeclaredFile }
 
 export { Evaluation }
 
 export { EvaluationLoader }
 
+export { Filled }
+
+export { FilledSplit }
+
+export { FilledTopics }
+
+export { Graded }
+
+export { Grades }
+
+export { GradesByQuery }
+
+export { GradeScale }
+
+export { GradesName }
+
+export { HoleFilling }
+
 export { Judge }
+
+export { JudgeAndBudget }
+
+export { JudgedCollection }
 
 export { JudgedEvaluation }
 
 export { JudgedLoadedEvaluation }
+
+export { JudgedQuery }
+
+export { JudgedReply }
+
+export { JudgeGrades }
+
+export { JudgeModel }
+
+export { Judgments }
 
 export { LoadedComparison }
 
@@ -58,11 +158,49 @@ export { LoadedDecision }
 
 export { LoadedEvaluation }
 
+export { LoadedEvaluationOf }
+
+export { LoadedSplit }
+
 export { ManyToOne }
+
+export { MeasureNameOf }
+
+export { OutsidePair }
+
+export { Prompt }
+
+export { ReplyOutcome }
+
+export { ReplyUsage }
+
+export { RootedFileSystem }
+
+export { RoutedJudge }
+
+export { RubricJudge }
+
+export { Sampling }
+
+export { ScoredSystems }
+
+export { SplitContents }
+
+export { SplitFiles }
+
+export { SplitNameOf }
+
+export { Splits }
 
 export { System }
 
+export { SystemNameOf }
+
 export { SystemRef }
+
+export { UnfilledPairs }
+
+export { UngradedTopics }
 
 export { UnjudgedEvaluation }
 

@@ -3,16 +3,7 @@
 // barrel, whose import() of a declared file would put untracked code into
 // every stage that reads the collection.
 export { CollectionLoader } from './collection-loader.ts';
-export type { RootedFileSystem } from './collection-loader.ts';
+export type * from './collection-types.ts';
 export { HumanGrades, NoGrades } from './grades.ts';
-export type {
-  CollectionGrades,
-  FilledSplit,
-  GradesName,
-  LoadedCollection,
-  LoadedSplit,
-  LoadedTopics,
-  SplitContents,
-  SplitFiles,
-} from './grades.ts';
+export type { LoadedCollection, LoadedTopics } from './grades.ts';
 export { TestCollectionError, UnknownSplitError } from './errors.ts';

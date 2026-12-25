@@ -1,5 +1,5 @@
 // What one reply cost; cost in US dollars, as @zukhruf/batch gives it.
-type ReplyUsage = {
+export type ReplyUsage = {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly cost: number;

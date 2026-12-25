@@ -6,6 +6,8 @@ This package holds the types of the files that a capricious root declares, its c
 - `@capricious/declarations/loaders`: `EvaluationLoader`, `ComparisonLoader`, `DecisionLoader` and `loadConfig`. Each imports a declared file by an `import()` of its path, which `@zukhruf/incremental` cannot follow, so a stage whose code imports this entry is stale at every call.
 - `@capricious/declarations/collection`: what a collection file imports, `CollectionLoader` and its grades parts `HumanGrades` and `NoGrades`.
 
+Each entry exports every type of this package that its declarations use. A type of another package, such as `GradeScale` of `@capricious/assessor` or `Measure` of `@zukhruf/evals`, comes from that package.
+
 The words in these documents have one meaning each. See the glossary in [GLOSSARY.md](../../GLOSSARY.md).
 
 ## Use it

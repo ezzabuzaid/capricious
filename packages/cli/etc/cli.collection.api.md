@@ -4,30 +4,85 @@
 
 ```ts
 
+import { ChangedPair } from '@capricious/assessor';
 import { CollectionGrades } from '@capricious/declarations/collection';
 import { CollectionLoader } from '@capricious/declarations/collection';
+import { Filled } from '@capricious/assessor';
 import { FilledSplit } from '@capricious/declarations/collection';
+import { FilledTopics } from '@capricious/assessor';
+import { Graded } from '@capricious/assessor';
+import { Grades } from '@capricious/assessor';
+import { GradesByQuery } from '@capricious/assessor';
+import { GradeScale } from '@capricious/assessor';
 import { GradesName } from '@capricious/declarations/collection';
+import { HoleFilling } from '@capricious/assessor';
 import { HumanGrades } from '@capricious/declarations/collection';
+import { Judge } from '@capricious/assessor';
+import { JudgedCollection } from '@capricious/assessor';
+import { JudgedQuery } from '@capricious/assessor';
+import { JudgedReply } from '@capricious/assessor';
+import { JudgeGrades } from '@capricious/assessor';
+import { JudgeModel } from '@capricious/assessor';
+import { Judgments } from '@capricious/assessor';
 import { LoadedCollection } from '@capricious/declarations/collection';
 import { LoadedSplit } from '@capricious/declarations/collection';
 import { LoadedTopics } from '@capricious/declarations/collection';
 import { NoGrades } from '@capricious/declarations/collection';
+import { OutsidePair } from '@capricious/assessor';
+import { Prompt } from '@capricious/assessor';
+import { ReplyOutcome } from '@capricious/assessor';
+import { ReplyUsage } from '@capricious/assessor';
 import { RootedFileSystem } from '@capricious/declarations/collection';
+import { RoutedJudge } from '@capricious/assessor';
+import { RubricJudge } from '@capricious/assessor';
+import { Sampling } from '@capricious/assessor';
 import { SplitContents } from '@capricious/declarations/collection';
 import { SplitFiles } from '@capricious/declarations/collection';
+import { Splits } from '@capricious/declarations/collection';
 import { TestCollectionError } from '@capricious/declarations/collection';
+import { UnfilledPairs } from '@capricious/assessor';
+import { UngradedTopics } from '@capricious/assessor';
 import { UnknownSplitError } from '@capricious/declarations/collection';
+
+export { ChangedPair }
 
 export { CollectionGrades }
 
 export { CollectionLoader }
 
+export { Filled }
+
 export { FilledSplit }
+
+export { FilledTopics }
+
+export { Graded }
+
+export { Grades }
+
+export { GradesByQuery }
+
+export { GradeScale }
 
 export { GradesName }
 
+export { HoleFilling }
+
 export { HumanGrades }
+
+export { Judge }
+
+export { JudgedCollection }
+
+export { JudgedQuery }
+
+export { JudgedReply }
+
+export { JudgeGrades }
+
+export { JudgeModel }
+
+export { Judgments }
 
 export { LoadedCollection }
 
@@ -37,13 +92,33 @@ export { LoadedTopics }
 
 export { NoGrades }
 
+export { OutsidePair }
+
+export { Prompt }
+
+export { ReplyOutcome }
+
+export { ReplyUsage }
+
 export { RootedFileSystem }
+
+export { RoutedJudge }
+
+export { RubricJudge }
+
+export { Sampling }
 
 export { SplitContents }
 
 export { SplitFiles }
 
+export { Splits }
+
 export { TestCollectionError }
+
+export { UnfilledPairs }
+
+export { UngradedTopics }
 
 export { UnknownSplitError }
 

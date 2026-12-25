@@ -24,10 +24,30 @@ export type Agreement = (HumanAgreement & {
 };
 
 // @public (undocumented)
+export type BothClassesRates = {
+    readonly people: 'both';
+    readonly truePositiveRate: number;
+    readonly falsePositiveRate: number;
+    readonly kappa: number;
+};
+
+// @public (undocumented)
+export type ByRelevanceLevel<V> = {
+    readonly [level: string]: V;
+};
+
+// @public (undocumented)
 export type ChangedPair = {
     readonly judgments: string;
     readonly query: string;
     readonly document: string;
+};
+
+// @public (undocumented)
+export type ConfusionMatrix = {
+    readonly human: readonly number[];
+    readonly judge: readonly number[];
+    readonly counts: readonly (readonly number[])[];
 };
 
 // @public (undocumented)
@@ -37,16 +57,14 @@ export type EarlierJudging = {
     readonly judgments: readonly Judgments<number>[];
 };
 
-// Warning: (ae-forgotten-export) The symbol "Unfilled" needs to be exported by the entry point index.d.ts
-//
 // @public (undocumented)
-export type Filled = Unfilled & {
+export type Filled = UnfilledPairs & {
     readonly qrels: Qrels;
 };
 
 // @public (undocumented)
-export type FilledTopics<G extends number> = Unfilled & {
-    readonly grades: Grades_2<G>;
+export type FilledTopics<G extends number> = UnfilledPairs & {
+    readonly grades: GradesByQuery<G>;
 };
 
 // @public (undocumented)
@@ -78,6 +96,9 @@ export type Grades<G extends number> = {
         readonly cost: number;
     };
 };
+
+// @public (undocumented)
+export type GradesByQuery<S extends number> = ReadonlyMap<string, ReadonlyMap<string, S>>;
 
 // @public (undocumented)
 export type GradeScale = {
@@ -113,18 +134,18 @@ export class HoleFilling<G extends number> {
 export type HumanAgreement = {
     readonly kind: 'graded';
     readonly pairs: number;
-    readonly matrix: Matrix;
+    readonly matrix: ConfusionMatrix;
     readonly kappa: {
         readonly quadratic: number;
     };
     readonly alpha: number;
-    readonly atRelevanceLevel: ByLevel<BothClassesRates | OneClassRate>;
+    readonly atRelevanceLevel: ByRelevanceLevel<BothClassesRates | OneClassRate>;
 } | {
     readonly kind: 'binary';
     readonly pairs: number;
     readonly relevanceLevel: number;
-    readonly matrix: Matrix;
-    readonly atRelevanceLevel: ByLevel<BothClassesRates>;
+    readonly matrix: ConfusionMatrix;
+    readonly atRelevanceLevel: ByRelevanceLevel<BothClassesRates>;
 } | {
     readonly kind: 'one-class';
     readonly pairs: number;
@@ -132,7 +153,7 @@ export type HumanAgreement = {
     readonly judgeGrades: {
         readonly [grade: string]: number;
     };
-    readonly atRelevanceLevel: ByLevel<OneClassRate>;
+    readonly atRelevanceLevel: ByRelevanceLevel<OneClassRate>;
 };
 
 // @public (undocumented)
@@ -163,8 +184,6 @@ export type JudgedQuery = string | {
     readonly query: string;
 };
 
-// Warning: (ae-forgotten-export) The symbol "ReplyOutcome" needs to be exported by the entry point index.d.ts
-//
 // @public (undocumented)
 export type JudgedReply<G extends number> = {
     readonly route: number;
@@ -249,6 +268,15 @@ export type MeasureTau = {
 };
 
 // @public (undocumented)
+export type OneClassRate = {
+    readonly people: 'all-relevant';
+    readonly truePositiveRate: number;
+} | {
+    readonly people: 'none-relevant';
+    readonly falsePositiveRate: number;
+};
+
+// @public (undocumented)
 export type OutsidePair = {
     readonly judgments: string;
     readonly query: string;
@@ -285,6 +313,25 @@ export type RankingAgreement = {
 
 // @public (undocumented)
 export const rankingFloor = 5;
+
+// @public (undocumented)
+export type ReplyOutcome<G extends number> = {
+    readonly kind: 'graded';
+    readonly grade: G;
+    readonly rationale: string;
+    readonly usage: ReplyUsage;
+} | {
+    readonly kind: 'failed';
+    readonly reason: string;
+    readonly usage?: ReplyUsage;
+};
+
+// @public (undocumented)
+export type ReplyUsage = {
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+    readonly cost: number;
+};
 
 // @public (undocumented)
 export class RoutedJudge<G extends number> {
@@ -339,17 +386,15 @@ export class UmbrelaJudge extends RubricJudge<0 | 1 | 2 | 3> {
 }
 
 // @public (undocumented)
+export type UnfilledPairs = {
+    readonly outside: readonly OutsidePair[];
+    readonly changed: readonly ChangedPair[];
+};
+
+// @public (undocumented)
 export type UngradedTopics = {
     readonly topics: Topics<JudgedQuery>;
 };
-
-// Warnings were encountered during analysis:
-//
-// src/checking/agreement.ts:61:7 - (ae-forgotten-export) The symbol "Matrix" needs to be exported by the entry point index.d.ts
-// src/checking/agreement.ts:64:7 - (ae-forgotten-export) The symbol "ByLevel" needs to be exported by the entry point index.d.ts
-// src/checking/agreement.ts:64:7 - (ae-forgotten-export) The symbol "BothClassesRates" needs to be exported by the entry point index.d.ts
-// src/checking/agreement.ts:64:7 - (ae-forgotten-export) The symbol "OneClassRate" needs to be exported by the entry point index.d.ts
-// src/filling/hole-filling.ts:66:3 - (ae-forgotten-export) The symbol "Grades_2" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

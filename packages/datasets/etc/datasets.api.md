@@ -7,7 +7,6 @@
 import { CompositeDataset } from '@eltjs/elt';
 import { SQLiteTable } from '@eltjs/elt-sqlite';
 import { View } from '@eltjs/elt-sqlite';
-import z from 'zod';
 
 // @public (undocumented)
 export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
@@ -31,6 +30,18 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     // (undocumented)
     readonly output: string;
 }
+
+// @public (undocumented)
+export type FailedCheck = {
+    readonly check: string;
+    readonly rows: readonly string[];
+};
+
+// @public
+export type Features = Readonly<Record<string, FeatureType>>;
+
+// @public (undocumented)
+export type FeatureType = 'string' | 'bool';
 
 // @public (undocumented)
 export class GroupRoles {
@@ -60,29 +71,27 @@ export class InvalidReleaseLock extends Error {
 
 // @public (undocumented)
 export class ReleaseLock {
-    constructor(content: Content);
+    constructor(content: ReleaseLockContent);
     // (undocumented)
-    readonly asOf: Content['asOf'];
+    readonly asOf: ReleaseLockContent['asOf'];
     // (undocumented)
-    readonly card: Content['card'];
+    readonly card: ReleaseLockContent['card'];
     // (undocumented)
-    readonly checks: Content['checks'];
+    readonly checks: ReleaseLockContent['checks'];
     // (undocumented)
     readonly digest: string;
     // (undocumented)
-    readonly funnel: Content['funnel'];
-    // Warning: (ae-forgotten-export) The symbol "Content" needs to be exported by the entry point index.d.ts
-    //
+    readonly funnel: ReleaseLockContent['funnel'];
     // (undocumented)
-    readonly release: Content['release'];
+    readonly release: ReleaseLockContent['release'];
     // (undocumented)
-    readonly rules: Content['rules'];
+    readonly rules: ReleaseLockContent['rules'];
     // (undocumented)
-    readonly splits: Content['splits'];
+    readonly splits: ReleaseLockContent['splits'];
     // (undocumented)
-    readonly subsets: Content['subsets'];
+    readonly subsets: ReleaseLockContent['subsets'];
     // (undocumented)
-    readonly tables: Content['tables'];
+    readonly tables: ReleaseLockContent['tables'];
     // (undocumented)
     toJSON(): {
         release: string;
@@ -111,12 +120,33 @@ export class ReleaseLock {
 }
 
 // @public (undocumented)
+export type ReleaseLockContent = {
+    release: string;
+    asOf: string;
+    rules: Readonly<Record<string, string>>;
+    card: string;
+    tables: Readonly<Record<string, {
+        rows: number;
+        sha256: string;
+    }>>;
+    subsets: Readonly<Record<string, {
+        features: Features;
+        answers: boolean;
+    }>>;
+    splits: Readonly<Record<string, Readonly<Record<string, number>>>>;
+    funnel: Readonly<Record<string, Readonly<Record<string, number>>>>;
+    checks: readonly {
+        name: string;
+        severity: 'warn' | 'error';
+        failing: number;
+    }[];
+};
+
+// @public (undocumented)
 export class ReleaseRefused extends Error {
-    constructor(dataset: string, failures: readonly Failure[]);
-    // Warning: (ae-forgotten-export) The symbol "Failure" needs to be exported by the entry point index.d.ts
-    //
+    constructor(dataset: string, failures: readonly FailedCheck[]);
     // (undocumented)
-    readonly failures: readonly Failure[];
+    readonly failures: readonly FailedCheck[];
     // (undocumented)
     readonly name = "ReleaseRefused";
 }
@@ -129,17 +159,18 @@ export class Split {
     constructor(input: {
         name: string;
         role: Role;
-        releases?: Releases;
+        releases?: SplitReleases;
     });
     // (undocumented)
     readonly name: string;
-    // Warning: (ae-forgotten-export) The symbol "Releases" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
-    readonly releases: Releases;
+    readonly releases: SplitReleases;
     // (undocumented)
     readonly role: Role;
 }
+
+// @public (undocumented)
+export type SplitReleases = 'all' | 'closed' | 'newest' | readonly string[];
 
 // @public (undocumented)
 export class Subset {
@@ -164,10 +195,6 @@ export class Subset {
     // (undocumented)
     readonly splits: readonly Split[];
 }
-
-// Warnings were encountered during analysis:
-//
-// src/release/release-lock.ts:141:11 - (ae-forgotten-export) The symbol "Features" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

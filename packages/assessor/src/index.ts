@@ -1,6 +1,10 @@
 export { makeDurableFolder } from './judging/durable-folder.ts';
 export type { Judge } from './judging/judge.ts';
-export type { JudgedReply } from './judging/judged-reply.ts';
+export type {
+  JudgedReply,
+  ReplyOutcome,
+  ReplyUsage,
+} from './judging/judged-reply.ts';
 export { JudgingRoutes } from './judging/judging-routes.ts';
 export type { Judgments } from './judging/judgments.ts';
 export { JudgmentsFile } from './judging/judgments-file.ts';
@@ -31,8 +35,10 @@ export type {
   ChangedPair,
   Filled,
   FilledTopics,
+  GradesByQuery,
   JudgedCollection,
   OutsidePair,
+  UnfilledPairs,
   UngradedTopics,
 } from './filling/hole-filling.ts';
 export { JudgeCheck } from './checking/judge-check.ts';
@@ -40,7 +46,11 @@ export type { Ranking } from './checking/judge-check.ts';
 export { rankingFloor } from './checking/agreement.ts';
 export type {
   Agreement,
+  BothClassesRates,
+  ByRelevanceLevel,
+  ConfusionMatrix,
   HumanAgreement,
   MeasureTau,
+  OneClassRate,
   RankingAgreement,
 } from './checking/agreement.ts';

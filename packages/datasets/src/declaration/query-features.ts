@@ -1,9 +1,12 @@
 import type { QueryFormat } from '@zukhruf/evals/ranking';
 import z from 'zod';
 
-export const featureType = z.enum(['string', 'bool']);
+export type FeatureType = 'string' | 'bool';
 
-export type FeatureType = z.infer<typeof featureType>;
+export const featureType: z.ZodEnum<{ [Type in FeatureType]: Type }> = z.enum([
+  'string',
+  'bool',
+]);
 
 // `published` reads a missing field as null: HfDatasetLayout gives a row
 // without its null fields, and a frozen release can be older than a feature.

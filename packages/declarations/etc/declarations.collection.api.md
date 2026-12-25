@@ -29,8 +29,6 @@ export interface CollectionGrades<G extends GradesName> {
     load<Q>(files: SplitFiles<Q>): Promise<SplitContents<Q>[G]>;
     // (undocumented)
     readonly name: G;
-    // Warning: (ae-forgotten-export) The symbol "Splits" needs to be exported by the entry point collection.d.ts
-    //
     // (undocumented)
     peopleGraded<Q, T extends Splits>(collection: CollectionLoader<Q, T, G>): readonly CollectionLoader<Q, T, 'HumanGrades'>[];
     // (undocumented)
@@ -152,6 +150,9 @@ export type SplitFiles<Q> = {
     read<D>(read: (layout: Layout<Q>, fileSystem: FileSystem) => Promise<D>): Promise<D>;
     build<C>(build: (ignoreIdenticalIds: boolean) => C, problems: readonly string[]): C;
 };
+
+// @public (undocumented)
+export type Splits = readonly [string, ...string[]];
 
 // @public (undocumented)
 export class TestCollectionError extends Error {

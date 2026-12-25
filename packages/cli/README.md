@@ -48,6 +48,8 @@ The errors of the engine, such as `ChangeNotSetError` (a decision whose `confirm
 
 ## API
 
+Each entry also exports, as a type, every `@capricious` type that its declarations use, so a root names what it gets with `@capricious/cli` as its only `@capricious` dependency. The full lists are [cli.api.md](./etc/cli.api.md) and [cli.collection.api.md](./etc/cli.collection.api.md). A type of a `@zukhruf` package, such as `Measure`, comes from that package. A root that emits declarations and exports a value whose type it takes from a loaded or annotated declaration also depends on the package of that type: `@zukhruf/evals` for a measure or a decision rule, `@zukhruf/retrieval` for a query type, `@zukhruf/batch` for a judge's sending.
+
 ```ts
 // @capricious/cli
 export type {
@@ -87,8 +89,8 @@ export class UnknownComparisonError extends Error {}
 export class UnknownDecisionError extends Error {}
 
 // @capricious/cli/collection
-type Splits = readonly [string, ...string[]];
-type GradesName = 'HumanGrades' | 'NoGrades';
+export type Splits = readonly [string, ...string[]];
+export type GradesName = 'HumanGrades' | 'NoGrades';
 export class CollectionLoader<
   Q = string,
   const T extends Splits = Splits,

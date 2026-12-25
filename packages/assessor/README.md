@@ -75,19 +75,24 @@ export type JudgedReply<G extends number> = {
   readonly query: string;
   readonly document: string;
   readonly request: string;
-} & (
+} & ReplyOutcome<G>;
+export type ReplyOutcome<G extends number> =
   | {
       readonly kind: 'graded';
       readonly grade: G;
       readonly rationale: string;
-      readonly usage: ReplyUsage; // { inputTokens, outputTokens, cost }
+      readonly usage: ReplyUsage;
     }
   | {
       readonly kind: 'failed';
       readonly reason: string;
       readonly usage?: ReplyUsage; // of a reply that was paid for
-    }
-);
+    };
+export type ReplyUsage = {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cost: number; // US dollars
+};
 
 // UMBRELA's zero-shot Bing template, grades [0, 1, 2, 3].
 export class UmbrelaJudge extends RubricJudge<0 | 1 | 2 | 3> {
@@ -273,10 +278,16 @@ export type {
   UngradedTopics,
   Filled,
   FilledTopics,
+  GradesByQuery, // query → document → grade
+  UnfilledPairs, // { outside, changed }
   OutsidePair,
   ChangedPair,
   Agreement,
   HumanAgreement,
+  ConfusionMatrix,
+  ByRelevanceLevel,
+  BothClassesRates,
+  OneClassRate,
   RankingAgreement,
   MeasureTau,
 };

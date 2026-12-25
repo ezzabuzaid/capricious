@@ -22,7 +22,7 @@ import {
 } from './declared-files.ts';
 import { DeclarationError, UnknownEvaluationError } from './errors.ts';
 
-type Loaded<E extends Evaluation<QueryType>> = {
+export type LoadedEvaluationOf<E extends Evaluation<QueryType>> = {
   readonly name: string;
   readonly file: string;
   // Its query is the bin's to pass on, not to read: a system gets each query
@@ -34,11 +34,15 @@ type Loaded<E extends Evaluation<QueryType>> = {
   readonly systemFiles: Readonly<Record<string, string>>;
 };
 
-export type JudgedLoadedEvaluation = Loaded<JudgedEvaluation<QueryType>> & {
+export type JudgedLoadedEvaluation = LoadedEvaluationOf<
+  JudgedEvaluation<QueryType>
+> & {
   readonly judge: DeclaredFile;
 };
 
-export type UnjudgedLoadedEvaluation = Loaded<UnjudgedEvaluation<QueryType>> & {
+export type UnjudgedLoadedEvaluation = LoadedEvaluationOf<
+  UnjudgedEvaluation<QueryType>
+> & {
   readonly judge?: never;
 };
 

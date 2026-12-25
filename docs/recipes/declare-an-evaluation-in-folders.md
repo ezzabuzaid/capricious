@@ -206,7 +206,7 @@ export default {
 } satisfies Evaluation;
 ```
 
-- The key of a system is its name. It names the run file and the TREC run (the `systems` of `Scored`, `packages/declarations/src/declarations.ts`). A renamed system file renames nothing.
+- The key of a system is its name. It names the run file and the TREC run (the `systems` of `ScoredSystems`, `packages/declarations/src/declarations.ts`). A renamed system file renames nothing.
 - `depth` is how many documents each system returns for each query. `pool.depth` is how many documents of each run go into the pool. Every evaluation of one collection and one judge shares one pool, at the deepest `pool.depth` among them.
 - `judge` names one judge, whose file in `judges/` says how it grades; the evaluation says which judge's grades its scores read. To compare two judges, declare two evaluations of the same collection and systems, each with its judge: they share the runs, and each has its own judge stage, grades and scores.
 - Each measure names itself, as ir_measures prints it, from its options: `nDCG@10`, `RR`, `R@100` and `Unjudged@10` here (`Measure` of `@zukhruf/evals/ranking`, its ranking ADR 0020). That name keys its lines in the scores file and names it in the comparisons and the decisions. A measure of your own implements `Measure<'OffTopic@10'>`, a name with no white space.
@@ -286,7 +286,7 @@ export default {
 
 A revision that moves with each commit, such as `HEAD` or a branch, is refused: `capricious diff <comparison> --at HEAD` compares each system with its run file at `HEAD`, outside the lock ([A comparison with the run file at HEAD](./compare-declared-evaluations.md#a-comparison-with-the-run-file-at-head)). Until 2026-12-16 SciFact declared `sqlite-bm25-vs-head.ts` and `sqlite-bm25-unicode61-vs-head.ts` at `HEAD` (#8777).
 
-`satisfies Comparison<typeof evaluation>` narrows each system name to a key of the evaluation's `systems`, and each measure name to the name of one of its `measures` (`MeasureOf` in `declarations.ts`). So a misspelled name does not compile, nor a name that no measure gives itself, such as `MRR` for `RR` or `S@5` for `Success@5`, as long as every measure's name is a literal type: each measure of `@zukhruf/evals` types its name from its options, and a measure of your own implements `Measure<'OffTopic@10'>` or declares `readonly name = 'OffTopic@10' as const`. One measure whose name is typed `string` lets any name compile, and the loader refuses the name at load: `design.primary: MRR is not a measure of the evaluation`.
+`satisfies Comparison<typeof evaluation>` narrows each system name to a key of the evaluation's `systems`, and each measure name to the name of one of its `measures` (`MeasureNameOf` in `declarations.ts`). So a misspelled name does not compile, nor a name that no measure gives itself, such as `MRR` for `RR` or `S@5` for `Success@5`, as long as every measure's name is a literal type: each measure of `@zukhruf/evals` types its name from its options, and a measure of your own implements `Measure<'OffTopic@10'>` or declares `readonly name = 'OffTopic@10' as const`. One measure whose name is typed `string` lets any name compile, and the loader refuses the name at load: `design.primary: MRR is not a measure of the evaluation`.
 
 ### List what the root declares
 

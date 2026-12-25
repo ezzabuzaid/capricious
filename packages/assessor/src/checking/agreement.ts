@@ -20,7 +20,7 @@ export type CheckedPair = {
 
 // The count of the pairs of each human grade (a row) and judge grade (a
 // column), as scikit-learn's confusion_matrix puts the first rater in rows.
-type Matrix = {
+export type ConfusionMatrix = {
   readonly human: readonly number[];
   readonly judge: readonly number[];
   readonly counts: readonly (readonly number[])[];
@@ -28,13 +28,13 @@ type Matrix = {
 
 // Keyed by each grade of the judge above its least: TREC DL and UMBRELA
 // binarise at a level, and the levels a reader would pick all show.
-type ByLevel<V> = { readonly [level: string]: V };
+export type ByRelevanceLevel<V> = { readonly [level: string]: V };
 
 // The judge at one relevance level, where people found pairs of both classes.
 // Each rate is of one class of the people, as scikit-learn's roc_curve takes
 // them: the share that the judge graded the level or more, of the pairs that
 // people found relevant there and of those that they did not.
-type BothClassesRates = {
+export type BothClassesRates = {
   readonly people: 'both';
   readonly truePositiveRate: number;
   readonly falsePositiveRate: number;
@@ -45,7 +45,7 @@ type BothClassesRates = {
 // none. The rate of the class that people did not give is 0/0, and kappa is 0
 // or has no value whatever the judge does (statistics ADR 0008), so neither is
 // there.
-type OneClassRate =
+export type OneClassRate =
   | { readonly people: 'all-relevant'; readonly truePositiveRate: number }
   | { readonly people: 'none-relevant'; readonly falsePositiveRate: number };
 
@@ -58,25 +58,27 @@ export type HumanAgreement =
   | {
       readonly kind: 'graded';
       readonly pairs: number;
-      readonly matrix: Matrix;
+      readonly matrix: ConfusionMatrix;
       readonly kappa: { readonly quadratic: number };
       readonly alpha: number;
-      readonly atRelevanceLevel: ByLevel<BothClassesRates | OneClassRate>;
+      readonly atRelevanceLevel: ByRelevanceLevel<
+        BothClassesRates | OneClassRate
+      >;
     }
   | {
       readonly kind: 'binary';
       readonly pairs: number;
       // The level that the filled qrels binarise the judge's grades at.
       readonly relevanceLevel: number;
-      readonly matrix: Matrix;
-      readonly atRelevanceLevel: ByLevel<BothClassesRates>;
+      readonly matrix: ConfusionMatrix;
+      readonly atRelevanceLevel: ByRelevanceLevel<BothClassesRates>;
     }
   | {
       readonly kind: 'one-class';
       readonly pairs: number;
       readonly humanGrade: number;
       readonly judgeGrades: { readonly [grade: string]: number };
-      readonly atRelevanceLevel: ByLevel<OneClassRate>;
+      readonly atRelevanceLevel: ByRelevanceLevel<OneClassRate>;
     };
 
 // Kendall's tau-b between the systems' mean scores under the people's grades
@@ -116,7 +118,7 @@ export function humanAgreement(
   const judge = pairs.map((pair) => pair.judge);
   // The people of a binary collection grade 0 or 1 already, so a level is
   // never put on their grades.
-  const byLevel = <V>(of: (sides: AtLevel) => V): ByLevel<V> =>
+  const byLevel = <V>(of: (sides: AtLevel) => V): ByRelevanceLevel<V> =>
     Object.fromEntries(
       grades.slice(1).map((level) => [
         level,
@@ -226,7 +228,7 @@ function matrix(
   pairs: readonly CheckedPair[],
   human: readonly number[],
   judge: readonly number[],
-): Matrix {
+): ConfusionMatrix {
   return {
     human,
     judge,

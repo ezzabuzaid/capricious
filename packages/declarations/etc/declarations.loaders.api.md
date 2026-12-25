@@ -27,6 +27,78 @@ import type { TokenCounter } from '@zukhruf/batch';
 import { Topics } from '@zukhruf/evals/ranking';
 
 // @public (undocumented)
+export type AllPairs<E extends ComparedEvaluation = Evaluation<QueryType>> = Omit<AllPairsDesign<string, MeasureNameOf<E>>, 'systems'> & {
+    readonly systems: readonly [
+    SystemRef<SystemNameOf<E>>,
+    SystemRef<SystemNameOf<E>>,
+    ...SystemRef<SystemNameOf<E>>[]
+    ];
+};
+
+// @public (undocumented)
+export interface CollectionGrades<G extends GradesName> {
+    // (undocumented)
+    fill<Q extends JudgedQuery>(holeFilling: HoleFilling<number>, split: SplitContents<Q>[G], judgments: readonly Judgments<number>[]): Promise<FilledSplit<Q>>;
+    // (undocumented)
+    judgeProblems(grades: readonly number[]): readonly {
+        readonly path: readonly string[];
+        readonly message: string;
+    }[];
+    // (undocumented)
+    load<Q>(files: SplitFiles<Q>): Promise<SplitContents<Q>[G]>;
+    // (undocumented)
+    readonly name: G;
+    // (undocumented)
+    peopleGraded<Q, T extends Splits>(collection: CollectionLoader<Q, T, G>): readonly CollectionLoader<Q, T, 'HumanGrades'>[];
+    // (undocumented)
+    toJSON(): {
+        readonly [key: string]: JsonValue;
+    };
+    // (undocumented)
+    topics<Q>(split: SplitContents<Q>[G]): Topics<Q>;
+}
+
+// @public (undocumented)
+export class CollectionLoader<Q = string, const T extends Splits = Splits, G extends GradesName = GradesName> {
+    constructor(fileSystem: RootedFileSystem, layout: (split: T[number]) => Layout<Q>, grades: CollectionGrades<G>, input: {
+        readonly ignoreIdenticalIds: boolean;
+        readonly splits: T;
+    });
+    // (undocumented)
+    readonly grades: CollectionGrades<G>;
+    // (undocumented)
+    readonly ignoreIdenticalIds: boolean;
+    // (undocumented)
+    layout(split: T[number]): Layout<Q>;
+    // (undocumented)
+    load(split: T[number]): Promise<LoadedSplit<Q, G>>;
+    // (undocumented)
+    peopleGraded(): readonly CollectionLoader<Q, T, 'HumanGrades'>[];
+    // (undocumented)
+    snapshot(): Promise<string>;
+    // (undocumented)
+    readonly splits: T;
+}
+
+// @public (undocumented)
+export type ComparedEvaluation = Pick<Evaluation, 'measures'> & {
+    readonly systems: Readonly<Record<string, System<never>>>;
+    readonly collection: {
+        readonly splits: Splits;
+    };
+};
+
+// @public (undocumented)
+export type Comparison<E extends ComparedEvaluation = Evaluation<QueryType>> = {
+    readonly evaluation: E;
+    readonly design: ManyToOne<E> | AllPairs<E>;
+    readonly test: {
+        readonly resamples: number;
+        readonly seed: number;
+    };
+} & ComparisonSplit<E>;
+
+// @public (undocumented)
 export class ComparisonLoader {
     constructor(input: {
         readonly srcDir: string;
@@ -36,6 +108,47 @@ export class ComparisonLoader {
     // (undocumented)
     load(name: string): Promise<LoadedComparison>;
 }
+
+// @public (undocumented)
+export type ComparisonSplit<E extends ComparedEvaluation> = string extends SplitNameOf<E> ? {
+    readonly split?: string;
+} : E['collection']['splits'] extends readonly [string] ? {
+    readonly split?: SplitNameOf<E>;
+} : {
+    readonly split: SplitNameOf<E>;
+};
+
+// @public (undocumented)
+export type ConfirmedSystems<E extends ComparedEvaluation> = string extends SystemNameOf<E> ? {
+    readonly baseline: string;
+    readonly change?: string;
+} : {
+    [Baseline in SystemNameOf<E>]: {
+        readonly baseline: Baseline;
+        readonly change?: Exclude<SystemNameOf<E>, Baseline>;
+    };
+}[SystemNameOf<E>];
+
+// @public (undocumented)
+export type CountedJudge = Judge & {
+    readonly sending: Sending & {
+        readonly routes: readonly [CountedRoute, ...CountedRoute[]];
+    };
+};
+
+// @public (undocumented)
+export type CountedRoute = Route & {
+    readonly counter: TokenCounter;
+};
+
+// @public (undocumented)
+export type Decision<E extends ComparedEvaluation = Evaluation<QueryType>> = {
+    readonly evaluation: E;
+    readonly test: {
+        readonly resamples: number;
+        readonly seed: number;
+    };
+} & DecisionSplits<E>;
 
 // @public (undocumented)
 export class DecisionLoader {
@@ -49,6 +162,32 @@ export class DecisionLoader {
 }
 
 // @public (undocumented)
+export type DecisionSplits<E extends ComparedEvaluation> = string extends SplitNameOf<E> ? {
+    readonly selection: string;
+    readonly confirm: DeclaredConfirmation<E, string>;
+} : {
+    [Selection in SplitNameOf<E>]: {
+        readonly selection: Selection;
+        readonly confirm: DeclaredConfirmation<E, Exclude<SplitNameOf<E>, Selection>>;
+    };
+}[SplitNameOf<E>];
+
+// @public (undocumented)
+export type DeclaredConfirmation<E extends ComparedEvaluation, HeldOut extends string> = {
+    readonly splits: readonly [HeldOut, ...HeldOut[]];
+    readonly rule: DecisionRule<MeasureNameOf<E>>;
+} & ConfirmedSystems<E>;
+
+// @public (undocumented)
+export type DeclaredFile = {
+    readonly name: string;
+    readonly file: string;
+};
+
+// @public (undocumented)
+export type Evaluation<Q extends QueryType = string> = JudgedEvaluation<Q> | UnjudgedEvaluation<Q>;
+
+// @public (undocumented)
 export class EvaluationLoader {
     constructor(input: {
         readonly srcDir: string;
@@ -59,11 +198,36 @@ export class EvaluationLoader {
     load(name: string): Promise<LoadedEvaluation>;
 }
 
-// Warning: (ae-forgotten-export) The symbol "Loaded" needs to be exported by the entry point loaders.d.ts
-// Warning: (ae-forgotten-export) The symbol "JudgedEvaluation" needs to be exported by the entry point loaders.d.ts
-//
 // @public (undocumented)
-export type JudgedLoadedEvaluation = Loaded<JudgedEvaluation<QueryType>> & {
+export type FilledSplit<Q> = {
+    readonly outside: readonly OutsidePair[];
+    readonly changed: readonly ChangedPair[];
+    readonly pooled: Topics<Q>;
+    readonly scored: TestCollection<Q> | undefined;
+};
+
+// @public (undocumented)
+export type GradesName = keyof SplitContents<unknown>;
+
+// @public (undocumented)
+export type JudgeAndBudget = {
+    readonly judge: Judge;
+    readonly budget?: never;
+} | {
+    readonly judge: CountedJudge;
+    readonly budget: number;
+};
+
+// @public (undocumented)
+export type JudgedEvaluation<Q extends QueryType = string> = ScoredSystems<Q> & {
+    readonly collection: CollectionLoader<Q>;
+    readonly pool: {
+        readonly depth: number;
+    };
+} & JudgeAndBudget;
+
+// @public (undocumented)
+export type JudgedLoadedEvaluation = LoadedEvaluationOf<JudgedEvaluation<QueryType>> & {
     readonly judge: DeclaredFile;
 };
 
@@ -91,24 +255,97 @@ export type LoadedDecision = {
 export type LoadedEvaluation = JudgedLoadedEvaluation | UnjudgedLoadedEvaluation;
 
 // @public (undocumented)
+export type LoadedEvaluationOf<E extends Evaluation<QueryType>> = {
+    readonly name: string;
+    readonly file: string;
+    readonly evaluation: E;
+    readonly collection: DeclaredFile;
+    readonly systemFiles: Readonly<Record<string, string>>;
+};
+
+// @public (undocumented)
+export type LoadedSplit<Q, G extends GradesName> = {
+    readonly snapshot: string;
+} & SplitContents<Q>[G];
+
+// @public (undocumented)
+export type ManyToOne<E extends ComparedEvaluation = Evaluation<QueryType>> = Omit<ManyToOneDesign<string, MeasureNameOf<E>>, 'baseline' | 'changes'> & {
+    readonly baseline: SystemRef<SystemNameOf<E>>;
+    readonly changes: readonly [
+    SystemRef<SystemNameOf<E>>,
+    ...SystemRef<SystemNameOf<E>>[]
+    ];
+};
+
+// @public (undocumented)
+export type MeasureNameOf<E extends ComparedEvaluation> = E['measures'][number]['name'];
+
+// @public (undocumented)
 export type ResolvedConfig = {
     readonly root: string;
     readonly srcDir: string;
     readonly outDir: string;
 };
 
-// Warning: (ae-forgotten-export) The symbol "UnjudgedEvaluation" needs to be exported by the entry point loaders.d.ts
-//
 // @public (undocumented)
-export type UnjudgedLoadedEvaluation = Loaded<UnjudgedEvaluation<QueryType>> & {
-    readonly judge?: never;
+export type RootedFileSystem = FileSystem & {
+    readonly root: string;
 };
 
-// Warnings were encountered during analysis:
-//
-// src/comparison-loader.ts:27:3 - (ae-forgotten-export) The symbol "Comparison" needs to be exported by the entry point loaders.d.ts
-// src/decision-loader.ts:25:3 - (ae-forgotten-export) The symbol "Decision" needs to be exported by the entry point loaders.d.ts
-// src/evaluation-loader.ts:38:3 - (ae-forgotten-export) The symbol "DeclaredFile" needs to be exported by the entry point loaders.d.ts
+// @public (undocumented)
+export type ScoredSystems<Q extends QueryType> = {
+    readonly systems: Readonly<Record<string, System<Q>>>;
+    readonly depth: number;
+    readonly measures: readonly Measure[];
+};
+
+// @public (undocumented)
+export type SplitContents<Q> = {
+    readonly HumanGrades: {
+        readonly scale: GradeScale;
+        readonly collection: TestCollection<Q>;
+    };
+    readonly NoGrades: {
+        readonly topics: Topics<Q>;
+    };
+};
+
+// @public (undocumented)
+export type SplitFiles<Q> = {
+    read<D>(read: (layout: Layout<Q>, fileSystem: FileSystem) => Promise<D>): Promise<D>;
+    build<C>(build: (ignoreIdenticalIds: boolean) => C, problems: readonly string[]): C;
+};
+
+// @public (undocumented)
+export type SplitNameOf<E extends ComparedEvaluation> = E['collection']['splits'][number];
+
+// @public (undocumented)
+export type Splits = readonly [string, ...string[]];
+
+// @public (undocumented)
+export type System<Q extends QueryType = string> = (collection: Topics<Q>, scope: AsyncDisposableStack, snapshot: string) => Promise<Retriever<Q>>;
+
+// @public (undocumented)
+export type SystemNameOf<E extends ComparedEvaluation> = keyof E['systems'] & string;
+
+// @public (undocumented)
+export type SystemRef<System extends string = string> = System | {
+    readonly system: System;
+    readonly at: string;
+};
+
+// @public (undocumented)
+export type UnjudgedEvaluation<Q extends QueryType = string> = ScoredSystems<Q> & {
+    readonly collection: CollectionLoader<Q, Splits, 'HumanGrades'>;
+    readonly pool?: never;
+    readonly judge?: never;
+    readonly budget?: never;
+};
+
+// @public (undocumented)
+export type UnjudgedLoadedEvaluation = LoadedEvaluationOf<UnjudgedEvaluation<QueryType>> & {
+    readonly judge?: never;
+};
 
 // (No @packageDocumentation comment for this package)
 

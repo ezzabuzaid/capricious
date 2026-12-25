@@ -50,20 +50,23 @@ export type JudgedCollection = {
 // judge's grades are its only grades, and stay as given.
 export type UngradedTopics = { readonly topics: Topics<JudgedQuery> };
 
-type Grades<S extends number> = ReadonlyMap<string, ReadonlyMap<string, S>>;
+export type GradesByQuery<S extends number> = ReadonlyMap<
+  string,
+  ReadonlyMap<string, S>
+>;
 
-type Unfilled = {
+export type UnfilledPairs = {
   // In the order of the judgments, then of their pairs.
   readonly outside: readonly OutsidePair[];
   readonly changed: readonly ChangedPair[];
 };
 
-export type Filled = Unfilled & { readonly qrels: Qrels };
+export type Filled = UnfilledPairs & { readonly qrels: Qrels };
 
 // The judge's grades of the topics: none before the first judging, which
 // Qrels refuses, so they are a map.
-export type FilledTopics<G extends number> = Unfilled & {
-  readonly grades: Grades<G>;
+export type FilledTopics<G extends number> = UnfilledPairs & {
+  readonly grades: GradesByQuery<G>;
 };
 
 // A grade holds for the pair it answers, not for a version of the
@@ -140,10 +143,10 @@ export class HoleFilling<G extends number> {
   // The human grades, and each judge's grade of a hole on the scale.
   async #fill<S extends number>(
     topics: Topics<JudgedQuery>,
-    human: Grades<S>,
+    human: GradesByQuery<S>,
     scaled: (grade: G) => S,
     judgments: readonly Judgments<number>[],
-  ): Promise<Unfilled & { readonly grades: Grades<S> }> {
+  ): Promise<UnfilledPairs & { readonly grades: GradesByQuery<S> }> {
     const qrels = new Map(
       human.entries().map(([query, grades]) => [query, new Map(grades)]),
     );
