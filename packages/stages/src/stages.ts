@@ -40,7 +40,7 @@ import {
 import { type Confirming, type Declared, splitRuns } from './declared.ts';
 import type { Blocked } from './errors.ts';
 import type { Emit, StagesEvent } from './events.ts';
-import { splitKey } from './held-out.ts';
+import { DeclaredCollection, splitKey } from './held-out.ts';
 import {
   type JudgeStage,
   type Judging,
@@ -99,14 +99,11 @@ export const Stages = {
       Evaluation<QueryType>['collection'],
       Map<string, Promise<JsonValue>>
     >();
-    const snapshotKey = (
-      collection: Evaluation<QueryType>['collection'],
-      split: string,
-    ) =>
+    const snapshotKey = (collection: DeclaredCollection, split: string) =>
       keys
-        .getOrInsertComputed(collection, () => new Map())
+        .getOrInsertComputed(collection.loader, () => new Map())
         .getOrInsertComputed(split, async () =>
-          splitKey(await collection.snapshot(), collection, split),
+          splitKey(await collection.snapshot(), collection.loader, split),
         );
     // Two evaluations share a run only with the same collection, system and
     // depth: both would write its one file, so any other pair is refused.
@@ -142,7 +139,10 @@ export const Stages = {
       const { loaded, split } = splitRun;
       const { name, evaluation, collection } = loaded;
       const paths = Paths.from(outDir, loaded, split);
-      const collectionKey = await snapshotKey(evaluation.collection, split);
+      const collectionKey = await snapshotKey(
+        new DeclaredCollection(collection, evaluation.collection),
+        split,
+      );
       const systems = Object.keys(evaluation.systems);
       const runFiles = systems.map((system) => under(paths.run(system)));
 
@@ -280,7 +280,10 @@ export const Stages = {
       stages.push(
         judgeCheckStage(checkedJudge, {
           collectionKey: await snapshotKey(
-            checkedJudge.graded,
+            new DeclaredCollection(
+              checkedJudge.collection,
+              checkedJudge.graded,
+            ),
             checkedJudge.split,
           ),
           ...judgeOptions,
@@ -561,7 +564,7 @@ async function checkStage(
   }: {
     readonly outDir: string;
     readonly snapshotKey: (
-      collection: Evaluation<QueryType>['collection'],
+      collection: DeclaredCollection,
       split: string,
     ) => Promise<JsonValue>;
     readonly under: (path: string) => string;
@@ -595,7 +598,9 @@ async function checkStage(
       ...judgeRequest(
         { routed: new RoutedJudge(declared), declared },
         await Promise.all(
-          parts.map(({ graded, split }) => snapshotKey(graded, split)),
+          parts.map(({ collection, graded, split }) =>
+            snapshotKey(new DeclaredCollection(collection, graded), split),
+          ),
         ),
       ),
       parts: parts.map(({ collection, split, graded, pass }) => ({

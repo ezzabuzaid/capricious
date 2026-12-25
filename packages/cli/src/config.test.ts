@@ -8,6 +8,7 @@ import {
   open,
   readFile,
   readdir,
+  rm,
   stat,
   symlink,
   writeFile,
@@ -2283,6 +2284,167 @@ void test.each(
       assert.equal(
         result.stderr,
         `capricious: There is no folder ${directory}: make it, or correct the path\n`,
+      );
+    }),
+);
+
+void test.each(
+  [['plan'], ['plan', '--check'], ['repro']].map((command) => ({ command })),
+  ({ command }) =>
+    test(`${command.join(' ')} of a root whose data folder is deleted names the collection's file and the folder, and writes nothing`, async () => {
+      // Arrange
+      await using root = await temporaryRoot(declarations('src'));
+      const data = join(root.path, 'data');
+      await rm(data, { recursive: true });
+      const before = await readdir(root.path);
+
+      // Act
+      const result = await capricious(...command, '--root', root.path);
+
+      // Assert
+      assert.equal(result.exitCode, 1, result.stdout);
+      assert.equal(result.stdout, '');
+      assert.equal(
+        result.stderr,
+        `capricious: ${join(root.path, 'src/collections/tiny.ts')} has 1 problem:\n- There is no folder ${data}: make it, or correct the path\n`,
+      );
+      assert.deepEqual(await readdir(root.path), before);
+    }),
+);
+
+// tiny-eval with no judge over the splits dev and test, whose decision holds
+// out test.
+function decidedDeclarations(): Record<string, string> {
+  return {
+    ...unjudgedDeclarations(),
+    ...twoSplits(`['dev', 'test']`),
+    'src/comparisons/words-vs-reverse.ts': comparisonOfSplit('dev'),
+    'src/decisions/pick.ts': `import evaluation from '../evaluations/tiny-eval.ts';
+
+export default {
+  evaluation,
+  selection: 'dev',
+  confirm: {
+    splits: ['test'],
+    baseline: 'reverse',
+    change: 'words',
+    rule: { success: ['nDCG@10'], guardrails: [], secondaries: [] },
+  },
+  test: { resamples: 200, seed: 1 },
+};
+`,
+  };
+}
+
+void test.each(
+  [
+    ['list'],
+    ['plan'],
+    ['plan', '--check'],
+    ['dag'],
+    ['repro'],
+    ['run', 'tiny-eval'],
+    ['run', 'tiny-eval', '--limit', '1'],
+    ['qrels', 'tiny-eval', '--split', 'dev'],
+    ['confirm', 'pick'],
+  ].map((command) => ({ command })),
+  ({ command }) =>
+    test(`${command.join(' ')} of a root with a decision whose data folder is deleted names the collection's file and the folder, and writes nothing`, async () => {
+      // Arrange
+      await using root = await temporaryRoot(decidedDeclarations());
+      const data = join(root.path, 'data');
+      await rm(data, { recursive: true });
+      const before = await readdir(root.path);
+
+      // Act
+      const result = await capricious(...command, '--root', root.path);
+
+      // Assert
+      assert.equal(result.exitCode, 1, result.stdout);
+      assert.equal(result.stdout, '');
+      assert.equal(
+        result.stderr,
+        `capricious: ${join(root.path, 'src/collections/tiny.ts')} has 1 problem:\n- There is no folder ${data}: make it, or correct the path\n`,
+      );
+      assert.deepEqual(await readdir(root.path), before);
+    }),
+);
+
+void test("list of a root with a decision names the file of another evaluation's collection when it is that one's folder that is not there", async () => {
+  // Arrange
+  await using root = await temporaryRoot(decidedDeclarations());
+  const src = join(root.path, 'src');
+  const tiny = await readFile(join(src, 'collections/tiny.ts'), 'utf8');
+  await writeFile(
+    join(src, 'collections/other.ts'),
+    tiny.replace('../../data', '../../elsewhere'),
+  );
+  const tinyEval = await readFile(
+    join(src, 'evaluations/tiny-eval.ts'),
+    'utf8',
+  );
+  await writeFile(
+    join(src, 'evaluations/other-eval.ts'),
+    tinyEval.replace('collections/tiny.ts', 'collections/other.ts'),
+  );
+
+  // Act
+  const result = await capricious('list', '--root', root.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    `capricious: ${join(root.path, 'src/collections/other.ts')} has 1 problem:\n- There is no folder ${join(root.path, 'elsewhere')}: make it, or correct the path\n`,
+  );
+});
+
+void test.each(
+  [
+    ['run', 'tiny-eval', '--limit', '1'],
+    ['qrels', 'tiny-eval'],
+  ].map((command) => ({ command })),
+  ({ command }) =>
+    test(`${command.join(' ')} of a root whose data folder is deleted names the collection's file and the folder, and writes nothing`, async () => {
+      // Arrange
+      await using root = await temporaryRoot(unjudgedDeclarations());
+      const data = join(root.path, 'data');
+      await rm(data, { recursive: true });
+      const before = await readdir(root.path);
+
+      // Act
+      const result = await capricious(...command, '--root', root.path);
+
+      // Assert
+      assert.equal(result.exitCode, 1, result.stdout);
+      assert.equal(
+        result.stderr,
+        `capricious: ${join(root.path, 'src/collections/tiny.ts')} has 1 problem:\n- There is no folder ${data}: make it, or correct the path\n`,
+      );
+      assert.deepEqual(await readdir(root.path), before);
+    }),
+);
+
+void test.each(
+  [
+    ['run', 'tiny-eval', '--limit', '1'],
+    ['qrels', 'tiny-eval'],
+  ].map((command) => ({ command })),
+  ({ command }) =>
+    test(`${command.join(' ')} of a root whose data folder has no corpus names the folder and the file that is missing`, async () => {
+      // Arrange
+      await using root = await temporaryRoot(unjudgedDeclarations());
+      const data = join(root.path, 'data');
+      await rm(join(data, 'corpus.jsonl'));
+
+      // Act
+      const result = await capricious(...command, '--root', root.path);
+
+      // Assert
+      assert.equal(result.exitCode, 1, result.stdout);
+      assert.equal(
+        result.stderr,
+        `capricious: The test collection in ${data} has 1 problem:\n- corpus.jsonl is missing\n`,
       );
     }),
 );

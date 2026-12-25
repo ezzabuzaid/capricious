@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { JsonQrelsLayout, NormalizedDcg } from '@zukhruf/evals/ranking';
-import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
+import { DirFileSystem, FileNotFoundError, TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 
 import { CollectionLoader } from './collection-loader.ts';
@@ -257,6 +257,29 @@ test('a copy of the folder at another path gives the same snapshot', async () =>
 
   // Assert
   assert.equal(copied.snapshot, original.snapshot);
+});
+
+test('the snapshot of a folder that is not there rejects with the FileNotFoundError that names the folder', async () => {
+  // Arrange
+  await using parent = await new TemporaryFiles().directory('collection-');
+  const root = join(parent.path, 'data');
+  const loader = new CollectionLoader(
+    new DirFileSystem(root),
+    () => new JsonQrelsLayout(),
+    new HumanGrades({ relevance: 'graded' }),
+    { ignoreIdenticalIds: false, splits: ['test'] },
+  );
+
+  // Act
+  const snapshot = loader.snapshot();
+
+  // Assert
+  await assert.rejects(snapshot, (error) => {
+    assert.ok(error instanceof FileNotFoundError);
+    assert.equal(error.root, root);
+    assert.equal(error.path, '.');
+    return true;
+  });
 });
 
 test('load of a split that the collection does not declare is refused with the splits it has, and does not type-check', async () => {

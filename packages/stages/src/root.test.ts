@@ -4,6 +4,7 @@ import {
   cp,
   mkdir,
   readFile,
+  rm,
   symlink,
   writeFile,
 } from 'node:fs/promises';
@@ -11,10 +12,12 @@ import { devNull } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { TemporaryFiles } from '@zukhruf/fs';
+import { FileNotFoundError, TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { Command, ExitError } from '@zukhruf/process';
 import { waitFor } from '@zukhruf/testing/async';
+
+import { DeclarationError } from '@capricious/declarations';
 
 import {
   ChangeNotSetError,
@@ -1048,4 +1051,24 @@ void test('a host that leaves a smoke run before its first next() starts nothing
   // Assert
   assert.deepEqual(await events.next(), { done: true, value: undefined });
   assert.equal(await host.asked(), 0);
+});
+
+void test("qrels of a collection whose folder is not there rejects with the DeclarationError of the collection's file, whose cause is the FileNotFoundError", async () => {
+  // Arrange
+  await using folder = await root();
+  const data = join(folder.path, 'data');
+  await rm(data, { recursive: true });
+  const opened = await openRoot(folder.path);
+
+  // Act
+  const qrels = opened.qrels('tiny-eval', undefined);
+
+  // Assert
+  await assert.rejects(qrels, (error) => {
+    assert.ok(error instanceof DeclarationError);
+    assert.equal(error.file, join(folder.path, 'src/collections/tiny.ts'));
+    assert.ok(error.cause instanceof FileNotFoundError);
+    assert.equal(error.cause.root, data);
+    return true;
+  });
 });

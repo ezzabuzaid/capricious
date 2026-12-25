@@ -37,7 +37,7 @@ The recipe [Load a test collection](./docs/recipes/load-a-test-collection.md) gi
 
 | Error                               | When                                                                                                                                                                                |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DeclarationError`                  | A declared file does not load, or its default export does not have the declared shape. It lists each problem of the file.                                                           |
+| `DeclarationError`                  | A declared file does not load, its default export does not have the declared shape, or a collection file names a folder that is not there. It lists each problem of the file.       |
 | `UnknownEvaluationError`            | No file of `evaluations/` has the name. `known` lists the names that the folder has.                                                                                                |
 | `UnknownComparisonError`            | No file of `comparisons/` has the name. `known` lists the names that the folder has.                                                                                                |
 | `UnknownDecisionError`              | No file of `decisions/` has the name. `known` lists the names that the folder has.                                                                                                  |

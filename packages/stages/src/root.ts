@@ -68,7 +68,7 @@ import type {
   Warning,
 } from './events.ts';
 import { type ConfirmationRecord, readConfirmation } from './files.ts';
-import { type HeldOut, findHeldOut } from './held-out.ts';
+import { DeclaredCollection, type HeldOut, findHeldOut } from './held-out.ts';
 import {
   type JudgeEstimate,
   type JudgeStage,
@@ -343,7 +343,10 @@ class Root {
       loaded,
       picked.split,
       this.#config.outDir,
-      loadEachCollectionOnce(),
+      new DeclaredCollection(
+        loaded.collection,
+        loaded.evaluation.collection,
+      ).loadOnce(),
       (warning) => {
         warnings.push(warning);
       },
@@ -648,7 +651,10 @@ class Root {
         outDir: this.#config.outDir,
         limit,
         ...parallelism,
-        loadCollection: loadEachCollectionOnce(),
+        loadCollection: new DeclaredCollection(
+          loaded.collection,
+          loaded.evaluation.collection,
+        ).loadOnce(),
         signal: AbortSignal.any([signal, left]),
         emit,
       });
@@ -1250,9 +1256,14 @@ async function loadAll({
     ...[
       ...evaluations.loaded,
       ...loadedComparisons.loaded.map(({ evaluation }) => evaluation),
-    ].map(({ evaluation }) => evaluation.collection),
+    ].map(
+      ({ collection, evaluation }) =>
+        new DeclaredCollection(collection, evaluation.collection),
+    ),
     ...loadedChecks.loaded.flatMap(({ parts }) =>
-      parts.map(({ graded }) => graded),
+      parts.map(
+        ({ collection, graded }) => new DeclaredCollection(collection, graded),
+      ),
     ),
   ]);
   const decisions = heldOutApart(loadedDecisions, (decision) =>

@@ -8,7 +8,7 @@ import type { Agreement } from '@capricious/assessor';
 import type { BatchProgress } from '@zukhruf/batch';
 import type { ComparisonResult } from '@zukhruf/evals/ranking';
 import { DecisionResult } from '@zukhruf/evals/ranking';
-import type { Evaluation } from '@capricious/declarations';
+import { Evaluation } from '@capricious/declarations';
 import { HumanAgreement } from '@capricious/assessor';
 import type { JsonValue } from '@zukhruf/incremental';
 import type { Judgments } from '@capricious/assessor';

@@ -24,7 +24,7 @@ for await (const event of root.reproduce(
   console.log(event.type);
 ```
 
-`openRoot(folder)` loads every declaration of the root and finds the held-out and confirmed splits; it rejects with an `AggregateError` of each `DeclarationError` when a file does not load. `surveyRoot(folder)` loads what it can and gives the failures of the rest, as `capricious list` shows them.
+`openRoot(folder)` loads every declaration of the root and finds the held-out and confirmed splits; it rejects with an `AggregateError` of each `DeclarationError` when a file does not load. `surveyRoot(folder)` loads what it can and gives the failures of the rest, as `capricious list` shows them. When the root declares a decision and the folder of a collection is not there, both reject with the `DeclarationError` of the collection's file, as the held-out splits are found by the data; with no decision, a method that reads the collection, such as `plan` or `qrels`, rejects with it.
 
 ## Plan and run
 

@@ -1,11 +1,60 @@
 import { isDeepStrictEqual } from 'node:util';
 
+import { FileNotFoundError } from '@zukhruf/fs';
 import type { QueryType } from '@zukhruf/retrieval';
 
-import type { Evaluation } from '@capricious/declarations';
+import {
+  DeclarationError,
+  type DeclaredFile,
+  type Evaluation,
+  type LoadCollection,
+  loadEachCollectionOnce,
+} from '@capricious/declarations';
+import { TestCollectionError } from '@capricious/declarations/collection';
 import type { LoadedDecision } from '@capricious/declarations/loaders';
 
 type Collection = Evaluation<QueryType>['collection'];
+
+// A collection with the file that declares it, which its loader does not know:
+// a folder that is not there is a problem of that file.
+export class DeclaredCollection {
+  readonly loader: Collection;
+  readonly #file: string;
+
+  constructor({ file }: DeclaredFile, loader: Collection) {
+    this.#file = file;
+    this.loader = loader;
+  }
+
+  async snapshot(): Promise<string> {
+    try {
+      return await this.loader.snapshot();
+    } catch (error) {
+      if (error instanceof FileNotFoundError)
+        throw new DeclarationError(this.#file, [error.message], {
+          cause: error,
+        });
+      throw error;
+    }
+  }
+
+  // The loads of a command that builds no stage, so nothing read the snapshot
+  // before them: a load that misses a file asks the snapshot whether the
+  // folder itself is not there.
+  loadOnce(): LoadCollection {
+    const loadCollection = loadEachCollectionOnce();
+    return async (collection, split) => {
+      try {
+        return await loadCollection(collection, split);
+      } catch (error) {
+        const missing =
+          error instanceof TestCollectionError ? error.cause : error;
+        if (missing instanceof FileNotFoundError) await this.snapshot();
+        throw error;
+      }
+    };
+  }
+}
 
 // A split as each stage's definition keys it: the snapshot of the collection's
 // files and the declared layout of the split. Two collection files over the
@@ -96,7 +145,7 @@ export class HeldOut {
 // a split out.
 export async function findHeldOut(
   decisions: readonly LoadedDecision[],
-  collections: Iterable<Collection>,
+  collections: readonly DeclaredCollection[],
 ): Promise<HeldOut> {
   if (decisions.length === 0) return new HeldOut(new Map(), new Map());
   const keys: {
@@ -104,11 +153,17 @@ export async function findHeldOut(
     readonly split: string;
     readonly key: SplitKey;
   }[] = [];
-  for (const collection of new Set([
-    ...collections,
-    ...decisions.map(({ evaluation }) => evaluation.evaluation.collection),
-  ])) {
-    const snapshot = await collection.snapshot();
+  const byLoader = new Map(
+    [
+      ...collections,
+      ...decisions.map(
+        ({ evaluation: { collection, evaluation } }) =>
+          new DeclaredCollection(collection, evaluation.collection),
+      ),
+    ].map((each) => [each.loader, each]),
+  );
+  for (const [collection, declared] of byLoader) {
+    const snapshot = await declared.snapshot();
     for (const split of collection.splits)
       keys.push({
         collection,
