@@ -90,6 +90,10 @@ import { filledCollection } from './score-stage.ts';
 import { smokeRun } from './smoke-run.ts';
 import { stageNames } from './stage-names.ts';
 import { Stages } from './stages.ts';
+import {
+  type UndeclaredJudging,
+  UndeclaredJudgings,
+} from './undeclared-judging.ts';
 
 const lock = 'capricious.lock.json';
 
@@ -132,6 +136,8 @@ export type EstimatedPlan = {
   )[];
   readonly blocked: readonly Blocked[];
   readonly confirmed: readonly Confirmed[];
+  // Of the root's plan only: these files are of no declaration.
+  readonly undeclared: readonly UndeclaredJudging[];
   // What the estimates found while they filled the qrels of a held judge.
   readonly warnings: readonly Warning[];
 };
@@ -140,6 +146,7 @@ export type CheckedPlan = {
   readonly steps: readonly PlannedStep[];
   readonly blocked: readonly Blocked[];
   readonly confirmed: readonly Confirmed[];
+  readonly undeclared: readonly UndeclaredJudging[];
   readonly check: PlanCheck;
 };
 
@@ -253,6 +260,14 @@ class Root {
     else if (each.kind === 'decision')
       confirmed = declared.confirmed.by(each.loaded);
     else confirmed = [];
+    const undeclared =
+      each === undefined
+        ? await new UndeclaredJudgings(
+            config.outDir,
+            declared,
+            paidStages(declared),
+          ).find()
+        : [];
     const steps = planned.map((step): PlannedStep => {
       const records = isStale(step) ? undefined : this.#records(step.stage);
       return records === undefined ? step : { ...step, records };
@@ -265,6 +280,7 @@ class Root {
         steps,
         blocked,
         confirmed,
+        undeclared,
         check: checkPlan(planned, blocked),
       };
     const estimates = await estimateHeldJudges(config, declared, {
@@ -282,6 +298,7 @@ class Root {
       }),
       blocked,
       confirmed,
+      undeclared,
       warnings,
     };
   }

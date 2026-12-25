@@ -79,6 +79,7 @@ export type CheckedPlan = {
     readonly steps: readonly PlannedStep[];
     readonly blocked: readonly Blocked[];
     readonly confirmed: readonly Confirmed[];
+    readonly undeclared: readonly UndeclaredJudging[];
     readonly check: PlanCheck;
 };
 
@@ -134,6 +135,7 @@ export type EstimatedPlan = {
     }))[];
     readonly blocked: readonly Blocked[];
     readonly confirmed: readonly Confirmed[];
+    readonly undeclared: readonly UndeclaredJudging[];
     readonly warnings: readonly Warning[];
 };
 
@@ -162,6 +164,9 @@ export type FilledQrels = {
     readonly qrels: Qrels;
     readonly warnings: readonly Warning[];
 };
+
+// @public (undocumented)
+export type HoldingDecision = Pick<LoadedDecision, 'name' | 'file'>;
 
 // @public (undocumented)
 export type JudgeEstimate = {
@@ -267,6 +272,16 @@ export class OverBudgetError extends Error {
     // (undocumented)
     readonly name = "OverBudgetError";
 }
+
+// @public (undocumented)
+export type PaidFiles = {
+    readonly kind: 'batch';
+    readonly records: readonly [string, ...string[]];
+    readonly journal?: string;
+} | {
+    readonly kind: 'journal';
+    readonly journal: string;
+};
 
 // @public (undocumented)
 export class PaidStageError extends Error {
@@ -554,6 +569,24 @@ export class TwoBatchRecordsError extends Error {
     // (undocumented)
     readonly records: readonly [string, string];
 }
+
+// @public (undocumented)
+export type UndeclaredJudging = {
+    readonly stage: string;
+    readonly left: PaidFiles;
+    readonly reason: UndeclaredReason;
+};
+
+// @public (undocumented)
+export type UndeclaredReason = {
+    readonly kind: 'held-out';
+    readonly decisions: readonly [HoldingDecision, ...HoldingDecision[]];
+} | {
+    readonly kind: 'confirmed';
+    readonly decision: HoldingDecision;
+} | {
+    readonly kind: 'not-declared';
+};
 
 // @public (undocumented)
 export class UngradedTopicsError extends Error {

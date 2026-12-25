@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import {
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import { dirname, join, relative } from 'node:path';
 
 import { test } from '@zukhruf/parameterized-test';
+import { Command } from '@zukhruf/process';
+import { z } from 'zod';
 
 import { capricious } from './testing/capricious.ts';
 import { fakeJudge, judgedRoot } from './testing/judged-root.ts';
@@ -1037,4 +1046,331 @@ void test('a check with the name of an evaluation does not load, and names the f
     result.stderr,
     `${join(folder.path, 'src/checks/tiny-eval.ts')} has 1 problem:\n- the file's name: is the name of an evaluation too, ${join(folder.path, 'src/evaluations/tiny-eval.ts')}\ncapricious: 1 of 1 checks do not load\n`,
   );
+});
+
+const checkRecord = 'output/.journal/tiny/test/judge-checks/judge.batch.json';
+const checkJournal = 'output/.journal/tiny/test/judge-checks/judge.jsonl';
+const judgeRecord = 'output/.journal/tiny/test/judgments/judge.batch.json';
+const decisionPath = 'src/decisions/pick.ts';
+const evaluationPath = 'src/evaluations/tiny-eval.ts';
+const noChange = decisionFile[decisionPath].replace(
+  "    change: 'again',\n",
+  '',
+);
+const heldOutBy = (root: string) =>
+  `no declared stage reads its replies, and decision pick, ${printed(root, decisionPath)}, holds the split out`;
+const notDeclared =
+  'no evaluation or check declares it, so no stage reads its replies';
+
+// A path as the bin prints it: it runs in the folder that the tests run in.
+function printed(root: string, path: string): string {
+  return relative(process.cwd(), join(root, path));
+}
+
+function undeclaredLines(result: Awaited<ReturnType<typeof capricious>>) {
+  return result.lines.filter((line) => line.includes(': undeclared: '));
+}
+
+// A root whose command was killed after that many replies, with the judge that
+// goes on after it.
+async function killedRoot(
+  command: 'judge' | 'judge-check',
+  provider: { readonly batches: number[][]; readonly killedAfter: number },
+) {
+  await using resources = new AsyncDisposableStack();
+  const folder = resources.use(
+    await root({
+      ...evaluationFiles,
+      'src/judges/judge.ts': fakeJudge(provider),
+    }),
+  );
+  const killed = await capricious(command, 'tiny-eval', '--root', folder.path);
+  assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+  await writeFile(
+    join(folder.path, 'src/judges/judge.ts'),
+    fakeJudge({ batches: provider.batches }),
+  );
+  resources.move();
+  return folder;
+}
+
+// Killed in the batch of test, after one of its two replies.
+async function killedCheck() {
+  return killedRoot('judge-check', {
+    batches: [devAnswers, [2, 0], [0]],
+    killedAfter: 6,
+  });
+}
+
+// Killed in the batch of test, after its one reply.
+async function killedJudge() {
+  return killedRoot('judge', {
+    batches: [[1], [1]],
+    killedAfter: 2,
+  });
+}
+
+async function holdOut(
+  root: string,
+  decision = decisionFile[decisionPath],
+): Promise<void> {
+  await mkdir(join(root, 'src/decisions'));
+  await writeFile(join(root, decisionPath), decision);
+}
+
+void test('plan and plan --check name the batch of a judge check whose split a decision then held out, and the decision; the exit codes and the files stay', async () => {
+  // Arrange
+  await using folder = await killedCheck();
+  await holdOut(folder.path);
+  const files = [
+    join(folder.path, checkRecord),
+    join(folder.path, checkJournal),
+  ];
+  const contents = async () =>
+    Promise.all(files.map(async (file) => readFile(file)));
+  const before = await contents();
+
+  // Act
+  const planned = await capricious('plan', '--root', folder.path);
+  const checked = await capricious('plan', '--check', '--root', folder.path);
+  const json = await capricious('plan', '--json', '--root', folder.path);
+  const named = [
+    await capricious('plan', 'tiny-eval', '--root', folder.path),
+    await capricious('plan', 'pick', '--root', folder.path),
+  ];
+  const after = await contents();
+  await rm(join(folder.path, 'output/.journal'), { recursive: true });
+  const without = [
+    await capricious('plan', '--root', folder.path),
+    await capricious('plan', '--check', '--root', folder.path),
+  ];
+
+  // Assert
+  const line = `judge-check:tiny@test/judge: undeclared: a batch is recorded for it at ${printed(folder.path, checkRecord)}; ${heldOutBy(folder.path)}`;
+  assert.deepEqual(undeclaredLines(planned), [line], planned.stderr);
+  assert.deepEqual(undeclaredLines(checked), [line], checked.stderr);
+  assert.match(
+    checked.lines[checked.lines.indexOf(line) + 1] ?? '',
+    /^manual stages not checked: /,
+  );
+  assert.deepEqual(
+    [planned.exitCode, checked.exitCode],
+    without.map(({ exitCode }) => exitCode),
+  );
+  const { steps } = z
+    .object({ steps: z.array(z.looseObject({ action: z.string() })) })
+    .parse(JSON.parse(json.stdout));
+  assert.deepEqual(
+    steps.filter(({ action }) => action === 'undeclared'),
+    [
+      {
+        action: 'undeclared',
+        stage: 'judge-check:tiny@test/judge',
+        files,
+        reason: {
+          kind: 'held-out',
+          decisions: [{ name: 'pick', file: join(folder.path, decisionPath) }],
+        },
+      },
+    ],
+  );
+  for (const each of [...named, ...without])
+    assert.deepEqual(undeclaredLines(each), [], each.stderr);
+  assert.deepEqual(after, before);
+});
+
+const formerCheckRecord =
+  'output/judge-checks/tiny/test/judge/pending.batch.json';
+
+void test.each(
+  [
+    {
+      left: 'the batch of a judge check whose split two decisions hold out',
+      killed: killedCheck,
+      arrange: async (root: string) => {
+        await holdOut(root);
+        await writeFile(
+          join(root, 'src/decisions/also.ts'),
+          decisionFile[decisionPath],
+        );
+      },
+      line: (root: string) =>
+        `judge-check:tiny@test/judge: undeclared: a batch is recorded for it at ${printed(root, checkRecord)}; no declared stage reads its replies, and decision also, ${printed(root, 'src/decisions/also.ts')}, and decision pick, ${printed(root, decisionPath)}, hold the split out`,
+    },
+    {
+      left: 'the batch of a judge check whose record is where an earlier version left it',
+      killed: killedCheck,
+      arrange: async (root: string) => {
+        await holdOut(root);
+        await mkdir(dirname(join(root, formerCheckRecord)), {
+          recursive: true,
+        });
+        await rename(join(root, checkRecord), join(root, formerCheckRecord));
+      },
+      line: (root: string) =>
+        `judge-check:tiny@test/judge: undeclared: a batch is recorded for it at ${printed(root, formerCheckRecord)}; ${heldOutBy(root)}`,
+    },
+    {
+      left: 'the paid replies in a journal with no recorded batch',
+      killed: killedCheck,
+      arrange: async (root: string) => {
+        await holdOut(root);
+        await rm(join(root, checkRecord));
+      },
+      line: (root: string) =>
+        `judge-check:tiny@test/judge: undeclared: paid replies are kept for it at ${printed(root, checkJournal)}; ${heldOutBy(root)}`,
+    },
+    {
+      left: 'the batch of a judge check that has no reply in a journal',
+      killed: killedCheck,
+      arrange: async (root: string) => {
+        await holdOut(root);
+        await rm(join(root, checkJournal));
+      },
+      line: (root: string) =>
+        `judge-check:tiny@test/judge: undeclared: a batch is recorded for it at ${printed(root, checkRecord)}; ${heldOutBy(root)}`,
+    },
+    {
+      left: 'the two records of one judge check, with what to do about them only',
+      killed: killedCheck,
+      arrange: async (root: string) => {
+        await holdOut(root);
+        await mkdir(dirname(join(root, formerCheckRecord)), {
+          recursive: true,
+        });
+        await writeFile(join(root, formerCheckRecord), '{}');
+      },
+      line: (root: string) =>
+        `judge-check:tiny@test/judge: undeclared: ${printed(root, formerCheckRecord)} and ${printed(root, checkRecord)} each record a batch of the same judge, and one of them records the batch that runs: keep that one, move the other out of the root, and run the command again; never delete a record of a batch, which may be paid for`,
+    },
+    {
+      left: 'the batch of a judge whose split a decision with no change holds out',
+      killed: killedJudge,
+      arrange: async (root: string) => holdOut(root, noChange),
+      line: (root: string) =>
+        `judge:tiny@test/judge: undeclared: a batch is recorded for it at ${printed(root, judgeRecord)}; ${heldOutBy(root)}`,
+    },
+    {
+      left: 'the batch of a judge check whose evaluation is gone',
+      killed: killedCheck,
+      arrange: async (root: string) => rm(join(root, evaluationPath)),
+      line: (root: string) =>
+        `judge-check:tiny@test/judge: undeclared: a batch is recorded for it at ${printed(root, checkRecord)}; ${notDeclared}`,
+    },
+    {
+      left: 'the batch of a judge whose split is gone',
+      killed: killedJudge,
+      arrange: async (root: string) =>
+        writeFile(
+          join(root, 'src/collections/tiny.ts'),
+          collection(scale).replace("['dev', 'test']", "['dev']"),
+        ),
+      line: (root: string) =>
+        `judge:tiny@test/judge: undeclared: a batch is recorded for it at ${printed(root, judgeRecord)}; ${notDeclared}`,
+    },
+  ],
+  ({ left, killed, arrange, line }) =>
+    test(`plan names ${left}, and exits 0`, async () => {
+      // Arrange
+      await using folder = await killed();
+      await arrange(folder.path);
+
+      // Act
+      const result = await capricious('plan', '--root', folder.path);
+
+      // Assert
+      assert.equal(result.exitCode, 0, result.stderr);
+      assert.deepEqual(undeclaredLines(result), [line(folder.path)]);
+    }),
+);
+
+void test('judge-check reads the batch that it sent before a decision held the split out while the file of the decision is out of decisions/, starts no batch, and leaves plan nothing to name', async () => {
+  // Arrange: dev has every grade, so only the batch of test is left to read.
+  await using folder = await killedCheck();
+  await holdOut(folder.path);
+  const decision = join(folder.path, decisionPath);
+  const before = await capricious('plan', '--root', folder.path);
+  const started = await startedBatches(folder.path);
+
+  // Act
+  await rename(decision, `${decision}.out`);
+  const checked = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+  await rename(`${decision}.out`, decision);
+  const after = await capricious('plan', '--root', folder.path);
+
+  // Assert
+  assert.equal(undeclaredLines(before).length, 1, before.stderr);
+  assert.equal(checked.exitCode, 0, checked.stderr);
+  assert.equal(await startedBatches(folder.path), started);
+  const written = await readdir(
+    join(folder.path, 'output/judge-checks/tiny/test/judge'),
+  );
+  assert.equal(written.length, 1);
+  assert.equal(after.exitCode, 0, after.stderr);
+  assert.deepEqual(undeclaredLines(after), []);
+});
+
+void test('plan counts the batch of a judge on a held-out split as the batch of its stage while the change is set', async () => {
+  // Arrange
+  await using folder = await killedJudge();
+  await holdOut(folder.path);
+
+  // Act
+  const result = await capricious('plan', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(undeclaredLines(result), []);
+  assert.match(
+    result.stdout,
+    /^judge:tiny@test\/judge: hold \(manual\): .*; 1 pair in a batch that runs already, nothing new to pay$/m,
+  );
+});
+
+void test('plan names the batch of a judge on a split that a decision confirmed, and says that its record is final', async () => {
+  // Arrange: people graded each pair of dev, so the one pair to grade is of
+  // test. The judge changed after it graded that pair, was killed in the batch
+  // of the change, and changed back, so the confirmation waits for no grade.
+  const batches = [[1], [1]];
+  const declared = fakeJudge({ batches });
+  await using folder = await root({
+    ...evaluationFiles,
+    ...decisionFile,
+    'data/qrels/dev.tsv': `${qrels.dev}q3\td1\t0\n`,
+    'src/judges/judge.ts': declared,
+  });
+  const init = await new Command('git', ['init', '--quiet', folder.path], {
+    env: process.env,
+    clock: globalThis,
+  }).run();
+  assert.equal(init.exitCode, 0, init.stderr);
+  const judged = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(judged.exitCode, 0, judged.stderr);
+  const judgeFile = join(folder.path, 'src/judges/judge.ts');
+  await writeFile(
+    judgeFile,
+    fakeJudge({ batches, killedAfter: 0 }).replace(
+      'claude-haiku-5-5',
+      'claude-sonnet-5',
+    ),
+  );
+  const killed = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+  await writeFile(judgeFile, declared);
+  const confirmed = await capricious('confirm', 'pick', '--root', folder.path);
+  assert.equal(confirmed.exitCode, 3, confirmed.stderr);
+
+  // Act
+  const result = await capricious('plan', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(undeclaredLines(result), [
+    `judge:tiny@test/judge: undeclared: a batch is recorded for it at ${printed(folder.path, judgeRecord)}; no declared stage reads its replies, and decision pick, ${printed(folder.path, decisionPath)}, confirmed the split; its record is final`,
+  ]);
 });

@@ -26,6 +26,12 @@ export type { CheckResult, DecidedMark, DecidedPart } from './check-stage.ts';
 export type { Confirmed, Place } from './declared.ts';
 export type { JudgeEstimate } from './judge-stage.ts';
 export type { ConfirmationRecord } from './files.ts';
+export type {
+  HoldingDecision,
+  PaidFiles,
+  UndeclaredJudging,
+  UndeclaredReason,
+} from './undeclared-judging.ts';
 export {
   BatchRecordNotMovedError,
   BlockedStageError,

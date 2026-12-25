@@ -26,18 +26,21 @@ import {
   rankingFloor,
 } from '@capricious/assessor';
 import { operandLabel } from '@capricious/declarations';
-import type {
-  CheckResult,
-  CheckedPlan,
-  ConfirmationRecord,
-  Confirmed,
-  DecidedMark,
-  EstimatedPlan,
-  JudgeEstimate,
-  SmokeEvent,
-  StagesEvent,
-  Survey,
-  Warning,
+import {
+  type CheckResult,
+  type CheckedPlan,
+  type ConfirmationRecord,
+  type Confirmed,
+  type DecidedMark,
+  type EstimatedPlan,
+  type JudgeEstimate,
+  type SmokeEvent,
+  type StagesEvent,
+  type Survey,
+  TwoBatchRecordsError,
+  type UndeclaredJudging,
+  type UndeclaredReason,
+  type Warning,
 } from '@capricious/stages';
 
 import { blockedLine } from './errors.ts';
@@ -673,6 +676,30 @@ function confirmedLine({ stage, place }: Confirmed): string {
   }`;
 }
 
+// A paid stage that no declaration has now, with what is left of it on disk.
+function undeclaredLine({ stage, left, reason }: UndeclaredJudging): string {
+  const line = `${stage}: undeclared: `;
+  if (left.kind === 'journal')
+    return `${line}paid replies are kept for it at ${shown(left.journal)}; ${undeclaredReason(reason)}`;
+  const [record, second] = left.records;
+  return second === undefined
+    ? `${line}a batch is recorded for it at ${shown(record)}; ${undeclaredReason(reason)}`
+    : `${line}${new TwoBatchRecordsError([shown(record), shown(second)]).message}`;
+}
+
+// What the root declares of the stage. It gives no way to read the replies: the
+// ways depend on more than a line can say, so the recipe has them.
+function undeclaredReason(reason: UndeclaredReason): string {
+  if (reason.kind === 'confirmed')
+    return `no declared stage reads its replies, and decision ${reason.decision.name}, ${shown(reason.decision.file)}, confirmed the split; its record is final`;
+  if (reason.kind === 'not-declared')
+    return 'no evaluation or check declares it, so no stage reads its replies';
+  const { decisions } = reason;
+  return `no declared stage reads its replies, and ${decisions
+    .map(({ name, file }) => `decision ${name}, ${shown(file)},`)
+    .join(' and ')} ${decisions.length === 1 ? 'holds' : 'hold'} the split out`;
+}
+
 // Each measure's status, its means and the one-sided bounds that give it, as
 // the record holds them: evals has no notation of a bound, and the status is
 // evals', never read again here.
@@ -809,7 +836,8 @@ export function surveyText(
 }
 
 // plan: the planned steps, then the blocked stages, then the confirmed
-// splits, and with --check the manual stages that it does not check.
+// splits, then the paid files of no declared stage, and with --check the
+// manual stages that it does not check.
 export function planText(
   plan: EstimatedPlan | CheckedPlan,
   json: boolean,
@@ -821,11 +849,31 @@ export function planText(
   const confirmedSteps = plan.confirmed.map(
     ({ stage, place }) => ({ action: 'confirmed', stage, place }) as const,
   );
+  const undeclaredSteps = plan.undeclared.map(
+    ({ stage, left, reason }) =>
+      ({
+        action: 'undeclared',
+        stage,
+        files:
+          left.kind === 'batch'
+            ? [
+                ...left.records,
+                ...(left.journal === undefined ? [] : [left.journal]),
+              ]
+            : [left.journal],
+        reason,
+      }) as const,
+  );
   const check = 'check' in plan ? plan.check : undefined;
   if (json)
     return JSON.stringify(
       {
-        steps: [...plan.steps, ...blockedSteps, ...confirmedSteps],
+        steps: [
+          ...plan.steps,
+          ...blockedSteps,
+          ...confirmedSteps,
+          ...undeclaredSteps,
+        ],
         ...(check === undefined ? {} : { check: checkJson(check) }),
       },
       null,
@@ -841,6 +889,7 @@ export function planText(
     }),
     ...plan.blocked.map(blockedLine),
     ...plan.confirmed.map(confirmedLine),
+    ...plan.undeclared.map(undeclaredLine),
     ...(check === undefined || check.manual.length === 0
       ? []
       : [`manual stages not checked: ${check.manual.join(', ')}`]),
