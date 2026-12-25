@@ -105,8 +105,8 @@ export interface CollectionGrades<G extends GradesName> {
     readonly path: readonly string[];
     readonly message: string;
   }[];
-  // The split's topics with the grades of its people, which a judge check
-  // pools; a system gets them as Topics, with no grade on them.
+  // The split's topics, with the grades of its people if it has any; a system
+  // gets them as Topics, with no grade on them.
   topics<Q>(split: SplitContents<Q>[G]): Topics<Q>;
   // The split with a judge's grades in its holes.
   fill<Q extends JudgedQuery>(
@@ -172,7 +172,6 @@ export class HumanGrades implements CollectionGrades<'HumanGrades'> {
     ];
   }
 
-  // A TestCollection keeps its qrels, which DepthPool keeps.
   topics<Q>({ collection }: SplitContents<Q>['HumanGrades']): Topics<Q> {
     return collection;
   }
@@ -231,7 +230,6 @@ export class NoGrades implements CollectionGrades<'NoGrades'> {
     return [];
   }
 
-  // No person graded, so a judge check pools no pair to check.
   topics<Q>({ topics }: SplitContents<Q>['NoGrades']): Topics<Q> {
     return topics;
   }

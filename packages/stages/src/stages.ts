@@ -382,9 +382,10 @@ function directions(
   );
 }
 
-// One judge stage and one judge-check stage of a split and a judge: each
-// pools the runs on the split of every evaluation that declares both. A
-// collection that people graded adds the agreement stage of the check.
+// The judge stage of a split and a judge, which pools the runs on the split of
+// every evaluation that declares both. A collection that people graded adds
+// the judge-check stage, whose pairs are the collection's, so no run is its
+// input, and the agreement stage of the check.
 function judgeStages(
   collectionJudge: CollectionJudge,
   {
@@ -410,6 +411,9 @@ function judgeStages(
   );
   // What makes the judge send a pair as another request.
   // Each route sends it as a request of its own model and settings.
+  // No scale: a hole is a pair with no grade, whatever a grade's value, so a
+  // change of scale stales score, not the paid judge. No budget: it changes
+  // no grade.
   const request = {
     // JSON already (the loader checks them); the parse gives them JSON's type.
     routes: collectionJudge.routed.models.map(({ model, settings }) => ({
@@ -420,10 +424,6 @@ function judgeStages(
     prompt: declared.prompt.prompt,
     collection: collectionKey,
   };
-  // No scale: a hole is a pair with no grade, whatever a grade's value, so a
-  // change of scale stales score, not the paid judge. No budget: it changes
-  // no grade.
-  const definition = { pool: collectionJudge.poolDepth, ...request };
   const code = [
     stagesModule,
     pathToFileURL(judgeFile.file),
@@ -438,7 +438,7 @@ function judgeStages(
       // makes it stale through its output fingerprints.
       inputs: runFiles,
       outputs: [under(paths.judgments)],
-      definition,
+      definition: { pool: collectionJudge.poolDepth, ...request },
       code,
       run: ({ signal }) =>
         judge(collectionJudge, paths, grading, {
@@ -448,32 +448,38 @@ function judgeStages(
           emit,
         }),
     },
-    {
-      name: stageNames['judge-check'](collection.name, split, judgeFile.name),
-      trigger: 'manual',
-      removalPolicy: 'retain',
-      inputs: runFiles,
-      outputs: [under(paths.judgeChecks)],
-      definition,
-      code,
-      run: ({ signal }) =>
-        judge(collectionJudge, paths, checking, {
+    ...collectionJudge.declared.collection
+      .peopleGraded()
+      .flatMap((graded): Stage[] => [
+        {
+          name: stageNames['judge-check'](
+            collection.name,
+            split,
+            judgeFile.name,
+          ),
+          trigger: 'manual',
+          removalPolicy: 'retain',
+          inputs: [],
+          outputs: [under(paths.judgeChecks)],
+          definition: request,
+          code,
+          run: ({ signal }) =>
+            judge(collectionJudge, paths, checking(graded), {
+              loadCollection,
+              judging,
+              signal,
+              emit,
+            }),
+        },
+        agreementStage(collectionJudge, graded, {
+          paths,
+          request,
+          code,
+          under,
           loadCollection,
-          judging,
-          signal,
           emit,
         }),
-    },
-    ...collectionJudge.declared.collection.peopleGraded().map((graded) =>
-      agreementStage(collectionJudge, graded, {
-        paths,
-        request,
-        code,
-        under,
-        loadCollection,
-        emit,
-      }),
-    ),
+      ]),
   ];
 }
 

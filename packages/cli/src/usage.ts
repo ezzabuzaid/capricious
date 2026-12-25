@@ -41,10 +41,9 @@ Commands:
                        held-out split, from a decision's baseline and
                        change
   judge-check <evaluation>
-                       grade the pairs people graded of the same pool, but
-                       those a check holds with the same request, in one
-                       paid batch, then the agreement of the judge with
-                       them
+                       grade every pair that people graded, but those a
+                       check holds with the same request, in one paid
+                       batch, then the agreement of the judge with them
   score <evaluation>   score the runs of each split that no decision holds
                        out
   compare <comparison> compare the scores as the comparison's design says

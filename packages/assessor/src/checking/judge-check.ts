@@ -107,7 +107,8 @@ export class JudgeCheck<G extends number> {
         break;
       }
     }
-    // The checked pairs that people graded: a check pools no other.
+    // The checked pairs that people graded, as the collection is now: it may
+    // have lost a pair since a check graded it.
     const peopleGraded = judgedGrades(
       checks,
       (query, document) =>

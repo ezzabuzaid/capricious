@@ -1,0 +1,510 @@
+import assert from 'node:assert/strict';
+import { glob, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+import { JudgmentsFile } from '@capricious/assessor';
+
+import { capricious } from './testing/capricious.ts';
+import type { FakeBatchesOptions } from './testing/fake-batches.ts';
+import { temporaryRoot } from './testing/temporary-root.ts';
+
+// The judge of the root, on a FakeBatches whose batches are in provider/ at
+// the root.
+function judge(provider: Omit<FakeBatchesOptions, 'folder'>): string {
+  return `import { fileURLToPath } from 'node:url';
+import { Route, WaitForEnd } from '@zukhruf/batch';
+import { UmbrelaJudge } from '@capricious/assessor';
+import { FakeBatches } from '../../fake-batches.ts';
+
+globalThis.fetch = async (url) => {
+  throw new TypeError(\`this test reaches no network: \${url}\`);
+};
+
+const api = new FakeBatches({
+  folder: fileURLToPath(new URL('../../provider', import.meta.url)),
+  ...${JSON.stringify(provider)},
+});
+
+export default {
+  prompt: new UmbrelaJudge(),
+  sending: new WaitForEnd(new Route({ api, model: 'claude-haiku-5-5' })),
+  sampling: { kind: 'fixed' },
+};
+`;
+}
+
+function collection(grades: string, ignoreIdenticalIds = false): string {
+  return `import { fileURLToPath } from 'node:url';
+import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+import { CollectionLoader, HumanGrades, NoGrades } from '@capricious/cli/collection';
+
+export default new CollectionLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  () => new JsonQrelsLayout(),
+  ${grades},
+  { ignoreIdenticalIds: ${String(ignoreIdenticalIds)}, splits: ['test'] },
+);
+`;
+}
+
+// An evaluation of tiny by the judge, with systems as TypeScript source.
+function evaluation(systems: string, depth = 3): string {
+  return `import { NormalizedDcg } from '@zukhruf/evals/ranking';
+import tiny from '../collections/tiny.ts';
+import judge from '../judges/judge.ts';
+import only from '../systems/only.ts';
+
+export default {
+  collection: tiny,
+  systems: ${systems},
+  depth: 3,
+  pool: { depth: ${depth} },
+  judge,
+  measures: [new NormalizedDcg({ k: 10 })],
+};
+`;
+}
+
+// A system that returns one document for every query.
+function returns(document: string): string {
+  return `export default async function only() {
+  return {
+    retrieve: async () => ({
+      passages: [{ passage: { id: '${document}', source: '${document}', content: '' } }],
+      failures: new Map(),
+    }),
+  };
+}
+`;
+}
+
+const throws = `export default async function only() {
+  throw new Error('the index is gone');
+}
+`;
+
+// People graded three of the nine pairs, one of them 0, and the one system
+// finds d1 alone.
+const gradedPairs = ['q1 d1', 'q2 d2', 'q3 d3'];
+
+async function root(files: Readonly<Record<string, string>> = {}) {
+  return temporaryRoot({
+    'package.json': '{"type":"module","private":true}\n',
+    'fake-batches.ts': await readFile(
+      new URL('./testing/fake-batches.ts', import.meta.url),
+      'utf8',
+    ),
+    'data/corpus.jsonl': [
+      '{"_id":"d1","title":"","text":"apple pie"}',
+      '{"_id":"d2","title":"","text":"banana bread"}',
+      '{"_id":"d3","title":"","text":"cherry tart"}',
+      '',
+    ].join('\n'),
+    'data/queries.jsonl': [
+      '{"_id":"q1","text":"apple"}',
+      '{"_id":"q2","text":"banana"}',
+      '{"_id":"q3","text":"cherry"}',
+      '',
+    ].join('\n'),
+    'data/qrels.json': '{"q1":{"d1":2},"q2":{"d2":0},"q3":{"d3":1}}\n',
+    'src/collections/tiny.ts': collection(
+      "new HumanGrades({ relevance: 'graded' })",
+    ),
+    'src/judges/judge.ts': judge({ batches: [[2], [2], [2]] }),
+    'src/systems/only.ts': returns('d1'),
+    'src/evaluations/tiny-eval.ts': evaluation('{ only }'),
+    ...files,
+  });
+}
+
+const checks = 'output/judge-checks/tiny/test/judge';
+
+// Every grade of the files of a judge's folder, as "<query> <document>", so a
+// pair that was sent twice is there twice.
+async function judgedPairs(root: string, folder: string): Promise<string[]> {
+  const pairs: string[] = [];
+  for await (const path of glob(join(root, folder, '*.json')))
+    for (const [query, documents] of (await new JudgmentsFile(path).read())
+      .qrels)
+      for (const document of documents.keys())
+        pairs.push(`${query} ${document}`);
+  return pairs.toSorted();
+}
+
+// How many batches the provider was asked to start.
+async function startedBatches(root: string): Promise<number> {
+  return (await readdir(join(root, 'provider'))).length;
+}
+
+void test('judge-check sends every pair that the collection grades, one graded 0 and those that no system returns among them, and no pair with no grade', async () => {
+  // Arrange
+  await using folder = await root();
+
+  // Act
+  const result = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.ok(
+    result.lines.includes(
+      '3 graded pairs: 0 checked with the same request, 3 to check',
+    ),
+    result.stdout,
+  );
+  assert.deepEqual(await judgedPairs(folder.path, checks), gradedPairs);
+});
+
+void test('judge-check of a collection whose queries are documents of its corpus does not send the graded pair of a query against itself', async () => {
+  // Arrange
+  await using folder = await root({
+    'data/queries.jsonl': '{"_id":"d1","text":"apple pie"}\n',
+    'data/qrels.json': '{"d1":{"d1":3,"d2":1}}\n',
+    'src/collections/tiny.ts': collection(
+      "new HumanGrades({ relevance: 'graded' })",
+      true,
+    ),
+  });
+
+  // Act
+  const result = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(await judgedPairs(folder.path, checks), ['d1 d2']);
+});
+
+void test('judge-check of a collection of two splits sends the graded pairs of each split, and keeps them in the folder of that split', async () => {
+  // Arrange
+  await using folder = await root({
+    'data/qrels/dev.tsv': 'query-id\tcorpus-id\tscore\nq1\td1\t2\nq2\td2\t0\n',
+    'data/qrels/test.tsv': 'query-id\tcorpus-id\tscore\nq3\td3\t1\n',
+    'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
+import { BeirLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
+
+export default new CollectionLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  (split) => new BeirLayout({ split }),
+  new HumanGrades({ relevance: 'graded' }),
+  { ignoreIdenticalIds: false, splits: ['dev', 'test'] },
+);
+`,
+  });
+
+  // Act
+  const result = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(
+    {
+      dev: await judgedPairs(folder.path, 'output/judge-checks/tiny/dev/judge'),
+      test: await judgedPairs(folder.path, checks),
+    },
+    { dev: ['q1 d1', 'q2 d2'], test: ['q3 d3'] },
+  );
+});
+
+void test('judge-check of a root whose system throws checks the judge and writes its agreement with people', async () => {
+  // Arrange
+  await using folder = await root({ 'src/systems/only.ts': throws });
+
+  // Act
+  const result = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(await judgedPairs(folder.path, checks), gradedPairs);
+  const agreement: unknown = JSON.parse(
+    await readFile(
+      join(folder.path, 'output/agreements/tiny/test/judge.json'),
+      'utf8',
+    ),
+  );
+  assert.partialDeepStrictEqual(agreement, { kind: 'graded', pairs: 3 });
+});
+
+void test('judge-check of a root with five systems that throw, whose ranking the agreement needs, keeps the check before it fails, and the next one sends nothing', async () => {
+  // Arrange
+  await using folder = await root({
+    'src/systems/only.ts': throws,
+    'src/evaluations/tiny-eval.ts': evaluation(
+      '{ one: only, two: only, three: only, four: only, five: only }',
+    ),
+  });
+
+  // Act
+  const first = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+  const second = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(first.exitCode, 1, first.stdout);
+  assert.match(first.stderr, /The stage "run:tiny@test\/one" failed/);
+  assert.equal(second.exitCode, 1, second.stdout);
+  assert.deepEqual(await judgedPairs(folder.path, checks), gradedPairs);
+  assert.equal(await startedBatches(folder.path), 1);
+});
+
+void test('plan counts the pairs of a judge check before any system ran', async () => {
+  // Arrange
+  await using folder = await root();
+
+  // Act
+  const result = await capricious('plan', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.match(
+    result.stdout,
+    /^judge-check:tiny@test\/judge: hold \(manual\): .*; 3 pairs /m,
+  );
+});
+
+void test('two evaluations that share a judge and a split: judge and judge-check of both send each pair once', async () => {
+  // Arrange
+  await using folder = await root({
+    'src/evaluations/other-eval.ts': evaluation('{ other: only }', 2),
+  });
+
+  // Act
+  const results = [];
+  for (const name of ['tiny-eval', 'other-eval'])
+    for (const command of ['judge-check', 'judge'])
+      results.push(await capricious(command, name, '--root', folder.path));
+
+  // Assert
+  assert.deepEqual(
+    results.map(({ exitCode, stderr }) => ({ exitCode, stderr })),
+    results.map(() => ({ exitCode: 0, stderr: '' })),
+  );
+  assert.equal(await startedBatches(folder.path), 2);
+  assert.deepEqual(await judgedPairs(folder.path, checks), gradedPairs);
+  // The holes of the pool: d1 of the two queries that people graded another
+  // document of.
+  assert.deepEqual(
+    await judgedPairs(folder.path, 'output/judgments/tiny/test/judge'),
+    ['q2 d1', 'q3 d1'],
+  );
+});
+
+void test('a judge check stays up to date and sends nothing after a system, the pool and the runs changed', async () => {
+  // Arrange
+  await using folder = await root();
+  const checked = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+  assert.equal(checked.exitCode, 0, checked.stderr);
+  await writeFile(join(folder.path, 'src/systems/only.ts'), returns('d2'));
+  await writeFile(
+    join(folder.path, 'src/evaluations/tiny-eval.ts'),
+    evaluation('{ only, another: only }', 1),
+  );
+  const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.equal(ran.exitCode, 0, ran.stderr);
+
+  // Act
+  const planned = await capricious('plan', '--root', folder.path);
+  const result = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.ok(
+    planned.lines.includes(
+      'judge-check:tiny@test/judge: hold (manual): up to date',
+    ),
+    planned.stdout,
+  );
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(await startedBatches(folder.path), 1);
+});
+
+void test('judge-check after people graded one more pair sends that pair alone', async () => {
+  // Arrange
+  await using folder = await root();
+  const checked = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+  assert.equal(checked.exitCode, 0, checked.stderr);
+  await writeFile(
+    join(folder.path, 'data/qrels.json'),
+    '{"q1":{"d1":2,"d3":0},"q2":{"d2":0},"q3":{"d3":1}}\n',
+  );
+
+  // Act
+  const result = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.ok(
+    result.lines.includes(
+      '4 graded pairs: 3 checked with the same request, 1 to check',
+    ),
+    result.stdout,
+  );
+  assert.deepEqual(
+    await judgedPairs(folder.path, checks),
+    [...gradedPairs, 'q1 d3'].toSorted(),
+  );
+});
+
+void test('judge-check after a kill in the middle of its results attaches to its batch although a system changed since, and writes one file that holds each pair once', async () => {
+  // Arrange
+  await using folder = await root({
+    'src/judges/judge.ts': judge({ batches: [[2]], killedAfter: 2 }),
+  });
+  const killed = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+  assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+  await writeFile(
+    join(folder.path, 'src/judges/judge.ts'),
+    judge({ batches: [[2]] }),
+  );
+  await writeFile(join(folder.path, 'src/systems/only.ts'), returns('d3'));
+
+  // Act
+  const result = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.ok(
+    result.lines.includes('judge: resumed with 2 of 3 requests answered'),
+    result.stdout,
+  );
+  assert.equal(await startedBatches(folder.path), 1);
+  assert.equal((await readdir(join(folder.path, checks))).length, 1);
+  assert.deepEqual(await judgedPairs(folder.path, checks), gradedPairs);
+});
+
+void test('after a kill that left the answers of a judge check in its journal and no recorded batch, plan counts the failed pair alone, and judge-check keeps the answers and sends that pair', async () => {
+  // Arrange
+  await using folder = await root({
+    'src/judges/judge.ts': judge({
+      batches: [[2, 'failed', 2]],
+      killedAfter: 3,
+    }),
+  });
+  const killed = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+  assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+  await rm(join(folder.path, checks, 'pending.batch.json'));
+  await writeFile(
+    join(folder.path, 'src/judges/judge.ts'),
+    judge({ batches: [[2], [1]] }),
+  );
+
+  // Act
+  const planned = await capricious('plan', '--root', folder.path);
+  const result = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.match(
+    planned.stdout,
+    /^judge-check:tiny@test\/judge: hold \(manual\): .*; 1 pairs? /m,
+  );
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.ok(
+    result.lines.includes(
+      '3 graded pairs: 2 checked with the same request, 1 to check',
+    ),
+    result.stdout,
+  );
+  assert.equal(await startedBatches(folder.path), 2);
+  assert.deepEqual(await judgedPairs(folder.path, checks), gradedPairs);
+});
+
+void test('a collection that no one graded has no judge-check stage, and judge-check of its evaluation is refused, names the file and sends nothing', async () => {
+  // Arrange
+  await using folder = await root({
+    'src/collections/tiny.ts': collection('new NoGrades()'),
+  });
+  await rm(join(folder.path, 'data/qrels.json'));
+
+  // Act
+  const planned = await capricious('plan', '--root', folder.path);
+  const result = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(planned.exitCode, 0, planned.stderr);
+  assert.match(planned.stdout, /^judge:tiny@test\/judge: /m);
+  assert.doesNotMatch(planned.stdout, /^judge-check:/m);
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.equal(result.stdout, '');
+  assert.equal(
+    result.stderr,
+    `capricious: ${join(folder.path, 'src/evaluations/tiny-eval.ts')} has 1 problem:\n- collection: has NoGrades, so no person graded a pair to check the judge on\n`,
+  );
+  await assert.rejects(readdir(join(folder.path, 'provider')), {
+    code: 'ENOENT',
+  });
+});

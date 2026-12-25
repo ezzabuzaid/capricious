@@ -1863,53 +1863,6 @@ void test('judge-check grades the pairs that people graded, then writes the agre
   assert.equal(agreement.pairs, 3);
 });
 
-void test('judge-check of a pool that holds no pair that people graded checks nothing, and writes an agreement of kind no-pairs', async () => {
-  // Arrange
-  await using folder = await root();
-  await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
-  // words ranks the document of the query's word first, and the pool takes
-  // only that one; people graded another document of each query.
-  await writeFile(
-    join(folder.path, 'data/qrels.json'),
-    '{"q1":{"d2":2},"q2":{"d3":2},"q3":{"d1":1}}\n',
-  );
-  const evaluation = files['src/evaluations/tiny-eval.ts'];
-  if (evaluation === undefined)
-    throw new Error('The files hold no src/evaluations/tiny-eval.ts');
-  await writeFile(
-    join(folder.path, 'src/evaluations/tiny-eval.ts'),
-    evaluation.replace('pool: { depth: 3 }', 'pool: { depth: 1 }'),
-  );
-
-  // Act
-  const result = await capricious(
-    'judge-check',
-    'tiny-eval',
-    '--root',
-    folder.path,
-  );
-
-  // Assert
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.ok(result.lines.includes('0 pairs to grade'), result.stdout);
-  assert.ok(
-    result.lines.includes('agreement:tiny@test/judge: done'),
-    result.stdout,
-  );
-  assert.deepEqual(
-    JSON.parse(
-      await readFile(
-        join(folder.path, 'output/agreements/tiny/test/judge.json'),
-        'utf8',
-      ),
-    ),
-    { kind: 'no-pairs' },
-  );
-  await assert.rejects(readFile(join(folder.path, 'provider.log')), {
-    code: 'ENOENT',
-  });
-});
-
 void test('plan --check after the judge, its check and the score ran, with every stage up to date, exits 0 and names no manual stage', async () => {
   // Arrange
   await using folder = await root();
@@ -2066,23 +2019,39 @@ void test('repro of a score whose judge would send requests scores with the judg
   assert.ok(!('judge:tiny@test/judge' in stages), Object.keys(stages).join());
 });
 
-void test('repro of the agreement after a change of the collection file counts the requests of the stale judge check on its runs brought up to date first: a system change that pools graded pairs holds the check, and nothing is sent', async () => {
+void test("repro of a score whose judge another evaluation shares runs that evaluation's system, which never ran, before it counts the judge's requests, and sends none", async () => {
   // Arrange
   await using folder = await root();
   await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
-  // words ranks the document of the query's word first, and the pool takes
-  // only that one; people graded another document of each query.
-  await writeFile(
-    join(folder.path, 'data/qrels.json'),
-    '{"q1":{"d2":2},"q2":{"d3":2},"q3":{"d1":1}}\n',
-  );
   const evaluation = files['src/evaluations/tiny-eval.ts'];
   if (evaluation === undefined)
     throw new Error('The files hold no src/evaluations/tiny-eval.ts');
   await writeFile(
-    join(folder.path, 'src/evaluations/tiny-eval.ts'),
-    evaluation.replace('pool: { depth: 3 }', 'pool: { depth: 1 }'),
+    join(folder.path, 'src/evaluations/other-eval.ts'),
+    evaluation.replace('systems: { words }', 'systems: { other: words }'),
   );
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'score:tiny-eval@test',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.ok(result.lines.includes('run:tiny@test/other: done'), result.stdout);
+  assert.ok(result.lines.includes('score:tiny-eval@test: done'), result.stdout);
+  await assert.rejects(readFile(join(folder.path, 'provider.log')), {
+    code: 'ENOENT',
+  });
+});
+
+void test('repro of the agreement after people graded one more pair holds the stale judge check, which would send it, runs no system and sends nothing', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareJudge(folder.path, 'claude-haiku-5-5', umbrela);
   const checked = await capricious(
     'judge-check',
     'tiny-eval',
@@ -2090,13 +2059,9 @@ void test('repro of the agreement after a change of the collection file counts t
     folder.path,
   );
   assert.equal(checked.exitCode, 0, checked.stderr);
-  // An edit of the collection's file stales the check and its agreement;
-  // words now ranks first a document of another word: d2 for q1 and d1 for
-  // q3, which people graded.
-  await appendFile(join(folder.path, 'src/collections/tiny.ts'), '// edited\n');
   await writeFile(
-    join(folder.path, 'src/systems/words.ts'),
-    (files['src/systems/words.ts'] ?? '').replace('? 2 : 1', '? 1 : 2'),
+    join(folder.path, 'data/qrels.json'),
+    '{"q1":{"d1":2,"d2":0},"q2":{"d2":2},"q3":{"d3":1}}\n',
   );
 
   // Act
@@ -2109,14 +2074,16 @@ void test('repro of the agreement after a change of the collection file counts t
 
   // Assert
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.ok(result.lines.includes('run:tiny@test/words: done'), result.stdout);
   assert.ok(
-    !result.lines.includes('judge-check:tiny@test/judge: running'),
+    result.lines.includes('agreement:tiny@test/judge: done'),
     result.stdout,
   );
-  await assert.rejects(readFile(join(folder.path, 'provider.log')), {
-    code: 'ENOENT',
-  });
+  assert.doesNotMatch(result.stdout, /^(run|judge-check):/m);
+  // The one batch of the check before the change.
+  assert.equal(
+    await readFile(join(folder.path, 'provider.log'), 'utf8'),
+    'batch\n',
+  );
 });
 
 const fakeBatches = fileURLToPath(
@@ -4165,7 +4132,6 @@ void test('a collection of topics, a folder with no qrels file, plans each stage
     [
       'run:tiny@test/words: run (automatic)',
       'judge:tiny@test/judge: hold (manual)',
-      'judge-check:tiny@test/judge: hold (manual)',
       'score:tiny-eval@test: run (automatic)',
     ],
   );
@@ -4179,7 +4145,7 @@ void test('a collection of topics, a folder with no qrels file, plans each stage
   );
 });
 
-void test("plan's estimate of the judge of a collection of topics pools every pair of the runs as a hole, and its judge check has no pair", async () => {
+void test("plan's estimate of the judge of a collection of topics pools every pair of the runs as a hole", async () => {
   // Arrange
   await using folder = await topicsRoot();
   const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
@@ -4195,10 +4161,6 @@ void test("plan's estimate of the judge of a collection of topics pools every pa
   if (judge === undefined)
     throw new Error(`plan prints no judge stage: ${result.stdout}`);
   assert.match(judge, /; 9 pairs, /);
-  const check = result.lines.find((line) => line.startsWith('judge-check:'));
-  if (check === undefined)
-    throw new Error(`plan prints no judge-check stage: ${result.stdout}`);
-  assert.match(check, /; 0 pairs, /);
 });
 
 void test('after a judgments file that grades two pairs of q1 in a collection of topics, the judge pools the other seven as holes, and score scores q1 alone on the grades as given', async () => {

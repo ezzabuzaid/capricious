@@ -101,8 +101,8 @@ export type RankingAgreement =
     };
 
 // No check holds a grade of a pair that people graded with the request the
-// judge sends now: the pool of the runs may hold no pair that people graded,
-// or every check is of another request.
+// judge sends now: there is no check yet, or every check is of another
+// request.
 export type Agreement =
   | (HumanAgreement & { readonly ranking: RankingAgreement })
   | { readonly kind: 'no-pairs' };

@@ -7,12 +7,12 @@ import type { JudgedLoadedEvaluation } from '@capricious/declarations/loaders';
 import type { SplitRun } from './declared.ts';
 import { stageNames } from './stage-names.ts';
 
-// The evaluations that grade one split of a collection with one judge. Its
-// judge and judge-check stages pool the runs of all of them on the split, at
-// the deepest of their pools: a grade belongs to a (query, document) pair,
-// not to an evaluation, and a pool of depth k keeps every measure at a cutoff
-// of k or less exact (TREC DL 2019). No pair is paid twice, and no evaluation
-// holds a copy.
+// The evaluations that grade one split of a collection with one judge. They
+// share its judge stage, which pools the runs of all of them on the split, at
+// the deepest of their pools, and its judge-check stage: a grade belongs to a
+// (query, document) pair, not to an evaluation, and a pool of depth k keeps
+// every measure at a cutoff of k or less exact (TREC DL 2019). No pair is paid
+// twice, and no evaluation holds a copy.
 export class CollectionJudge {
   readonly collection: DeclaredFile;
   readonly split: string;

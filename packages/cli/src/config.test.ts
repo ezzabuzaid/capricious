@@ -1059,13 +1059,26 @@ void test('repro of a score stage whose inputs did not change does not run it, a
   assert.equal((await stat(scores)).mtimeMs, before.mtimeMs);
 });
 
-void test.each<{ readonly stage: string; readonly command: string }>(
+void test.each<{
+  readonly stage: string;
+  readonly command: string;
+  readonly refusal: string;
+}>(
   [
-    { stage: 'judge:tiny@test/judge', command: 'judge' },
-    { stage: 'judge-check:tiny@test/judge', command: 'judge-check' },
+    // Its pairs are not known before the runs that it pools.
+    {
+      stage: 'judge:tiny@test/judge',
+      command: 'judge',
+      refusal: 'sends a paid batch',
+    },
+    {
+      stage: 'judge-check:tiny@test/judge',
+      command: 'judge-check',
+      refusal: 'would send 3 requests',
+    },
   ],
-  ({ stage, command }) =>
-    test(`repro of ${stage} is refused with the command that sends its paid batch, and runs nothing`, async () => {
+  ({ stage, command, refusal }) =>
+    test(`repro of ${stage} before any system ran is refused with the command that sends its paid batch, and runs nothing`, async () => {
       await using folder = await temporaryRoot(declarations('src'));
 
       const result = await capricious('repro', stage, '--root', folder.path);
@@ -1074,7 +1087,7 @@ void test.each<{ readonly stage: string; readonly command: string }>(
       assert.equal(result.stdout, '');
       assert.equal(
         result.stderr,
-        `capricious: ${stage} sends a paid batch, which repro never does; run capricious ${command} tiny-eval\n`,
+        `capricious: ${stage} ${refusal}, which repro never does; run capricious ${command} tiny-eval\n`,
       );
       await assert.rejects(stat(join(folder.path, 'capricious.lock.json')), {
         code: 'ENOENT',
@@ -1339,7 +1352,7 @@ void test('plan --check reads no collection to estimate a held judge stage: on a
   );
 });
 
-void test('plan --check --json prints the plan with the check: the stale automatic stages and the stale manual stages', async () => {
+void test('plan --check --json after an edit of a system prints the plan with the check: the stale automatic stages and the stale judge stage, and not the judge check, which reads no run', async () => {
   await using folder = await temporaryRoot(declarations('src'));
   await runEveryAutomaticStage(folder.path);
   await appendFile(join(folder.path, 'src/systems/words.ts'), '// edited\n');
@@ -1364,7 +1377,7 @@ void test('plan --check --json prints the plan with the check: the stale automat
         'report:words-vs-reverse',
       ],
       blocked: [],
-      manual: ['judge:tiny@test/judge', 'judge-check:tiny@test/judge'],
+      manual: ['judge:tiny@test/judge'],
     },
   );
 });
