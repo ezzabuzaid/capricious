@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { glob, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -20,6 +21,7 @@ import {
   type Outcome,
   type Process,
   type Progress,
+  RunJournals,
   Runner,
 } from './index.ts';
 import { failingSystemModule } from './testing/failing-system.ts';
@@ -809,9 +811,8 @@ void test.each(strategies, ({ kind, answering }) =>
       (error) => error === full,
     );
 
-    // On a worker, the query after the first may be asked before the
-    // rejection is read.
-    assert.equal(told.includes('pine'), false);
+    // The one slot waits for the progress before it takes its next query.
+    assert.deepEqual(told, ['apple']);
   }),
 );
 
@@ -837,6 +838,162 @@ void test.each(strategies, ({ kind, answering }) =>
       }),
       (error) => error === full,
     );
+  }),
+);
+
+void test.each(strategies, ({ kind, answering }) =>
+  test(`${kind} asks no query until the progress has kept the process, and counts no wall time before that`, async (t) => {
+    const runner = new Runner({ depth: 10, concurrency: 2, clock: globalThis });
+    const begun: PromiseWithResolvers<void> = Promise.withResolvers();
+    const held: PromiseWithResolvers<void> = Promise.withResolvers();
+    const told: { readonly wallMs: number; readonly sinceKept: number }[] = [];
+    let keptAt = Infinity;
+
+    const running = answering(words, 2, runner).answer(wordTopics(words), {
+      signal: t.signal,
+      progress: {
+        began: async () => {
+          begun.resolve();
+          await held.promise;
+          keptAt = performance.now();
+        },
+        answered: async (_outcome, _calls, wallMs) => {
+          told.push({ wallMs, sinceKept: performance.now() - keptAt });
+        },
+      },
+    });
+
+    try {
+      await untilAborted(begun.promise, t.signal);
+      // A whole other run ends in the meantime, so a strategy that does not
+      // wait has the time to tell an answer.
+      await answering(words, 2, runner).answer(wordTopics(words), {
+        signal: t.signal,
+      });
+      assert.equal(told.length, 0);
+    } finally {
+      held.resolve();
+      await Promise.allSettled([running]);
+    }
+    assert.equal(told.length, words.queries.length);
+    for (const { wallMs, sinceKept } of told)
+      assert.ok(wallMs <= sinceKept, `${wallMs} ms, kept ${sinceKept} ms ago`);
+  }),
+);
+
+void test.each(strategies, ({ kind, answering }) =>
+  test(`${kind} tells one answer of each slot, and no more until the progress has kept it`, async (t) => {
+    const many: Words = {
+      documents: ['apple', 'pear'],
+      queries: Array.from({ length: 12 }, (_, at) => `q${at}`),
+    };
+    const runner = new Runner({ depth: 10, concurrency: 2, clock: globalThis });
+    const full: PromiseWithResolvers<void> = Promise.withResolvers();
+    const held: PromiseWithResolvers<void> = Promise.withResolvers();
+    const told: string[] = [];
+    let slots = 0;
+
+    const running = answering(many, 2, runner).answer(wordTopics(many), {
+      signal: t.signal,
+      progress: {
+        began: async ({ workers, concurrency }) => {
+          slots = workers * concurrency;
+        },
+        answered: async ({ query }) => {
+          told.push(query);
+          if (told.length === slots) full.resolve();
+          await held.promise;
+        },
+      },
+    });
+
+    try {
+      await untilAborted(full.promise, t.signal);
+      // A whole other run ends in the meantime, so a strategy that does not
+      // wait has the time to tell another answer.
+      await answering(many, 2, runner).answer(wordTopics(many), {
+        signal: t.signal,
+      });
+      assert.equal(told.length, slots);
+    } finally {
+      held.resolve();
+      await Promise.allSettled([running]);
+    }
+    assert.deepEqual(told.toSorted(), many.queries.toSorted());
+  }),
+);
+
+void test.each(strategies, ({ kind, answering }) =>
+  test(`${kind} tells no answer when the progress rejects the process, and rejects with its error`, async (t) => {
+    const full = new Error('the disk is full');
+    const told: string[] = [];
+
+    await assert.rejects(
+      answering(
+        words,
+        2,
+        new Runner({ depth: 10, concurrency: 2, clock: globalThis }),
+      ).answer(wordTopics(words), {
+        signal: t.signal,
+        progress: {
+          began: async () => {
+            await setImmediate();
+            throw full;
+          },
+          answered: async ({ query }) => {
+            told.push(query);
+          },
+        },
+      }),
+      (error) => error === full,
+    );
+
+    assert.deepEqual(told, []);
+  }),
+);
+
+void test.each(strategies, ({ kind, answering }) =>
+  test(`${kind} has at most one answer of each slot that its journal does not hold, at every answer, so a kill loses no more`, async (t) => {
+    await using folder = await new TemporaryFiles().directory(
+      'capricious-run-',
+    );
+    const many: Words = {
+      documents: ['apple', 'pear'],
+      queries: Array.from({ length: 500 }, (_, at) => `q${at}`),
+    };
+    const journal = await new RunJournals({
+      folder: folder.path,
+      system: 'words',
+    }).open(`sha256:${'a'.repeat(64)}`);
+    const file = join(folder.path, `words.${'a'.repeat(12)}.jsonl`);
+    let slots = 0;
+    let told = 0;
+    let most = 0;
+
+    await answering(
+      many,
+      2,
+      new Runner({ depth: 10, concurrency: 2, clock: globalThis }),
+    ).answer(wordTopics(many), {
+      signal: t.signal,
+      progress: {
+        began: async (process) => {
+          slots = process.workers * process.concurrency;
+          await journal.began(process);
+        },
+        answered: async (outcome, calls, wallMs) => {
+          told++;
+          // What a kill at this answer leaves: whole lines, the first of them
+          // the process's.
+          const kept = readFileSync(file, 'utf8').split('\n').length - 2;
+          most = Math.max(most, told - kept);
+          await journal.answered(outcome, calls, wallMs);
+        },
+      },
+    });
+
+    assert.equal(told, many.queries.length);
+    assert.ok(most <= slots, `${most} answers not in the journal`);
   }),
 );
 

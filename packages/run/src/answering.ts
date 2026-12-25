@@ -24,12 +24,20 @@ export type Process = {
   readonly concurrency: number;
 };
 
-// What a run tells as it answers, each awaited before the run goes on: the
-// process once its system is built, before the first query, and each query's
-// outcome with the model calls its answer made and the ms from the first
-// query to its end. A rejection stops the run.
+// What a run tells as it answers. The run awaits `began` before it asks its
+// first query, and calls no `answered` when `began` rejects. A slot, one of
+// the workers x concurrency retrievals in flight, awaits `answered` before it
+// takes its next query. So a progress that settles once it has kept the
+// answer has at most one answer of each slot not kept yet, however fast the
+// queries are. The calls of different slots overlap: they come in the order
+// in which the queries end, not the order of the topics, and one can come
+// before the one before it has settled. Each query is told at most once. An
+// answer in flight when the run stops is told too. A rejection stops the run.
 export interface Progress {
+  // Once the system is built on every worker.
   began(process: Process): Promise<void>;
+  // The outcome, its model calls, and the ms from the first query to the end
+  // of the answer, taken before the call.
   answered(
     outcome: Outcome,
     calls: readonly ModelCall[],

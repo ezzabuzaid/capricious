@@ -78,8 +78,8 @@ const servingModule = new URL(`./serve${extension}`, import.meta.url);
 // each (ADR 0004). Each worker answers with a runner of the same depth on
 // the real clock. The build is the slowest worker's factory, with the model
 // calls of every worker's factory; a query's ms since the first query is
-// measured on the main thread, which hands each event to the progress as it
-// comes, so it is the progress's one writer (ADR 0009). An abort, a worker's
+// measured on the main thread, which tells the progress each event and waits
+// for it, so it is the progress's one writer (ADR 0009). An abort, a worker's
 // error or exit, or a rejection of the progress, stops every worker, and the
 // promise rejects once each worker whose system is built has exited. A worker
 // that is still building is left behind: it exits once its build has settled
@@ -117,7 +117,7 @@ export class OnWorkers implements Answering<QueryType> {
   ): Promise<readonly Outcome[]> {
     signal.throwIfAborted();
     const { concurrency } = this.#runner;
-    // Aborted by the loss of a worker and by a rejection of the progress.
+    // Aborted by the loss of a worker.
     const stop = new AbortController();
     const threads = Array.from({ length: this.#workers }, () =>
       this.#start(stop),
@@ -127,14 +127,6 @@ export class OnWorkers implements Answering<QueryType> {
     const options = {
       limit: Infinity,
       signal: AbortSignal.any([signal, stop.signal]),
-    };
-    // The progress's promises: no query waits for them, and the run settles
-    // only once they have.
-    const handed: Promise<void>[] = [];
-    const hand = (promise: Promise<void> | undefined) => {
-      if (promise === undefined) return;
-      handed.push(promise);
-      promise.catch((error: unknown) => stop.abort(error));
     };
     try {
       const builds = await ErrGroup.map(
@@ -148,17 +140,15 @@ export class OnWorkers implements Answering<QueryType> {
           }
         },
       );
-      hand(
-        progress?.began({
-          build: {
-            replayed: false,
-            latencyMs: Math.max(...builds.map(({ buildMs }) => buildMs)),
-            calls: builds.flatMap(({ buildCalls }) => buildCalls),
-          },
-          workers: this.#workers,
-          concurrency,
-        }),
-      );
+      await progress?.began({
+        build: {
+          replayed: false,
+          latencyMs: Math.max(...builds.map(({ buildMs }) => buildMs)),
+          calls: builds.flatMap(({ buildCalls }) => buildCalls),
+        },
+        workers: this.#workers,
+        concurrency,
+      });
       const started = performance.now();
       const outcomes = new Map<string, Outcome>();
       // Each slot of a worker takes its next query from this one iterator, so
@@ -178,11 +168,10 @@ export class OnWorkers implements Answering<QueryType> {
           // still goes to the progress, so a journal keeps it (ADR 0009).
           const { outcome, calls } = await client.call('answer', [query]);
           outcomes.set(query, outcome);
-          hand(progress?.answered(outcome, calls, performance.now() - started));
+          await progress?.answered(outcome, calls, performance.now() - started);
           if (signal.aborted) return;
         }
       });
-      await Promise.all(handed);
       return Array.from(topics.queries.keys(), (query) => {
         const outcome = outcomes.get(query);
         if (outcome === undefined)
@@ -199,7 +188,6 @@ export class OnWorkers implements Answering<QueryType> {
           .filter((thread) => !building.has(thread))
           .map(({ exited }) => exited),
       );
-      await Promise.allSettled(handed);
     }
   }
 
