@@ -23,3 +23,10 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 
 - Places: `shown` and `usd` in `src/render.ts` and `blockedLine` in `src/errors.ts` of this package, and their copies in `@capricious/stages`: `shown` in `src/files.ts`, `usd` and `blockedLine` in `src/errors.ts` (#9220 step C5, 2026-12-18). The entries are in [the ledger of `@capricious/stages`](../../stages/docs/copied-code.md).
 - A fix to one copy is made in both, and the commit names both files.
+
+**Third-party text made safe for one line of a terminal, in two repositories (source code).**
+
+- Places: `foreign` in `src/render.ts` of this package (#10143) and `printable`, with its patterns `CONTROLS` and `KEYS`, in `packages/model-middleware/src/calls/model-call-error.ts` of the zukhruf repository (zukhruf #10748, 18ea63147). Its entry is in `packages/model-middleware/docs/copied-code.md` there. The bound and the direction controls came from `printable` (#10790, 2026-12-25).
+- Same: only the first 10,000 characters are read, `stripVTControlCharacters` of `node:util` removes the sequences, then a pattern removes the direction controls U+202A to U+202E and U+2066 to U+2069. No other control character stays, the result is one line, and an `…` ends a text that is cut. A text that only the bound of 10,000 characters cuts can end with no `…`.
+- Changed: `foreign` ends at the first line break and cuts at 200 characters, for each of its callers: a batch that did not start, the status and the error of an ended batch, the reason of a failed pair, and the reason why plan could not count. It puts a space for each run of other control characters, after the trim, and leaves other white space as it is. `printable` makes one space of each run of white space, line breaks and tabs too, and removes every other control character, as a space inside a key hides the key from its mask; it masks keys and cuts at 400.
+- A fix to one copy is made in both, and the commit names both files. A third consumer moves the rule into one package (zukhruf #10788).

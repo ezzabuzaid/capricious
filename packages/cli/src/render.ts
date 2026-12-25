@@ -54,12 +54,21 @@ function usd(amount: number): string {
   return `$${amount.toFixed(4)}`;
 }
 
+// More than 200 printed characters need, each in its own 24-bit colour. The
+// rest is not read, because stripVTControlCharacters takes quadratic time on
+// commands with no end.
+const readLimit = 10_000;
+
 // A text that a provider or a model wrote, as a part of one line of the bin: it
-// can hold line breaks, terminal codes, any length, and private text, such as a
-// reply that quotes a passage. An … ends a text that is cut. A JudgmentsFileError
-// is not such a text, and prints whole: its remedy is at its end.
+// can hold line breaks, terminal codes, direction controls that show the line in
+// another order (CVE-2021-42574), any length, and private text, such as a reply
+// that quotes a passage. An … ends a first line of more than 200 characters, and
+// one that others follow. A JudgmentsFileError is not such a text, and prints
+// whole: its remedy is at its end. The same rule is in @zukhruf/model-middleware
+// (docs/copied-code.md).
 function foreign(text: string): string {
-  return stripVTControlCharacters(text)
+  return stripVTControlCharacters(text.slice(0, readLimit))
+    .replace(/[\u202A-\u202E\u2066-\u2069]/g, '')
     .trim()
     .replace(/[\r\n].*/s, '…')
     .replace(/\p{Cc}+/gu, ' ')

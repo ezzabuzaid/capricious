@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+
+import { test } from '@zukhruf/parameterized-test';
+import { Command } from '@zukhruf/process';
+
+import type { StagesEvent } from '@capricious/stages';
+
+// Prints the event of its first argument in a process of its own, so its stdout
+// holds that event's lines only.
+const printEvent = `import { renderer } from ${JSON.stringify(import.meta.resolve('./render.ts'))};
+renderer()(JSON.parse(process.argv[1]));`;
+
+// 9,996 characters that print nothing, so the next four are the last of the
+// first 10,000.
+const codes = '\u001B[0m'.repeat(2499);
+
+void test.each(
+  [
+    ...[
+      '\u202A',
+      '\u202B',
+      '\u202C',
+      '\u202D',
+      '\u202E',
+      '\u2066',
+      '\u2067',
+      '\u2068',
+      '\u2069',
+    ].map((control) => ({
+      name: `the direction control U+${control.charCodeAt(0).toString(16).toUpperCase()}, which goes`,
+      words: `The quota is ${control}spent`,
+      printed: 'The quota is spent',
+    })),
+    {
+      name: 'the direction marks, the joiner and the narrow space that real text needs, which stay',
+      words: 'The \u200Equota\u200F of 👩\u200D💻 is 5\u202F%',
+      printed: 'The \u200Equota\u200F of 👩\u200D💻 is 5\u202F%',
+    },
+    {
+      name: 'a direction control alone on the first line, which is no line',
+      words: '\u202E\nThe quota is spent',
+      printed: 'The quota is spent',
+    },
+    {
+      name: 'a direction control alone on the last line, which cuts nothing',
+      words: 'The quota is spent\n\u202C',
+      printed: 'The quota is spent',
+    },
+    {
+      name: '10,000 characters, which are all read',
+      words: `${codes}abcd`,
+      printed: 'abcd',
+    },
+    {
+      name: '10,001 characters, of which the last is not read',
+      words: `${codes}abcde`,
+      printed: 'abcd',
+    },
+    {
+      name: 'a colour, a tab and a bell, of which the last two become a space',
+      words: '\u001B[31mout of\tcredit\u001B[0m\u0007now',
+      printed: 'out of credit now',
+    },
+    {
+      name: 'two lines, of which the first is kept',
+      words: 'The quota is spent\r\nrequest 7',
+      printed: 'The quota is spent…',
+    },
+    {
+      name: '200 characters, which are kept',
+      words: 'w'.repeat(200),
+      printed: 'w'.repeat(200),
+    },
+    {
+      name: '201 characters, each in a 24-bit colour, which are cut to 200',
+      words: '\u001B[38;2;255;255;255m😀\u001B[0m'.repeat(201),
+      printed: `${'😀'.repeat(199)}…`,
+    },
+  ],
+  ({ name, words, printed }) =>
+    test(`the words of a provider print on one line, in the order they were written: ${name}`, async () => {
+      // Arrange
+      const event = {
+        type: 'estimated',
+        estimate: { status: 'not-counted', pairs: 6, reason: words },
+      } satisfies StagesEvent;
+
+      // Act
+      const result = await new Command(
+        process.execPath,
+        ['--input-type=module', '--eval', printEvent, JSON.stringify(event)],
+        { env: process.env, clock: globalThis },
+      ).run();
+
+      // Assert
+      assert.equal(result.stderr, '');
+      assert.equal(result.stdout, `6 pairs, not counted: ${printed}\n`);
+    }),
+);
