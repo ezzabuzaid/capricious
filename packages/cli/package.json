@@ -43,7 +43,7 @@
     "@capricious/run": "^0.1.0",
     "@capricious/stages": "^0.1.0",
     "@zukhruf/batch": "^0.8.775",
-    "@zukhruf/errors": "^0.8.775",
+    "@zukhruf/errors": "^0.8.776",
     "@zukhruf/evals": "^0.8.775",
     "@zukhruf/incremental": "^0.8.775",
     "@zukhruf/journal": "^0.8.775",
