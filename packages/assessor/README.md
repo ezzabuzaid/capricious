@@ -31,7 +31,7 @@ The recipe [Judge the pool](./docs/recipes/judge-the-pool.md) grades the holes o
 
 - **It does not choose the model, its sampling or the provider.** A `RubricJudge` holds the prompt and the answer only. The caller gives the batch API, the model, its sampling and its options, and sends the sampling's temperature and seed with each request.
 - **It sends no batch.** `RoutedJudge.options` is the batch's input; the program builds the `ProviderBatch` of `@zukhruf/batch`, keeps its budget with `estimate` and sends it.
-- **It does not pool.** The pool is `DepthPool` of `@zukhruf/evals/ranking`. The judge stages of `@capricious/stages`, which the `capricious` bin runs, pool the runs ([Pool the runs to judge](../stages/docs/recipes/pool-the-runs-to-judge.md)).
+- **It does not pool.** The pool is `DepthPool` of `@zukhruf/evals/ranking`. The judge stage of `@capricious/stages`, which the `capricious` bin runs, pools the runs ([Pool the runs to judge](../stages/docs/recipes/pool-the-runs-to-judge.md)). The judge-check stage pools none: it takes its pairs from the collection's qrels.
 - **It writes no filled qrels file.** `HoleFilling.fill` gives them in memory; `new JsonQrels().stringify(filled.qrels)` of `@zukhruf/evals/ranking` gives their text ([ADR 0001](./docs/adr/0001-the-pool-and-the-filled-qrels-are-plain-qrels-json-files.md)).
 
 ## API

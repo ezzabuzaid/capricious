@@ -42,8 +42,11 @@ The stages flow in one direction:
 ```text
       ┌─────────── evaluation ───────────┐   ┌──── comparison ────┐
       run ──► (judge) ──► score ──► scores ──► compare ──► report
-       └──► (judge-check) ──► agreement
+
+      the collection's qrels ──► (judge-check) ──► agreement
 ```
+
+`judge-check` reads no run, so it can go first. The `agreement` stage reads the runs too, but only when 5 or more systems pool the collection for the judge.
 
 All three kinds of file are declarations: none runs by itself. The bin derives stages from each one:
 
@@ -387,7 +390,7 @@ One collection can have both. An evaluation with no judge, beside a judged one, 
 
 **How do the judge check and the agreement work together?** Like run and score: one stage pays for grades, and the next reads them for free.
 
-1. `judge-check` (manual, paid) takes the pool's pairs that people graded, the opposite of `judge`, which takes the holes. It skips each pair that an earlier check holds with the same request, refuses two checks that hold one pair, sends the rest in one batch, and writes `judge-checks/<collection>/<split>/<judge>/<id>.json`. Both rules are `JudgeCheck` of `@capricious/assessor`, the rule that `HoleFilling` keeps a judge's grade by.
+1. `judge-check` (manual, paid) takes every pair that the collection's qrels grade for the split, a 0 too. It reads no run, so no system has to run first; `judge` is the opposite, as it takes the holes in the pool of the runs. A collection of `NoGrades` has no such pair, so it has neither of these two stages, and `judge-check` of its evaluation is refused. The stage skips each pair that an earlier check holds with the same request, refuses two checks that hold one pair, sends the rest in one batch, and writes `judge-checks/<collection>/<split>/<judge>/<id>.json`. Both rules are `JudgeCheck` of `@capricious/assessor`, the rule that `HoleFilling` keeps a judge's grade by.
 2. `agreement` (automatic, free) runs right after. It reads every check file of that folder, keeps only the grades that the judge gives with the request it sends now, compares them with the people's grades of the same pairs, and writes `agreements/<collection>/<split>/<judge>.json`. Before the first check it writes `{ "kind": "no-pairs" }` and prints `no judge-check yet: run capricious judge-check <evaluation>`.
 
 SciFact's people graded every pair 1, so its agreement is `one-class`, and at every level people found all the pairs relevant: the file holds the judge's true positive rate (its recall), the share of those pairs that it graded the level or more.

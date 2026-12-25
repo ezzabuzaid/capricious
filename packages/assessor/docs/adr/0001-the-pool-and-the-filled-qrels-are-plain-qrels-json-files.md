@@ -4,6 +4,8 @@ Moved 2026-12-13 (#8014) from the retrieval-eval repo at a057a68, where it was r
 
 Status: accepted by Ezz on 2026-12-09 (#7696); an architect and a critic reviewed the plan before the code.
 
+Changed 2026-12-25 (#8932, 12aaa5c): only the judge stage pools the runs. The judge-check stage takes the pairs that the collection's qrels grade for the split and reads no run, so "its judge stages" in the entry of #7756 B4 now means the judge stage alone (`grading` and `checking`, `packages/stages/src/judge-stage.ts`).
+
 Changed 2026-12-10 (#7756 B4): no pool file and no filled qrels file is written any more. The SciFact scripts and their Nx targets are deleted; the `retrieval-eval` runner of [the repository's ADR 0002](../../../../docs/adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md) pools the runs inside its judge stages and fills the qrels in memory inside its judge and score stages (`packages/cli/src/stages.ts`). The provenance lives in the declared evaluation and in the lock, which fingerprints each stage's definition (the pool depth, the level, the collection's snapshot) and its files; the snapshot guard stays in `HoleFilling`. The copy ledger of the qrels JSON file reads and writes is deleted with both copies (#7739 closed). `QrelsJsonFile` stays the shape of a qrels JSON file for a hand script that keeps one.
 
 Changed 2026-12-10 (#7767, #7815): the level is no longer the judge's: the collection declares its grade scale, and `HoleFilling.fill` puts each judge grade on it (51dfc87). `FilledPairs`, which counted only grade 1 as relevant and which no code called, is deleted (30acd8a). The text below is the decision as accepted.
