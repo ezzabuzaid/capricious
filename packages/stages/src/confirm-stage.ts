@@ -1,5 +1,4 @@
-import { mkdir, stat } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { stat } from 'node:fs/promises';
 
 import {
   type DecisionResult,
@@ -7,7 +6,7 @@ import {
   type RunScores,
   decideRuns,
 } from '@zukhruf/evals/ranking';
-import { createExclusive, isErrno } from '@zukhruf/fs';
+import { isErrno } from '@zukhruf/fs';
 import type { JsonValue } from '@zukhruf/incremental';
 import { ExitError } from '@zukhruf/process';
 import type { QueryType } from '@zukhruf/retrieval';
@@ -29,6 +28,7 @@ import type { CollectionJudge } from './collection-judge.ts';
 import {
   ConfirmationLedger,
   type CutKey,
+  type Misplaced,
   type Place,
   type Records,
   type WholeRecord,
@@ -127,7 +127,9 @@ export async function confirmSplit(
     const settled = confirmedBy(decision, split, own);
     confirmed.add(settled);
     emit({ type: 'confirmed', confirmed: settled });
-    await restore(ledger, record, own.text, emit);
+    // It is the stage's output, and only git can hold it, or its file is cut.
+    if (await ledger.restore(record, own.text))
+      emit({ type: 'record-restored', path: record });
     return;
   }
   const spending = { collection: loaded.collection.name, split, queries };
@@ -242,23 +244,6 @@ async function waitingPairs(
   }
 }
 
-// The stage's own record, when the confirmation it found is not whole at its
-// path (only git holds it, or the file is cut): the same bytes, so no new
-// confirmation, and the stage's output is there again.
-async function restore(
-  ledger: ConfirmationLedger,
-  record: string,
-  text: string,
-  emit: Emit<StagesEvent>,
-): Promise<void> {
-  await mkdir(dirname(record), { recursive: true });
-  if (
-    (await createExclusive(record, text, { clock: globalThis })) ||
-    (await ledger.repair(record, text))
-  )
-    emit({ type: 'record-restored', path: record });
-}
-
 // A split is spent by the queries it holds, whatever its name: each is the
 // digest of its id and its value.
 function queryDigests(queries: ReadonlyMap<string, QueryType>): string[] {
@@ -321,7 +306,7 @@ export async function findConfirmations(
   });
   const records: Records =
     declared.length === 0
-      ? { whole: [], cut: [], shallow: false, unreadable: [] }
+      ? { whole: [], cut: [], shallow: false, hidden: [], misplaced: [] }
       : await new ConfirmationLedger(folders).read();
   return new DeclaredConfirmations(
     declared.map(({ decision, split, declaration, key }) => {
@@ -401,7 +386,7 @@ export class DeclaredConfirmations {
 
 // A split with the record that confirmed it, or why that cannot be told.
 type Told = {
-  readonly split: DecisionSplit;
+  readonly split: Declaring;
   readonly found: WholeRecord | FileContentError | undefined;
 };
 
@@ -442,24 +427,100 @@ function sharing(
 }
 
 // Why a split that no whole record of its declaration confirmed cannot be
-// confirmed: a record that is out of sight, or a cut one, can have spent it.
+// confirmed: a record that is out of sight, or a cut one, can have spent it, or
+// its own record has no place, which a write would tell only after the systems
+// ran.
 function unconfirmable(
-  { cut, shallow, unreadable }: Records,
+  { cut, shallow, hidden, misplaced }: Records,
   heldOut: HeldOut,
   split: DecisionSplit,
 ): Unconfirmable['reason'] | undefined {
   if (shallow) return new ShallowRepositoryError();
-  const [folder, ...others] = unreadable;
-  if (folder !== undefined) {
-    const all = ['this folder', ...others].join(' and ');
-    const them = others.length === 0 ? 'this folder' : 'these folders';
-    return new FileContentError(folder, {
-      cause: new Error(
-        `you have no permission to read ${all}, which can hold the record of a spent split: give yourself the permission, or commit every record and confirm in a git worktree outside ${them}`,
-      ),
-    });
+  const [first, ...others] = hidden;
+  if (first !== undefined) return hiddenError(first, others);
+  return (
+    blockingCut(cut, heldOut, split) ??
+    misplacedError(misplaced, split.decision.name)
+  );
+}
+
+function misplacedError(
+  misplaced: readonly Misplaced[],
+  name: string,
+): FileContentError | undefined {
+  const own = misplaced.find(
+    ({ decision }) => decision === undefined || decision === name,
+  );
+  if (own === undefined) return undefined;
+  return new FileContentError(own.path, {
+    cause: new Error('is no folder, so it can hold no record: move it away'),
+  });
+}
+
+// One line for all the folders: it begins with the path of the first.
+function hiddenError(
+  first: Records['hidden'][number],
+  others: Records['hidden'],
+): FileContentError {
+  const byWhy = Map.groupBy(
+    [{ ...first, path: 'this folder' }, ...others],
+    ({ why }) => why,
+  );
+  const hidings = [...byWhy].map(([why, folders]) =>
+    hiding(why, folders.map(({ path }) => path).join(' and ')),
+  );
+  const states = hidings.map(({ state }) => state).join(', and ');
+  const ways = hidings.map(({ way }) => way).join('; and ');
+  const them = others.length === 0 ? 'this folder' : 'these folders';
+  return new FileContentError(first.path, {
+    cause: new Error(
+      `${states}, which can hold the record of a spent split: ${ways}, or commit every record and confirm in a git worktree outside ${them}`,
+    ),
+  });
+}
+
+// What hides the records of folders, and what brings them into sight.
+function hiding(
+  why: Records['hidden'][number]['why'],
+  folders: string,
+): { readonly state: string; readonly way: string } {
+  switch (why) {
+    case 'no-permission':
+      return {
+        state: `you have no permission to read ${folders}`,
+        way: 'give yourself the permission',
+      };
+    case 'link-loop':
+      return {
+        state: `a link that leads to itself, or through too many links, is in place of ${folders}`,
+        way: 'correct the link',
+      };
+    case 'link-to-nothing':
+      return {
+        state: `a link that leads to nothing is in place of ${folders}`,
+        way: 'bring back what the link leads to, or delete the link when no record was behind it',
+      };
+    case 'too-long':
+      return {
+        state: `a name or a path that is too long for the system leads to ${folders}`,
+        way: 'make it shorter',
+      };
+    case 'no-answer':
+      return {
+        state: `the disk does not answer for ${folders}`,
+        way: 'connect or repair the disk',
+      };
+    case 'replaced':
+      return {
+        state: `during the read, something else took the place of ${folders}`,
+        way: 'run the command again',
+      };
+    default:
+      return {
+        state: `the system gives ${why} for ${folders}`,
+        way: 'put its cause right',
+      };
   }
-  return blockingCut(cut, heldOut, split);
 }
 
 // Why a cut key blocks a split. The key is the split's: the split is spent,

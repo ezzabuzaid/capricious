@@ -1,10 +1,15 @@
 import { hash } from 'node:crypto';
-import type { Dirent } from 'node:fs';
+import { type Dirent, type Stats, constants } from 'node:fs';
 import { lstat, readFile, readdir, stat } from 'node:fs/promises';
 import { basename, dirname, join, posix } from 'node:path';
 
 import type { DecisionResult } from '@zukhruf/evals/ranking';
-import { durableWrite, isErrno, isMissingFileError } from '@zukhruf/fs';
+import {
+  createExclusive,
+  durableWrite,
+  isErrno,
+  isMissingFileError,
+} from '@zukhruf/fs';
 import { ExitError } from '@zukhruf/process';
 import canonicalize from 'canonicalize';
 import { z } from 'zod';
@@ -55,17 +60,44 @@ export type Records = {
   readonly cut: readonly CutKey[];
   // A shallow clone lacks the commits that can hold more records.
   readonly shallow: boolean;
-  // The folders on disk that can hold more records and that the user has no
-  // permission to read.
-  readonly unreadable: readonly string[];
+  // The folders on disk that can hold more records and that cannot be read.
+  readonly hidden: readonly HiddenFolder[];
+  readonly misplaced: readonly Misplaced[];
 };
 
-// A file with the name of a record, and the key in that name.
-type RecordFile = CutKey & RecordContent;
+// What hides records at a path: a folder above that the user has no permission
+// to enter; a link that leads to itself, or through too many links; a link that
+// leads to nothing; a name or a path that is too long; a disk that does not
+// answer, or a network folder that is gone; another entry than the one that was
+// there a moment ago; and any other error of the system, by its code.
+type Hiding = Unwritten | 'link-to-nothing' | 'replaced' | `E${string}`;
 
-// Undefined text: the user has no permission to read the file, or it is a link
-// that leads to no file.
-type RecordContent = { readonly text: string | undefined };
+export type HiddenFolder = { readonly path: string; readonly why: Hiding };
+
+// Something that is no folder, where a folder of the root's own records goes:
+// that of the decision, or, with no decision, one above them all.
+export type Misplaced = {
+  readonly path: string;
+  readonly decision: string | undefined;
+};
+
+type Unwritten = 'no-permission' | 'link-loop' | 'too-long' | 'no-answer';
+
+// Why a record cannot be written, and what puts it right.
+const unwritten: Readonly<Record<Unwritten, string>> = {
+  'no-permission':
+    'you have no permission to write in its folder or in one above it: give yourself the permission',
+  'link-loop':
+    'a link that leads to itself, or through too many links, is on its path: correct the link',
+  'too-long':
+    'its name or its path is too long for the system: make the name of the decision or of its split shorter',
+  'no-answer': 'the disk does not answer: connect or repair it',
+};
+
+// A file with the name of a record, and the key in that name. Undefined text:
+// the file cannot be read, or it is a link that leads to nothing, or one in a
+// commit.
+type RecordFile = CutKey & { readonly text: string | undefined };
 
 export type UnsignedRecord = DecisionResult & {
   readonly confirmation: Omit<ConfirmationRecord['confirmation'], 'digest'>;
@@ -124,13 +156,14 @@ export class ConfirmationLedger {
       whole,
       cut: [...cut.values()],
       shallow: repository?.shallow ?? false,
-      unreadable: onDisk.unreadable,
+      hidden: onDisk.hidden,
+      misplaced: onDisk.misplaced,
     };
   }
 
   // Durable, as this record alone says that the split is spent until it is
   // committed: a lost one would let another declaration confirm the split. For
-  // the same reason it writes over no whole record, such as one of other data
+  // the same reason it writes over nothing, such as a whole record of other data
   // that was renamed to this path.
   async add(record: UnsignedRecord): Promise<string> {
     const { confirmation } = record;
@@ -139,51 +172,119 @@ export class ConfirmationLedger {
       confirmation.split,
       confirmationKey(confirmation.snapshot),
     );
-    const other = wholeRecord((await contentAt(path))?.text)?.confirmation;
-    if (other !== undefined) {
-      const own = paths.record(other.split, confirmationKey(other.snapshot));
-      throw new FileContentError(posixPath(this.#root, path), {
-        cause: new Error(
-          `holds the record of other data at the path of this split's record: rename it to ${basename(own)}`,
-        ),
-      });
+    const there = await this.#entry(path).read();
+    if (there.kind === 'blocked')
+      throw there.why === 'no-permission' || isErrno(there.error, 'ENOENT')
+        ? this.#refusal(
+            path,
+            "something that cannot be read is at the path of this split's record or above it: move it away",
+            there.error,
+          )
+        : this.#unwritten(path, there.error);
+    if (there.kind === 'done') {
+      const other = wholeRecord(there.got)?.confirmation;
+      throw this.#refusal(
+        path,
+        other === undefined
+          ? "a file that does not read as a decision record is at the path of this split's record: restore it from git or a backup, or move it away"
+          : `holds the record of other data at the path of this split's record: rename it to ${basename(paths.record(other.split, confirmationKey(other.snapshot)))}`,
+      );
     }
     const signed: ConfirmationRecord = {
       ...record,
       confirmation: { ...confirmation, digest: digest(record) },
     };
-    await makeDurableFolder(dirname(path));
-    try {
-      await durableWrite(path, `${JSON.stringify(signed, null, 2)}\n`, {
+    await this.#write(path, () =>
+      durableWrite(path, `${JSON.stringify(signed, null, 2)}\n`, {
         clock: globalThis,
-      });
-    } catch (error) {
-      if (!isErrno(error, 'EISDIR')) throw error;
-      throw new FileContentError(posixPath(this.#root, path), {
-        cause: new Error(
-          "a folder is at the path of this split's record: move it away",
-          { cause: error },
-        ),
-      });
-    }
+      }),
+    );
     return path;
+  }
+
+  // Writes the text of a whole record at the path of its key when no whole file
+  // is there: the same bytes, so no new confirmation. Whether it wrote.
+  async restore(path: string, text: string): Promise<boolean> {
+    const isMade = await this.#write(path, () =>
+      createExclusive(path, text, { clock: globalThis }),
+    );
+    return isMade || this.repair(path, text);
   }
 
   // Writes the text of a whole record over the file at the path of its key when
   // that file is cut. A file that is not there stays away, and so does one in a
-  // folder that the user has no permission to write in: the record stands
-  // where it was found.
+  // folder that the user has no permission to write in: the record stands where
+  // it was found. What cannot be read for another cause than the permission or a
+  // link that leads to nothing can be a whole record of other data, so nothing
+  // is written over it.
   async repair(path: string, text: string): Promise<boolean> {
-    const file = await contentAt(path);
-    if (file === undefined || wholeRecord(file.text) !== undefined)
+    const there = await this.#entry(path).read();
+    if (there.kind === 'absent') return false;
+    if (there.kind === 'done' && wholeRecord(there.got) !== undefined)
       return false;
+    if (
+      there.kind === 'blocked' &&
+      there.why !== 'no-permission' &&
+      there.why !== 'link-to-nothing'
+    )
+      throw this.#unwritten(path, there.error);
     try {
       await durableWrite(path, text, { clock: globalThis });
     } catch (error) {
       if (isErrno(error, 'EACCES')) return false;
-      throw error;
+      throw this.#unwritten(path, error);
     }
     return true;
+  }
+
+  #entry(path: string): DiskEntry {
+    return new DiskEntry(DiskPath.of(this.#root), DiskPath.of(path));
+  }
+
+  // Makes the folder of a record and writes the record.
+  async #write<Written>(
+    path: string,
+    write: () => Promise<Written>,
+  ): Promise<Written> {
+    try {
+      await makeDurableFolder(dirname(path));
+      return await write();
+    } catch (error) {
+      throw this.#unwritten(path, error);
+    }
+  }
+
+  // The error of a record that cannot be written: in one line when the user can
+  // put its cause right, else as it is.
+  #unwritten(path: string, error: unknown): Error {
+    if (isErrno(error, 'EISDIR'))
+      return this.#refusal(
+        path,
+        "a folder is at the path of this split's record: move it away",
+        error,
+      );
+    if (isMissingFileError(error) || isErrno(error, 'EEXIST'))
+      return this.#refusal(
+        dirname(path),
+        "the folder of this split's record cannot be made, as something that is no folder is in its place or above it: move it away",
+        error,
+      );
+    const why = whyUnwritten(error);
+    if (why !== undefined)
+      return this.#refusal(
+        path,
+        `this split's record cannot be written, as ${unwritten[why]}`,
+        error,
+      );
+    if (Error.isError(error)) return error;
+    throw error;
+  }
+
+  // Names the path from the root.
+  #refusal(path: string, reason: string, cause?: unknown): FileContentError {
+    return new FileContentError(posixPath(this.#root, path), {
+      cause: new Error(reason, { cause }),
+    });
   }
 
   // The repository's top and the root's folder in it, undefined outside git. In
@@ -219,9 +320,16 @@ export class ConfirmationLedger {
   // that left the record out. --diff-merges=separate: it lists no file that a
   // merge commit itself added.
   async #committed(): Promise<RecordFile[]> {
-    // -z: each path as it is, with no quoting of a byte outside ASCII.
+    // -z: each path as it is, with no quoting of a byte outside ASCII. The
+    // first commit, each path from the top and the bare hash of a signed commit,
+    // whatever log.showRoot, diff.relative and log.showSignature of the user's
+    // config say (git-config(1), git-log(1)).
     const log = await git(this.#root, [
+      '-c',
+      'log.showRoot=true',
       'log',
+      '--no-relative',
+      '--no-show-signature',
       '--all',
       '--reflog',
       '--full-history',
@@ -229,161 +337,383 @@ export class ConfirmationLedger {
       '--no-renames',
       '-z',
       '--format=%H',
-      '--name-only',
+      '--raw',
+      '--no-abbrev',
       '--',
       `:(top,glob)${DecisionPaths.anyRecord}`,
     ]);
     if (log.exitCode !== 0) throw new ExitError('git log', log);
     const files: RecordFile[] = [];
-    // Newest first: each commit's hash, then a newline and the records it
-    // changed, by their path from the top, each ended by NUL. No record's path
-    // is a hash, as each ends in .json.
-    let commit: string | undefined;
-    let first = false;
+    // Newest first: each commit's hash, then, for each record that it changed,
+    // the modes and the objects before and after, and the record's path from
+    // the top, each ended by NUL.
+    let commit = '';
+    let entry: { readonly mode: string; readonly object: string } | undefined;
     for (const token of log.stdout.split('\0')) {
-      if (/^(?:[\da-f]{40}|[\da-f]{64})$/.test(token)) {
-        commit = token;
-        first = true;
+      if (entry === undefined) {
+        const [, mode, object] =
+          /^\n?:\d+ (\d+) [\da-f]+ ([\da-f]+) [A-Z]$/.exec(token) ?? [];
+        if (mode === undefined || object === undefined) commit = token;
+        else entry = { mode, object };
         continue;
       }
-      if (token === '' || commit === undefined) continue;
-      const path = first && token.startsWith('\n') ? token.slice(1) : token;
-      first = false;
-      const key = DecisionPaths.key(path);
-      if (key === undefined) continue;
-      const blob = await git(this.#root, [
-        'rev-parse',
-        '--verify',
-        '--quiet',
-        '--end-of-options',
-        `${commit}:${path}`,
-      ]);
-      // The commit that deleted the record holds none.
-      if (blob.exitCode === 1) continue;
-      if (blob.exitCode !== 0) throw new ExitError('git rev-parse', blob);
-      const read = await git(this.#root, [
-        'cat-file',
-        'blob',
-        blob.stdout.trim(),
-      ]);
-      if (read.exitCode !== 0) throw new ExitError('git cat-file', read);
-      files.push({
-        key,
-        place: { kind: 'commit', commit, path },
-        text: read.stdout,
-      });
+      const key = DecisionPaths.key(token);
+      const content = key === undefined ? undefined : await this.#blob(entry);
+      entry = undefined;
+      if (key === undefined || content === undefined) continue;
+      const place: Place = { kind: 'commit', commit, path: token };
+      files.push({ key, place, ...content });
     }
     return files.toReversed();
+  }
+
+  // What a commit holds at a record's path, by its mode in git's tree; undefined
+  // when it holds no file there.
+  async #blob({
+    mode,
+    object,
+  }: {
+    readonly mode: string;
+    readonly object: string;
+  }): Promise<Pick<RecordFile, 'text'> | undefined> {
+    switch (mode) {
+      case '100644':
+      case '100755': {
+        const blob = await git(this.#root, ['cat-file', 'blob', object]);
+        if (blob.exitCode !== 0) throw new ExitError('git cat-file', blob);
+        return { text: blob.stdout };
+      }
+      // A commit holds the path that the link names, and not what is there.
+      case '120000':
+        return { text: undefined };
+      // A submodule, and a file that the commit deleted.
+      case '160000':
+      case '000000':
+        return undefined;
+      default:
+        throw new TypeError(`git log gave the unknown mode ${mode}`);
+    }
   }
 
   // The root's own outDir first, listed from the folder itself, so one that is a
   // link or is in node_modules shows its records; then the tree under the top.
   // Only a file with a record's name is opened.
-  async #onDisk(prefix: string, top: string): Promise<Listed<RecordFile>> {
-    const own = await recordsIn(DecisionPaths.folder(this.#outDir));
-    const tree = await recordsUnder(top);
-    const shown = (path: string) =>
-      posix.join(prefix, posixPath(this.#root, path));
-    const paths = new Map(own.files.map((path) => [shown(path), path]));
-    for (const path of tree.files) paths.getOrInsert(path, join(top, path));
-    const files: RecordFile[] = [];
-    for (const [path, file] of paths) {
-      const key = DecisionPaths.key(file);
-      if (key === undefined) continue;
-      const content = await contentAt(file);
-      if (content === undefined) continue;
-      files.push({ key, place: { kind: 'file', path }, ...content });
+  async #onDisk(
+    prefix: string,
+    top: string,
+  ): Promise<
+    Pick<Records, 'hidden' | 'misplaced'> & {
+      readonly files: readonly RecordFile[];
     }
+  > {
+    const root = DiskPath.of(this.#root);
+    const own = await ownWalk(
+      root,
+      DiskPath.of(DecisionPaths.folder(this.#outDir)),
+    );
+    const tree = await treeWalk(DiskPath.of(top));
+    // Each path from the top, and first as the own walk gives it.
+    const shown = (path: string) =>
+      posix.join(DiskPath.of(prefix), posixPath(root, path));
+    const under = (path: string) => posixPath(DiskPath.of(top), path) || '.';
+    const listed = new Map(own.files.map((each) => [shown(each.path), each]));
+    for (const each of tree.files) listed.getOrInsert(under(each.path), each);
+    const files: RecordFile[] = [];
+    for (const [path, each] of listed) {
+      const key = DecisionPaths.key(each.path);
+      if (key === undefined) continue;
+      const is = await each.kindFor('file');
+      // A pipe is not even opened, as its writer would go on.
+      if (is.kind === 'done' && is.got !== 'file') continue;
+      const read = is.kind === 'done' ? await each.read() : is;
+      if (read.kind === 'absent') continue;
+      files.push({
+        key,
+        place: { kind: 'file', path: DiskPath.text(path) },
+        text: read.kind === 'done' ? read.got : undefined,
+      });
+    }
+    const hidden = new Map(
+      own.hidden.map(({ path, why }) => [shown(path), why]),
+    );
+    for (const { path, why } of tree.hidden)
+      hidden.getOrInsert(under(path), why);
     return {
       files,
-      unreadable: [
-        ...new Set([...own.unreadable.map(shown), ...tree.unreadable]),
-      ],
+      hidden: [...hidden].map(([path, why]) => ({
+        path: DiskPath.text(path),
+        why,
+      })),
+      misplaced: own.misplaced.map(({ path, decision }) => ({
+        path: DiskPath.text(shown(path)),
+        decision,
+      })),
     };
   }
 }
 
-type Listed<File> = {
-  readonly files: readonly File[];
-  readonly unreadable: readonly string[];
+// A path that a walk of the disk makes, with one character for each byte: a name
+// on disk can be no UTF-8 text, and then only its bytes lead back to it.
+const DiskPath = {
+  of: (path: string) => Buffer.from(path).toString('latin1'),
+  bytes: (path: string) => Buffer.from(path, 'latin1'),
+  text: (path: string) => DiskPath.bytes(path).toString(),
 };
 
-// The path of each entry of the folder of each decision, links followed.
-async function recordsIn(decisions: string): Promise<Listed<string>> {
-  const files: string[] = [];
-  const unreadable: string[] = [];
-  const list = async (folder: string) => {
-    try {
-      return (await readdir(folder))
-        .toSorted()
-        .map((name) => join(folder, name));
-    } catch (error) {
-      if (isErrno(error, 'EACCES')) unreadable.push(folder);
-      // A file among the folders of the decisions, or no folder.
-      else if (!isErrno(error, 'ENOTDIR') && !isErrno(error, 'ENOENT'))
-        throw error;
-      return [];
-    }
-  };
-  for (const decision of await list(decisions))
-    files.push(...(await list(decision)));
-  return { files, unreadable };
+// The entries from the one right below a folder to a path under it.
+function entriesTo(base: string, path: string): string[] {
+  const names = posixPath(base, path).split('/');
+  return names.map((_, at) => join(base, ...names.slice(0, at + 1)));
 }
 
-// The path from the folder of each file under it with a record's name, dot
-// folders included. It enters no node_modules, no .git and no linked folder, so
-// a record that another root keeps in one of these is not found.
-async function recordsUnder(top: string): Promise<Listed<string>> {
-  const files: string[] = [];
-  const unreadable: string[] = [];
-  const folders = [''];
-  for (const folder of folders) {
-    let entries: Dirent[];
-    try {
-      entries = await readdir(join(top, folder), { withFileTypes: true });
-    } catch (error) {
-      // Deleted since its parent was listed.
-      if (isErrno(error, 'ENOENT')) continue;
-      if (!isErrno(error, 'EACCES')) throw error;
-      unreadable.push(folder === '' ? '.' : folder.slice(0, -1));
-      continue;
-    }
-    for (const entry of entries) {
-      const path = `${folder}${entry.name}`;
-      if (entry.isDirectory()) {
-        if (entry.name !== 'node_modules' && entry.name !== '.git')
-          folders.push(`${path}/`);
-      } else if (
-        (entry.isFile() || entry.isSymbolicLink()) &&
-        DecisionPaths.key(path) !== undefined
-      )
-        files.push(path);
-    }
-  }
-  return { files: files.toSorted(), unreadable: unreadable.toSorted() };
+type Kind = 'file' | 'folder' | 'other';
+
+function entryKind(entry: Dirent<Buffer> | Stats): Kind {
+  if (entry.isFile()) return 'file';
+  return entry.isDirectory() ? 'folder' : 'other';
 }
 
-// Undefined when no regular file is there: a folder, a pipe, a socket or a
-// device, or a file that was deleted since its folder was listed. The kind is
-// read first, as opening a pipe waits for a writer.
-async function contentAt(path: string): Promise<RecordContent | undefined> {
-  try {
-    if (!(await stat(path)).isFile()) return undefined;
-    return { text: await readFile(path, 'utf8') };
-  } catch (error) {
-    if (isErrno(error, 'EACCES')) return { text: undefined };
-    // A link in a loop is no missing file: it is ELOOP.
-    if (!isMissingFileError(error) && !isErrno(error, 'ELOOP')) throw error;
+// What an act on an entry says of it: the list of a folder, the read of a
+// record, or the question what a link leads to.
+type Outcome<Got> =
+  | { readonly kind: 'done'; readonly got: Got }
+  | { readonly kind: 'absent' }
+  | Blocked;
+
+type Blocked = Obstacle & { readonly kind: 'blocked'; readonly error: unknown };
+
+// An entry on the way to a path that hides what is there.
+type Obstacle = { readonly path: string; readonly why: Hiding | 'no-folder' };
+
+// Both paths are a DiskPath: a folder, and one under it.
+class DiskEntry {
+  readonly #base: string;
+  readonly path: string;
+
+  constructor(base: string, path: string) {
+    this.#base = base;
+    this.path = path;
   }
-  try {
-    // A link that leads to no file is an entry of its folder, which only lstat
-    // sees.
-    await lstat(path);
-    return { text: undefined };
-  } catch (error) {
-    if (isErrno(error, 'ENOENT')) return undefined;
-    throw error;
+
+  // Each name in bytes, as the path is: on a disk that lists an entry without
+  // its type, Node joins the two to look at the entry.
+  list(): Promise<Outcome<readonly Dirent<Buffer>[]>> {
+    return this.#act((path) =>
+      readdir(path, { withFileTypes: true, encoding: 'buffer' }),
+    );
   }
+
+  // O_NONBLOCK: the open of a pipe that took the place of the file waits for no
+  // writer.
+  read(): Promise<Outcome<string>> {
+    return this.#act((path) =>
+      readFile(path, {
+        encoding: 'utf8',
+        flag: constants.O_RDONLY | constants.O_NONBLOCK,
+      }),
+    );
+  }
+
+  // What the entry is; for a link, what it leads to.
+  target(): Promise<Outcome<Kind>> {
+    return this.#act(async (path) => entryKind(await stat(path)));
+  }
+
+  // What the entry itself is: a link counts as other.
+  itself(): Promise<Outcome<Kind>> {
+    return this.#act(async (path) => entryKind(await lstat(path)));
+  }
+
+  // The one place that says whether an entry is gone, read or blocked. A
+  // held-out split is confirmed once, so it fails closed: the act alone decides,
+  // with no look before it, and only its ENOENT says that nothing is there. Any
+  // other outcome blocks with its cause. The look after a failed act makes the
+  // cause exact, or finds what stands behind an ENOENT, such as a link that
+  // leads to nothing; it never turns a cause into silence.
+  async #act<Got>(act: (path: Buffer) => Promise<Got>): Promise<Outcome<Got>> {
+    try {
+      return { kind: 'done', got: await act(DiskPath.bytes(this.path)) };
+    } catch (error) {
+      const why = whyHidden(error);
+      const now = await this.#onTheWay();
+      if (isErrno(error, 'ENOENT') && now === 'nothing')
+        return { kind: 'absent' };
+      const isExact =
+        typeof now === 'object' && (why === 'replaced' || why === now.why);
+      return {
+        kind: 'blocked',
+        error,
+        ...(isExact ? now : { path: this.path, why }),
+      };
+    }
+  }
+
+  // What is on the way to the entry now: the first obstacle, nothing from some
+  // point on, or an entry at its path.
+  async #onTheWay(): Promise<Obstacle | 'nothing' | 'an-entry'> {
+    for (const path of entriesTo(this.#base, this.path)) {
+      const bytes = DiskPath.bytes(path);
+      let entry: Stats;
+      try {
+        entry = await lstat(bytes);
+      } catch (error) {
+        if (isErrno(error, 'ENOENT')) return 'nothing';
+        return { path, why: whyHidden(error) };
+      }
+      if (entry.isSymbolicLink())
+        try {
+          entry = await stat(bytes);
+        } catch (error) {
+          const why = isMissingFileError(error)
+            ? 'link-to-nothing'
+            : whyHidden(error);
+          return { path, why };
+        }
+      if (!entry.isDirectory()) return { path, why: 'no-folder' };
+    }
+    return 'an-entry';
+  }
+}
+
+// An entry with the type that the list of its folder gave. That type can be old,
+// so it only chooses the act to try next, and never says that the entry holds no
+// record.
+class ListedEntry extends DiskEntry {
+  readonly #listed: Kind;
+
+  constructor(base: string, folder: string, listed: Dirent<Buffer>) {
+    super(base, join(folder, listed.name.toString('latin1')));
+    this.#listed = entryKind(listed);
+  }
+
+  get isFolder(): boolean {
+    return this.#listed === 'folder';
+  }
+
+  // What the entry is, for an act on this kind. An entry that is listed as this
+  // kind needs no look, as the act itself finds out when the list is old; the
+  // disk is asked about any other, and a link counts as what it leads to.
+  async kindFor(act: 'file' | 'folder'): Promise<Outcome<Kind>> {
+    return this.#listed === act ? { kind: 'done', got: act } : this.target();
+  }
+}
+
+// What a walk of the disk finds, each path a DiskPath.
+class Walk {
+  readonly files: ListedEntry[] = [];
+  readonly hidden: HiddenFolder[] = [];
+  readonly misplaced: Misplaced[] = [];
+
+  // Not a folder any more: the list of the folder above it gave it as one.
+  hide({ path, why }: Obstacle): void {
+    this.hidden.push({ path, why: why === 'no-folder' ? 'replaced' : why });
+  }
+
+  // The entries of a folder that the list of the folder above it gave.
+  async enter(folder: DiskEntry): Promise<readonly Dirent<Buffer>[]> {
+    const listed = await folder.list();
+    if (listed.kind === 'blocked') this.hide(listed);
+    return listed.kind === 'done' ? listed.got : [];
+  }
+}
+
+// Each entry of the folder of each decision, links followed.
+async function ownWalk(root: string, decisions: string): Promise<Walk> {
+  const walk = new Walk();
+  const all = await new DiskEntry(root, decisions).list();
+  if (all.kind === 'blocked') {
+    if (all.why === 'no-folder')
+      walk.misplaced.push({ path: all.path, decision: undefined });
+    else walk.hide(all);
+  }
+  if (all.kind !== 'done') return walk;
+  for (const listed of byName(all.got)) {
+    const folder = new ListedEntry(root, decisions, listed);
+    const is = await folder.kindFor('folder');
+    if (is.kind === 'blocked') walk.hide(is);
+    if (is.kind !== 'done') continue;
+    if (is.got === 'folder')
+      for (const each of byName(await walk.enter(folder)))
+        walk.files.push(new ListedEntry(root, folder.path, each));
+    else
+      walk.misplaced.push({
+        path: folder.path,
+        decision: listed.name.toString(),
+      });
+  }
+  return walk;
+}
+
+function byName(entries: readonly Dirent<Buffer>[]): Dirent<Buffer>[] {
+  return entries.toSorted((one, other) => Buffer.compare(one.name, other.name));
+}
+
+// Each entry under the top with a record's name, dot folders included. It enters
+// no node_modules, no .git and no linked folder, so a record that another root
+// keeps in one of these is not found.
+async function treeWalk(top: string): Promise<Walk> {
+  const walk = new Walk();
+  const folders = [new DiskEntry(top, top)];
+  for (const folder of folders)
+    for (const listed of await walk.enter(folder)) {
+      const entry = new ListedEntry(top, folder.path, listed);
+      const name = basename(entry.path);
+      if (entry.isFolder) {
+        if (name !== 'node_modules' && name !== '.git') folders.push(entry);
+      } else if (DecisionPaths.key(entry.path) !== undefined)
+        walk.files.push(entry);
+      // In place of the folder of all decisions, or of one of a decision.
+      else if (name === 'decisions' || basename(folder.path) === 'decisions') {
+        const is = await entry.itself();
+        if (is.kind === 'blocked') walk.hide(is);
+        if (is.kind === 'done' && is.got === 'folder') folders.push(entry);
+      }
+    }
+  const byPath = (one: { path: string }, other: { path: string }) =>
+    one.path < other.path ? -1 : 1;
+  walk.files.sort(byPath);
+  walk.hidden.sort(byPath);
+  return walk;
+}
+
+// The errors of the file system that a write can meet and that the user can put
+// right.
+const unwrittenCodes: ReadonlyMap<string, Unwritten> = new Map([
+  ['EACCES', 'no-permission'],
+  ['EPERM', 'no-permission'],
+  ['ELOOP', 'link-loop'],
+  ['ENAMETOOLONG', 'too-long'],
+  ['EIO', 'no-answer'],
+  ['ESTALE', 'no-answer'],
+  ['ENOTCONN', 'no-answer'],
+  ['ETIMEDOUT', 'no-answer'],
+  ['EHOSTDOWN', 'no-answer'],
+]);
+
+function whyUnwritten(error: unknown): Unwritten | undefined {
+  for (const [code, why] of unwrittenCodes)
+    if (isErrno(error, code)) return why;
+  return undefined;
+}
+
+// Why an error of the file system leaves open what is at its path. ENOENT,
+// ENOTDIR and EISDIR say that it is not what it was listed as.
+function whyHidden(error: unknown): Hiding {
+  if (isMissingFileError(error) || isErrno(error, 'EISDIR')) return 'replaced';
+  const why = whyUnwritten(error) ?? systemCode(error);
+  if (why === undefined) throw error;
+  return why;
+}
+
+function systemCode(error: unknown): `E${string}` | undefined {
+  if (!Error.isError(error) || !('syscall' in error) || !('code' in error))
+    return undefined;
+  const { code } = error;
+  return typeof code === 'string' && isSystemCode(code) ? code : undefined;
+}
+
+function isSystemCode(code: string): code is `E${string}` {
+  return code.startsWith('E');
 }
 
 // Whole: it parses, and its digest is that of its content.

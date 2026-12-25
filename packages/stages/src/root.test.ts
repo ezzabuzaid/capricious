@@ -463,6 +463,110 @@ export default {
   assert.equal(blocked.reason.file, record);
 });
 
+void test.each(
+  [
+    {
+      entry: 'a link to itself',
+      make: (path: string) => symlink('pick', path),
+      says: 'a link that leads to itself, or through too many links, is in place of this folder',
+    },
+    {
+      entry: 'a link that leads to nothing',
+      make: (path: string) => symlink('gone', path),
+      says: 'a link that leads to nothing is in place of this folder',
+    },
+    {
+      entry: 'a folder with no permission',
+      make: async (path: string, resources: AsyncDisposableStack) => {
+        await mkdir(path);
+        await chmod(path, 0);
+        resources.defer(() => chmod(path, 0o755));
+      },
+      says: 'you have no permission to read this folder',
+      // Root reads a folder of any mode.
+      options: { skip: process.getuid?.() === 0 },
+    },
+    {
+      entry: 'a file',
+      make: (path: string) => writeFile(path, ''),
+      says: 'is no folder, so it can hold no record',
+    },
+  ],
+  ({ entry, make, says, options = {} }) =>
+    test(
+      `plan gives a Blocked of a held-out split while ${entry} is in place of the folder of its decision, and its reason is a FileContentError that names the folder and says so`,
+      options,
+      async () => {
+        // Arrange
+        await using resources = new AsyncDisposableStack();
+        const folder = resources.use(await root());
+        const written = {
+          'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
+import { BeirLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+import { CollectionLoader, HumanGrades } from '@capricious/declarations/collection';
+
+export default new CollectionLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  (split) => new BeirLayout({ split }),
+  new HumanGrades({ relevance: 'graded' }),
+  { ignoreIdenticalIds: false, splits: ['dev', 'test'] },
+);
+`,
+          'data/qrels/dev.tsv': 'query-id\tcorpus-id\tscore\nq1\td1\t2\n',
+          'data/qrels/test.tsv': 'query-id\tcorpus-id\tscore\nq2\td2\t2\n',
+          'src/evaluations/tiny-eval.ts': `import { NormalizedDcg } from '@zukhruf/evals/ranking';
+import tiny from '../collections/tiny.ts';
+import words from '../systems/words.ts';
+
+export default {
+  collection: tiny,
+  systems: { words, other: words },
+  depth: 2,
+  measures: [new NormalizedDcg({ k: 10 })],
+};
+`,
+          'src/decisions/pick.ts': `import evaluation from '../evaluations/tiny-eval.ts';
+
+export default {
+  evaluation,
+  selection: 'dev',
+  confirm: {
+    splits: ['test'],
+    baseline: 'words',
+    change: 'other',
+    rule: { success: ['nDCG@10'], guardrails: [], secondaries: [] },
+  },
+  test: { resamples: 100, seed: 1 },
+};
+`,
+        };
+        for (const [path, text] of Object.entries(written)) {
+          await mkdir(dirname(join(folder.path, path)), { recursive: true });
+          await writeFile(join(folder.path, path), text);
+        }
+        const decision = 'output/decisions/pick';
+        await mkdir(join(folder.path, dirname(decision)), { recursive: true });
+        await make(join(folder.path, decision), resources);
+        const loaded = await openRoot(folder.path);
+
+        // Act
+        const plan = await loaded.plan({ kind: 'root' }, 'estimate');
+
+        // Assert
+        const [blocked, ...others] = plan.blocked;
+        assert.deepEqual(others, []);
+        assert.equal(blocked?.stage, 'confirm:pick@test');
+        assert.ok(blocked.reason instanceof FileContentError);
+        assert.equal(blocked.reason.file, decision);
+        assert.ok(
+          blocked.reason.message.startsWith(`${decision}: ${says}`),
+          blocked.reason.message,
+        );
+      },
+    ),
+);
+
 void test('an abort ends the event stream of a run with the reason of the signal', async () => {
   // Arrange
   await using folder = await root();

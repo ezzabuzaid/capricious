@@ -99,7 +99,8 @@ export class NoVerdictError extends Error {
 // <revision>:<path> for a file that git holds. A decision's record is read in
 // full only to be printed, so a record that this version cannot read leaves
 // its split final. A confirm stage is blocked with it too, by a record or a
-// folder of records that does not tell whether the split is spent.
+// folder of records that does not tell whether the split is spent, and by what
+// leaves its own record no place.
 export class FileContentError extends Error {
   override readonly name = 'FileContentError';
   static {

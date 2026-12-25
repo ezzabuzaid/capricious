@@ -38,7 +38,8 @@ export type Confirmed = {
 // A held-out split that a record spent or can have spent and that no record
 // tells to be confirmed: a cut record, one in a folder that cannot be read, one
 // that a shallow clone lacks, or one of other data while the split does not
-// load. It has no stage and its confirm is blocked.
+// load; or one whose own record has no place. It has no stage and its confirm is
+// blocked.
 export type Unconfirmable = {
   readonly decision: LoadedDecision;
   readonly split: string;

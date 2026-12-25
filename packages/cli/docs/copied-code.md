@@ -17,10 +17,17 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 
 **The path of the one record that a decision has (test code).**
 
-- Places: `onlyRecord` in `src/confirm.test.ts`, the source, and its copy `onlyRecord` in `src/past-version.test.ts` (#10975, 2026-12-25).
+- Places: `onlyRecord` in `src/confirm.test.ts`, the source, and its copies: `onlyRecord` in `src/past-version.test.ts` (#10975, 2026-12-25) and the end of `confirmedRoot` in `src/testing/decision-root.ts` (#11065, 2026-12-25), which `src/decision-record-entries.test.ts` and `src/decision-record-races.test.ts` import.
 - Same: it reads the decision's folder under `<outDir>/decisions`, asserts that one record is there, and gives its path from the root, as a test cannot know the key in the name.
-- Changed: the source also reads the folders below and counts the `.json` files only; the copy counts every entry of the folder.
-- A fix to one copy is made in both, and the commit names both files. A third test file that needs it moves it into `src/testing`.
+- Changed: the source also reads the folders below and counts the `.json` files only; the copies count every entry of the folder; the third reads the folder of `pick` in `output` only.
+- With three places, its move into `src/testing` is due. Until then a fix to one copy is made in all, and the commit names the files.
+
+**A root that declares a decision between two systems (test code).**
+
+- Places: `root`, with its `finds`, in `src/confirm.test.ts`, the source; `decisionRoot`, with its `finds`, in `src/testing/decision-root.ts` (#11065, 2026-12-25); and `root`, with its `finds`, in `src/evaluation-loaded-once.test.ts`.
+- Same: the collection `tiny` with the splits `dev` and `test`, a system `first` that finds `d1` and one, `second`, that finds `d2`, one evaluation of them by nDCG@10, and the decision `pick` between the two, which selects on `dev` and holds out `test`.
+- Changed: the source has a fake judge, a pool and a third system with no run. In the other two people graded each pair, so they have no judge and no pool. `decisionRoot` takes no files, has a second decision, `twin`, of the other change on the same split, and ignores `node_modules` in git. The third is in no git repository, and has two documents, two queries, graded relevance and two comparisons.
+- With three places, its move into `src/testing` is due. Until then a fix to one copy is made in all, and the commit names the files.
 
 **The engine's copies.**
 
