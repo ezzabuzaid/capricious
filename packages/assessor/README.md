@@ -137,8 +137,9 @@ export class JudgmentsFile {
   read(): Promise<Judgments<number>>; // another shape: a JudgmentsFileError
 }
 
-// Makes the folder of judgments files, and syncs the parent of each folder that
-// it made: a power loss does not take a new one back.
+// Makes the folder of a file that a power loss must not take (judgments, a run,
+// a check, an agreement, the record of a decision), and syncs the parent of
+// each folder that it made: a power loss does not take a new one back.
 export function makeDurableFolder(path: string): Promise<void>;
 
 // One JSON line for the judging, with the id and the judge of each route, then
