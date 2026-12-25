@@ -9,7 +9,7 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 **The evaluation that a declaration names, by module identity (source code).**
 
 - Places: `ComparisonLoader#load` in `src/comparison-loader.ts` (#7756) and `DecisionLoader#load` in `src/decision-loader.ts` (#8014 step D3).
-- Same: `findOwners` of the declaration's `evaluation` in `evaluations/`, the `EvaluationLoader#load` of its owner with each problem of it prefixed `evaluation (<owner>):`, and the problem `evaluation: is not the default export of a file in <folder>` when no file owns it.
+- Same: `findOwners` of the declaration's `evaluation` in `evaluations/`, the `EvaluationLoader#load` of its owner with each problem of it prefixed `evaluation (<owner>):` and its error as the cause, and the problem `evaluation: is not the default export of a file in <folder>` when no file owns it.
 - Changed: the schema and the checks after (a comparison's design and split; a decision's selection, held-out splits, baseline, change and rule).
 - A fix to one copy is made in both, and the commit names both files. A third declaration that names an evaluation moves the part into one function of `src/declared-files.ts`, designed from the leaders, not from these copies.
 

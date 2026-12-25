@@ -3,7 +3,7 @@
 This package holds the types of the files that a capricious root declares, its collections, systems, judges, evaluations, comparisons, decisions, checks and `capricious.config.ts`, and the loaders that load each file and check its shape. It imports no stage and no command. It has three entries:
 
 - `@capricious/declarations`: the declaration types, their errors, and the parts that read a loaded collection (`systemTopics`, `pickSplit`).
-- `@capricious/declarations/loaders`: `EvaluationLoader`, `ComparisonLoader`, `DecisionLoader`, `CheckLoader` and `loadConfig`. Each imports a declared file by an `import()` of its path, which `@zukhruf/incremental` cannot follow, so a stage whose code imports this entry is stale at every call.
+- `@capricious/declarations/loaders`: `EvaluationLoader`, `ComparisonLoader`, `DecisionLoader`, `CheckLoader` and `loadConfig`. Each imports a declared file by an `import()` of its path, which `@zukhruf/incremental` cannot follow, so a stage whose code imports this entry is stale at every call. An `EvaluationLoader` loads each evaluation once in its life and keeps a failure too. A `ComparisonLoader` and a `DecisionLoader` are built with one, `new ComparisonLoader({ evaluations })`, so the evaluation of a loaded comparison or decision is the object that it gives.
 - `@capricious/declarations/collection`: what a collection file imports, `CollectionLoader` and its grades parts `HumanGrades` and `NoGrades`.
 
 Each entry exports every type of this package that its declarations use. A type of another package, such as `GradeScale` of `@capricious/assessor` or `Measure` of `@zukhruf/evals`, comes from that package.

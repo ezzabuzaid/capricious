@@ -69,6 +69,7 @@ export type {
   Judge, // of @capricious/assessor
 };
 export class EvaluationLoader {
+  readonly srcDir: string;
   constructor(options: { readonly srcDir: string });
   list(): Promise<string[]>;
   load(name: string): Promise<LoadedEvaluation>;
@@ -77,12 +78,12 @@ export class EvaluationLoader {
 export type LoadedEvaluation =
   JudgedLoadedEvaluation | UnjudgedLoadedEvaluation;
 export class ComparisonLoader {
-  constructor(options: { readonly srcDir: string });
+  constructor(options: { readonly evaluations: EvaluationLoader });
   list(): Promise<string[]>;
   load(name: string): Promise<LoadedComparison>;
 }
 export class DecisionLoader {
-  constructor(options: { readonly srcDir: string });
+  constructor(options: { readonly evaluations: EvaluationLoader });
   list(): Promise<string[]>;
   load(name: string): Promise<LoadedDecision>;
 }

@@ -50,29 +50,40 @@ export type UnjudgedLoadedEvaluation = LoadedEvaluationOf<
 export type LoadedEvaluation =
   JudgedLoadedEvaluation | UnjudgedLoadedEvaluation;
 
+// Loads each evaluation once in its life, so all that share a loader hold one
+// object for one name. A failure is kept as a load is: Node evaluates a module
+// once, so a second import of a file that throws gives the same error.
 export class EvaluationLoader {
-  readonly #srcDir: string;
+  readonly srcDir: string;
+  readonly #loadOnce: (name: string) => Promise<LoadedEvaluation>;
 
   constructor({ srcDir }: { readonly srcDir: string }) {
-    this.#srcDir = srcDir;
+    this.srcDir = srcDir;
+    const loads = new Map<string, Promise<LoadedEvaluation>>();
+    this.#loadOnce = (name) =>
+      loads.getOrInsertComputed(name, () => this.#load(name));
   }
 
   async list(): Promise<string[]> {
-    return (await declaredFiles(this.#srcDir, 'evaluations')).map(
+    return (await declaredFiles(this.srcDir, 'evaluations')).map(
       ({ name }) => name,
     );
   }
 
-  async load(name: string): Promise<LoadedEvaluation> {
-    const imported = await importDeclared(this.#srcDir, 'evaluations', name);
+  load(name: string): Promise<LoadedEvaluation> {
+    return this.#loadOnce(name);
+  }
+
+  async #load(name: string): Promise<LoadedEvaluation> {
+    const imported = await importDeclared(this.srcDir, 'evaluations', name);
     if (imported.kind === 'missing')
       throw new UnknownEvaluationError(imported.folder, name, imported.known);
     const { file, declared } = imported;
     const parsed = evaluation.safeParse(declared);
     const problems = schemaProblems(parsed.error?.issues ?? []);
     const owners = {
-      collection: await findOwner(this.#srcDir, declared, 'collection'),
-      judge: await findOwner(this.#srcDir, declared, 'judge'),
+      collection: await findOwner(this.srcDir, declared, 'collection'),
+      judge: await findOwner(this.srcDir, declared, 'judge'),
     };
     for (const owner of Object.values(owners))
       if (owner.kind === 'not-owned') problems.push(owner.problem);
@@ -84,7 +95,7 @@ export class EvaluationLoader {
       throw new DeclarationError(file, problems);
     const systemFiles: Record<string, string> = {};
     for (const [system, declared] of Object.entries(parsed.data.systems)) {
-      const [first] = await findOwners(this.#srcDir, 'systems', declared);
+      const [first] = await findOwners(this.srcDir, 'systems', declared);
       systemFiles[system] = first?.file ?? file;
     }
     const loaded = {

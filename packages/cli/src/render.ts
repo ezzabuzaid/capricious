@@ -1,4 +1,4 @@
-import { relative } from 'node:path';
+import { basename, relative } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
 import type { BatchProgress, RequestCounts, Route } from '@zukhruf/batch';
@@ -25,7 +25,7 @@ import {
   type RankingAgreement,
   rankingFloor,
 } from '@capricious/assessor';
-import { operandLabel } from '@capricious/declarations';
+import { type DeclarationError, operandLabel } from '@capricious/declarations';
 import {
   type CheckResult,
   type CheckedPlan,
@@ -837,6 +837,28 @@ export function surveyText(
           .join(', ')}`,
     ),
   ];
+}
+
+// The declarations of a root that do not load: the problems of each. One with
+// no problem but its evaluation's, whose cause is then the evaluation's own
+// error, is named in one line under that error instead.
+export function unloadedText(failed: readonly DeclarationError[]): string[] {
+  const byEvaluation = Map.groupBy(failed, ({ cause, problems }) =>
+    failed.find(
+      (evaluation) =>
+        evaluation === cause && evaluation.problems.length === problems.length,
+    ),
+  );
+  const name = ({ file }: DeclarationError) => basename(file, '.ts');
+  return (byEvaluation.get(undefined) ?? []).flatMap((each) => {
+    const stopped = byEvaluation.get(each);
+    return stopped === undefined
+      ? [each.message]
+      : [
+          each.message,
+          `not loaded because of evaluation ${name(each)}: ${stopped.map(name).join(', ')}`,
+        ];
+  });
 }
 
 // plan: the planned steps, then the blocked stages, then the confirmed

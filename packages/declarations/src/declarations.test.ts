@@ -30,14 +30,21 @@ const words: System = () => {
   throw new Error('no system runs in a type test');
 };
 
+const openEvaluations = (srcDir: string) => new EvaluationLoader({ srcDir });
+const openComparisons = (srcDir: string) =>
+  new ComparisonLoader({ evaluations: openEvaluations(srcDir) });
+const openDecisions = (srcDir: string) =>
+  new DecisionLoader({ evaluations: openEvaluations(srcDir) });
+const openChecks = (srcDir: string) => new CheckLoader({ srcDir });
+
 void test.each(
   [
-    { folder: 'evaluations', Loader: EvaluationLoader },
-    { folder: 'comparisons', Loader: ComparisonLoader },
-    { folder: 'decisions', Loader: DecisionLoader },
-    { folder: 'checks', Loader: CheckLoader },
+    { folder: 'evaluations', open: openEvaluations },
+    { folder: 'comparisons', open: openComparisons },
+    { folder: 'decisions', open: openDecisions },
+    { folder: 'checks', open: openChecks },
   ],
-  ({ folder, Loader }) =>
+  ({ folder, open }) =>
     test(`load of a dangling link in ${folder} says that the file cannot be opened, and names the file`, async () => {
       // Arrange
       await using root = await new TemporaryFiles().directory('dangling-', {
@@ -48,7 +55,7 @@ void test.each(
       await symlink(join(root.path, 'no-such-file.ts'), file);
 
       // Act
-      const loaded = new Loader({ srcDir: root.path }).load('gone');
+      const loaded = open(root.path).load('gone');
 
       // Assert
       await assert.rejects(loaded, (error) => {
@@ -112,20 +119,20 @@ void test.each(
 
 void test.each(
   [
-    { folder: 'evaluations', Loader: EvaluationLoader },
-    { folder: 'comparisons', Loader: ComparisonLoader },
-    { folder: 'decisions', Loader: DecisionLoader },
-    { folder: 'checks', Loader: CheckLoader },
+    { folder: 'evaluations', open: openEvaluations },
+    { folder: 'comparisons', open: openComparisons },
+    { folder: 'decisions', open: openDecisions },
+    { folder: 'checks', open: openChecks },
   ],
-  ({ folder, Loader }) =>
+  ({ folder, open }) =>
     test(`list gives no name for a srcDir with no ${folder}, and rejects for a srcDir that does not exist`, async () => {
       // Arrange
       await using root = await new TemporaryFiles().directory('no-folder-');
       const srcDir = join(root.path, 'absent');
 
       // Act
-      const none = await new Loader({ srcDir: root.path }).list();
-      const absent = new Loader({ srcDir }).list();
+      const none = await open(root.path).list();
+      const absent = open(srcDir).list();
 
       // Assert
       assert.deepEqual(none, []);
@@ -139,10 +146,10 @@ void test.each(
 
 void test.each(
   [
-    { folder: 'evaluations', Loader: EvaluationLoader },
-    { folder: 'comparisons', Loader: ComparisonLoader },
-    { folder: 'decisions', Loader: DecisionLoader },
-    { folder: 'checks', Loader: CheckLoader },
+    { folder: 'evaluations', open: openEvaluations },
+    { folder: 'comparisons', open: openComparisons },
+    { folder: 'decisions', open: openDecisions },
+    { folder: 'checks', open: openChecks },
   ].flatMap((scene) => [
     {
       ...scene,
@@ -151,7 +158,7 @@ void test.each(
     },
     { ...scene, kind: 'a file', make: (path: string) => writeFile(path, '') },
   ]),
-  ({ folder, Loader, kind, make }) =>
+  ({ folder, open, kind, make }) =>
     test(`list of a srcDir whose ${folder} is ${kind} says that there is no folder, and names it`, async () => {
       // Arrange
       await using root = await new TemporaryFiles().directory('no-folder-');
@@ -159,7 +166,7 @@ void test.each(
       await make(directory);
 
       // Act
-      const listed = new Loader({ srcDir: root.path }).list();
+      const listed = open(root.path).list();
 
       // Assert
       await assert.rejects(listed, (error) => {
@@ -194,6 +201,32 @@ void test(
   },
 );
 
+void test('two loads of one evaluation that start together, and a later one, reject with the same error', async () => {
+  // Arrange
+  await using root = await new TemporaryFiles().directory('one-load-', {
+    files: {
+      'package.json': '{ "type": "module" }',
+      'evaluations/a.ts': 'export default {};\n',
+    },
+  });
+  const evaluations = openEvaluations(root.path);
+
+  // Act
+  const together = await Promise.allSettled([
+    evaluations.load('a'),
+    evaluations.load('a'),
+  ]);
+  const later = await Promise.allSettled([evaluations.load('a')]);
+
+  // Assert
+  const [first, ...others] = [...together, ...later].map((load): unknown =>
+    load.status === 'rejected' ? load.reason : undefined,
+  );
+  assert.ok(first instanceof DeclarationError);
+  assert.equal(others.length, 2);
+  for (const other of others) assert.equal(other, first);
+});
+
 void test('loadConfig of a root that lists no config gives src and output', async () => {
   // Arrange
   await using root = await new TemporaryFiles().directory('no-config-', {
@@ -216,29 +249,29 @@ void test.each(
     {
       folder: 'evaluations',
       noun: 'evaluation',
-      Loader: EvaluationLoader,
+      open: openEvaluations,
       Refusal: UnknownEvaluationError,
     },
     {
       folder: 'comparisons',
       noun: 'comparison',
-      Loader: ComparisonLoader,
+      open: openComparisons,
       Refusal: UnknownComparisonError,
     },
     {
       folder: 'decisions',
       noun: 'decision',
-      Loader: DecisionLoader,
+      open: openDecisions,
       Refusal: UnknownDecisionError,
     },
     {
       folder: 'checks',
       noun: 'check',
-      Loader: CheckLoader,
+      open: openChecks,
       Refusal: UnknownCheckError,
     },
   ],
-  ({ folder, noun, Loader, Refusal }) =>
+  ({ folder, noun, open, Refusal }) =>
     test(`load of a name that ${folder} does not list names the files that it has`, async () => {
       // Arrange
       await using root = await new TemporaryFiles().directory('unlisted-', {
@@ -249,7 +282,7 @@ void test.each(
       });
 
       // Act
-      const loaded = new Loader({ srcDir: root.path }).load('nope');
+      const loaded = open(root.path).load('nope');
 
       // Assert
       await assert.rejects(loaded, (error) => {

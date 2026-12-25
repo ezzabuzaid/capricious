@@ -14,9 +14,9 @@ import {
   schemaProblems,
 } from './declared-files.ts';
 import { DeclarationError, UnknownDecisionError } from './errors.ts';
-import {
+import type {
   EvaluationLoader,
-  type LoadedEvaluation,
+  LoadedEvaluation,
 } from './evaluation-loader.ts';
 import { pickSplit } from './splits.ts';
 
@@ -24,6 +24,7 @@ export type LoadedDecision = {
   readonly name: string;
   readonly file: string;
   readonly decision: Decision;
+  // The object that the DecisionLoader's evaluations give for its name.
   readonly evaluation: LoadedEvaluation;
 };
 
@@ -31,9 +32,9 @@ export class DecisionLoader {
   readonly #srcDir: string;
   readonly #evaluations: EvaluationLoader;
 
-  constructor({ srcDir }: { readonly srcDir: string }) {
-    this.#srcDir = srcDir;
-    this.#evaluations = new EvaluationLoader({ srcDir });
+  constructor({ evaluations }: { readonly evaluations: EvaluationLoader }) {
+    this.#srcDir = evaluations.srcDir;
+    this.#evaluations = evaluations;
   }
 
   async list(): Promise<string[]> {
@@ -66,10 +67,16 @@ export class DecisionLoader {
       evaluation = await this.#evaluations.load(owner);
     } catch (error) {
       if (!(error instanceof DeclarationError)) throw error;
-      throw new DeclarationError(file, [
-        ...problems,
-        ...error.problems.map((problem) => `evaluation (${owner}): ${problem}`),
-      ]);
+      throw new DeclarationError(
+        file,
+        [
+          ...problems,
+          ...error.problems.map(
+            (problem) => `evaluation (${owner}): ${problem}`,
+          ),
+        ],
+        { cause: error },
+      );
     }
     problems.push(...fitProblems(parsed.data, evaluation.evaluation));
     if (problems.length > 0) throw new DeclarationError(file, problems);

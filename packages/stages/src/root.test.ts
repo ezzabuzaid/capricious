@@ -25,7 +25,7 @@ import {
   UnresolvedOperandError,
 } from './errors.ts';
 import type { StagesEvent } from './events.ts';
-import { openRoot } from './root.ts';
+import { openRoot, surveyRoot } from './root.ts';
 
 // The bin's tests see every line the engine's events print; these see what
 // only a host of Root sees.
@@ -115,6 +115,65 @@ async function git(folder: string, ...args: string[]): Promise<void> {
   }).run();
   if (run.exitCode !== 0) throw new ExitError(`git ${args.join(' ')}`, run);
 }
+
+void test("surveyRoot gives an error of each declaration that does not load, and an evaluation's own error is the cause of each that fails through it", async () => {
+  // Arrange
+  await using folder = await root();
+  const src = join(folder.path, 'src');
+  const file = {
+    evaluation: join(src, 'evaluations/tiny-eval.ts'),
+    a: join(src, 'comparisons/a.ts'),
+    b: join(src, 'comparisons/b.ts'),
+    decision: join(src, 'decisions/pick.ts'),
+  };
+  await writeFile(
+    file.evaluation,
+    (await readFile(file.evaluation, 'utf8')).replace('depth: 2', 'depth: 0'),
+  );
+  await mkdir(dirname(file.a));
+  await mkdir(dirname(file.decision));
+  const comparison = `import evaluation from '../evaluations/tiny-eval.ts';
+
+export default {
+  evaluation,
+  design: { kind: 'many-to-one', baseline: 'words', changes: ['others'], primary: 'nDCG@10', secondaries: [] },
+  test: { resamples: 100, seed: 1 },
+};
+`;
+  await writeFile(file.a, comparison);
+  await writeFile(file.b, comparison);
+  await writeFile(
+    file.decision,
+    `import evaluation from '../evaluations/tiny-eval.ts';
+
+export default {
+  evaluation,
+  selection: 'dev',
+  confirm: {
+    splits: ['test'],
+    baseline: 'words',
+    rule: { success: ['nDCG@10'], guardrails: [], secondaries: [] },
+  },
+  test: { resamples: 100, seed: 1 },
+};
+`,
+  );
+
+  // Act
+  const { failed } = await surveyRoot(folder.path);
+
+  // Assert
+  const errors: readonly unknown[] = failed?.errors ?? [];
+  const [evaluation, ...others] = errors;
+  assert.ok(evaluation instanceof DeclarationError);
+  assert.equal(evaluation.file, file.evaluation);
+  assert.deepEqual(
+    others.map((error) => error instanceof DeclarationError && error.file),
+    [file.a, file.b, file.decision],
+  );
+  for (const error of others)
+    assert.equal(Error.isError(error) && error.cause, evaluation);
+});
 
 void test('plan gives no step for a stage that cannot run now, and one Blocked whose reason is the error that says why', async () => {
   // Arrange

@@ -72,6 +72,7 @@ import {
   prunePlanText,
   renderer,
   surveyText,
+  unloadedText,
   warningLine,
 } from './render.ts';
 import { usage } from './usage.ts';
@@ -342,7 +343,7 @@ function exitCode(error: unknown): Refused {
     error instanceof AggregateError &&
     error.errors.every((each) => each instanceof DeclarationError)
   ) {
-    for (const each of error.errors) console.error(each.message);
+    for (const line of unloadedText(error.errors)) console.error(line);
     console.error(`capricious: ${error.message}`);
     return exit.failed;
   }

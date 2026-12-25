@@ -14,9 +14,9 @@ import {
   schemaProblems,
 } from './declared-files.ts';
 import { DeclarationError, UnknownComparisonError } from './errors.ts';
-import {
+import type {
   EvaluationLoader,
-  type LoadedEvaluation,
+  LoadedEvaluation,
 } from './evaluation-loader.ts';
 import { git } from './git.ts';
 import { pickSplit } from './splits.ts';
@@ -26,6 +26,7 @@ export type LoadedComparison = {
   readonly name: string;
   readonly file: string;
   readonly comparison: Comparison;
+  // The object that the ComparisonLoader's evaluations give for its name.
   readonly evaluation: LoadedEvaluation;
   // The split of the evaluation's collection whose scores it compares: the
   // one it names, or the collection's only split.
@@ -36,9 +37,9 @@ export class ComparisonLoader {
   readonly #srcDir: string;
   readonly #evaluations: EvaluationLoader;
 
-  constructor({ srcDir }: { readonly srcDir: string }) {
-    this.#srcDir = srcDir;
-    this.#evaluations = new EvaluationLoader({ srcDir });
+  constructor({ evaluations }: { readonly evaluations: EvaluationLoader }) {
+    this.#srcDir = evaluations.srcDir;
+    this.#evaluations = evaluations;
   }
 
   async list(): Promise<string[]> {
@@ -71,10 +72,16 @@ export class ComparisonLoader {
       evaluation = await this.#evaluations.load(owner);
     } catch (error) {
       if (!(error instanceof DeclarationError)) throw error;
-      throw new DeclarationError(file, [
-        ...problems,
-        ...error.problems.map((problem) => `evaluation (${owner}): ${problem}`),
-      ]);
+      throw new DeclarationError(
+        file,
+        [
+          ...problems,
+          ...error.problems.map(
+            (problem) => `evaluation (${owner}): ${problem}`,
+          ),
+        ],
+        { cause: error },
+      );
     }
     problems.push(...fitProblems(parsed.data, evaluation.evaluation));
     problems.push(...(await movingRevisionProblems(this.#srcDir, parsed.data)));

@@ -1448,15 +1448,19 @@ async function loadAll({
 }: ResolvedConfig): Promise<
   Omit<Declared, 'confirmed'> & { readonly failed: AggregateError | undefined }
 > {
-  const evaluations = await loadEach(new EvaluationLoader({ srcDir }));
-  const loadedDecisions = await loadEach(new DecisionLoader({ srcDir }));
-  const loadedComparisons = await loadEach(new ComparisonLoader({ srcDir }));
+  // One loader for the root, so the evaluation of a comparison or a decision is
+  // the object that evaluations holds.
+  const evaluationLoader = new EvaluationLoader({ srcDir });
+  const evaluations = await loadEach(evaluationLoader);
+  const loadedDecisions = await loadEach(
+    new DecisionLoader({ evaluations: evaluationLoader }),
+  );
+  const loadedComparisons = await loadEach(
+    new ComparisonLoader({ evaluations: evaluationLoader }),
+  );
   const loadedChecks = await loadEach(new CheckLoader({ srcDir }));
   const everyHeldOut = await findHeldOut(loadedDecisions.loaded, [
-    ...[
-      ...evaluations.loaded,
-      ...loadedComparisons.loaded.map(({ evaluation }) => evaluation),
-    ].map(
+    ...evaluations.loaded.map(
       ({ collection, evaluation }) =>
         new DeclaredCollection(collection, evaluation.collection),
     ),

@@ -130,7 +130,7 @@ export type Comparison<E extends ComparedEvaluation = Evaluation<QueryType>> = {
 // @public (undocumented)
 export class ComparisonLoader {
     constructor(input: {
-        readonly srcDir: string;
+        readonly evaluations: EvaluationLoader;
     });
     // (undocumented)
     list(): Promise<string[]>;
@@ -182,7 +182,7 @@ export type Decision<E extends ComparedEvaluation = Evaluation<QueryType>> = {
 // @public (undocumented)
 export class DecisionLoader {
     constructor(input: {
-        readonly srcDir: string;
+        readonly evaluations: EvaluationLoader;
     });
     // (undocumented)
     list(): Promise<string[]>;
@@ -226,6 +226,8 @@ export class EvaluationLoader {
     list(): Promise<string[]>;
     // (undocumented)
     load(name: string): Promise<LoadedEvaluation>;
+    // (undocumented)
+    readonly srcDir: string;
 }
 
 // @public (undocumented)
