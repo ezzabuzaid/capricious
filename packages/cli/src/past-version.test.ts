@@ -1228,6 +1228,22 @@ void test.each(
         "Anthropic API key is missing. Pass it using the 'apiKey' parameter or the ANTHROPIC_API_KEY environment variable.",
     },
     {
+      name: 'the program that gives the counter its key is not installed',
+      counter: `{
+      async count() {
+        const { Command } = await import('@zukhruf/process');
+        await new Command('no-such-key-helper', [], {
+          env: { PATH: '/usr/bin' },
+          clock: globalThis,
+        }).run();
+      },
+    }`,
+      status: 200,
+      body: '{"input_tokens":1}',
+      reason:
+        'no-such-key-helper could not start: no-such-key-helper is not on the PATH. Install it, or add its folder to the PATH.',
+    },
+    {
       name: 'the count cannot be read',
       counter: keyedCounter,
       status: 200,

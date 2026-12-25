@@ -4,12 +4,11 @@ import { dirname, join } from 'node:path';
 
 import {
   type BatchEstimate,
-  BatchMismatchError,
   BatchSdkError,
   ProviderBatch,
-  UnknownPriceError,
   UnknownStartError,
 } from '@zukhruf/batch';
+import { report } from '@zukhruf/errors';
 import {
   DepthPool,
   Pool,
@@ -18,7 +17,6 @@ import {
 } from '@zukhruf/evals/ranking';
 import { createExclusive, isErrno, syncDirectory } from '@zukhruf/fs';
 import { CorruptJournalError } from '@zukhruf/journal';
-import { ModelCallError } from '@zukhruf/model-middleware/calls';
 import type { QueryType } from '@zukhruf/retrieval';
 
 import {
@@ -587,25 +585,18 @@ export async function estimateJudging(
     ).estimate(routed.options(sending.prompts, undefined));
     return estimated(estimate, budget?.usd);
   } catch (error) {
+    const pairs = sending.prompts.length;
     if (error instanceof UnknownStartError)
-      return {
-        status: 'unknown-start',
-        pairs: sending.prompts.length,
-        reason: error.message,
-      };
-    // What judge would refuse with, no key to count with, or a count that the
-    // provider refused or that cannot be read: the plan names it and goes on.
-    if (
-      error instanceof UnknownPriceError ||
-      error instanceof BatchMismatchError ||
-      error instanceof ModelCallError ||
-      error instanceof BatchSdkError
-    )
-      return {
-        status: 'not-counted',
-        pairs: sending.prompts.length,
-        reason: error.message,
-      };
+      return { status: 'unknown-start', pairs, reason: error.message };
+    // An error of the AI SDK, such as for a count that cannot be read, is no
+    // fault that a person can fix, but it stops nothing else, as below.
+    if (error instanceof BatchSdkError)
+      return { status: 'not-counted', pairs, reason: error.message };
+    // What a person can fix, such as no key to count with or what judge would
+    // refuse with: the plan names it and goes on.
+    const reported = report(error);
+    if (reported.kind === 'operational')
+      return { status: 'not-counted', pairs, reason: reported.message };
     throw error;
   }
 }

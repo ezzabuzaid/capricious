@@ -38,7 +38,6 @@
     "@zukhruf/fs": "^0.8.776",
     "@zukhruf/incremental": "^0.8.776",
     "@zukhruf/journal": "^0.8.776",
-    "@zukhruf/model-middleware": "^0.8.776",
     "@zukhruf/process": "^0.8.776",
     "@zukhruf/retrieval": "^0.8.776",
     "canonicalize": "5.1.0",
