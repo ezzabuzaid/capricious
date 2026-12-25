@@ -455,7 +455,7 @@ A comparison (`packages/declarations/src/comparison-loader.ts`). To find the che
 
 The loaders compare systems by label. So `sqlite-bm25@v1` as the baseline and `sqlite-bm25` as the change are two systems, and such a comparison loads.
 
-A file that throws while Node loads it, such as a file with a syntax error, is a problem of that file: `does not load: <the first line of the error>` (`defaultExport`, `packages/declarations/src/declared-files.ts`). A name with no file stops the command with `UnknownEvaluationError` or `UnknownComparisonError`, whose message lists the names that the folder has (`packages/declarations/src/errors.ts`).
+A file that throws while Node loads it, such as a file with a syntax error, is a problem of that file: `does not load: <the first line of the error>` (`defaultExport`, `packages/declarations/src/declared-files.ts`). A file that the folder lists and that Node does not find, such as a symbolic link whose target is gone, is a problem of that file too: `cannot be opened: the folder lists it, but Node finds no file there, as for a symbolic link whose target is gone` (`importDeclared`, in the same file). A name that the folder does not list stops the command with `UnknownEvaluationError` or `UnknownComparisonError`, whose message lists the names that the folder has (`packages/declarations/src/errors.ts`).
 
 ## Where the outputs go
 

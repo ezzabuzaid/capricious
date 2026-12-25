@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mkdir, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { JsonQrelsLayout, NormalizedDcg } from '@zukhruf/evals/ranking';
@@ -9,13 +10,108 @@ import type { Judge } from '@capricious/assessor';
 
 import { CollectionLoader } from './collection-loader.ts';
 import type { Evaluation, System } from './declarations.ts';
-import { DeclarationError } from './errors.ts';
+import {
+  DeclarationError,
+  UnknownCheckError,
+  UnknownComparisonError,
+  UnknownDecisionError,
+  UnknownEvaluationError,
+} from './errors.ts';
 import { HumanGrades, NoGrades } from './grades.ts';
-import { EvaluationLoader } from './loaders.ts';
+import {
+  CheckLoader,
+  ComparisonLoader,
+  DecisionLoader,
+  EvaluationLoader,
+} from './loaders.ts';
 
 const words: System = () => {
   throw new Error('no system runs in a type test');
 };
+
+void test.each(
+  [
+    { folder: 'evaluations', Loader: EvaluationLoader },
+    { folder: 'comparisons', Loader: ComparisonLoader },
+    { folder: 'decisions', Loader: DecisionLoader },
+    { folder: 'checks', Loader: CheckLoader },
+  ],
+  ({ folder, Loader }) =>
+    test(`load of a dangling link in ${folder} says that the file cannot be opened, and names the file`, async () => {
+      // Arrange
+      await using root = await new TemporaryFiles().directory('dangling-', {
+        files: { 'package.json': '{ "type": "module" }' },
+      });
+      const file = join(root.path, folder, 'gone.ts');
+      await mkdir(join(root.path, folder));
+      await symlink(join(root.path, 'no-such-file.ts'), file);
+
+      // Act
+      const loaded = new Loader({ srcDir: root.path }).load('gone');
+
+      // Assert
+      await assert.rejects(loaded, (error) => {
+        assert.ok(error instanceof DeclarationError);
+        assert.equal(error.file, file);
+        assert.deepEqual(error.problems, [
+          'cannot be opened: the folder lists it, but Node finds no file there, as for a symbolic link whose target is gone',
+        ]);
+        return true;
+      });
+    }),
+);
+
+void test.each(
+  [
+    {
+      folder: 'evaluations',
+      noun: 'evaluation',
+      Loader: EvaluationLoader,
+      Refusal: UnknownEvaluationError,
+    },
+    {
+      folder: 'comparisons',
+      noun: 'comparison',
+      Loader: ComparisonLoader,
+      Refusal: UnknownComparisonError,
+    },
+    {
+      folder: 'decisions',
+      noun: 'decision',
+      Loader: DecisionLoader,
+      Refusal: UnknownDecisionError,
+    },
+    {
+      folder: 'checks',
+      noun: 'check',
+      Loader: CheckLoader,
+      Refusal: UnknownCheckError,
+    },
+  ],
+  ({ folder, noun, Loader, Refusal }) =>
+    test(`load of a name that ${folder} does not list names the files that it has`, async () => {
+      // Arrange
+      await using root = await new TemporaryFiles().directory('unlisted-', {
+        files: {
+          'package.json': '{ "type": "module" }',
+          [`${folder}/a.ts`]: 'export default {};\n',
+        },
+      });
+
+      // Act
+      const loaded = new Loader({ srcDir: root.path }).load('nope');
+
+      // Assert
+      await assert.rejects(loaded, (error) => {
+        assert.ok(error instanceof Refusal);
+        assert.equal(
+          error.message,
+          `${join(root.path, folder)} has no ${noun} "nope"; it has: a`,
+        );
+        return true;
+      });
+    }),
+);
 
 void test.each(
   [

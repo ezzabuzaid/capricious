@@ -24,7 +24,9 @@ export async function declaredFiles(
 // The default export of <folder>/<name>.ts of srcDir with its file, as c12's
 // loadConfig and Vite's loadConfigFromFile give a config with the file it
 // came from. A name that is no file's stem in the folder is missing, with the
-// names the folder has, and each loader throws its own error for it.
+// names the folder has, and each loader throws its own error for it. Node
+// gives a dangling link the error of a path with no file, so the listing tells
+// the two apart: a name that the folder lists is a problem of its file.
 export type Imported =
   | {
       readonly kind: 'found';
@@ -43,18 +45,25 @@ export async function importDeclared(
   name: string,
 ): Promise<Imported> {
   const directory = join(srcDir, folder);
-  const missing = async (): Promise<Imported> => ({
-    kind: 'missing',
-    folder: directory,
-    known: (await declaredFiles(srcDir, folder)).map((each) => each.name),
-  });
-  if (basename(name) !== name) return missing();
+  const names = async () =>
+    (await declaredFiles(srcDir, folder)).map((each) => each.name);
+  if (basename(name) !== name)
+    return { kind: 'missing', folder: directory, known: await names() };
   const file = join(directory, `${name}.ts`);
   try {
     return { kind: 'found', file, declared: await defaultExport(file) };
   } catch (error) {
-    if (isNotFound(error, file)) return missing();
-    throw error;
+    if (!isNotFound(error, file)) throw error;
+    const known = await names();
+    if (!known.includes(name))
+      return { kind: 'missing', folder: directory, known };
+    throw new DeclarationError(
+      file,
+      [
+        'cannot be opened: the folder lists it, but Node finds no file there, as for a symbolic link whose target is gone',
+      ],
+      { cause: error },
+    );
   }
 }
 
@@ -134,7 +143,8 @@ export async function findOwners(
     try {
       exported = await defaultExport(declared.file);
     } catch (error) {
-      if (error instanceof DeclarationError) continue;
+      if (error instanceof DeclarationError || isNotFound(error, declared.file))
+        continue;
       throw error;
     }
     if (exported === value) owners.push(declared);

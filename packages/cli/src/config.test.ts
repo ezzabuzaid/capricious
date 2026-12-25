@@ -9,6 +9,7 @@ import {
   readFile,
   readdir,
   stat,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { join, relative } from 'node:path';
@@ -2138,6 +2139,49 @@ void test.each<{
       );
     }),
 );
+
+void test.each(
+  [
+    { folder: 'evaluations', failed: '1 of 2 evaluations do not load' },
+    { folder: 'comparisons', failed: '1 of 2 comparisons do not load' },
+    { folder: 'decisions', failed: '1 of 1 decisions do not load' },
+    { folder: 'checks', failed: '1 of 1 checks do not load' },
+  ],
+  ({ folder, failed }) =>
+    test(`list of a root with a dangling link in ${folder} names the file that cannot be opened, and lists it as no known name`, async () => {
+      // Arrange
+      await using root = await temporaryRoot(declarations('src'));
+      const file = join(root.path, 'src', folder, 'gone.ts');
+      await mkdir(join(root.path, 'src', folder), { recursive: true });
+      await symlink(join(root.path, 'no-such-file.ts'), file);
+
+      // Act
+      const result = await capricious('list', '--root', root.path);
+
+      // Assert
+      assert.equal(result.exitCode, 1, result.stdout);
+      assert.equal(
+        result.stderr,
+        `${file} has 1 problem:\n- cannot be opened: the folder lists it, but Node finds no file there, as for a symbolic link whose target is gone\ncapricious: ${failed}\n`,
+      );
+    }),
+);
+
+void test('list of a root with a dangling link in collections, which no evaluation imports, loads every declaration', async () => {
+  // Arrange
+  await using root = await temporaryRoot(declarations('src'));
+  await symlink(
+    join(root.path, 'no-such-file.ts'),
+    join(root.path, 'src/collections/gone.ts'),
+  );
+
+  // Act
+  const result = await capricious('list', '--root', root.path);
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(result.stderr, '');
+});
 
 void test('qrels of a collection of two splits with no --split is refused, and the error names the splits', async () => {
   await using folder = await temporaryRoot({
