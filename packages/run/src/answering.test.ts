@@ -692,10 +692,15 @@ void test('InThread prints a warning when the scope of a build that an abort lef
     finish.resolve();
     const warning = await untilAborted(warned.promise, t.signal);
 
-    assert.partialDeepStrictEqual(warning, {
-      name: 'LateDisposeWarning',
-      code: 'CAPRICIOUS_RUN_LATE_DISPOSE_FAILED',
-    });
+    assert.throws(
+      () => {
+        throw warning;
+      },
+      {
+        name: 'LateDisposeWarning',
+        code: 'CAPRICIOUS_RUN_LATE_DISPOSE_FAILED',
+      },
+    );
     assert.match(inspect(warning), /the index did not close/);
   } finally {
     process.off('warning', warned.resolve);
