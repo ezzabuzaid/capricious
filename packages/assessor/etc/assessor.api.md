@@ -123,6 +123,8 @@ export function gradesOffJudge(qrels: Qrels, grades: readonly number[]): string[
 export class GradesOffJudgeError extends Error {
     constructor(grades: readonly number[], problems: readonly string[]);
     // (undocumented)
+    readonly name = "GradesOffJudgeError";
+    // (undocumented)
     readonly problems: readonly string[];
 }
 
@@ -247,6 +249,8 @@ export class JudgmentsFileError extends Error {
     constructor(file: string, problem: string);
     // (undocumented)
     readonly file: string;
+    // (undocumented)
+    readonly name = "JudgmentsFileError";
 }
 
 // @public (undocumented)

@@ -29,6 +29,7 @@
   },
   "dependencies": {
     "@zukhruf/batch": "^0.8.776",
+    "@zukhruf/errors": "^0.8.776",
     "@zukhruf/evals": "^0.8.776",
     "@zukhruf/fs": "^0.8.776",
     "@zukhruf/journal": "^0.8.776",

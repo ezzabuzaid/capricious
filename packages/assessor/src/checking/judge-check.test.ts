@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { report } from '@zukhruf/errors';
 import {
   JsonQrels,
   MemoryCorpus,
@@ -310,5 +311,22 @@ test("people of a graded collection who graded a pair above the judge's grades a
     name: 'GradesOffJudgeError',
     message:
       'A graded collection\'s people grade on its judge\'s grades, 0, 1, 2, 3: the grade of "d1" for query "q1" is 4',
+  });
+});
+
+test("report gives the message of the refusal of a grade above the judge's grades, as a person can fix it", async () => {
+  // Act
+  const agreement = checkAgainstPeople({ relevance: 'graded' }, [
+    { people: 4, judge: 3 },
+  ]);
+
+  // Assert
+  await assert.rejects(agreement, (error) => {
+    assert.deepEqual(report(error), {
+      kind: 'operational',
+      message:
+        'A graded collection\'s people grade on its judge\'s grades, 0, 1, 2, 3: the grade of "d1" for query "q1" is 4',
+    });
+    return true;
   });
 });

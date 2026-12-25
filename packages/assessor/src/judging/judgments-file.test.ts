@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { report } from '@zukhruf/errors';
 import { TemporaryFiles } from '@zukhruf/fs';
 
 import { JudgmentsFile } from './judgments-file.ts';
@@ -36,6 +37,25 @@ test('a file written with the snapshot of its collection reads as the same judgm
   // Assert
   assert.deepEqual(read, await new JudgmentsFile(without).read());
   assert.equal('snapshot' in read, false);
+});
+
+test('report gives the message of the refusal of a damaged file, as a person can fix it', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('judgments-file-');
+  const path = join(folder.path, 'damaged.json');
+  await writeFile(path, JSON.stringify({ id: 'j1' }));
+
+  // Act
+  const read = new JudgmentsFile(path).read();
+
+  // Assert
+  await assert.rejects(read, (error) => {
+    assert.deepEqual(report(error), {
+      kind: 'operational',
+      message: `${path} is not a judgments file: judge: Invalid input: expected object, received undefined`,
+    });
+    return true;
+  });
 });
 
 test('a file written before a judge declared its sampling is refused, and the refusal names the file and the fix', async () => {
