@@ -13,7 +13,6 @@ import {
   rm,
   writeFile,
 } from 'node:fs/promises';
-import { devNull } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +26,6 @@ import {
 import { JsonDecision, TrecRes } from '@zukhruf/evals/ranking';
 import { isErrno } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
-import { Command, ExitError } from '@zukhruf/process';
 import { z } from 'zod';
 
 import { type Judgments, JudgmentsFile } from '@capricious/assessor';
@@ -35,6 +33,7 @@ import { SpeedRecord } from '@capricious/run';
 
 import { capricious, cli } from './testing/capricious.ts';
 import type { FakeBatchesOptions } from './testing/fake-batches.ts';
+import { git } from './testing/git.ts';
 import { writeJudgments } from './testing/judgments.ts';
 import { lockedStages } from './testing/lock.ts';
 import { temporaryRoot } from './testing/temporary-root.ts';
@@ -120,26 +119,6 @@ async function root() {
   const folder = await temporaryRoot(files);
   await git(folder.path, 'init', '--quiet');
   return folder;
-}
-
-// Neither the user's nor the system's git config: no hook and no signing.
-// Gives what git prints.
-async function git(folder: string, ...args: string[]): Promise<string> {
-  const run = await new Command('git', args, {
-    env: {
-      PATH: process.env.PATH,
-      GIT_CONFIG_NOSYSTEM: '1',
-      GIT_CONFIG_GLOBAL: devNull,
-      GIT_AUTHOR_NAME: 'test',
-      GIT_AUTHOR_EMAIL: 'test@example.com',
-      GIT_COMMITTER_NAME: 'test',
-      GIT_COMMITTER_EMAIL: 'test@example.com',
-    },
-    clock: globalThis,
-    cwd: folder,
-  }).run();
-  if (run.exitCode !== 0) throw new ExitError(`git ${String(args[0])}`, run);
-  return run.stdout;
 }
 
 // Runs words and commits its run file, changed first by edit.

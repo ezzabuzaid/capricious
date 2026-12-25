@@ -32,10 +32,12 @@ import {
   Confirmations,
   type Confirmed,
   type Confirming,
+  type Damaged,
   type Place,
 } from './declared.ts';
 import {
   ChangeNotSetError,
+  FileContentError,
   PendingRequestsError,
   SpentSplitError,
 } from './errors.ts';
@@ -47,7 +49,7 @@ import {
 } from './files.ts';
 import { readRuns } from './files.ts';
 import { git } from './git.ts';
-import type { HeldOut } from './held-out.ts';
+import type { DecisionSplit, HeldOut } from './held-out.ts';
 import {
   type JudgeStage,
   grading,
@@ -80,6 +82,7 @@ export async function confirmSplit(
     outDir,
     evaluations,
     collectionJudge,
+    heldOut,
     confirmed,
     collectionKey,
     declaration,
@@ -93,6 +96,7 @@ export async function confirmSplit(
     // The judge of the split, which each decision that holds it out shares; an
     // evaluation with no judge has none.
     readonly collectionJudge: CollectionJudge | undefined;
+    readonly heldOut: HeldOut;
     readonly confirmed: Confirmations;
     readonly collectionKey: JsonValue;
     readonly declaration: string;
@@ -109,13 +113,15 @@ export async function confirmSplit(
     loadCollection,
   );
   const queries = queryDigests(topics.queries);
-  const found = await everyRecord(root);
+  const { found, unreadable } = await everyRecord(root);
   const own = spentBy(found, {
     collection: loaded.collection.name,
     split,
     declaration,
     queries,
   });
+  const damaged = damagedRecord(unreadable, heldOut, { decision, split }, own);
+  if (damaged !== undefined) throw damaged;
   if (own !== undefined) {
     const settled = confirmedBy(decision, split, own);
     confirmed.add(settled);
@@ -336,19 +342,54 @@ export async function findConfirmed(
       key: heldOut.key(decision.evaluation.evaluation.collection, split),
     }));
   });
-  if (declaring.length === 0) return new Confirmations([]);
-  const found = await everyRecord(root);
-  return new Confirmations(
-    declaring.flatMap(({ decision, split, declaration, key }) => {
-      const first = found.find(
-        ({ confirmation }) =>
-          confirmation.declaration === declaration &&
-          key !== undefined &&
-          canonicalJson(confirmation.snapshot) === canonicalJson(key),
-      );
-      return first === undefined ? [] : [confirmedBy(decision, split, first)];
-    }),
+  if (declaring.length === 0) return new Confirmations([], []);
+  const { found, unreadable } = await everyRecord(root);
+  const confirmed: Confirmed[] = [];
+  const damaged: Damaged[] = [];
+  for (const { decision, split, declaration, key } of declaring) {
+    const first = found.find(
+      ({ confirmation }) =>
+        confirmation.declaration === declaration &&
+        key !== undefined &&
+        canonicalJson(confirmation.snapshot) === canonicalJson(key),
+    );
+    const reason = damagedRecord(
+      unreadable,
+      heldOut,
+      { decision, split },
+      first,
+    );
+    if (reason !== undefined) damaged.push({ decision, split, reason });
+    else if (first !== undefined)
+      confirmed.push(confirmedBy(decision, split, first));
+  }
+  return new Confirmations(confirmed, damaged);
+}
+
+// A file that does not read, at the path of a declared decision's record of
+// this split's data, may say that the data is spent, under any outDir. It
+// blocks each decision that holds the data out but one whose own record reads:
+// that result is final.
+function damagedRecord(
+  unreadable: readonly string[],
+  heldOut: HeldOut,
+  { decision, split }: DecisionSplit,
+  own: FoundRecord | undefined,
+): FileContentError | undefined {
+  if (own !== undefined && !unreadable.includes(own.place.path))
+    return undefined;
+  const same = heldOut.same(decision.evaluation.evaluation.collection, split);
+  const file = unreadable.find((path) =>
+    same.some((each) =>
+      path.endsWith(`decisions/${each.decision.name}/${each.split}.json`),
+    ),
   );
+  if (file === undefined) return undefined;
+  return new FileContentError(file, {
+    cause: new SyntaxError(
+      'does not read as a decision record, and may say that a held-out split is spent, so never delete it: restore it from git or a backup; if neither holds it, confirm on a new held-out split',
+    ),
+  });
 }
 
 function confirmedBy(
@@ -371,13 +412,20 @@ type FoundRecord = z.infer<typeof recorded> & {
   readonly text: string;
 };
 
+// The records that read, and the path from the repository's top of each file on
+// disk that has the path of a record and does not read as one.
+type Records = {
+  readonly found: readonly FoundRecord[];
+  readonly unreadable: readonly string[];
+};
+
 // Every record of every decision of the repository, whatever its root or its
 // outDir: in each commit that git reaches or that a reflog still holds (a
 // reset, an amend or an orphan branch keeps it there until gc), so a renamed,
 // deleted or reset record counts too, oldest commit first; then each file on
 // disk under the repository's top. A repository with no commit gives no log.
 // A root outside git has its files on disk only.
-async function everyRecord(root: string): Promise<FoundRecord[]> {
+async function everyRecord(root: string): Promise<Records> {
   // In English whatever the locale, so the one failure it expects reads the
   // same everywhere.
   const topLevel = await git(root, ['rev-parse', '--show-toplevel'], {
@@ -431,6 +479,7 @@ async function everyRecord(root: string): Promise<FoundRecord[]> {
     const read = await git(root, ['cat-file', 'blob', blob.stdout.trim()]);
     if (read.exitCode !== 0) throw new ExitError('git cat-file', read);
     const each = recordedBy(read.stdout);
+    // No one can repair a commit, so a damaged record in one is passed over.
     if (each !== undefined)
       committed.push({
         ...each,
@@ -438,13 +487,15 @@ async function everyRecord(root: string): Promise<FoundRecord[]> {
         text: read.stdout,
       });
   }
-  return [...committed.toReversed(), ...(await recordsOnDisk(top))];
+  const { found, unreadable } = await recordsOnDisk(top);
+  return { found: [...committed.toReversed(), ...found], unreadable };
 }
 
 // Each record under the folder, dot folders included, which fs.glob skips:
 // a walk that leaves out node_modules and .git and follows no symlink.
-async function recordsOnDisk(folder: string): Promise<FoundRecord[]> {
+async function recordsOnDisk(folder: string): Promise<Records> {
   const found: FoundRecord[] = [];
+  const unreadable: string[] = [];
   const walk = async (directory: string): Promise<void> => {
     for await (const entry of await opendir(directory)) {
       const path = join(directory, entry.name);
@@ -457,19 +508,13 @@ async function recordsOnDisk(folder: string): Promise<FoundRecord[]> {
       if (basename(dirname(directory)) !== 'decisions') continue;
       const text = await readFile(path, 'utf8');
       const each = recordedBy(text);
-      if (each !== undefined)
-        found.push({
-          ...each,
-          place: {
-            kind: 'file',
-            path: posixPath(folder, path),
-          },
-          text,
-        });
+      const shown = posixPath(folder, path);
+      if (each === undefined) unreadable.push(shown);
+      else found.push({ ...each, place: { kind: 'file', path: shown }, text });
     }
   };
   await walk(folder);
-  return found;
+  return { found, unreadable };
 }
 
 // A held-out query is confirmed once (ADR 0007). A record of this split's own
@@ -516,8 +561,7 @@ function spentBy(
 
 // The decision, the split, the data, the declaration and the queries of a
 // record, read loosely: finality and spent need these fields only, so a
-// record with a field this version does not know still counts. A file that
-// does not read as a record confirmed nothing.
+// record with a field this version does not know still counts.
 const recorded = z.looseObject({
   name: z.string(),
   confirmation: z.looseObject({
@@ -525,7 +569,7 @@ const recorded = z.looseObject({
     split: z.string(),
     snapshot: z.looseObject({ snapshot: z.string() }),
     declaration: z.string(),
-    queries: z.array(z.string()),
+    queries: z.array(z.string()).min(1),
   }),
 });
 

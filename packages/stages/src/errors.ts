@@ -406,7 +406,10 @@ export type Blocked = {
   readonly stage: string;
   readonly trigger: Stage['trigger'];
   readonly reason:
-    ChangeNotSetError | UnresolvedOperandError | MissingSpeedRecordError;
+    | ChangeNotSetError
+    | FileContentError
+    | UnresolvedOperandError
+    | MissingSpeedRecordError;
 };
 
 // The line of a blocked stage, as plan prints it.

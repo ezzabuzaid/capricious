@@ -59,7 +59,7 @@ The errors that a person can fix, each with one line of message, under `ErrorSco
 | `NothingToDiffError`       | `diff` of a comparison whose every operand is a past run file: no system runs now to compare.                                                                 |
 | `TwoBatchRecordsError`     | A judge stage has a record of its batch at the path of now and at that of an earlier version. Nothing is sent; a person keeps the one of the batch that runs. |
 | `BatchRecordNotMovedError` | The file system refuses to move the record of an earlier version. Nothing is sent, the record stays, and the refusal is its cause.                            |
-| `FileContentError`         | A file that its format refuses; it names the file and keeps the refusal as its cause.                                                                         |
+| `FileContentError`         | A file that its format refuses; it names the file and keeps the refusal as its cause. A decision record that does not read blocks a confirm stage with it.    |
 
 ## API
 

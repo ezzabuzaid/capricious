@@ -58,7 +58,7 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 
 **A git command in a test's repository (test code).**
 
-- Places: `git` in `packages/cli/src/past-version.test.ts` (lines 117-133 at 06acbf6) and `git` in `src/root.test.ts` (lines 88-103 at 06acbf6).
+- Places: `git` in `packages/cli/src/testing/git.ts`, which the tests of the cli import, and its copy `git` in `src/root.test.ts`, the one of `@capricious/stages`, which cannot import from the cli.
 - Same: git run through `Command` of `@zukhruf/process` in the given folder, with neither the user's nor the system's git config, a fixed author and committer, and an `ExitError` when git exits with a code other than 0.
 - Changed: the cli's copy returns what git prints, which its tests read, and this package's returns nothing; the `ExitError` of the cli's copy names the first argument only, and this package's names them all.
-- A fix to one copy is made in both, and the commit names both files. A third consumer moves it into one test module (#10248).
+- A fix to one copy is made in both, and the commit names both files. A third package that needs it moves it into one test module (#10248).

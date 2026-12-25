@@ -12,8 +12,8 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 
 **A git command in a test's repository (test code).**
 
-- Places: `git` in `src/past-version.test.ts` (lines 117-133 at 06acbf6) and `git` in `packages/stages/src/root.test.ts` (lines 88-103 at 06acbf6). What is the same and what differs is in [the ledger of `@capricious/stages`](../../stages/docs/copied-code.md).
-- A fix to one copy is made in both, and the commit names both files. A third consumer moves it into one test module (#10248).
+- Places: `git` in `src/testing/git.ts`, which the tests of the cli import, and its copy `git` in `packages/stages/src/root.test.ts`, the one of `@capricious/stages`, which cannot import from the cli. What is the same and what differs is in [the ledger of `@capricious/stages`](../../stages/docs/copied-code.md).
+- A fix to one copy is made in both, and the commit names both files. A third package that needs it moves it into one test module (#10248).
 
 **The engine's copies.**
 

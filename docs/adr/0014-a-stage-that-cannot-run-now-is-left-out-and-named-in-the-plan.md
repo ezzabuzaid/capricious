@@ -10,6 +10,8 @@ Changed 2026-12-25 (#8944, Ezz: "Yes, plur"): the stale part of the line that `p
 
 Changed 2026-12-25 (#10701, 30ba2e4): the plan of the whole root (point 2) prints an `undeclared` line for each judge or judge-check stage that the root does not declare and that left a recorded batch or paid replies. These lines come after the confirmed lines and before the `manual stages not checked` line, and `--json` gives their steps last. `plan <name>` prints none.
 
+Changed 2026-12-25 (#10823), point 1: `reason` is one of four error classes. The fourth, `FileContentError`, is the reason of a confirm stage of a held-out split whose data a record on disk that does not read may have confirmed, the record of this decision or of another declared one ([ADR 0007](./0007-a-decision-confirms-one-change-once-on-a-held-out-split.md)). It names the damaged file.
+
 Decision-makers: Ezz, on the design of section 3 of the C5 design ("C0: before and after", 2026-12-18), on the agreement that writes no pairs before the first check in place of being blocked, and on keeping exit 1 for a blocked automatic stage in `plan --check` and `repro` (point 1 of [ADR 0010](./0010-plan-check-fails-when-an-automatic-stage-is-stale.md)), through the coordinating session; the implementer session, on the rest from the evidence below.
 
 Until this change `Stages.from` (`packages/cli/src/stages.ts`) declared every stage of a root, also one that could not run in the root's state, and kept a map from such a stage to the error it would fail with. The stage's `run` threw that error, `plan` replaced the engine's step of it by `<stage>: blocked (<trigger>): <reason>`, and `plan --check` failed on it only when the lock held it stale. Four kinds were blocked:

@@ -300,6 +300,12 @@ export const Stages = {
           reason,
         });
     }
+    for (const { decision, split, reason } of declared.confirmed.damaged)
+      blocked.push({
+        stage: stageNames.confirm(decision.name, split),
+        trigger: 'manual',
+        reason,
+      });
 
     const pastScores = new Set<string>();
     for (const loaded of declared.comparisons) {
@@ -777,6 +783,7 @@ function confirmStage(
         outDir,
         evaluations: declared.evaluations,
         collectionJudge,
+        heldOut: declared.heldOut,
         confirmed: declared.confirmed,
         collectionKey,
         declaration,

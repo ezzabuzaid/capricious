@@ -8,7 +8,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { devNull } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { TemporaryFiles } from '@zukhruf/fs';
@@ -16,7 +16,11 @@ import { test } from '@zukhruf/parameterized-test';
 import { Command, ExitError } from '@zukhruf/process';
 import { waitFor } from '@zukhruf/testing/async';
 
-import { ChangeNotSetError, UnresolvedOperandError } from './errors.ts';
+import {
+  ChangeNotSetError,
+  FileContentError,
+  UnresolvedOperandError,
+} from './errors.ts';
 import type { StagesEvent } from './events.ts';
 import { openRoot } from './root.ts';
 
@@ -327,6 +331,74 @@ export default {
     blocked.reason.message,
     'confirm.change is not set; on dev the leader on nDCG@10 is words',
   );
+});
+
+void test('plan gives no step of a held-out split whose decision record is cut short, and one Blocked whose reason is a FileContentError that names the record', async () => {
+  // Arrange
+  await using folder = await root();
+  const record = 'output/decisions/pick/test.json';
+  const written = {
+    'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
+import { BeirLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+import { CollectionLoader, HumanGrades } from '@capricious/declarations/collection';
+
+export default new CollectionLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  (split) => new BeirLayout({ split }),
+  new HumanGrades({ relevance: 'graded' }),
+  { ignoreIdenticalIds: false, splits: ['dev', 'test'] },
+);
+`,
+    'data/qrels/dev.tsv': 'query-id\tcorpus-id\tscore\nq1\td1\t2\n',
+    'data/qrels/test.tsv': 'query-id\tcorpus-id\tscore\nq2\td2\t2\n',
+    'src/evaluations/tiny-eval.ts': `import { NormalizedDcg } from '@zukhruf/evals/ranking';
+import tiny from '../collections/tiny.ts';
+import words from '../systems/words.ts';
+
+export default {
+  collection: tiny,
+  systems: { words, other: words },
+  depth: 2,
+  measures: [new NormalizedDcg({ k: 10 })],
+};
+`,
+    'src/decisions/pick.ts': `import evaluation from '../evaluations/tiny-eval.ts';
+
+export default {
+  evaluation,
+  selection: 'dev',
+  confirm: {
+    splits: ['test'],
+    baseline: 'words',
+    change: 'other',
+    rule: { success: ['nDCG@10'], guardrails: [], secondaries: [] },
+  },
+  test: { resamples: 100, seed: 1 },
+};
+`,
+    [record]: '{\n  "name": "pick",\n  "confirmation": {\n    "coll',
+  };
+  for (const [path, text] of Object.entries(written)) {
+    await mkdir(dirname(join(folder.path, path)), { recursive: true });
+    await writeFile(join(folder.path, path), text);
+  }
+  const loaded = await openRoot(folder.path);
+
+  // Act
+  const plan = await loaded.plan({ kind: 'root' }, 'estimate');
+
+  // Assert
+  assert.deepEqual(
+    plan.steps.map(({ stage }) => stage),
+    ['run:tiny@dev/words', 'run:tiny@dev/other', 'score:tiny-eval@dev'],
+  );
+  const [blocked, ...others] = plan.blocked;
+  assert.deepEqual(others, []);
+  assert.equal(blocked?.stage, 'confirm:pick@test');
+  assert.equal(blocked.trigger, 'manual');
+  assert.ok(blocked.reason instanceof FileContentError);
+  assert.equal(blocked.reason.file, record);
 });
 
 void test('an abort ends the event stream of a run with the reason of the signal', async () => {

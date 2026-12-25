@@ -8,6 +8,7 @@ import type {
   LoadedEvaluation,
 } from '@capricious/declarations/loaders';
 
+import type { FileContentError } from './errors.ts';
 import type { HeldOut } from './held-out.ts';
 
 export type Declared = {
@@ -31,14 +32,25 @@ export type Confirmed = {
   readonly text: string;
 };
 
+// A held-out split whose data a record on disk that does not read may have
+// confirmed, this decision's or another's: what it confirmed is unknown, so the
+// split has no stage and its confirm is blocked.
+export type Damaged = {
+  readonly decision: LoadedDecision;
+  readonly split: string;
+  readonly reason: FileContentError;
+};
+
 // The confirmed splits that a command knows: those found when it declared its
 // stages, and each that a confirm stage found of its own declaration when it
-// ran.
+// ran; and the splits whose record was damaged when it declared its stages.
 export class Confirmations {
   readonly #each: Confirmed[];
+  readonly damaged: readonly Damaged[];
 
-  constructor(each: readonly Confirmed[]) {
+  constructor(each: readonly Confirmed[], damaged: readonly Damaged[]) {
     this.#each = [...each];
+    this.damaged = damaged;
   }
 
   add(confirmed: Confirmed): void {
@@ -106,7 +118,13 @@ export function splitRuns({
       if (change === undefined) return [];
       const loaded = narrowed(decision.evaluation, [baseline, change]);
       return splits
-        .filter((split) => confirmed.of(decision, split) === undefined)
+        .filter(
+          (split) =>
+            confirmed.of(decision, split) === undefined &&
+            !confirmed.damaged.some(
+              (each) => each.decision === decision && each.split === split,
+            ),
+        )
         .map((split): SplitRun => ({
           kind: 'confirmation',
           loaded,

@@ -46,7 +46,7 @@ export class BatchRecordNotMovedError extends Error {
 export type Blocked = {
     readonly stage: string;
     readonly trigger: Stage['trigger'];
-    readonly reason: ChangeNotSetError | UnresolvedOperandError | MissingSpeedRecordError;
+    readonly reason: ChangeNotSetError | FileContentError | UnresolvedOperandError | MissingSpeedRecordError;
 };
 
 // @public (undocumented)

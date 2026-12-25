@@ -23,6 +23,12 @@ export function splitKey(
   return { snapshot, layout: collection.layout(split).toJSON() };
 }
 
+// A split under the name that a decision's own collection gives it.
+export type DecisionSplit = {
+  readonly decision: LoadedDecision;
+  readonly split: string;
+};
+
 // The decisions that hold out each split of the collections a root declares,
 // by the split's key, not by the collection file's name: a held-out split is
 // the data's, so no evaluation of any collection file over it runs it, and no
@@ -30,11 +36,11 @@ export function splitKey(
 // a declared file would put untracked code into every stage that the stages
 // module declares.
 export class HeldOut {
-  readonly #by: ReadonlyMap<Collection, ReadonlyMap<string, LoadedDecision[]>>;
+  readonly #by: ReadonlyMap<Collection, ReadonlyMap<string, DecisionSplit[]>>;
   readonly #keys: ReadonlyMap<Collection, ReadonlyMap<string, SplitKey>>;
 
   constructor(
-    by: ReadonlyMap<Collection, ReadonlyMap<string, LoadedDecision[]>>,
+    by: ReadonlyMap<Collection, ReadonlyMap<string, DecisionSplit[]>>,
     keys: ReadonlyMap<Collection, ReadonlyMap<string, SplitKey>>,
   ) {
     this.#by = by;
@@ -49,6 +55,17 @@ export class HeldOut {
 
   // The decisions that hold out the split of the collection.
   by(collection: Collection, split: string): readonly LoadedDecision[] {
+    return this.same(collection, split)
+      .filter((each) =>
+        each.decision.decision.confirm.splits.includes(each.split),
+      )
+      .map(({ decision }) => decision);
+  }
+
+  // Each split of a decision's own collection that is the split of the
+  // collection, held out now or not: a record outlives an edit of the
+  // decision's held-out splits.
+  same(collection: Collection, split: string): readonly DecisionSplit[] {
     return this.#by.get(collection)?.get(split) ?? [];
   }
 
@@ -65,7 +82,7 @@ export class HeldOut {
                 .entries()
                 .map(([split, by]) => [
                   split,
-                  by.filter((decision) => decisions.includes(decision)),
+                  by.filter(({ decision }) => decisions.includes(decision)),
                 ]),
             ),
           ]),
@@ -99,21 +116,20 @@ export async function findHeldOut(
         key: splitKey(snapshot, collection, split),
       });
   }
-  const held = decisions.flatMap((decision) =>
+  const own = decisions.flatMap((decision) =>
     keys
       .filter(
-        ({ collection, split }) =>
-          collection === decision.evaluation.evaluation.collection &&
-          decision.decision.confirm.splits.includes(split),
+        ({ collection }) =>
+          collection === decision.evaluation.evaluation.collection,
       )
-      .map(({ key }) => ({ key, by: decision })),
+      .map(({ key, split }) => ({ key, by: { decision, split } })),
   );
-  const by = new Map<Collection, Map<string, LoadedDecision[]>>();
+  const by = new Map<Collection, Map<string, DecisionSplit[]>>();
   const keyed = new Map<Collection, Map<string, SplitKey>>();
   for (const { collection, split, key } of keys) {
     by.getOrInsertComputed(collection, () => new Map()).set(
       split,
-      held
+      own
         .filter((each) => isDeepStrictEqual(each.key, key))
         .map((each) => each.by),
     );
