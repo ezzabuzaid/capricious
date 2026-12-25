@@ -2280,7 +2280,7 @@ void test.each<{
     { name: 'after the record of the batch is gone', recordGone: true },
   ],
   ({ name, recordGone }) =>
-    test(`judge after a kill past its last result, ${name}, starts no batch and writes one file of every pair`, async () => {
+    test(`judge after a kill past its last result, ${name}, starts no batch, writes one file of every pair, and leaves no journal and no record of the batch`, async () => {
       // Arrange
       await using folder = await root();
       await declareBatches(folder.path, {
@@ -2329,6 +2329,7 @@ void test.each<{
       await assert.rejects(readFile(join(folder.path, judging.journal)), {
         code: 'ENOENT',
       });
+      await assert.rejects(readFile(record), { code: 'ENOENT' });
     }),
 );
 
@@ -2897,7 +2898,7 @@ void test.each(formerRecords, ({ command, judgments, record, pairs }) =>
   }),
 );
 
-void test('a damaged line of a journal is refused by judge in one line that names the file, the line and how to keep the paid replies, which plan names in place of the pairs, and it stays there', async () => {
+void test('plan names a damaged line of a journal in place of the pairs, with the file, the line and how to keep the paid replies, and it stays there', async () => {
   // Arrange
   await using folder = await root();
   await declareBatches(folder.path, {
@@ -2916,24 +2917,48 @@ void test('a damaged line of a journal is refused by judge in one line that name
   await writeFile(journal, damaged);
 
   // Act
-  const planned = await capricious('plan', '--root', folder.path);
-  const judged = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  const result = await capricious('plan', '--root', folder.path);
 
   // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
   const refusal = `${journal}:2 is not an entry of the journal; repair or delete that line, never the file, which holds paid replies; a line that starts a judging, such as line 1, can only be repaired`;
-  assert.equal(planned.exitCode, 0, planned.stderr);
   assert.ok(
-    planned.lines.some(
+    result.lines.some(
       (line) =>
         line.startsWith('judge:tiny@test/judge: ') &&
         line.endsWith(`; pairs unknown: ${refusal}`),
     ),
-    planned.stdout,
+    result.stdout,
   );
-  assert.equal(judged.exitCode, 1, judged.stdout);
+  assert.equal(await readFile(journal, 'utf8'), damaged);
+});
+
+void test('a damaged line of a journal is refused by judge in one line that names the file, the line and how to keep the paid replies, and it stays there', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareBatches(folder.path, {
+    ...oneRoute,
+    batches: [[2]],
+    killedAfter: 6,
+  });
+  const killed = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+  await rm(join(folder.path, judging.record));
+  const journal = join(folder.path, judging.journal);
+  const damaged = (await readFile(journal, 'utf8')).replace(
+    '"kind":"graded"',
+    '"kind":"grad"',
+  );
+  await writeFile(journal, damaged);
+
+  // Act
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
-    judged.stderr,
-    `capricious: The stage "judge:tiny@test/judge" failed: ${refusal}\n`,
+    result.stderr,
+    `capricious: The stage "judge:tiny@test/judge" failed: ${journal}:2 is not an entry of the journal; repair or delete that line, never the file, which holds paid replies; a line that starts a judging, such as line 1, can only be repaired\n`,
   );
   assert.equal(await readFile(journal, 'utf8'), damaged);
 });

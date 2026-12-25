@@ -385,8 +385,15 @@ void test('judge-check after a kill in the middle of its results attaches to its
     result.stdout,
   );
   assert.equal(await startedBatches(folder.path), 1);
-  assert.equal((await readdir(join(folder.path, checks))).length, 1);
+  const [file, ...more] = await readdir(join(folder.path, checks));
+  if (file === undefined) throw new Error('The check wrote no file');
+  assert.deepEqual(more, []);
   assert.deepEqual(await judgedPairs(folder.path, checks), gradedPairs);
+  // A pair that is held twice has one grade in the file, and two calls.
+  const { usage } = await new JudgmentsFile(
+    join(folder.path, checks, file),
+  ).read();
+  assert.equal(usage.calls, gradedPairs.length);
 });
 
 void test('after a kill that left the answers of a judge check in its journal and no recorded batch, plan counts the failed pair alone, and judge-check keeps the answers and sends that pair', async () => {
