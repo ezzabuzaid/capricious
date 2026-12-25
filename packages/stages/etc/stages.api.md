@@ -294,16 +294,22 @@ export type Parallelism = {
 
 // @public (undocumented)
 export class PendingRequestsError extends Error {
-    constructor(stage: string, requests: number, input: {
+    constructor(stage: string, waiting: PendingRequestsError['waiting'], input: {
         readonly command: string;
         readonly name: string;
     });
     // (undocumented)
     readonly name = "PendingRequestsError";
     // (undocumented)
-    readonly requests: number;
-    // (undocumented)
     readonly stage: string;
+    // (undocumented)
+    readonly waiting: {
+        readonly kind: 'to-send' | 'in-batch';
+        readonly requests: number;
+    } | {
+        readonly kind: 'before-confirm';
+        readonly requests: number | undefined;
+    };
 }
 
 // @public (undocumented)

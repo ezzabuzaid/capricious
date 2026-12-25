@@ -463,6 +463,12 @@ Since 2026-12-15 ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)) t
   capricious: judge:tiny@test/judge would send 6 requests, which repro never does; run capricious judge tiny-eval
   ```
 
+  When a batch is recorded for it, `judge` attaches to that batch, and the line says so:
+
+  ```text
+  capricious: judge:fruit@test/judge has 5 pairs with no grade and a batch recorded for it; run capricious judge fruit-eval, which reads that batch
+  ```
+
   When it would send none, `repro` runs it in no-send mode, as above.
 
 - **A name that no stage has is refused** with exit 1 and one line, an `UnknownStageError` (`packages/stages/src/errors.ts`):

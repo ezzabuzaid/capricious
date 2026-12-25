@@ -374,7 +374,7 @@ export async function judge(
     });
   // Before the pairs to send are known: each reply that was paid for is in a
   // file by then, and a pair that failed is sent again.
-  if (!files.recorded) await settle(stage.on, files, emit);
+  await settleEarlier(stage, files, emit);
   const sending = await stage.sending(
     await files.read(),
     loadCollection,
@@ -382,14 +382,35 @@ export async function judge(
     emit,
   );
   const { prompts } = sending;
-  if (judging === 'no-send' && prompts.length > 0)
-    throw new PendingRequestsError(judgeStageName(stage), prompts.length, {
-      command: stage.command,
-      name: stage.on.askedBy,
-    });
+  if (judging === 'no-send') refusePending(stage, files, prompts.length);
   await makeDurableFolder(files.folder);
   emit(stage.event(sending));
   await grade(stage.on, prompts, files, { signal, emit });
+}
+
+// Names the command that sends the requests, or attaches to their batch.
+export function refusePending(
+  stage: JudgeStage,
+  files: JudgingFiles,
+  requests: number,
+): void {
+  if (requests === 0) return;
+  throw new PendingRequestsError(
+    judgeStageName(stage),
+    { kind: files.recorded ? 'in-batch' : 'to-send', requests },
+    { command: stage.command, name: stage.on.askedBy },
+  );
+}
+
+// Puts each reply that a stopped judge left into a judgments file, and sends
+// nothing. The replies of a recorded batch stay, as it attaches only to the
+// requests it was sent.
+export async function settleEarlier(
+  stage: JudgeStage,
+  files: JudgingFiles,
+  emit: Emit<StagesEvent>,
+): Promise<void> {
+  if (!files.recorded) await settle(stage.on, files, emit);
 }
 
 // A rerun after a crash or an abort attaches to the batch at reference and

@@ -54,7 +54,6 @@ import {
   NoVerdictError,
   NothingToDiffError,
   PaidStageError,
-  PendingRequestsError,
   UnknownNameError,
   UnknownStageError,
 } from './errors.ts';
@@ -76,6 +75,7 @@ import {
   grading,
   judgeStageName,
   pendingRequests,
+  refusePending,
 } from './judge-stage.ts';
 import {
   CollectionJudgePaths,
@@ -445,18 +445,21 @@ class Root {
     // the command that sends, and its pairs are known only from runs that are
     // up to date.
     if (paid !== undefined) {
-      const sending = { command: paid.command, name: paid.on.askedBy };
       const { steps } = await pipeline.plan({ targets: [stage] });
       for await (const each of staleJudgeStages(declared, steps, pipeline)) {
-        if (!each.runsUpToDate) throw new PaidStageError(stage, sending);
+        if (!each.runsUpToDate)
+          throw new PaidStageError(stage, {
+            command: paid.command,
+            name: paid.on.askedBy,
+          });
+        const paths = CollectionJudgePaths.from(config.outDir, each.stage.on);
         const requests = await pendingRequests(
           each.stage,
-          CollectionJudgePaths.from(config.outDir, each.stage.on),
+          paths,
           loadCollection,
           emit,
         );
-        if (requests > 0)
-          throw new PendingRequestsError(stage, requests, sending);
+        refusePending(each.stage, each.stage.files(paths), requests);
       }
     }
     try {

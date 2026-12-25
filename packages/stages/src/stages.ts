@@ -195,12 +195,14 @@ export const Stages = {
         });
       }
 
+      const collectionJudge = collectionJudges.find(
+        (each) =>
+          each.split === split &&
+          each.evaluations.some((judged) => judged === loaded),
+      );
       // The judge stages of a split and a judge follow the runs of their first
       // evaluation on the split.
-      const [collectionJudge] = collectionJudges.filter(
-        (each) => each.evaluations[0] === loaded && each.split === split,
-      );
-      if (collectionJudge !== undefined) {
+      if (collectionJudge?.evaluations[0] === loaded) {
         stages.push(
           judgeStage(collectionJudge, { collectionKey, ...judgeOptions }),
         );
@@ -239,6 +241,7 @@ export const Stages = {
             root,
             outDir,
             declared,
+            collectionJudge,
             under,
             paths,
             runFiles,
@@ -713,6 +716,7 @@ function confirmStage(
     root,
     outDir,
     declared,
+    collectionJudge,
     under,
     paths,
     runFiles,
@@ -725,6 +729,7 @@ function confirmStage(
     readonly root: string;
     readonly outDir: string;
     readonly declared: Declared;
+    readonly collectionJudge: CollectionJudge | undefined;
     readonly under: (path: string) => string;
     readonly paths: Paths;
     readonly runFiles: readonly string[];
@@ -771,6 +776,7 @@ function confirmStage(
         record,
         outDir,
         evaluations: declared.evaluations,
+        collectionJudge,
         confirmed: declared.confirmed,
         collectionKey,
         declaration,

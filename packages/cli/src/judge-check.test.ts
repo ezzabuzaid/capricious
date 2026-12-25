@@ -6,33 +6,7 @@ import { test } from 'node:test';
 import { JudgmentsFile } from '@capricious/assessor';
 
 import { capricious } from './testing/capricious.ts';
-import type { FakeBatchesOptions } from './testing/fake-batches.ts';
-import { temporaryRoot } from './testing/temporary-root.ts';
-
-// The judge of the root, on a FakeBatches whose batches are in provider/ at
-// the root.
-function judge(provider: Omit<FakeBatchesOptions, 'folder'>): string {
-  return `import { fileURLToPath } from 'node:url';
-import { Route, WaitForEnd } from '@zukhruf/batch';
-import { UmbrelaJudge } from '@capricious/assessor';
-import { FakeBatches } from '../../fake-batches.ts';
-
-globalThis.fetch = async (url) => {
-  throw new TypeError(\`this test reaches no network: \${url}\`);
-};
-
-const api = new FakeBatches({
-  folder: fileURLToPath(new URL('../../provider', import.meta.url)),
-  ...${JSON.stringify(provider)},
-});
-
-export default {
-  prompt: new UmbrelaJudge(),
-  sending: new WaitForEnd(new Route({ api, model: 'claude-haiku-5-5' })),
-  sampling: { kind: 'fixed' },
-};
-`;
-}
+import { fakeJudge as judge, judgedRoot } from './testing/judged-root.ts';
 
 function collection(grades: string, ignoreIdenticalIds = false): string {
   return `import { fileURLToPath } from 'node:url';
@@ -90,24 +64,7 @@ const throws = `export default async function only() {
 const gradedPairs = ['q1 d1', 'q2 d2', 'q3 d3'];
 
 async function root(files: Readonly<Record<string, string>> = {}) {
-  return temporaryRoot({
-    'package.json': '{"type":"module","private":true}\n',
-    'fake-batches.ts': await readFile(
-      new URL('./testing/fake-batches.ts', import.meta.url),
-      'utf8',
-    ),
-    'data/corpus.jsonl': [
-      '{"_id":"d1","title":"","text":"apple pie"}',
-      '{"_id":"d2","title":"","text":"banana bread"}',
-      '{"_id":"d3","title":"","text":"cherry tart"}',
-      '',
-    ].join('\n'),
-    'data/queries.jsonl': [
-      '{"_id":"q1","text":"apple"}',
-      '{"_id":"q2","text":"banana"}',
-      '{"_id":"q3","text":"cherry"}',
-      '',
-    ].join('\n'),
+  return judgedRoot({
     'data/qrels.json': '{"q1":{"d1":2},"q2":{"d2":0},"q3":{"d3":1}}\n',
     'src/collections/tiny.ts': collection(
       "new HumanGrades({ relevance: 'graded' })",

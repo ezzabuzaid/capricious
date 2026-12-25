@@ -26,13 +26,18 @@ import type {
   LoadedEvaluation,
 } from '@capricious/declarations/loaders';
 
+import type { CollectionJudge } from './collection-judge.ts';
 import {
   Confirmations,
   type Confirmed,
   type Confirming,
   type Place,
 } from './declared.ts';
-import { ChangeNotSetError, SpentSplitError } from './errors.ts';
+import {
+  ChangeNotSetError,
+  PendingRequestsError,
+  SpentSplitError,
+} from './errors.ts';
 import type { Emit, StagesEvent } from './events.ts';
 import {
   type ConfirmationRecord,
@@ -42,7 +47,19 @@ import {
 import { readRuns } from './files.ts';
 import { git } from './git.ts';
 import type { HeldOut } from './held-out.ts';
-import { DecisionPaths, Paths, posixPath } from './paths.ts';
+import {
+  type JudgeStage,
+  grading,
+  judgeStageName,
+  pendingRequests,
+  settleEarlier,
+} from './judge-stage.ts';
+import {
+  CollectionJudgePaths,
+  DecisionPaths,
+  Paths,
+  posixPath,
+} from './paths.ts';
 import {
   evaluateRuns,
   filledCollection,
@@ -61,6 +78,7 @@ export async function confirmSplit(
     record,
     outDir,
     evaluations,
+    collectionJudge,
     confirmed,
     collectionKey,
     declaration,
@@ -71,6 +89,9 @@ export async function confirmSplit(
     readonly record: string;
     readonly outDir: string;
     readonly evaluations: readonly LoadedEvaluation[];
+    // The judge of the split, which each decision that holds it out shares; an
+    // evaluation with no judge has none.
+    readonly collectionJudge: CollectionJudge | undefined;
     readonly confirmed: Confirmations;
     readonly collectionKey: JsonValue;
     readonly declaration: string;
@@ -100,6 +121,29 @@ export async function confirmSplit(
     emit({ type: 'confirmed', confirmed: settled });
     await restore(record, own.text, emit);
     return;
+  }
+  // The record is final and its split then has no judge stage, so a grade that
+  // is paid already counts now or never. Here, as the engine holds the root's
+  // file lock while a stage runs: no judge is at work on the journal. The
+  // replies of a recorded batch are the judge's to settle. Each pair that its
+  // stage pools counts, one that another decision's change brought in too: a
+  // measure such as nDCG reads every grade of a query. A batch that none of
+  // them waits for, as a judge that was changed and changed back leaves one,
+  // refuses nothing, as the judge would not read it either.
+  if (collectionJudge !== undefined) {
+    const stage = grading(collectionJudge);
+    const judgePaths = CollectionJudgePaths.from(outDir, collectionJudge);
+    const files = stage.files(judgePaths);
+    if (files.recorded) {
+      const requests = await waitingPairs(stage, judgePaths, loadCollection);
+      if (requests !== 0)
+        throw new PendingRequestsError(
+          judgeStageName(stage),
+          { kind: 'before-confirm', requests },
+          { command: stage.command, name: stage.on.askedBy },
+        );
+    }
+    await settleEarlier(stage, files, emit);
   }
   const collection = await filledCollection(
     loaded,
@@ -168,6 +212,23 @@ export async function confirmSplit(
     clock: globalThis,
   });
   emit({ type: 'record-written', path: record });
+}
+
+// Undefined when a run that the judge stage pools is not on disk: only the runs
+// of its own decision are upstream of a confirm stage.
+async function waitingPairs(
+  stage: JudgeStage,
+  paths: CollectionJudgePaths,
+  loadCollection: LoadCollection,
+): Promise<number | undefined> {
+  // filledCollection gives the same warnings.
+  const silent = () => undefined;
+  try {
+    return await pendingRequests(stage, paths, loadCollection, silent);
+  } catch (error) {
+    if (isErrno(error, 'ENOENT')) return undefined;
+    throw error;
+  }
 }
 
 // The stage's own record, when the confirmation it found is not at its path

@@ -314,20 +314,27 @@ export class PaidStageError extends Error {
   }
 }
 
-// A judge or judge-check stage that would send one request or more where
-// nothing may be sent: repro, or any command but its own, which builds it in
-// no-send mode. It is refused before any request is sent (#8387).
+// A judge or judge-check stage that has a pair with no grade where nothing may
+// be sent: repro, or any command but its own, which builds it in no-send mode
+// (#8387), and a confirmation, whose record would miss the grades of the batch
+// that is recorded for the stage. It is refused before any request is sent.
 export class PendingRequestsError extends Error {
   override readonly name = 'PendingRequestsError';
   static {
     errors.brandOperational(this, 'PendingRequestsError');
   }
   readonly stage: string;
-  readonly requests: number;
+  readonly waiting:
+    | { readonly kind: 'to-send' | 'in-batch'; readonly requests: number }
+    | {
+        readonly kind: 'before-confirm';
+        // Undefined when a run that the stage pools is not on disk.
+        readonly requests: number | undefined;
+      };
 
   constructor(
     stage: string,
-    requests: number,
+    waiting: PendingRequestsError['waiting'],
     {
       command,
       name,
@@ -336,11 +343,21 @@ export class PendingRequestsError extends Error {
       readonly name: string;
     },
   ) {
-    super(
-      `${stage} would send ${requests} ${plur('request', requests)}, which repro never does; run capricious ${command} ${name}`,
-    );
+    const { kind, requests } = waiting;
+    const counted = (noun: string) =>
+      requests === undefined
+        ? `an unknown number of ${plur(noun, 2)}`
+        : `${requests} ${plur(noun, requests)}`;
+    const recorded = `has ${counted('pair')} with no grade and a batch recorded for it`;
+    const run = `run capricious ${command} ${name}`;
+    const lines = {
+      'to-send': `would send ${counted('request')}, which repro never does; ${run}`,
+      'in-batch': `${recorded}; ${run}, which reads that batch`,
+      'before-confirm': `${recorded}, and a confirmation is final, so nothing was decided; ${run} first, which reads that batch`,
+    };
+    super(`${stage} ${lines[kind]}`);
     this.stage = stage;
-    this.requests = requests;
+    this.waiting = waiting;
   }
 }
 

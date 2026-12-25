@@ -5,34 +5,7 @@ import { join } from 'node:path';
 import { test } from '@zukhruf/parameterized-test';
 
 import { capricious } from './testing/capricious.ts';
-import type { FakeBatchesOptions } from './testing/fake-batches.ts';
-import { temporaryRoot } from './testing/temporary-root.ts';
-
-// The judge of the root, on a FakeBatches whose batches are in provider/ at
-// the root. Each batch is of one split, its answers in the order of the
-// split's qrels.
-function judge(batches: FakeBatchesOptions['batches']): string {
-  return `import { fileURLToPath } from 'node:url';
-import { Route, WaitForEnd } from '@zukhruf/batch';
-import { UmbrelaJudge } from '@capricious/assessor';
-import { FakeBatches } from '../../fake-batches.ts';
-
-globalThis.fetch = async (url) => {
-  throw new TypeError(\`this test reaches no network: \${url}\`);
-};
-
-const api = new FakeBatches({
-  folder: fileURLToPath(new URL('../../provider', import.meta.url)),
-  batches: ${JSON.stringify(batches)},
-});
-
-export default {
-  prompt: new UmbrelaJudge(),
-  sending: new WaitForEnd(new Route({ api, model: 'claude-haiku-5-5' })),
-  sampling: { kind: 'fixed' },
-};
-`;
-}
+import { fakeJudge, judgedRoot } from './testing/judged-root.ts';
 
 function collection(grades: string): string {
   return `import { fileURLToPath } from 'node:url';
@@ -71,7 +44,8 @@ function devPart(falsePositives: number, falseNegatives: number): string {
 }
 
 // Three known 0 and two known 1 on dev, of which devAnswers gets two of the
-// known 0 and one of the known 1 wrong at the relevance level 2.
+// known 0 and one of the known 1 wrong at the relevance level 2. A batch is of
+// one split, its answers in the order of the split's qrels.
 const qrels = {
   dev: 'query-id\tcorpus-id\tscore\nq1\td2\t0\nq1\td1\t1\nq2\td1\t0\nq2\td3\t0\nq3\td3\t1\n',
   test: 'query-id\tcorpus-id\tscore\nq2\td2\t1\nq3\td1\t0\n',
@@ -82,29 +56,12 @@ const scale = "new HumanGrades({ relevance: 'binary', relevanceLevel: 2 })";
 
 // A root that declares a check and no evaluation.
 async function root(files: Readonly<Record<string, string>>) {
-  return temporaryRoot({
-    'package.json': '{"type":"module","private":true}\n',
-    'fake-batches.ts': await readFile(
-      new URL('./testing/fake-batches.ts', import.meta.url),
-      'utf8',
-    ),
-    'data/corpus.jsonl': [
-      '{"_id":"d1","title":"","text":"apple pie"}',
-      '{"_id":"d2","title":"","text":"banana bread"}',
-      '{"_id":"d3","title":"","text":"cherry tart"}',
-      '',
-    ].join('\n'),
-    'data/queries.jsonl': [
-      '{"_id":"q1","text":"apple"}',
-      '{"_id":"q2","text":"banana"}',
-      '{"_id":"q3","text":"cherry"}',
-      '',
-    ].join('\n'),
+  return judgedRoot({
     'data/qrels/dev.tsv': qrels.dev,
     'data/qrels/test.tsv': qrels.test,
     'src/collections/tiny.ts': collection(scale),
     'src/collections/other.ts': collection('new NoGrades()'),
-    'src/judges/judge.ts': judge([devAnswers]),
+    'src/judges/judge.ts': fakeJudge({ batches: [devAnswers] }),
     ...files,
   });
 }
@@ -223,7 +180,7 @@ void test('judge-check of a check exits 3 when one part is over its mark and a l
     'src/checks/same-work.ts': check(
       `${devPart(1, 1)}, { collection: tiny, split: 'test', pass: { falsePositives: { atMost: 0, of: 1 } } }`,
     ),
-    'src/judges/judge.ts': judge([devAnswers, [2, 0]]),
+    'src/judges/judge.ts': fakeJudge({ batches: [devAnswers, [2, 0]] }),
   });
   const lines = [
     ...failedLines,
@@ -262,7 +219,7 @@ void test('judge-check of a check one of whose pairs failed has no verdict, says
   // Arrange
   await using folder = await root({
     'src/checks/same-work.ts': check(devPart(2, 1)),
-    'src/judges/judge.ts': judge([[2, 3, 3, 1, 'failed']]),
+    'src/judges/judge.ts': fakeJudge({ batches: [[2, 3, 3, 1, 'failed']] }),
   });
 
   // Act
@@ -288,10 +245,12 @@ void test('judge-check of a check one of whose pairs failed in a part before the
     'src/checks/same-work.ts': check(
       `${devPart(2, 1)}, { collection: tiny, split: 'test', pass: { falsePositives: { atMost: 0, of: 1 } } }`,
     ),
-    'src/judges/judge.ts': judge([
-      [2, 3, 3, 1, 'failed'],
-      [2, 0],
-    ]),
+    'src/judges/judge.ts': fakeJudge({
+      batches: [
+        [2, 3, 3, 1, 'failed'],
+        [2, 0],
+      ],
+    }),
   });
 
   // Act
@@ -317,7 +276,7 @@ void test('judge-check of a check whose second mark on its second part does not 
     'src/checks/same-work.ts': check(
       `${devPart(2, 1)}, { collection: tiny, split: 'test', pass: { falsePositives: { atMost: 0, of: 1 }, falseNegatives: { atMost: 1, of: 2 } } }`,
     ),
-    'src/judges/judge.ts': judge([devAnswers, [2, 0]]),
+    'src/judges/judge.ts': fakeJudge({ batches: [devAnswers, [2, 0]] }),
   });
 
   // Act
@@ -410,7 +369,7 @@ void test('a query against itself, graded before its collection ignored identica
     'data/qrels/dev.tsv':
       'query-id\tcorpus-id\tscore\nd1\td1\t0\nd1\td2\t0\nq2\td2\t1\n',
     'data/qrels/test.tsv': 'query-id\tcorpus-id\tscore\nq2\td2\t1\n',
-    'src/judges/judge.ts': judge([[3, 0, 3]]),
+    'src/judges/judge.ts': fakeJudge({ batches: [[3, 0, 3]] }),
     'src/checks/same-work.ts': check(
       "{ collection: tiny, split: 'dev', pass: { falsePositives: { atMost: 0, of: 2 } } }",
     ),
@@ -474,7 +433,7 @@ void test('a part with no mark is reported and decides nothing: the check passes
     'src/checks/same-work.ts': check(
       `${devPart(2, 1)}, { collection: tiny, split: 'test' }`,
     ),
-    'src/judges/judge.ts': judge([devAnswers, [0, 3]]),
+    'src/judges/judge.ts': fakeJudge({ batches: [devAnswers, [0, 3]] }),
   });
 
   // Act
@@ -547,7 +506,7 @@ void test('a split that was checked before a decision held it out keeps the chec
   // of it would send that pair.
   await using folder = await root({
     ...evaluationFiles,
-    'src/judges/judge.ts': judge([devAnswers, [2, 0], [1]]),
+    'src/judges/judge.ts': fakeJudge({ batches: [devAnswers, [2, 0], [1]] }),
   });
   const paid = await capricious(
     'judge-check',
@@ -735,10 +694,10 @@ void test.each(
       // Arrange
       await using folder = await root({
         'src/checks/same-work.ts': check(devPart(2, 1)),
-        'src/judges/judge.ts': judge([devAnswers]).replace(
-          'batches: ',
-          'killedAfter: 5,\n  batches: ',
-        ),
+        'src/judges/judge.ts': fakeJudge({
+          batches: [devAnswers],
+          killedAfter: 5,
+        }),
       });
       const killed = await capricious(
         'judge-check',
@@ -755,7 +714,7 @@ void test.each(
       );
       await writeFile(
         join(folder.path, 'src/judges/judge.ts'),
-        judge([devAnswers]),
+        fakeJudge({ batches: [devAnswers] }),
       );
 
       // Act
@@ -796,7 +755,7 @@ void test('repro after a comment in the judge file brings the judge check up to 
   assert.equal(first.exitCode, 0, first.stderr);
   await writeFile(
     join(folder.path, 'src/judges/judge.ts'),
-    `${judge([devAnswers])}// a comment\n`,
+    `${fakeJudge({ batches: [devAnswers] })}// a comment\n`,
   );
 
   // Act
@@ -819,7 +778,7 @@ void test('a check and an evaluation that ask one judge for one split send its p
   await using folder = await root({
     ...evaluationFiles,
     'src/checks/same-work.ts': check(devPart(2, 1)),
-    'src/judges/judge.ts': judge([devAnswers, [2, 0]]),
+    'src/judges/judge.ts': fakeJudge({ batches: [devAnswers, [2, 0]] }),
   });
 
   // Act
@@ -850,7 +809,7 @@ void test('the lower budget of a check stops the batch of a split that it shares
   // Arrange
   await using folder = await root({
     ...evaluationFiles,
-    'src/judges/judge.ts': judge([devAnswers]).replace(
+    'src/judges/judge.ts': fakeJudge({ batches: [devAnswers] }).replace(
       "model: 'claude-haiku-5-5'",
       "model: 'claude-haiku-5-5', counter: { count: async ({ requests }) => new Map(requests.map(({ id }) => [id, { inputTokens: 1_000_000, maxOutputTokens: 1 }])) }",
     ),

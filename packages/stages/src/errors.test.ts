@@ -119,7 +119,11 @@ const cases = [
   {
     name: 'PendingRequestsError',
     build: (m: Errors) =>
-      new m.PendingRequestsError('judge:scifact', 2, command),
+      new m.PendingRequestsError(
+        'judge:scifact',
+        { kind: 'to-send', requests: 2 },
+        command,
+      ),
   },
   {
     name: 'TwoBatchRecordsError',
@@ -210,21 +214,35 @@ void test.each(
   [
     {
       requests: 1,
+      kind: 'to-send',
       message:
         'judge:scifact would send 1 request, which repro never does; run capricious judge scifact',
     },
     {
       requests: 2,
+      kind: 'to-send',
       message:
         'judge:scifact would send 2 requests, which repro never does; run capricious judge scifact',
     },
-  ],
-  ({ requests, message }) =>
-    test(`the noun of a PendingRequestsError agrees with its count, ${requests}`, () => {
+    {
+      requests: 1,
+      kind: 'in-batch',
+      message:
+        'judge:scifact has 1 pair with no grade and a batch recorded for it; run capricious judge scifact, which reads that batch',
+    },
+    {
+      requests: 1,
+      kind: 'before-confirm',
+      message:
+        'judge:scifact has 1 pair with no grade and a batch recorded for it, and a confirmation is final, so nothing was decided; run capricious judge scifact first, which reads that batch',
+    },
+  ] as const,
+  ({ requests, kind, message }) =>
+    test(`the noun of a PendingRequestsError agrees with its count, ${requests} ${kind}`, () => {
       // Act
       const error = new errors.PendingRequestsError(
         'judge:scifact',
-        requests,
+        { kind, requests },
         command,
       );
 
