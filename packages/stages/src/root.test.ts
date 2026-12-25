@@ -690,3 +690,119 @@ void test('a host that aborts a run and breaks out of it once it has ended gets 
     'score:tiny-eval@test',
   ]);
 });
+
+// A root whose system takes the given ms for each of 8 queries, or less when
+// its signal aborts, and logs each query and its own disposal.
+async function smokingRoot(ms: number) {
+  const folder = await root();
+  const queries = Array.from({ length: 8 }, (_, index) => `q${index}`);
+  await writeFile(
+    join(folder.path, 'data/queries.jsonl'),
+    queries.map((id) => `{"_id":"${id}","text":"apple"}\n`).join(''),
+  );
+  await writeFile(
+    join(folder.path, 'data/qrels.json'),
+    JSON.stringify(Object.fromEntries(queries.map((id) => [id, { d1: 2 }]))),
+  );
+  await writeFile(join(folder.path, 'log'), '');
+  await writeFile(
+    join(folder.path, 'src/systems/words.ts'),
+    `import { appendFileSync } from 'node:fs';
+import { setTimeout } from 'node:timers/promises';
+
+const log = (line) => appendFileSync(new URL('../../log', import.meta.url), line + '\\n');
+
+export default async function words(collection, scope) {
+  scope.defer(async () => {
+    await setTimeout(200);
+    log('disposed');
+  });
+  return {
+    retrieve: async (query, { signal }) => {
+      log('asked');
+      await setTimeout(${ms}, undefined, { signal });
+      return {
+        passages: [{ passage: { id: 'd1', source: 'd1', content: '' }, score: 1 }],
+        failures: new Map(),
+      };
+    },
+  };
+}
+`,
+  );
+  const loaded = await openRoot(folder.path);
+  const logged = async (line: 'asked' | 'disposed') =>
+    (await readFile(join(folder.path, 'log'), 'utf8'))
+      .split('\n')
+      .filter((each) => each === line).length;
+  return {
+    events: (signal: AbortSignal) =>
+      loaded.smoke('tiny-eval', queries.length, parallelism, signal),
+    asked: () => logged('asked'),
+    disposals: () => logged('disposed'),
+    // The first query is in flight.
+    asking: (signal: AbortSignal) =>
+      waitFor(async () => assert.equal(await logged('asked'), 1), { signal }),
+    // The system asks nothing after its disposal.
+    disposed: (signal: AbortSignal) =>
+      waitFor(async () => assert.equal(await logged('disposed'), 1), {
+        signal,
+      }),
+    [Symbol.asyncDispose]: () => folder[Symbol.asyncDispose](),
+  };
+}
+
+void test('a host that breaks out of a smoke run at its first event pays for no query after the one in flight', async (t) => {
+  // Arrange
+  await using host = await smokingRoot(1000);
+
+  // Act
+  for await (const { type } of host.events(new AbortController().signal)) {
+    assert.equal(type, 'smoke');
+    await host.asking(t.signal);
+    break;
+  }
+  const disposalsAtTheBreak = await host.disposals();
+
+  // Assert
+  assert.equal(disposalsAtTheBreak, 0);
+  await host.disposed(t.signal);
+  assert.equal(await host.asked(), 1);
+});
+
+void test('a smoke run that is read to its end asks every query', async () => {
+  // Arrange
+  await using host = await smokingRoot(1);
+
+  // Act
+  const events = await Array.fromAsync(
+    host.events(new AbortController().signal),
+  );
+
+  // Assert
+  assert.deepEqual(
+    events.map(({ type }) => type),
+    ['smoke', 'smoke-means'],
+  );
+  assert.equal(await host.asked(), 8);
+});
+
+void test('an abort of the signal ends a smoke run that is read to its end with the reason of the signal, and asks no other query', async (t) => {
+  // Arrange
+  await using host = await smokingRoot(1000);
+  const stopping = new AbortController();
+  const reason = new Error('stopped by the host');
+
+  // Act
+  const read = async () => {
+    for await (const { type } of host.events(stopping.signal)) {
+      assert.equal(type, 'smoke');
+      await host.asking(t.signal);
+      stopping.abort(reason);
+    }
+  };
+
+  // Assert
+  await assert.rejects(read, (error) => error === reason);
+  assert.equal(await host.asked(), 1);
+});

@@ -631,14 +631,15 @@ class Root {
 
   // A smoke run: the systems of the evaluation on the first queries of each
   // split that no decision holds out, outside the pipeline, so the lock and
-  // the outDir stay as they are.
+  // the outDir stay as they are. A leave aborts the queries in flight: nothing
+  // keeps their answers, so to wait for them would only pay for more calls.
   smoke(
     evaluation: string,
     limit: number,
     parallelism: Parallelism,
     signal: AbortSignal,
   ): AsyncIterable<SmokeEvent> {
-    return streamed<SmokeEvent>(async (emit) => {
+    return streamed<SmokeEvent>(async (emit, _runStages, left) => {
       const loaded = this.#evaluationNamed(evaluation);
       // An evaluation with no system has no run to target.
       if (Object.keys(loaded.evaluation.systems).length === 0) return;
@@ -648,7 +649,7 @@ class Root {
         limit,
         ...parallelism,
         loadCollection: loadEachCollectionOnce(),
-        signal,
+        signal: AbortSignal.any([signal, left]),
         emit,
       });
     });
@@ -861,7 +862,11 @@ function declaredNamed<Loaded extends { readonly name: string }>(
 // Every other later error is dropped: emitted with no listener, it would end
 // the process.
 async function* streamed<Event>(
-  body: (emit: Emit<Event>, runStages: RunStages) => Promise<void>,
+  body: (
+    emit: Emit<Event>,
+    runStages: RunStages,
+    left: AbortSignal,
+  ) => Promise<void>,
 ): AsyncGenerator<Event> {
   const channel = new EventEmitter();
   const events = on(channel, 'event', { close: ['end'] });
@@ -888,9 +893,13 @@ async function* streamed<Event>(
     engine.catch(() => undefined);
     return running;
   };
-  body((event) => {
-    channel.emit('event', event);
-  }, runStages).then(
+  body(
+    (event) => {
+      channel.emit('event', event);
+    },
+    runStages,
+    left.signal,
+  ).then(
     () => channel.emit('end'),
     (error: unknown) => {
       if (!left.signal.aborted) channel.emit('error', error);
