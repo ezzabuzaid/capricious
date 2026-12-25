@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdir, symlink } from 'node:fs/promises';
+import { chmod, mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { JsonQrelsLayout, NormalizedDcg } from '@zukhruf/evals/ranking';
-import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
+import { DirFileSystem, FileNotFoundError, TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 
 import type { Judge } from '@capricious/assessor';
@@ -83,6 +83,116 @@ void test('loadConfig of a root whose config is a dangling link says that the fi
     return true;
   });
 });
+
+void test.each(
+  [
+    { name: 'a path that does not exist', path: 'absent' },
+    { name: 'a file', path: 'package.json' },
+  ],
+  ({ name, path }) =>
+    test(`loadConfig of a root that is ${name} says that there is no folder, and names the root`, async () => {
+      // Arrange
+      await using folder = await new TemporaryFiles().directory('no-root-', {
+        files: { 'package.json': '{ "type": "module" }' },
+      });
+      const root = join(folder.path, path);
+
+      // Act
+      const loaded = loadConfig(root);
+
+      // Assert
+      await assert.rejects(loaded, (error) => {
+        assert.ok(error instanceof FileNotFoundError);
+        assert.equal(error.root, root);
+        assert.equal(error.path, '.');
+        return true;
+      });
+    }),
+);
+
+void test.each(
+  [
+    { folder: 'evaluations', Loader: EvaluationLoader },
+    { folder: 'comparisons', Loader: ComparisonLoader },
+    { folder: 'decisions', Loader: DecisionLoader },
+    { folder: 'checks', Loader: CheckLoader },
+  ],
+  ({ folder, Loader }) =>
+    test(`list gives no name for a srcDir with no ${folder}, and rejects for a srcDir that does not exist`, async () => {
+      // Arrange
+      await using root = await new TemporaryFiles().directory('no-folder-');
+      const srcDir = join(root.path, 'absent');
+
+      // Act
+      const none = await new Loader({ srcDir: root.path }).list();
+      const absent = new Loader({ srcDir }).list();
+
+      // Assert
+      assert.deepEqual(none, []);
+      await assert.rejects(absent, (error) => {
+        assert.ok(error instanceof FileNotFoundError);
+        assert.equal(error.root, srcDir);
+        return true;
+      });
+    }),
+);
+
+void test.each(
+  [
+    { folder: 'evaluations', Loader: EvaluationLoader },
+    { folder: 'comparisons', Loader: ComparisonLoader },
+    { folder: 'decisions', Loader: DecisionLoader },
+    { folder: 'checks', Loader: CheckLoader },
+  ].flatMap((scene) => [
+    {
+      ...scene,
+      kind: 'a dangling link',
+      make: (path: string) => symlink(`${path}-gone`, path),
+    },
+    { ...scene, kind: 'a file', make: (path: string) => writeFile(path, '') },
+  ]),
+  ({ folder, Loader, kind, make }) =>
+    test(`list of a srcDir whose ${folder} is ${kind} says that there is no folder, and names it`, async () => {
+      // Arrange
+      await using root = await new TemporaryFiles().directory('no-folder-');
+      const directory = join(root.path, folder);
+      await make(directory);
+
+      // Act
+      const listed = new Loader({ srcDir: root.path }).list();
+
+      // Assert
+      await assert.rejects(listed, (error) => {
+        assert.ok(error instanceof FileNotFoundError);
+        assert.equal(error.root, directory);
+        assert.equal(error.path, '.');
+        return true;
+      });
+    }),
+);
+
+void test(
+  'list of a folder that may be searched but not listed rejects with EACCES, and names the folder',
+  // Root lists a folder of any mode.
+  { skip: process.getuid?.() === 0 },
+  async () => {
+    // Arrange
+    await using root = await new TemporaryFiles().directory('unlistable-', {
+      files: { 'evaluations/a.ts': 'export default {};\n' },
+    });
+    const folder = join(root.path, 'evaluations');
+    await chmod(folder, 0o311);
+    try {
+      // Act
+      const listed = new EvaluationLoader({ srcDir: root.path }).list();
+
+      // Assert
+      await assert.rejects(listed, { code: 'EACCES', path: folder });
+    } finally {
+      await chmod(folder, 0o755);
+    }
+  },
+);
 
 void test('loadConfig of a root that lists no config gives src and output', async () => {
   // Arrange

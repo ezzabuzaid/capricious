@@ -16,15 +16,16 @@ A root imports these types and loaders from `@capricious/cli` and `@capricious/c
 
 ## Errors
 
-| Error                    | When                                                                                                                                                                                |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DeclarationError`       | A declared file does not load, or its default export does not have the declared shape. It lists each problem of the file.                                                           |
-| `UnknownEvaluationError` | No file of `evaluations/` has the name. `known` lists the names that the folder has.                                                                                                |
-| `UnknownComparisonError` | No file of `comparisons/` has the name. `known` lists the names that the folder has.                                                                                                |
-| `UnknownDecisionError`   | No file of `decisions/` has the name. `known` lists the names that the folder has.                                                                                                  |
-| `UnknownCheckError`      | No file of `checks/` has the name. `known` lists the names that the folder has.                                                                                                     |
-| `TestCollectionError`    | The parts of a collection do not agree, or a file of its layout is missing. It lists each problem, and names the file system.                                                       |
-| `UnknownSplitError`      | A loader's `load(split)`, or `qrels --split`, names a split that the collection does not declare, or `qrels` names none of a collection of more than one. `known` lists the splits. |
+| Error                               | When                                                                                                                                                                                |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DeclarationError`                  | A declared file does not load, or its default export does not have the declared shape. It lists each problem of the file.                                                           |
+| `UnknownEvaluationError`            | No file of `evaluations/` has the name. `known` lists the names that the folder has.                                                                                                |
+| `UnknownComparisonError`            | No file of `comparisons/` has the name. `known` lists the names that the folder has.                                                                                                |
+| `UnknownDecisionError`              | No file of `decisions/` has the name. `known` lists the names that the folder has.                                                                                                  |
+| `UnknownCheckError`                 | No file of `checks/` has the name. `known` lists the names that the folder has.                                                                                                     |
+| `TestCollectionError`               | The parts of a collection do not agree, or a file of its layout is missing. It lists each problem, and names the file system.                                                       |
+| `UnknownSplitError`                 | A loader's `load(split)`, or `qrels --split`, names a split that the collection does not declare, or `qrels` names none of a collection of more than one. `known` lists the splits. |
+| `FileNotFoundError` (`@zukhruf/fs`) | The srcDir of a loader, or the root of `loadConfig`, does not exist or is a file, or a declared folder is a file or a link whose target is gone. `root` is that folder.             |
 
 ## API
 

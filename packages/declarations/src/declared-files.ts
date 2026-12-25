@@ -1,23 +1,31 @@
-import { glob } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { DirFileSystem, glob } from '@zukhruf/fs';
 import type { z } from 'zod';
 
 import { DeclarationError } from './errors.ts';
 
 export type DeclaredFile = { readonly name: string; readonly file: string };
 
+// A srcDir need not have each folder, and glob gives no file for an absent
+// one. An absent srcDir is a wrong path: its own listing rejects with the
+// FileNotFoundError that names it. A folder that the srcDir lists but that is a
+// dangling link or a file is no absent one: its own listing rejects the same.
 export async function declaredFiles(
   srcDir: string,
   folder: string,
 ): Promise<DeclaredFile[]> {
-  const files = await Array.fromAsync(
-    glob('*.ts', { cwd: join(srcDir, folder) }),
-  );
-  return files.toSorted().map((file) => ({
+  const directory = join(srcDir, folder);
+  const files = await glob(new DirFileSystem(directory), '*.ts');
+  if (files.length === 0) {
+    const entries = await new DirFileSystem(srcDir).readDir('.');
+    if (entries.some(({ name }) => name === folder))
+      await new DirFileSystem(directory).readDir('.');
+  }
+  return files.map((file) => ({
     name: basename(file, '.ts'),
-    file: join(srcDir, folder, file),
+    file: join(directory, file),
   }));
 }
 

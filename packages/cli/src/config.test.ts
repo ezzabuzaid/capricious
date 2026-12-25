@@ -2211,6 +2211,95 @@ void test.each(
     }),
 );
 
+void test.each(
+  [
+    { name: 'a root that does not exist', root: 'absent', missing: 'absent' },
+    { name: 'a root that is a file', root: 'file', missing: 'file' },
+    { name: 'a root with no src', root: 'other', missing: 'other/src' },
+  ].flatMap((scene) =>
+    [
+      ['list'],
+      ['plan'],
+      ['plan', '--check'],
+      ['plan', 'words-vs-reverse'],
+      ['report', 'words-vs-reverse'],
+      ['repro'],
+    ].map((command) => ({ ...scene, command })),
+  ),
+  ({ name, root, missing, command }) =>
+    test(`${command.join(' ')} of ${name} names the folder that is not there in one line, and writes nothing`, async () => {
+      // Arrange
+      await using folder = await new TemporaryFiles().directory('capricious-', {
+        files: { file: '', 'other/README.md': '' },
+      });
+      const before = await readdir(folder.path, { recursive: true });
+
+      // Act
+      const result = await capricious(
+        ...command,
+        '--root',
+        join(folder.path, root),
+      );
+
+      // Assert
+      assert.equal(result.exitCode, 1, result.stdout);
+      assert.equal(result.stdout, '');
+      assert.equal(
+        result.stderr,
+        `capricious: There is no folder ${join(folder.path, missing)}: make it, or correct the path\n`,
+      );
+      assert.deepEqual(await readdir(folder.path, { recursive: true }), before);
+    }),
+);
+
+void test.each(
+  ['evaluations', 'comparisons', 'decisions', 'checks'].flatMap((folder) => [
+    {
+      folder,
+      kind: 'a dangling link',
+      make: (path: string) => symlink(`${path}-gone`, path),
+    },
+    { folder, kind: 'a file', make: (path: string) => writeFile(path, '') },
+  ]),
+  ({ folder, kind, make }) =>
+    test(`list of a root whose ${folder} is ${kind} names the folder that is not there in one line`, async () => {
+      // Arrange
+      await using root = await temporaryRoot(
+        Object.fromEntries(
+          Object.entries(declarations('src')).filter(
+            ([file]) => !file.startsWith(`src/${folder}/`),
+          ),
+        ),
+      );
+      const directory = join(root.path, 'src', folder);
+      await make(directory);
+
+      // Act
+      const result = await capricious('list', '--root', root.path);
+
+      // Assert
+      assert.equal(result.exitCode, 1, result.stdout);
+      assert.equal(result.stdout, '');
+      assert.equal(
+        result.stderr,
+        `capricious: There is no folder ${directory}: make it, or correct the path\n`,
+      );
+    }),
+);
+
+void test('list of a root whose src declares nothing prints nothing and exits 0', async () => {
+  // Arrange
+  await using root = await temporaryRoot({ 'src/README.md': '' });
+
+  // Act
+  const result = await capricious('list', '--root', root.path);
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, '');
+});
+
 void test('a config that imports a file that is not there is refused as a config that does not load', async () => {
   // Arrange
   await using root = await temporaryRoot({
