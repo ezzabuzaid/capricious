@@ -336,10 +336,10 @@ export default {
   );
 });
 
-void test('plan gives no step of a held-out split whose decision record is cut short, and one Blocked whose reason is a FileContentError that names the record', async () => {
+void test('plan gives no step of a held-out split while a decision record is cut short, and one Blocked whose reason is a FileContentError that names the record', async () => {
   // Arrange
   await using folder = await root();
-  const record = 'output/decisions/pick/test.json';
+  const record = 'output/decisions/pick/test.0123456789abcdef.json';
   const written = {
     'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
 import { BeirLayout } from '@zukhruf/evals/ranking';

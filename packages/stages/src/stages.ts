@@ -37,6 +37,7 @@ import {
   confirmSplit,
   declarationHash,
 } from './confirm-stage.ts';
+import { confirmationKey } from './confirmation-ledger.ts';
 import { type Confirming, type Declared, splitRuns } from './declared.ts';
 import type { Blocked } from './errors.ts';
 import type { Emit, StagesEvent } from './events.ts';
@@ -303,7 +304,7 @@ export const Stages = {
           reason,
         });
     }
-    for (const { decision, split, reason } of declared.confirmed.damaged)
+    for (const { decision, split, reason } of declared.confirmed.unconfirmable)
       blocked.push({
         stage: stageNames.confirm(decision.name, split),
         trigger: 'manual',
@@ -756,7 +757,10 @@ function confirmStage(
 ): Stage {
   const { decision, loaded, split, change } = confirming;
   const { selection, confirm, test } = decision.decision;
-  const record = DecisionPaths.from(outDir, decision).record(split);
+  const record = DecisionPaths.from(outDir, decision).record(
+    split,
+    confirmationKey(collectionKey),
+  );
   return {
     name: stageNames.confirm(decision.name, split),
     trigger: 'manual',

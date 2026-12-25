@@ -42,7 +42,12 @@ import {
   groupCollectionJudges,
 } from './collection-judge.ts';
 import { comparedVerdicts, diffSystem } from './compare-stage.ts';
-import { confirmedRecord, findConfirmed } from './confirm-stage.ts';
+import {
+  type DeclaredConfirmations,
+  confirmedRecord,
+  findConfirmations,
+} from './confirm-stage.ts';
+import { ConfirmationLedger } from './confirmation-ledger.ts';
 import {
   type Confirmed,
   type Declared,
@@ -194,14 +199,11 @@ export async function openRoot(folder: string): Promise<Root> {
   const config = await loadConfig(folder);
   const { failed, ...declared } = await loadAll(config);
   if (failed !== undefined) throw failed;
-  return new Root(config, {
-    ...declared,
-    confirmed: await findConfirmed(
-      config.root,
-      declared.decisions,
-      declared.heldOut,
-    ),
-  });
+  return new Root(
+    config,
+    declared,
+    await findConfirmations(config, declared.decisions, declared.heldOut),
+  );
 }
 
 // What of a root loads, and the failures of the rest.
@@ -214,11 +216,26 @@ export async function surveyRoot(folder: string): Promise<Survey> {
 // openRoot builds one, so a Root always holds every declaration it loaded.
 class Root {
   readonly #config: ResolvedConfig;
-  readonly #declared: Declared;
+  readonly #declared: Omit<Declared, 'confirmed'>;
+  readonly #confirmations: DeclaredConfirmations;
 
-  constructor(config: ResolvedConfig, declared: Declared) {
+  constructor(
+    config: ResolvedConfig,
+    declared: Omit<Declared, 'confirmed'>,
+    confirmations: DeclaredConfirmations,
+  ) {
     this.#config = config;
     this.#declared = declared;
+    this.#confirmations = confirmations;
+  }
+
+  // The declarations with the confirmed splits, which can load a held-out
+  // split. Once for each command, as a confirm stage adds to them.
+  async #settled(): Promise<Declared> {
+    return {
+      ...this.#declared,
+      confirmed: await this.#confirmations.byQueries(),
+    };
   }
 
   plan(scope: Scope, mode: 'estimate'): Promise<EstimatedPlan>;
@@ -228,13 +245,20 @@ class Root {
     mode: 'estimate' | 'check',
   ): Promise<EstimatedPlan | CheckedPlan> {
     const config = this.#config;
-    const declared = this.#declared;
     const each = scope.kind === 'root' ? undefined : this.#named(scope.name);
+    // A manual stage never fails the check, so it reads no collection, neither
+    // to estimate one nor to tell whether a split is confirmed, and needs no
+    // network for a collection on the Hugging Face Hub (ADR 0010).
+    const declared =
+      mode === 'check'
+        ? { ...this.#declared, confirmed: this.#confirmations.byKeys() }
+        : await this.#settled();
     // The stage keys parse no collection; the estimates of held judges parse
     // each of theirs once, and only without --check.
     const loadCollection = loadEachCollectionOnce();
     const warnings: Warning[] = [];
     const { pipeline, blocked: everyBlocked } = await this.#pipeline(
+      declared,
       { concurrency: 1, workers: 1 },
       {
         loadCollection,
@@ -248,16 +272,22 @@ class Root {
       stages === undefined
         ? everyBlocked
         : everyBlocked.filter(({ stage }) => stages.includes(stage));
+    const unread = declared.confirmed.unread
+      .map(({ decision, split }) => stageNames.confirm(decision.name, split))
+      .filter((stage) => stages?.includes(stage) !== false);
     let planned: readonly PlanStep[];
     if (stages === undefined) {
       planned = (await pipeline.plan({})).steps;
     } else {
-      const blockedStages = new Set(blocked.map(({ stage }) => stage));
+      const undeclaredStages = new Set([
+        ...blocked.map(({ stage }) => stage),
+        ...unread,
+      ]);
       const [first, ...rest] = stages.filter(
-        (stage) => !blockedStages.has(stage),
+        (stage) => !undeclaredStages.has(stage),
       );
-      // A decision whose every held-out split is confirmed or blocked has no
-      // stage to plan.
+      // A decision whose every held-out split is confirmed, blocked or unread
+      // has no stage to plan.
       planned =
         first === undefined
           ? []
@@ -273,23 +303,26 @@ class Root {
         ? await new UndeclaredJudgings(
             config.outDir,
             declared,
-            paidStages(declared),
+            // An unread split can have a judge stage.
+            paidStages({
+              ...declared,
+              confirmed: declared.confirmed.withUnreadOpen(),
+            }),
           ).find()
         : [];
     const steps = planned.map((step): PlannedStep => {
-      const records = isStale(step) ? undefined : this.#records(step.stage);
+      const records = isStale(step)
+        ? undefined
+        : this.#records(declared, step.stage);
       return records === undefined ? step : { ...step, records };
     });
-    // A manual stage never fails the check, so it reads no collection to
-    // estimate one, and needs no network for a collection on the Hugging Face
-    // Hub (ADR 0010).
     if (mode === 'check')
       return {
         steps,
         blocked,
         confirmed,
         undeclared,
-        check: checkPlan(planned, blocked),
+        check: checkPlan(planned, blocked, unread),
       };
     const estimates = await estimateHeldJudges(config, declared, {
       steps: planned,
@@ -314,11 +347,11 @@ class Root {
   // The stages and their files, with no lock: the name's stages alone draw
   // it, where a plan or a run needs every stage.
   async graph(scope: Scope): Promise<StageGraph> {
+    const each = scope.kind === 'root' ? undefined : this.#named(scope.name);
+    const declared = await this.#settled();
     const { pipeline } = await buildPipeline(
       this.#config,
-      scope.kind === 'root'
-        ? this.#declared
-        : declaredBy(this.#declared, this.#named(scope.name)),
+      each === undefined ? declared : declaredBy(declared, each),
       {
         concurrency: 1,
         workers: 1,
@@ -370,20 +403,25 @@ class Root {
     signal: AbortSignal,
   ): AsyncIterable<StagesEvent> {
     return streamed(async (send, runStages) => {
-      const emit = this.#tellingRecords(send);
-      const passes = this.#targets(target);
+      const declared = await this.#settled();
+      const emit = this.#tellingRecords(declared, send);
+      const passes = this.#targets(declared, target);
       const loadCollection = loadEachCollectionOnce();
       const check =
         target.stage === 'judge-check' ? this.#check(target.name) : undefined;
       if (check !== undefined) await refuseMisfit(check, loadCollection);
-      const { pipeline, blocked } = await this.#pipeline(parallelism, {
-        loadCollection,
-        judging:
-          target.stage === 'judge' || target.stage === 'judge-check'
-            ? 'send'
-            : 'no-send',
-        emit,
-      });
+      const { pipeline, blocked } = await this.#pipeline(
+        declared,
+        parallelism,
+        {
+          loadCollection,
+          judging:
+            target.stage === 'judge' || target.stage === 'judge-check'
+              ? 'send'
+              : 'no-send',
+          emit,
+        },
+      );
       refuseBlocked(blocked, passes.flat());
       const upToDate = new Set<string>();
       for (const [first, ...rest] of passes) {
@@ -438,11 +476,13 @@ class Root {
     parallelism: Parallelism,
     signal: AbortSignal,
   ): AsyncIterable<StagesEvent> {
-    return streamed((send, runStages) => {
-      const run = { signal, runStages, emit: this.#tellingRecords(send) };
-      return selection.kind === 'every'
-        ? this.#reproduceEvery(parallelism, run)
-        : this.#reproduceStage(selection.stage, parallelism, run);
+    return streamed(async (send, runStages) => {
+      const declared = await this.#settled();
+      const emit = this.#tellingRecords(declared, send);
+      const run = { signal, runStages, emit };
+      await (selection.kind === 'every'
+        ? this.#reproduceEvery(declared, parallelism, run)
+        : this.#reproduceStage(declared, selection.stage, parallelism, run));
     });
   }
 
@@ -453,19 +493,19 @@ class Root {
   // promptfoo make a rerun with nothing pending free (#8387). A judge stage
   // that would send one request or more runs only by its own target.
   async #reproduceStage(
+    declared: Declared,
     stage: string,
     parallelism: Parallelism,
     { signal, runStages, emit }: Reproducing,
   ): Promise<void> {
     const config = this.#config;
-    const declared = this.#declared;
     const confirmed = declared.confirmed.named(stage);
     if (confirmed !== undefined) {
       emit({ type: 'confirmed', confirmed });
       return;
     }
     const loadCollection = loadEachCollectionOnce();
-    const { pipeline, blocked } = await this.#pipeline(parallelism, {
+    const { pipeline, blocked } = await this.#pipeline(declared, parallelism, {
       loadCollection,
       judging: 'no-send',
       emit,
@@ -516,17 +556,18 @@ class Root {
   // stage gets one. So after it plan --check passes, unless an automatic
   // stage is blocked, which fails it as it fails the check.
   async #reproduceEvery(
+    declared: Declared,
     parallelism: Parallelism,
     { signal, runStages, emit }: Reproducing,
   ): Promise<void> {
     const loadCollection = loadEachCollectionOnce();
-    const { pipeline, blocked } = await this.#pipeline(parallelism, {
+    const { pipeline, blocked } = await this.#pipeline(declared, parallelism, {
       loadCollection,
       judging: 'no-send',
       emit,
     });
     await runStages(pipeline, { signal }, emit);
-    await judgeWhatSendsNothing(this.#config, this.#declared, {
+    await judgeWhatSendsNothing(this.#config, declared, {
       pipeline,
       selection: {},
       loadCollection,
@@ -549,39 +590,55 @@ class Root {
   // The confirm stages of each held-out split of a decision that no record
   // confirmed, then the record of each split, read back: the record of a
   // confirmed split, from git when it is not on disk, is given and counts
-  // too, and nothing runs for it. Each confirm stage is the target, so the
-  // engine holds a judge stage upstream, as for reproduce: confirm never
-  // sends a paid batch. Ends with the decision.
+  // too, and nothing runs for it; when its file is cut, the whole text is
+  // written over it. Each confirm stage is the target, so the engine holds a
+  // judge stage upstream, as for reproduce: confirm never sends a paid batch.
+  // Ends with the decision.
   confirm(
     decision: string,
     parallelism: Parallelism,
     signal: AbortSignal,
   ): AsyncIterable<StagesEvent | Decided> {
     return streamed<StagesEvent | Decided>(async (emit, runStages) => {
-      const declared = this.#declared;
       const loaded = this.#decisionNamed(decision);
-      for (const each of declared.confirmed.by(loaded))
+      const declared = await this.#settled();
+      const paths = DecisionPaths.from(this.#config.outDir, loaded);
+      const ledger = new ConfirmationLedger(this.#config);
+      for (const each of declared.confirmed.by(loaded)) {
         emit({ type: 'confirmed', confirmed: each });
+        const path = paths.record(each.split, each.key);
+        if (await ledger.repair(path, each.text))
+          emit({ type: 'record-restored', path });
+      }
       const [first, ...rest] = namedStages(declared, {
         kind: 'decision',
         loaded,
       });
       if (first !== undefined) {
-        const { pipeline, blocked } = await this.#pipeline(parallelism, {
-          loadCollection: loadEachCollectionOnce(),
-          judging: 'no-send',
-          emit,
-        });
+        const { pipeline, blocked } = await this.#pipeline(
+          declared,
+          parallelism,
+          {
+            loadCollection: loadEachCollectionOnce(),
+            judging: 'no-send',
+            emit,
+          },
+        );
         refuseBlocked(blocked, [first, ...rest]);
         await runStages(pipeline, { targets: [first, ...rest], signal }, emit);
       }
-      const paths = DecisionPaths.from(this.#config.outDir, loaded);
+      const { collection } = loaded.evaluation.evaluation;
       const records: ConfirmationRecord[] = [];
       for (const split of loaded.decision.confirm.splits) {
         const confirmed = declared.confirmed.of(loaded, split);
         const record =
           confirmed === undefined
-            ? await readConfirmation(paths.record(split))
+            ? await readConfirmation(
+                paths.record(
+                  split,
+                  declared.heldOut.recordKey(collection, split),
+                ),
+              )
             : confirmedRecord(confirmed);
         emit({ type: 'confirmation', record });
         records.push(record);
@@ -616,7 +673,8 @@ class Root {
       );
       if (systems.size === 0) throw new NothingToDiffError(loaded.file);
       const loadCollection = loadEachCollectionOnce();
-      const { pipeline } = await this.#pipeline(parallelism, {
+      const declared = await this.#settled();
+      const { pipeline } = await this.#pipeline(declared, parallelism, {
         loadCollection,
         judging: 'no-send',
         emit,
@@ -718,7 +776,9 @@ class Root {
     readonly kept: readonly PruneStep[];
     readonly blocked: readonly Blocked[];
   }> {
+    const declared = await this.#settled();
     const { pipeline, blocked } = await this.#pipeline(
+      declared,
       { concurrency: 1, workers: 1 },
       {
         loadCollection: loadEachCollectionOnce(),
@@ -733,7 +793,7 @@ class Root {
     for (const step of steps) {
       const { stage } = step;
       if (blockedStages.has(stage)) continue;
-      if (step.policy === 'delete' && !this.#awaitsConfirm(stage)) {
+      if (step.policy === 'delete' && !awaitsConfirm(declared, stage)) {
         targets.push(stage);
         continue;
       }
@@ -756,53 +816,26 @@ class Root {
     };
   }
 
-  // Whether the stage is a score or agreement stage of a held-out split that no
-  // record of the declared decision confirmed: no stage makes its files again,
-  // and the record that confirm writes learns from the scores files that the
-  // split was scored before. Once a record confirmed the split, a later confirm
-  // learns it from that record.
-  #awaitsConfirm(stage: string): boolean {
-    const { evaluations, heldOut, confirmed } = this.#declared;
-    for (const { name, collection, evaluation } of evaluations)
-      for (const split of evaluation.collection.splits) {
-        const score = stageNames.score(name, split);
-        const ofSplit =
-          stage === score ||
-          // A past run's score.
-          stage.startsWith(`${score}:`) ||
-          stage.startsWith(stageNames.agreement(collection.name, split, ''));
-        if (!ofSplit) continue;
-        const same = heldOut.same(evaluation.collection, split);
-        if (
-          same.some(
-            (each) => confirmed.of(each.decision, each.split) !== undefined,
-          )
-        )
-          continue;
-        if (
-          same.some((each) =>
-            each.decision.decision.confirm.splits.includes(each.split),
-          )
-        )
-          return true;
-      }
-    return false;
-  }
-
   // Gives each event, and after that of a judge or judge-check stage that is
   // up to date, the batch that is recorded for it.
-  #tellingRecords(emit: Emit<StagesEvent>): Emit<StagesEvent> {
+  #tellingRecords(
+    declared: Declared,
+    emit: Emit<StagesEvent>,
+  ): Emit<StagesEvent> {
     return (event) => {
       emit(event);
       if (event.type !== 'skip' && event.type !== 'cutoff') return;
-      const records = this.#records(event.stage);
+      const records = this.#records(declared, event.stage);
       if (records !== undefined)
         emit({ type: 'batch-recorded', stage: event.stage, records });
     };
   }
 
-  #records(stage: string): readonly [string, ...string[]] | undefined {
-    const paid = paidStages(this.#declared).get(stage);
+  #records(
+    declared: Declared,
+    stage: string,
+  ): readonly [string, ...string[]] | undefined {
+    const paid = paidStages(declared).get(stage);
     if (paid === undefined) return undefined;
     const paths = CollectionJudgePaths.from(this.#config.outDir, paid.on);
     const [first, ...rest] = paid.files(paths).records;
@@ -811,6 +844,7 @@ class Root {
 
   // Every stage: a prune takes a stage that the list lacks as removed.
   #pipeline(
+    declared: Declared,
     parallelism: Parallelism,
     run: {
       readonly loadCollection: LoadCollection;
@@ -818,7 +852,7 @@ class Root {
       readonly emit: Emit<StagesEvent>;
     },
   ): Promise<BuiltPipeline> {
-    return buildPipeline(this.#config, this.#declared, {
+    return buildPipeline(this.#config, declared, {
       ...parallelism,
       ...run,
     });
@@ -826,8 +860,7 @@ class Root {
 
   // The stages that the target names, in the passes that run them: a pass
   // starts once the one before it is done.
-  #targets(target: Target): string[][] {
-    const declared = this.#declared;
+  #targets(declared: Declared, target: Target): string[][] {
     switch (target.stage) {
       case 'compare':
       case 'report':
@@ -1092,10 +1125,12 @@ type Reproducing = {
 // The verdict of plan --check, as `dvc status -q` and `terraform plan
 // -detailed-exitcode` give one: an automatic stage that would run or is
 // blocked fails it; a manual stage sends a paid batch or confirms a decision
-// once, so a person runs it, and it is only named.
+// once, so a person runs it, and it is only named, also when only the data of
+// its split tells whether it was confirmed.
 function checkPlan(
   steps: readonly PlanStep[],
   blocked: readonly Blocked[],
+  unread: readonly string[],
 ): PlanCheck {
   const manual = [
     ...steps
@@ -1104,6 +1139,7 @@ function checkPlan(
     ...blocked
       .filter(({ trigger }) => trigger === 'manual')
       .map(({ stage }) => stage),
+    ...unread,
   ];
   const [first, ...rest] = [
     ...steps
@@ -1207,6 +1243,44 @@ function refuseBlocked(
     targets.includes(stage),
   );
   if (first !== undefined) throw new BlockedStageError([first, ...rest]);
+}
+
+// Whether the stage is a score or agreement stage of a held-out split that no
+// record of the declared decision confirmed on the data of now: no stage makes
+// its files again, and the record that a later confirm writes learns from the
+// scores files that the split was scored before. A record tells that confirm the
+// same only of the data that it confirmed, so one of the split before its data
+// changed frees nothing.
+function awaitsConfirm(
+  { evaluations, heldOut, confirmed }: Declared,
+  stage: string,
+): boolean {
+  for (const { name, collection, evaluation } of evaluations)
+    for (const split of evaluation.collection.splits) {
+      const score = stageNames.score(name, split);
+      const ofSplit =
+        stage === score ||
+        // A past run's score.
+        stage.startsWith(`${score}:`) ||
+        stage.startsWith(stageNames.agreement(collection.name, split, ''));
+      if (!ofSplit) continue;
+      const same = heldOut.same(evaluation.collection, split);
+      if (
+        same.some(
+          (each) =>
+            confirmed.of(each.decision, each.split)?.key ===
+            heldOut.recordKey(evaluation.collection, split),
+        )
+      )
+        continue;
+      if (
+        same.some((each) =>
+          each.decision.decision.confirm.splits.includes(each.split),
+        )
+      )
+        return true;
+    }
+  return false;
 }
 
 // An evaluation's stages are the score stages of the splits that no decision

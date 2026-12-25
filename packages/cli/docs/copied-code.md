@@ -15,6 +15,13 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Places: `git` in `src/testing/git.ts`, which the tests of the cli import, and its copy `git` in `packages/stages/src/root.test.ts`, the one of `@capricious/stages`, which cannot import from the cli. What is the same and what differs is in [the ledger of `@capricious/stages`](../../stages/docs/copied-code.md).
 - A fix to one copy is made in both, and the commit names both files. A third package that needs it moves it into one test module (#10248).
 
+**The path of the one record that a decision has (test code).**
+
+- Places: `onlyRecord` in `src/confirm.test.ts`, the source, and its copy `onlyRecord` in `src/past-version.test.ts` (#10975, 2026-12-25).
+- Same: it reads the decision's folder under `<outDir>/decisions`, asserts that one record is there, and gives its path from the root, as a test cannot know the key in the name.
+- Changed: the source also reads the folders below and counts the `.json` files only; the copy counts every entry of the folder.
+- A fix to one copy is made in both, and the commit names both files. A third test file that needs it moves it into `src/testing`.
+
 **The engine's copies.**
 
 - The git helper, the test of an error of another copy of the package, the choice of a declared system's Answering and the file named in a refusal of a text format moved with the engine into `@capricious/stages` (#9220 step C5); their entries are in [its ledger](../../stages/docs/copied-code.md).

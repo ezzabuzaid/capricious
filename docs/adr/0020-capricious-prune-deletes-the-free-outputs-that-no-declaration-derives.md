@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-25 (backlog #9178).
 
+Changed 2026-12-25 (#10975), point 5: the score and agreement stages of a held-out split become targets only when a record of the declared decision confirmed the data of now, that is, when the key of the record is the key of the split. After a change of the data, such as a new grade, a record of the earlier data can still confirm the split, and `prune` keeps the files: that record does not tell a later confirm that the split of now was scored before ([ADR 0007](./0007-a-decision-confirms-one-change-once-on-a-held-out-split.md)).
+
 Decision-makers: Ezz, on a command of its own that never runs inside `repro` ("learn from leaders", 2026-12-24); the coordinating session, on the rest from the evidence below, in his absence.
 
 A comparison that is deleted, or a system that an evaluation drops, leaves its verdicts, its page and its scores in the outDir. No stage derives them, no command names them, and a glob over `scores/<evaluation>/<split>/*.txt` reads them beside the scores of now.

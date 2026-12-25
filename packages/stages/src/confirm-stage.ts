@@ -1,6 +1,5 @@
-import { hash } from 'node:crypto';
-import { mkdir, opendir, readFile, stat } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { mkdir, stat } from 'node:fs/promises';
+import { dirname } from 'node:path';
 
 import {
   type DecisionResult,
@@ -8,20 +7,19 @@ import {
   type RunScores,
   decideRuns,
 } from '@zukhruf/evals/ranking';
-import { createExclusive, durableWrite, isErrno } from '@zukhruf/fs';
+import { createExclusive, isErrno } from '@zukhruf/fs';
 import type { JsonValue } from '@zukhruf/incremental';
 import { ExitError } from '@zukhruf/process';
 import type { QueryType } from '@zukhruf/retrieval';
-import canonicalize from 'canonicalize';
-import { z } from 'zod';
 
-import { makeDurableFolder } from '@capricious/assessor';
 import {
   DeclarationError,
   type Evaluation,
   type LoadCollection,
+  loadEachCollectionOnce,
   systemTopics,
 } from '@capricious/declarations';
+import { TestCollectionError } from '@capricious/declarations/collection';
 import type {
   LoadedDecision,
   LoadedEvaluation,
@@ -29,16 +27,25 @@ import type {
 
 import type { CollectionJudge } from './collection-judge.ts';
 import {
+  ConfirmationLedger,
+  type CutKey,
+  type Place,
+  type Records,
+  type WholeRecord,
+  digest,
+  shortDigest,
+} from './confirmation-ledger.ts';
+import {
   Confirmations,
   type Confirmed,
   type Confirming,
-  type Damaged,
-  type Place,
+  type Unconfirmable,
 } from './declared.ts';
 import {
   ChangeNotSetError,
   FileContentError,
   PendingRequestsError,
+  ShallowRepositoryError,
   SpentSplitError,
 } from './errors.ts';
 import type { Emit, StagesEvent } from './events.ts';
@@ -57,12 +64,7 @@ import {
   pendingRequests,
   settleEarlier,
 } from './judge-stage.ts';
-import {
-  CollectionJudgePaths,
-  DecisionPaths,
-  Paths,
-  posixPath,
-} from './paths.ts';
+import { CollectionJudgePaths, Paths } from './paths.ts';
 import {
   evaluateRuns,
   filledCollection,
@@ -113,22 +115,27 @@ export async function confirmSplit(
     loadCollection,
   );
   const queries = queryDigests(topics.queries);
-  const { found, unreadable } = await everyRecord(root);
-  const own = spentBy(found, {
-    collection: loaded.collection.name,
-    split,
-    declaration,
-    queries,
-  });
-  const damaged = damagedRecord(unreadable, heldOut, { decision, split }, own);
-  if (damaged !== undefined) throw damaged;
+  const ledger = new ConfirmationLedger({ root, outDir });
+  const records = await ledger.read();
+  const { whole, cut } = records;
+  // One that a confirm wrote after this command declared its stages.
+  const key = heldOut.recordKey(loaded.evaluation.collection, split);
+  const own = whole.find(
+    (each) => each.key === key && each.confirmation.declaration === declaration,
+  );
   if (own !== undefined) {
     const settled = confirmedBy(decision, split, own);
     confirmed.add(settled);
     emit({ type: 'confirmed', confirmed: settled });
-    await restore(record, own.text, emit);
+    await restore(ledger, record, own.text, emit);
     return;
   }
+  const spending = { collection: loaded.collection.name, split, queries };
+  refuseSpent(whole, spending);
+  const refusal =
+    unconfirmable(records, heldOut, { decision, split }) ??
+    (await sharingCut(cut, heldOut, spending, loadCollection));
+  if (refusal !== undefined) throw refusal;
   // The record is final and its split then has no judge stage, so a grade that
   // is paid already counts now or never. Here, as the engine holds the root's
   // file lock while a stage runs: no judge is at work on the journal. The
@@ -197,7 +204,7 @@ export async function confirmSplit(
     throw error;
   }
   // In the order of the keys of evals' JsonDecision.
-  const written: ConfirmationRecord = {
+  const path = await ledger.add({
     ...new JsonDecision().parse(new JsonDecision().stringify(result)),
     confirmation: {
       collection: loaded.collection.name,
@@ -210,17 +217,12 @@ export async function confirmSplit(
         snapshot,
         splits: loaded.evaluation.collection.splits,
         queries,
-        found,
+        whole,
       }),
+      lost: confirm.lost,
     },
-  };
-  // Durable, as this record alone says that the split is spent until it is
-  // committed: a lost one would let another declaration confirm the split.
-  await makeDurableFolder(dirname(record));
-  await durableWrite(record, `${JSON.stringify(written, null, 2)}\n`, {
-    clock: globalThis,
   });
-  emit({ type: 'record-written', path: record });
+  emit({ type: 'record-written', path });
 }
 
 // Undefined when a run that the judge stage pools is not on disk: only the runs
@@ -240,61 +242,27 @@ async function waitingPairs(
   }
 }
 
-// The stage's own record, when the confirmation it found is not at its path
-// (only git holds it, or another root or outDir does): the same bytes, so no
-// new confirmation, and the stage's output is there again. A file at the path
-// stays as it is.
+// The stage's own record, when the confirmation it found is not whole at its
+// path (only git holds it, or the file is cut): the same bytes, so no new
+// confirmation, and the stage's output is there again.
 async function restore(
+  ledger: ConfirmationLedger,
   record: string,
   text: string,
   emit: Emit<StagesEvent>,
 ): Promise<void> {
   await mkdir(dirname(record), { recursive: true });
-  if (await createExclusive(record, text, { clock: globalThis }))
+  if (
+    (await createExclusive(record, text, { clock: globalThis })) ||
+    (await ledger.repair(record, text))
+  )
     emit({ type: 'record-restored', path: record });
 }
 
 // A split is spent by the queries it holds, whatever its name: each is the
-// SHA-256 of the canonical JSON of its id and its value, cut to 16 hex
-// digits, so a record lists them all and stays small.
+// digest of its id and its value.
 function queryDigests(queries: ReadonlyMap<string, QueryType>): string[] {
-  return [...queries]
-    .map(([id, query]) =>
-      hash('sha256', canonicalJson(wellFormed([id, query])), 'hex').slice(
-        0,
-        16,
-      ),
-    )
-    .toSorted();
-}
-
-// canonicalize refuses a lone surrogate, which a cut emoji leaves in a text;
-// toWellFormed puts U+FFFD in its place, as a UTF-8 file of the text would.
-function wellFormed(value: unknown): unknown {
-  if (typeof value === 'string') return value.toWellFormed();
-  if (Array.isArray(value)) return value.map(wellFormed);
-  if (typeof value !== 'object' || value === null) return value;
-  if ('toJSON' in value && typeof value.toJSON === 'function')
-    return wellFormed(Reflect.apply(value.toJSON, value, []));
-  return Object.fromEntries(
-    Object.entries(value).map(([key, each]) => [
-      key.toWellFormed(),
-      wellFormed(each),
-    ]),
-  );
-}
-
-function digest(bytes: string | Buffer): string {
-  return `sha256:${hash('sha256', bytes, 'hex')}`;
-}
-
-// RFC 8785, as the engine hashes a definition: a comment, a reflow or another
-// order of keys is the same value.
-function canonicalJson(value: unknown): string {
-  const text = canonicalize(value);
-  if (text === undefined)
-    throw new TypeError('canonicalize got undefined, which has no JSON');
-  return text;
+  return [...queries].map((query) => shortDigest(query)).toSorted();
 }
 
 // The record of a confirmed split, read in full only to be shown: a record
@@ -303,10 +271,11 @@ export function confirmedRecord({
   place,
   text,
 }: Confirmed): ConfirmationRecord {
-  return parseConfirmation(
-    text,
-    place.kind === 'commit' ? `${place.commit}:${place.path}` : place.path,
-  );
+  return parseConfirmation(text, fileAt(place));
+}
+
+function fileAt(place: Place): string {
+  return place.kind === 'commit' ? `${place.commit}:${place.path}` : place.path;
 }
 
 // The commit that HEAD names, or null in a repository with no commit yet.
@@ -322,72 +291,237 @@ async function headCommit(root: string): Promise<string | null> {
   return resolved.stdout.trim();
 }
 
-// The held-out splits that a record of their own declaration and their
-// split's key confirmed. Neither needs the split's data: the declaration is
-// the decision's, and the key is the one that held the split out. So one
-// search of git and disk, made only when a decision's change is set, finds
-// them all; the oldest record is the confirmation.
-export async function findConfirmed(
-  root: string,
+// A held-out split of a decision whose change is set, and the whole records of
+// its own declaration, the oldest first: that of its key, which confirmed it,
+// and those of other data. A record outlives a change of the data (a new grade,
+// a new document), and another root over other data can have the same
+// declaration, so one of other data confirmed the split only when they share a
+// query.
+type Declaring = DecisionSplit & {
+  readonly ofItsKey: WholeRecord | undefined;
+  readonly ofOtherData: readonly WholeRecord[];
+};
+
+// One search of git and disk, made only when a decision's change is set, finds
+// every record.
+export async function findConfirmations(
+  folders: { readonly root: string; readonly outDir: string },
   decisions: readonly LoadedDecision[],
   heldOut: HeldOut,
-): Promise<Confirmations> {
-  const declaring = decisions.flatMap((decision) => {
+): Promise<DeclaredConfirmations> {
+  const declared = decisions.flatMap((decision) => {
     const { change, splits } = decision.decision.confirm;
     if (change === undefined) return [];
     return splits.map((split) => ({
       decision,
       split,
       declaration: declarationHash(decision, change, split),
-      key: heldOut.key(decision.evaluation.evaluation.collection, split),
+      key: heldOut.recordKey(decision.evaluation.evaluation.collection, split),
     }));
   });
-  if (declaring.length === 0) return new Confirmations([], []);
-  const { found, unreadable } = await everyRecord(root);
-  const confirmed: Confirmed[] = [];
-  const damaged: Damaged[] = [];
-  for (const { decision, split, declaration, key } of declaring) {
-    const first = found.find(
-      ({ confirmation }) =>
-        confirmation.declaration === declaration &&
-        key !== undefined &&
-        canonicalJson(confirmation.snapshot) === canonicalJson(key),
-    );
-    const reason = damagedRecord(
-      unreadable,
-      heldOut,
-      { decision, split },
-      first,
-    );
-    if (reason !== undefined) damaged.push({ decision, split, reason });
-    else if (first !== undefined)
-      confirmed.push(confirmedBy(decision, split, first));
-  }
-  return new Confirmations(confirmed, damaged);
+  const records: Records =
+    declared.length === 0
+      ? { whole: [], cut: [], shallow: false, unreadable: [] }
+      : await new ConfirmationLedger(folders).read();
+  return new DeclaredConfirmations(
+    declared.map(({ decision, split, declaration, key }) => {
+      const own = records.whole.filter(
+        (each) => each.confirmation.declaration === declaration,
+      );
+      return {
+        decision,
+        split,
+        ofItsKey: own.find((each) => each.key === key),
+        ofOtherData: own.filter((each) => each.key !== key),
+      };
+    }),
+    records,
+    heldOut,
+  );
 }
 
-// A file that does not read, at the path of a declared decision's record of
-// this split's data, may say that the data is spent, under any outDir. It
-// blocks each decision that holds the data out but one whose own record reads:
-// that result is final.
-function damagedRecord(
-  unreadable: readonly string[],
+// What the records tell of each held-out split (ADR 0007).
+export class DeclaredConfirmations {
+  readonly #declaring: readonly Declaring[];
+  readonly #records: Records;
+  readonly #heldOut: HeldOut;
+
+  constructor(
+    declaring: readonly Declaring[],
+    records: Records,
+    heldOut: HeldOut,
+  ) {
+    this.#declaring = declaring;
+    this.#records = records;
+    this.#heldOut = heldOut;
+  }
+
+  // Loads no split, for plan --check (ADR 0010).
+  byKeys(): Confirmations {
+    const isUnread = (each: Declaring) =>
+      each.ofItsKey === undefined && each.ofOtherData.length > 0;
+    return this.#confirmations(
+      this.#declaring
+        .filter((each) => !isUnread(each))
+        .map((split) => ({ split, found: split.ofItsKey })),
+      this.#declaring.filter(isUnread),
+    );
+  }
+
+  // Loads a split only when each record of its declaration is of other data.
+  async byQueries(): Promise<Confirmations> {
+    const loadCollection = loadEachCollectionOnce();
+    const told: Told[] = [];
+    for (const split of this.#declaring)
+      told.push({
+        split,
+        found: split.ofItsKey ?? (await sharingData(split, loadCollection)),
+      });
+    return this.#confirmations(told, []);
+  }
+
+  #confirmations(
+    told: readonly Told[],
+    unread: readonly DecisionSplit[],
+  ): Confirmations {
+    const confirmed: Confirmed[] = [];
+    const blocked: Unconfirmable[] = [];
+    for (const { split: each, found } of told) {
+      const { decision, split } = each;
+      if (found !== undefined && !(found instanceof FileContentError)) {
+        confirmed.push(confirmedBy(decision, split, found));
+        continue;
+      }
+      const reason = found ?? unconfirmable(this.#records, this.#heldOut, each);
+      if (reason !== undefined) blocked.push({ decision, split, reason });
+    }
+    return new Confirmations(confirmed, blocked, unread);
+  }
+}
+
+// A split with the record that confirmed it, or why that cannot be told.
+type Told = {
+  readonly split: DecisionSplit;
+  readonly found: WholeRecord | FileContentError | undefined;
+};
+
+async function sharingData(
+  { decision, split, ofOtherData }: Declaring,
+  loadCollection: LoadCollection,
+): Promise<WholeRecord | FileContentError | undefined> {
+  const [first] = ofOtherData;
+  if (first === undefined) return undefined;
+  const { collection, evaluation } = decision.evaluation;
+  try {
+    const { topics } = await systemTopics(
+      evaluation.collection,
+      split,
+      loadCollection,
+    );
+    return sharing(ofOtherData, queryDigests(topics.queries));
+  } catch (error) {
+    if (!(error instanceof TestCollectionError)) throw error;
+    return new FileContentError(fileAt(first.place), {
+      cause: new Error(
+        `confirmed other data for this declaration, and whether that data shares a query with split '${split}' of ${collection.name} is unknown, as the split does not load: ${error.problems.join('; ')}`,
+        { cause: error },
+      ),
+    });
+  }
+}
+
+// The first record that confirmed one of the queries.
+function sharing(
+  records: readonly WholeRecord[],
+  queries: readonly string[],
+): WholeRecord | undefined {
+  const confirming = new Set(queries);
+  return records.find(({ confirmation }) =>
+    confirmation.queries.some((query) => confirming.has(query)),
+  );
+}
+
+// Why a split that no whole record of its declaration confirmed cannot be
+// confirmed: a record that is out of sight, or a cut one, can have spent it.
+function unconfirmable(
+  { cut, shallow, unreadable }: Records,
+  heldOut: HeldOut,
+  split: DecisionSplit,
+): Unconfirmable['reason'] | undefined {
+  if (shallow) return new ShallowRepositoryError();
+  const [folder, ...others] = unreadable;
+  if (folder !== undefined) {
+    const all = ['this folder', ...others].join(' and ');
+    const them = others.length === 0 ? 'this folder' : 'these folders';
+    return new FileContentError(folder, {
+      cause: new Error(
+        `you have no permission to read ${all}, which can hold the record of a spent split: give yourself the permission, or commit every record and confirm in a git worktree outside ${them}`,
+      ),
+    });
+  }
+  return blockingCut(cut, heldOut, split);
+}
+
+// Why a cut key blocks a split. The key is the split's: the split is spent,
+// and `lost` changes nothing, as its queries are known. No declared split has
+// the key: which queries it spent is unknown, so it blocks each split until the
+// decision names it in `lost`.
+function blockingCut(
+  cut: readonly CutKey[],
   heldOut: HeldOut,
   { decision, split }: DecisionSplit,
-  own: FoundRecord | undefined,
 ): FileContentError | undefined {
-  if (own !== undefined && !unreadable.includes(own.place.path))
-    return undefined;
-  const same = heldOut.same(decision.evaluation.evaluation.collection, split);
-  const file = unreadable.find((path) =>
-    same.some((each) =>
-      path.endsWith(`decisions/${each.decision.name}/${each.split}.json`),
-    ),
+  const { collection, evaluation } = decision.evaluation;
+  const key = heldOut.recordKey(evaluation.collection, split);
+  const own = cut.find((each) => each.key === key);
+  if (own !== undefined)
+    return cutError(
+      own,
+      `its key is that of split '${split}' of ${collection.name}, so the split is spent: restore the file from git or a backup, or add a new held-out split`,
+    );
+  const { lost } = decision.decision.confirm;
+  const unknown = cut.find(
+    (each) =>
+      lost?.includes(each.key) !== true &&
+      heldOut.withRecordKey(each.key) === undefined,
   );
-  if (file === undefined) return undefined;
-  return new FileContentError(file, {
+  if (unknown === undefined) return undefined;
+  return cutError(
+    unknown,
+    `no declared split has its key, so which queries it spent is unknown: restore the file from git or a backup; or declare the data that it confirmed again; or, when both are gone, accept the loss in the decision, confirm: { lost: ['${unknown.key}'] }`,
+  );
+}
+
+// Why a cut key of another declared split refuses a split: the two share a
+// query, which reading both splits tells.
+async function sharingCut(
+  cut: readonly CutKey[],
+  heldOut: HeldOut,
+  { collection, split, queries }: Spending,
+  loadCollection: LoadCollection,
+): Promise<FileContentError | undefined> {
+  const confirming = new Set(queries);
+  for (const each of cut) {
+    const declared = heldOut.withRecordKey(each.key);
+    if (declared === undefined) continue;
+    const { topics } = await systemTopics(
+      declared.collection,
+      declared.split,
+      loadCollection,
+    );
+    if (queryDigests(topics.queries).some((query) => confirming.has(query)))
+      return cutError(
+        each,
+        `its key is that of the declared split '${declared.split}', which shares queries with split '${split}' of ${collection}, so both are spent: restore the file from git or a backup, or add a new held-out split`,
+      );
+  }
+  return undefined;
+}
+
+function cutError({ place }: CutKey, consequence: string): FileContentError {
+  return new FileContentError(fileAt(place), {
     cause: new SyntaxError(
-      'does not read as a decision record, and may say that a held-out split is spent, so never delete it: restore it from git or a backup; if neither holds it, confirm on a new held-out split',
+      `does not read as a decision record, and ${consequence}`,
     ),
   });
 }
@@ -395,158 +529,33 @@ function damagedRecord(
 function confirmedBy(
   decision: LoadedDecision,
   split: string,
-  { place, text }: FoundRecord,
+  { key, place, text }: WholeRecord,
 ): Confirmed {
   return {
     decision,
     split,
     stage: stageNames.confirm(decision.name, split),
+    key,
     place,
     text,
   };
 }
 
-// A record that confirmed queries, where it is, and its text.
-type FoundRecord = z.infer<typeof recorded> & {
-  readonly place: Place;
-  readonly text: string;
+// The queries that a confirmation would spend, and the split that holds them.
+type Spending = {
+  readonly collection: string;
+  readonly split: string;
+  readonly queries: readonly string[];
 };
 
-// The records that read, and the path from the repository's top of each file on
-// disk that has the path of a record and does not read as one.
-type Records = {
-  readonly found: readonly FoundRecord[];
-  readonly unreadable: readonly string[];
-};
-
-// Every record of every decision of the repository, whatever its root or its
-// outDir: in each commit that git reaches or that a reflog still holds (a
-// reset, an amend or an orphan branch keeps it there until gc), so a renamed,
-// deleted or reset record counts too, oldest commit first; then each file on
-// disk under the repository's top. A repository with no commit gives no log.
-// A root outside git has its files on disk only.
-async function everyRecord(root: string): Promise<Records> {
-  // In English whatever the locale, so the one failure it expects reads the
-  // same everywhere.
-  const topLevel = await git(root, ['rev-parse', '--show-toplevel'], {
-    LC_ALL: 'C',
-  });
-  if (
-    topLevel.exitCode === 128 &&
-    topLevel.stderr.includes('not a git repository')
-  )
-    return recordsOnDisk(root);
-  if (topLevel.exitCode !== 0) throw new ExitError('git rev-parse', topLevel);
-  const top = topLevel.stdout.trim();
-  // -z: each path as it is, with no quoting of a byte outside ASCII.
-  const log = await git(root, [
-    'log',
-    '--all',
-    '--reflog',
-    '--no-renames',
-    '-z',
-    '--format=%H',
-    '--name-only',
-    '--',
-    `:(top,glob)${DecisionPaths.anyRecord}`,
-  ]);
-  if (log.exitCode !== 0) throw new ExitError('git log', log);
-  const committed: FoundRecord[] = [];
-  // Newest first: each commit's hash, then a newline and the records it
-  // changed, by their path from the top, each ended by NUL. No record's path
-  // is a hash, as each ends in .json.
-  let current: string | undefined;
-  let first = false;
-  for (const token of log.stdout.split('\0')) {
-    if (/^(?:[\da-f]{40}|[\da-f]{64})$/.test(token)) {
-      current = token;
-      first = true;
-      continue;
-    }
-    if (token === '' || current === undefined) continue;
-    const path = first && token.startsWith('\n') ? token.slice(1) : token;
-    first = false;
-    const blob = await git(root, [
-      'rev-parse',
-      '--verify',
-      '--quiet',
-      '--end-of-options',
-      `${current}:${path}`,
-    ]);
-    // The commit that deleted the record holds none.
-    if (blob.exitCode === 1) continue;
-    if (blob.exitCode !== 0) throw new ExitError('git rev-parse', blob);
-    const read = await git(root, ['cat-file', 'blob', blob.stdout.trim()]);
-    if (read.exitCode !== 0) throw new ExitError('git cat-file', read);
-    const each = recordedBy(read.stdout);
-    // No one can repair a commit, so a damaged record in one is passed over.
-    if (each !== undefined)
-      committed.push({
-        ...each,
-        place: { kind: 'commit', commit: current, path },
-        text: read.stdout,
-      });
-  }
-  const { found, unreadable } = await recordsOnDisk(top);
-  return { found: [...committed.toReversed(), ...found], unreadable };
-}
-
-// Each record under the folder, dot folders included, which fs.glob skips:
-// a walk that leaves out node_modules and .git and follows no symlink.
-async function recordsOnDisk(folder: string): Promise<Records> {
-  const found: FoundRecord[] = [];
-  const unreadable: string[] = [];
-  const walk = async (directory: string): Promise<void> => {
-    for await (const entry of await opendir(directory)) {
-      const path = join(directory, entry.name);
-      if (entry.isDirectory()) {
-        if (entry.name !== 'node_modules' && entry.name !== '.git')
-          await walk(path);
-        continue;
-      }
-      if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
-      if (basename(dirname(directory)) !== 'decisions') continue;
-      const text = await readFile(path, 'utf8');
-      const each = recordedBy(text);
-      const shown = posixPath(folder, path);
-      if (each === undefined) unreadable.push(shown);
-      else found.push({ ...each, place: { kind: 'file', path: shown }, text });
-    }
-  };
-  await walk(folder);
-  return { found, unreadable };
-}
-
-// A held-out query is confirmed once (ADR 0007). A record of this split's own
-// declaration whose queries meet the split's is its confirmation, found at act
-// time (a confirm that ran meanwhile, or the split's data changed after it):
-// it is the result. Else a record whose queries meet the split's confirmed
-// them under another declaration: the oldest commit names the refusal, else
-// the file.
-function spentBy(
-  found: readonly FoundRecord[],
-  {
-    collection,
-    split,
-    declaration,
-    queries,
-  }: {
-    readonly collection: string;
-    readonly split: string;
-    readonly declaration: string;
-    readonly queries: readonly string[];
-  },
-): FoundRecord | undefined {
-  const confirming = new Set(queries);
-  const meeting = found.filter(({ confirmation }) =>
-    confirmation.queries.some((query) => confirming.has(query)),
-  );
-  const own = meeting.find(
-    ({ confirmation }) => confirmation.declaration === declaration,
-  );
-  if (own !== undefined) return own;
-  const [spending] = meeting;
-  if (spending === undefined) return undefined;
+// A held-out query is confirmed once (ADR 0007): refuses a split that a record
+// confirmed a query of. The oldest commit names the refusal, else the file.
+function refuseSpent(
+  whole: readonly WholeRecord[],
+  { collection, split, queries }: Spending,
+): void {
+  const spending = sharing(whole, queries);
+  if (spending === undefined) return;
   const { place } = spending;
   throw new SpentSplitError(collection, split, {
     decision: spending.name,
@@ -557,31 +566,6 @@ function spentBy(
         ? `at ${place.commit.slice(0, 12)}`
         : `in ${place.path}`,
   });
-}
-
-// The decision, the split, the data, the declaration and the queries of a
-// record, read loosely: finality and spent need these fields only, so a
-// record with a field this version does not know still counts.
-const recorded = z.looseObject({
-  name: z.string(),
-  confirmation: z.looseObject({
-    collection: z.string(),
-    split: z.string(),
-    snapshot: z.looseObject({ snapshot: z.string() }),
-    declaration: z.string(),
-    queries: z.array(z.string()).min(1),
-  }),
-});
-
-function recordedBy(text: string): z.infer<typeof recorded> | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch (error) {
-    if (error instanceof SyntaxError) return undefined;
-    throw error;
-  }
-  return recorded.safeParse(parsed).data;
 }
 
 // The splits of the data that had scores before this confirmation: a scores
@@ -595,12 +579,12 @@ async function foreknowledge(
     snapshot,
     splits,
     queries,
-    found,
+    whole,
   }: {
     readonly snapshot: string;
     readonly splits: readonly string[];
     readonly queries: readonly string[];
-    readonly found: readonly FoundRecord[];
+    readonly whole: readonly WholeRecord[];
   },
 ): Promise<string[]> {
   const scored = new Set<string>();
@@ -622,7 +606,7 @@ async function foreknowledge(
     }
   }
   const confirming = new Set(queries);
-  for (const { confirmation } of found)
+  for (const { confirmation } of whole)
     if (
       confirmation.snapshot.snapshot === snapshot &&
       !confirmation.queries.some((query) => confirming.has(query))
@@ -656,18 +640,16 @@ export function declarationHash(
   split: string,
 ): string {
   const { selection, confirm, test } = decision;
-  return digest(
-    canonicalJson({
-      baseline: confirm.baseline,
-      change,
-      collection: evaluation.collection.name,
-      evaluation: evaluation.name,
-      rule: confirm.rule,
-      selection,
-      split,
-      test,
-    }),
-  );
+  return digest({
+    baseline: confirm.baseline,
+    change,
+    collection: evaluation.collection.name,
+    evaluation: evaluation.name,
+    rule: confirm.rule,
+    selection,
+    split,
+    test,
+  });
 }
 
 // The error of a decision's confirm stages before its change is set: the

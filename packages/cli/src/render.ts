@@ -756,6 +756,8 @@ function confirmationLines({
     lines.push(
       `  scored before this confirmation: ${confirmation.foreknowledge.join(', ')}`,
     );
+  if (confirmation.lost !== undefined)
+    lines.push(`  accepted as lost: ${confirmation.lost.join(', ')}`);
   return lines;
 }
 

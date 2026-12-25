@@ -98,7 +98,8 @@ export class NoVerdictError extends Error {
 // JSON path, this error names the file, by the path the CLI shows or as
 // <revision>:<path> for a file that git holds. A decision's record is read in
 // full only to be printed, so a record that this version cannot read leaves
-// its split final.
+// its split final. A confirm stage is blocked with it too, by a record or a
+// folder of records that does not tell whether the split is spent.
 export class FileContentError extends Error {
   override readonly name = 'FileContentError';
   static {
@@ -288,6 +289,21 @@ export class SpentSplitError extends Error {
   }
 }
 
+// A held-out split in a shallow clone: a commit that the clone lacks can hold
+// the record that spent it.
+export class ShallowRepositoryError extends Error {
+  override readonly name = 'ShallowRepositoryError';
+  static {
+    errors.brandOperational(this, 'ShallowRepositoryError');
+  }
+
+  constructor() {
+    super(
+      'the repository is a shallow clone, whose history can lack the record of a spent split; git fetch --unshallow brings it',
+    );
+  }
+}
+
 // A judge or judge-check stage that `repro` gets: it sends a paid batch, so
 // only its own command runs it.
 export class PaidStageError extends Error {
@@ -408,6 +424,7 @@ export type Blocked = {
   readonly reason:
     | ChangeNotSetError
     | FileContentError
+    | ShallowRepositoryError
     | UnresolvedOperandError
     | MissingSpeedRecordError;
 };

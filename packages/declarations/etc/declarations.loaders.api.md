@@ -205,6 +205,7 @@ export type DecisionSplits<E extends ComparedEvaluation> = string extends SplitN
 export type DeclaredConfirmation<E extends ComparedEvaluation, HeldOut extends string> = {
     readonly splits: readonly [HeldOut, ...HeldOut[]];
     readonly rule: DecisionRule<MeasureNameOf<E>>;
+    readonly lost?: readonly [string, ...string[]];
 } & ConfirmedSystems<E>;
 
 // @public (undocumented)

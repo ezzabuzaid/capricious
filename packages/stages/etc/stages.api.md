@@ -48,7 +48,7 @@ export class BatchRecordNotMovedError extends Error {
 export type Blocked = {
     readonly stage: string;
     readonly trigger: Stage['trigger'];
-    readonly reason: ChangeNotSetError | FileContentError | UnresolvedOperandError | MissingSpeedRecordError;
+    readonly reason: ChangeNotSetError | FileContentError | ShallowRepositoryError | UnresolvedOperandError | MissingSpeedRecordError;
 };
 
 // @public (undocumented)
@@ -106,6 +106,7 @@ export type Confirmed = {
     readonly decision: LoadedDecision;
     readonly split: string;
     readonly stage: string;
+    readonly key: string;
     readonly place: Place;
     readonly text: string;
 };
@@ -377,7 +378,8 @@ export type Reproduction = {
 // @public (undocumented)
 export class Root {
     // Warning: (ae-forgotten-export) The symbol "Declared" needs to be exported by the entry point index.d.ts
-    constructor(config: ResolvedConfig, declared: Declared);
+    // Warning: (ae-forgotten-export) The symbol "DeclaredConfirmations" needs to be exported by the entry point index.d.ts
+    constructor(config: ResolvedConfig, declared: Omit<Declared, 'confirmed'>, confirmations: DeclaredConfirmations);
     // (undocumented)
     confirm(decision: string, parallelism: Parallelism, signal: AbortSignal): AsyncIterable<StagesEvent | Decided>;
     // (undocumented)
@@ -420,6 +422,13 @@ export type Scope = {
     readonly kind: 'declaration';
     readonly name: string;
 };
+
+// @public (undocumented)
+export class ShallowRepositoryError extends Error {
+    constructor();
+    // (undocumented)
+    readonly name = "ShallowRepositoryError";
+}
 
 // @public (undocumented)
 export type SmokeEvent = {
@@ -680,7 +689,7 @@ export type Warning = {
 
 // Warnings were encountered during analysis:
 //
-// src/files.ts:154:3 - (ae-forgotten-export) The symbol "confirmation" needs to be exported by the entry point index.d.ts
+// src/files.ts:157:3 - (ae-forgotten-export) The symbol "confirmation" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

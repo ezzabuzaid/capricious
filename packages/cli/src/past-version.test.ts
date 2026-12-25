@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { hash } from 'node:crypto';
 import { once } from 'node:events';
 import {
   appendFile,
@@ -5029,6 +5030,18 @@ void test('a scores file that the trec_eval reader refuses fails the command in 
   );
 });
 
+// The path of the one record that a decision has under an outDir, from the
+// folder of the root.
+async function onlyRecord(
+  root: string,
+  decision = 'pick',
+  outDir = 'output',
+): Promise<string> {
+  const names = await readdir(join(root, outDir, 'decisions', decision));
+  assert.equal(names.length, 1, names.join(' '));
+  return `${outDir}/decisions/${decision}/${names.join('')}`;
+}
+
 void test.each<{
   readonly name: string;
   readonly baseline: string;
@@ -5070,7 +5083,7 @@ void test.each<{
         result.stdout,
       );
       const record = await readFile(
-        join(folder.path, 'output/decisions/pick/test.json'),
+        join(folder.path, await onlyRecord(folder.path)),
         'utf8',
       );
       assert.equal(new JsonDecision().parse(record).decision, decided);
@@ -5117,7 +5130,7 @@ const spentAtCommit =
 // The line of a held-out split that the committed record of its declaration
 // confirmed.
 const confirmedAtCommit =
-  /^confirm:pick@test: confirmed at [\da-f]{12} \(output\/decisions\/pick\/test\.json\)$/;
+  /^confirm:pick@test: confirmed at [\da-f]{12} \(output\/decisions\/pick\/test\.[\da-f]{16}\.json\)$/;
 
 void test.each<{ readonly name: string; readonly source: string }>(
   [
@@ -5152,7 +5165,7 @@ void test.each<{ readonly name: string; readonly source: string }>(
       // Arrange
       await using folder = await root();
       const pick = await committedPick(folder.path);
-      const path = join(folder.path, 'output/decisions/pick/test.json');
+      const path = join(folder.path, await onlyRecord(folder.path));
       const committed = await readFile(path, 'utf8');
       await writeFile(pick, source);
 
@@ -5204,7 +5217,7 @@ export default {
       // Arrange
       await using folder = await root();
       const pick = await committedPick(folder.path);
-      const path = join(folder.path, 'output/decisions/pick/test.json');
+      const path = join(folder.path, await onlyRecord(folder.path));
       const committed = await readFile(path, 'utf8');
       await writeFile(pick, source);
 
@@ -5243,7 +5256,7 @@ void test('confirm of a renamed decision with another declaration refuses the sp
     /^capricious: The stage "confirm:pick-again@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test at [\da-f]{12}; add a new held-out split\n$/,
   );
   await assert.rejects(
-    readFile(join(folder.path, 'output/decisions/pick-again/test.json')),
+    readdir(join(folder.path, 'output/decisions/pick-again')),
     { code: 'ENOENT' },
   );
 });
@@ -5266,12 +5279,11 @@ void test('confirm of a second decision on a held-out split that a record on dis
   assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
-    /^capricious: The stage "confirm:other@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.json; add a new held-out split\n$/,
+    /^capricious: The stage "confirm:other@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.[\da-f]{16}\.json; add a new held-out split\n$/,
   );
-  await assert.rejects(
-    readFile(join(folder.path, 'output/decisions/other/test.json')),
-    { code: 'ENOENT' },
-  );
+  await assert.rejects(readdir(join(folder.path, 'output/decisions/other')), {
+    code: 'ENOENT',
+  });
 });
 
 void test.each<{
@@ -5294,19 +5306,15 @@ void test.each<{
       ran: [],
     },
     {
-      // Other data: the split's key differs, so its stages run, and the
-      // confirm stage finds the record of its own declaration and queries.
+      // Other data: the split's key differs, and the record of its own
+      // declaration shares its queries.
       name: 'another grade in the qrels',
       edit: (folder) =>
         writeFile(
           join(folder, 'data/qrels/test.tsv'),
           'query-id\tcorpus-id\tscore\nq4\td4\t2\nq5\td5\t1\nq6\td6\t1\nq7\td7\t1\nq8\td8\t1\n',
         ),
-      ran: [
-        'confirm:pick@test: running',
-        'run:tiny@test/reverse: running',
-        'run:tiny@test/words: running',
-      ],
+      ran: [],
     },
   ],
   ({ name, edit, ran }) =>
@@ -5318,7 +5326,7 @@ void test.each<{
       assert.equal(first.exitCode, 3, first.stderr);
       await git(folder.path, 'add', '.');
       await git(folder.path, 'commit', '--quiet', '--message', 'confirm pick');
-      const path = join(folder.path, 'output/decisions/pick/test.json');
+      const path = join(folder.path, await onlyRecord(folder.path));
       const recorded = await readFile(path, 'utf8');
       await edit(folder.path);
 
@@ -5370,7 +5378,7 @@ void test('confirm of a renamed held-out split of the same queries refuses, and 
   assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
-    /^capricious: The stage "confirm:pick@holdout" failed: split 'holdout' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.json; add a new held-out split\n$/,
+    /^capricious: The stage "confirm:pick@holdout" failed: split 'holdout' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.[\da-f]{16}\.json; add a new held-out split\n$/,
   );
 });
 
@@ -5399,12 +5407,11 @@ void test('confirm of a decision with another declaration under another outDir r
   assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
-    /^capricious: The stage "confirm:pick@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.json; add a new held-out split\n$/,
+    /^capricious: The stage "confirm:pick@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.[\da-f]{16}\.json; add a new held-out split\n$/,
   );
-  await assert.rejects(
-    readFile(join(folder.path, 'out2/decisions/pick/test.json')),
-    { code: 'ENOENT' },
-  );
+  await assert.rejects(readdir(join(folder.path, 'out2/decisions')), {
+    code: 'ENOENT',
+  });
 });
 
 void test('confirm of a record that a reset left only in the reflog refuses another declaration', async () => {
@@ -5436,7 +5443,7 @@ void test('a held-out split added with new documents to a committed decision con
   // Arrange
   await using folder = await root();
   const pick = await committedPick(folder.path);
-  const record = join(folder.path, 'output/decisions/pick/test.json');
+  const record = join(folder.path, await onlyRecord(folder.path));
   const recorded = await readFile(record, 'utf8');
   const append = async (path: string, text: string) =>
     writeFile(
@@ -5529,10 +5536,9 @@ void test.each<{
           result.stdout,
         );
       } else assert.match(result.stderr, spentAtCommit);
-      await assert.rejects(
-        readFile(join(folder.path, 'output/decisions/pick/test.json')),
-        { code: 'ENOENT' },
-      );
+      await assert.rejects(readdir(join(folder.path, 'output/decisions')), {
+        code: 'ENOENT',
+      });
     }),
 );
 
@@ -5616,7 +5622,7 @@ void test('confirm of a second root of the same repository over other data with 
   assert.ok(result.lines.includes('confirm:pick@test: done'), result.stdout);
   assert.equal(
     new JsonDecision().parse(
-      await readFile(join(second, 'output/decisions/pick/test.json'), 'utf8'),
+      await readFile(join(second, await onlyRecord(second)), 'utf8'),
     ).decision,
     'ship',
   );
@@ -5639,7 +5645,7 @@ void test('plan of a decision whose record is under a dot outDir prints the spli
   // Assert
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.lines.filter(Boolean), [
-    'confirm:pick@test: confirmed in .out/decisions/pick/test.json',
+    `confirm:pick@test: confirmed in ${await onlyRecord(folder.path, 'pick', '.out')}`,
   ]);
 });
 
@@ -5658,9 +5664,20 @@ void test('plan of a decision whose record git holds under a root of a non-ASCII
   assert.equal(result.lines.filter(Boolean).length, 1, result.stdout);
   assert.match(
     result.lines[0] ?? '',
-    /^confirm:pick@test: confirmed at [\da-f]{12} \(apps\/évals\/output\/decisions\/pick\/test\.json\)$/,
+    /^confirm:pick@test: confirmed at [\da-f]{12} \(apps\/évals\/output\/decisions\/pick\/test\.[\da-f]{16}\.json\)$/,
   );
 });
+
+// The canonical JSON of RFC 8785 sorts the keys of each object.
+function keysSorted(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(keysSorted);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .toSorted(([one], [other]) => (one < other ? -1 : 1))
+      .map(([key, each]) => [key, keysSorted(each)]),
+  );
+}
 
 // A root whose committed record of pick holds a key of confirmation that
 // this version does not know.
@@ -5668,13 +5685,19 @@ async function committedPickWithExtraKey(folder: string): Promise<void> {
   await declareDecision(folder, committedConfirm);
   const first = await capricious('confirm', 'pick', '--root', folder);
   assert.equal(first.exitCode, 0, first.stderr);
-  const path = join(folder, 'output/decisions/pick/test.json');
+  const path = join(folder, await onlyRecord(folder));
   const record = z
-    .looseObject({ confirmation: z.looseObject({}) })
+    .looseObject({ confirmation: z.looseObject({ digest: z.string() }) })
     .parse(JSON.parse(await readFile(path, 'utf8')));
+  const { digest: _, ...confirmation } = record.confirmation;
+  const later = {
+    ...record,
+    confirmation: { ...confirmation, later: true },
+  };
+  const digest = `sha256:${hash('sha256', JSON.stringify(keysSorted(later)))}`;
   await writeFile(
     path,
-    `${JSON.stringify({ ...record, confirmation: { ...record.confirmation, later: true } }, null, 2)}\n`,
+    `${JSON.stringify({ ...later, confirmation: { ...later.confirmation, digest } }, null, 2)}\n`,
   );
   await git(folder, 'add', '.');
   await git(folder, 'commit', '--quiet', '--message', 'confirm pick');
@@ -5722,7 +5745,7 @@ void test('confirm of a committed record with a key it does not know fails, and 
   assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
-    /^capricious: [\da-f]{40}:output\/decisions\/pick\/test\.json: /,
+    /^capricious: [\da-f]{40}:output\/decisions\/pick\/test\.[\da-f]{16}\.json: /,
   );
 });
 
@@ -5746,12 +5769,10 @@ void test('run and plan of a root outside git with a decision whose change is se
   );
 });
 
-void test('confirm after the data changed restores the record that only git holds, byte for byte, and exits as it decided', async () => {
+void test('confirm after the data changed prints the record that only git holds, runs nothing, and exits as it decided', async () => {
   // Arrange
   await using folder = await root();
   await committedPick(folder.path);
-  const path = join(folder.path, 'output/decisions/pick/test.json');
-  const committed = await readFile(path, 'utf8');
   await rm(join(folder.path, 'output'), { recursive: true, force: true });
   const corpus = join(folder.path, 'data/corpus.jsonl');
   await writeFile(
@@ -5772,7 +5793,7 @@ void test('confirm after the data changed restores the record that only git hold
     result.lines.includes('test: ship, words against reverse'),
     result.stdout,
   );
-  assert.equal(await readFile(path, 'utf8'), committed);
+  assert.ok(!result.stdout.includes(': running'), result.stdout);
 });
 
 void test('repro of the confirm stage of a confirmed split prints the confirmed line', async () => {
@@ -5835,7 +5856,7 @@ void test('plan --json of a decision whose split is confirmed gives the place of
       place: z.strictObject({
         kind: z.literal('commit'),
         commit: z.string().regex(/^[\da-f]{40}$/),
-        path: z.literal('output/decisions/pick/test.json'),
+        path: z.literal(await onlyRecord(folder.path)),
       }),
     })
     .safeParse(steps[0]);
@@ -5956,10 +5977,9 @@ void test('confirm whose rule fails on the held-out scores writes no record', as
       'm',
     ),
   );
-  await assert.rejects(
-    readFile(join(folder.path, 'output/decisions/pick/test.json')),
-    { code: 'ENOENT' },
-  );
+  await assert.rejects(readdir(join(folder.path, 'output/decisions')), {
+    code: 'ENOENT',
+  });
 });
 
 // The bytes of each file of the root's output folder and its lock.
@@ -6231,6 +6251,7 @@ void test('prune after a decision confirmed its held-out split deletes no file',
   assert.equal(judged.exitCode, 0, judged.stderr);
   const confirmed = await capricious('confirm', 'pick', '--root', folder.path);
   assert.equal(confirmed.exitCode, 0, confirmed.stderr);
+  const record = await onlyRecord(folder.path);
   const before = await readOutputs(folder.path);
 
   // Act
@@ -6239,12 +6260,10 @@ void test('prune after a decision confirmed its held-out split deletes no file',
   // Assert
   assert.equal(pruned.exitCode, 0, pruned.stderr);
   assert.ok(
-    pruned.lines.includes(
-      'confirm:pick@test: retain "output/decisions/pick/test.json"',
-    ),
+    pruned.lines.includes(`confirm:pick@test: retain "${record}"`),
     pruned.stdout,
   );
-  assert.ok('output/decisions/pick/test.json' in before.files);
+  assert.ok(record in before.files);
   assert.deepEqual(await readOutputs(folder.path), before);
 });
 
@@ -6458,10 +6477,7 @@ void test('prune retains the scores and the agreement of a split that a decision
   );
   assert.equal(confirmed.exitCode, 0, confirmed.stderr);
   const record: unknown = JSON.parse(
-    await readFile(
-      join(folder.path, 'output/decisions/pick/test.json'),
-      'utf8',
-    ),
+    await readFile(join(folder.path, await onlyRecord(folder.path)), 'utf8'),
   );
   assert.deepEqual(
     z
@@ -6493,7 +6509,7 @@ void test('prune after the confirm of a split that was scored before deletes its
     );
     assert.ok(!(path in left), path);
   }
-  assert.ok('output/decisions/pick/test.json' in left);
+  assert.ok((await onlyRecord(folder.path)) in left);
 });
 
 void test.each<{ readonly name: string; readonly args: readonly string[] }>(

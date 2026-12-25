@@ -166,6 +166,13 @@ const rule = z
     return z.NEVER;
   });
 
+const recordKey = z
+  .string()
+  .regex(
+    /^[\da-f]{16}$/,
+    "is not the key in a record's name, 16 hex digits: <split>.<key>.json",
+  );
+
 const decision: z.ZodType<Decision> = z.strictObject({
   // Which file declares it is checked by identity after.
   evaluation: z.custom<Evaluation<QueryType>>(
@@ -179,6 +186,7 @@ const decision: z.ZodType<Decision> = z.strictObject({
     baseline: name,
     change: name.optional(),
     rule,
+    lost: z.tuple([recordKey], recordKey).optional(),
   }),
   test: z.strictObject({ resamples: z.int().min(1), seed: z.int() }),
 });

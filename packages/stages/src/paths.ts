@@ -196,20 +196,31 @@ export const DiffPaths = {
 
 // The record of each held-out split that a decision confirmed: one file for
 // each split, which the root commits, so git keeps the split spent (ADR 0007).
+// Its name has the key of the split's data, which outlives a cut content.
 export type DecisionPaths = {
-  record(split: string): string;
+  record(split: string, key: string): string;
 };
 
 export const DecisionPaths = {
   from(outDir: string, { name }: { readonly name: string }): DecisionPaths {
     return {
-      record: (split) => join(outDir, 'decisions', name, `${split}.json`),
+      record: (split, key) =>
+        join(DecisionPaths.folder(outDir), name, `${split}.${key}.json`),
     };
+  },
+  folder(outDir: string): string {
+    return join(outDir, 'decisions');
+  },
+  // The key in the name of a record; undefined for a file of another tool.
+  key(path: string): string | undefined {
+    return /(?:^|[\\/])decisions[\\/][^\\/]+[\\/][^\\/]+\.([\da-f]{16})\.json$/.exec(
+      path,
+    )?.[1];
   },
   // Every record of every decision under any root and outDir, as a glob from
   // the repository's top: a held-out query is spent by any record that
   // confirmed it.
-  anyRecord: '**/decisions/*/*.json',
+  anyRecord: `**/decisions/*/*.${'[0-9a-f]'.repeat(16)}.json`,
 };
 
 // The verdict of a check on its judge.

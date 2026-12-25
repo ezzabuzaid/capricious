@@ -13,6 +13,8 @@ import {
 import { TestCollectionError } from '@capricious/declarations/collection';
 import type { LoadedDecision } from '@capricious/declarations/loaders';
 
+import { confirmationKey } from './confirmation-ledger.ts';
+
 type Collection = Evaluation<QueryType>['collection'];
 
 // A collection with the file that declares it, which its loader does not know:
@@ -100,6 +102,26 @@ export class HeldOut {
   // declaration's is, as read to hold splits out; none with no decision.
   key(collection: Collection, split: string): SplitKey | undefined {
     return this.#keys.get(collection)?.get(split);
+  }
+
+  // The key in the name of the record of a split of a decision's collection.
+  recordKey(collection: Collection, split: string): string {
+    const key = this.key(collection, split);
+    if (key === undefined)
+      throw new TypeError(`The split ${split} was not read to hold it out`);
+    return confirmationKey(key);
+  }
+
+  // The first declared split whose record has the key in its name: each other
+  // one is the same data. Undefined when no declaration reads that data.
+  withRecordKey(
+    key: string,
+  ): { readonly collection: Collection; readonly split: string } | undefined {
+    for (const [collection, splits] of this.#keys)
+      for (const split of splits.keys())
+        if (this.recordKey(collection, split) === key)
+          return { collection, split };
+    return undefined;
   }
 
   // The decisions that hold out the split of the collection.

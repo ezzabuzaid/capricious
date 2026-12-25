@@ -194,13 +194,16 @@ export type ConfirmedSystems<E extends ComparedEvaluation> =
 
 // The held-out splits, one or more, and the rule stated before any of them is
 // scored: evals' DecisionRule, whose type refuses a rule with no success
-// measure and no guardrail.
+// measure and no guardrail. lost names the keys of the records whose loss the
+// decision accepts: each one is cut everywhere and no declared split has its
+// data, so nothing says which queries it spent.
 export type DeclaredConfirmation<
   E extends ComparedEvaluation,
   HeldOut extends string,
 > = {
   readonly splits: readonly [HeldOut, ...HeldOut[]];
   readonly rule: DecisionRule<MeasureNameOf<E>>;
+  readonly lost?: readonly [string, ...string[]];
 } & ConfirmedSystems<E>;
 
 // The selection split is any split of the collection, and the held-out splits

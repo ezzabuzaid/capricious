@@ -25,7 +25,8 @@ export type {
   Warning,
 } from './events.ts';
 export type { CheckResult, DecidedMark, DecidedPart } from './check-stage.ts';
-export type { Confirmed, Place } from './declared.ts';
+export type { Place } from './confirmation-ledger.ts';
+export type { Confirmed } from './declared.ts';
 export type { JudgeEstimate } from './judge-stage.ts';
 export type { ConfirmationRecord } from './files.ts';
 export type {
@@ -47,6 +48,7 @@ export {
   OverBudgetError,
   PaidStageError,
   PendingRequestsError,
+  ShallowRepositoryError,
   SpentSplitError,
   TwoBatchRecordsError,
   UngradedTopicsError,

@@ -8,8 +8,9 @@ import type {
   LoadedEvaluation,
 } from '@capricious/declarations/loaders';
 
-import type { FileContentError } from './errors.ts';
-import type { HeldOut } from './held-out.ts';
+import type { Place } from './confirmation-ledger.ts';
+import type { FileContentError, ShallowRepositoryError } from './errors.ts';
+import type { DecisionSplit, HeldOut } from './held-out.ts';
 
 export type Declared = {
   readonly evaluations: readonly LoadedEvaluation[];
@@ -20,37 +21,48 @@ export type Declared = {
   readonly confirmed: Confirmations;
 };
 
-// A held-out split of a decision that a record of the split's declaration
-// and key confirmed, in git or on disk: final, so no stage runs a system on
-// it or scores it again, and the record stays as it was first written (ADR
-// 0007). The record's text is read in full only to be shown.
+// A held-out split of a decision that a whole record of its declaration
+// confirmed, in git or on disk: final, so no stage runs a system on it or
+// scores it again, and the record stays as it was first written (ADR 0007).
+// The key is the record's, which differs from the split's once the data
+// changed. The record's text is read in full only to be shown.
 export type Confirmed = {
   readonly decision: LoadedDecision;
   readonly split: string;
   readonly stage: string;
+  readonly key: string;
   readonly place: Place;
   readonly text: string;
 };
 
-// A held-out split whose data a record on disk that does not read may have
-// confirmed, this decision's or another's: what it confirmed is unknown, so the
-// split has no stage and its confirm is blocked.
-export type Damaged = {
+// A held-out split that a record spent or can have spent and that no record
+// tells to be confirmed: a cut record, one in a folder that cannot be read, one
+// that a shallow clone lacks, or one of other data while the split does not
+// load. It has no stage and its confirm is blocked.
+export type Unconfirmable = {
   readonly decision: LoadedDecision;
   readonly split: string;
-  readonly reason: FileContentError;
+  readonly reason: FileContentError | ShallowRepositoryError;
 };
 
 // The confirmed splits that a command knows: those found when it declared its
 // stages, and each that a confirm stage found of its own declaration when it
-// ran; and the splits whose record was damaged when it declared its stages.
+// ran; the splits that could not be confirmed when it declared its stages; and,
+// for a command that loads no split, the unread ones: a record of other data
+// has their declaration, and only their queries tell whether it confirmed them.
 export class Confirmations {
   readonly #each: Confirmed[];
-  readonly damaged: readonly Damaged[];
+  readonly unconfirmable: readonly Unconfirmable[];
+  readonly unread: readonly DecisionSplit[];
 
-  constructor(each: readonly Confirmed[], damaged: readonly Damaged[]) {
+  constructor(
+    each: readonly Confirmed[],
+    unconfirmable: readonly Unconfirmable[],
+    unread: readonly DecisionSplit[],
+  ) {
     this.#each = [...each];
-    this.damaged = damaged;
+    this.unconfirmable = unconfirmable;
+    this.unread = unread;
   }
 
   add(confirmed: Confirmed): void {
@@ -68,6 +80,21 @@ export class Confirmations {
 
   of(decision: LoadedDecision, split: string): Confirmed | undefined {
     return this.by(decision).find((each) => each.split === split);
+  }
+
+  // Whether the split has stages.
+  isOpen(decision: LoadedDecision, split: string): boolean {
+    return (
+      this.of(decision, split) === undefined &&
+      ![...this.unconfirmable, ...this.unread].some(
+        (each) => each.decision === decision && each.split === split,
+      )
+    );
+  }
+
+  // With each unread split open: the stages that the root can have.
+  withUnreadOpen(): Confirmations {
+    return new Confirmations(this.#each, this.unconfirmable, []);
   }
 
   // The confirmed split whose confirm stage the name would be.
@@ -118,13 +145,7 @@ export function splitRuns({
       if (change === undefined) return [];
       const loaded = narrowed(decision.evaluation, [baseline, change]);
       return splits
-        .filter(
-          (split) =>
-            confirmed.of(decision, split) === undefined &&
-            !confirmed.damaged.some(
-              (each) => each.decision === decision && each.split === split,
-            ),
-        )
+        .filter((split) => confirmed.isOpen(decision, split))
         .map((split): SplitRun => ({
           kind: 'confirmation',
           loaded,
@@ -172,9 +193,3 @@ function narrowed(
         },
       };
 }
-
-// Where a record is: a commit and its path from the repository's top, or a
-// file on disk, by its path from the top (from the root outside git).
-export type Place =
-  | { readonly kind: 'commit'; readonly commit: string; readonly path: string }
-  | { readonly kind: 'file'; readonly path: string };

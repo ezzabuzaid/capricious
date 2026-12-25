@@ -24,7 +24,7 @@ for await (const event of root.reproduce(
   console.log(event.type);
 ```
 
-`openRoot(folder)` loads every declaration of the root and finds the held-out and confirmed splits; it rejects with an `AggregateError` of each `DeclarationError` when a file does not load. `surveyRoot(folder)` loads what it can and gives the failures of the rest, as `capricious list` shows them. When the root declares a decision and the folder of a collection is not there, both reject with the `DeclarationError` of the collection's file, as the held-out splits are found by the data; with no decision, a method that reads the collection, such as `plan` or `qrels`, rejects with it.
+`openRoot(folder)` loads every declaration of the root and finds the held-out and confirmed splits; it rejects with an `AggregateError` of each `DeclarationError` when a file does not load. `surveyRoot(folder)` loads what it can and gives the failures of the rest, as `capricious list` shows them. When the root declares a decision and the folder of a collection is not there, both reject with the `DeclarationError` of the collection's file, as the held-out splits are found by the data; with no decision, a method that reads the collection, such as `plan` or `qrels`, rejects with it. `openRoot` loads no split. When a record of a held-out split's declaration confirmed other data, each method that needs the stages loads the split to compare the queries, and blocks its confirm stage when it does not load; `plan` with `'check'` loads none and names that stage as not checked.
 
 ## Plan and run
 
@@ -55,12 +55,13 @@ The errors that a person can fix, each with one line of message, under `ErrorSco
 | `UngradedTopicsError`      | A score of a collection that no one graded, before the judge graded a pair.                                                                                   |
 | `ChangeNotSetError`        | Why a decision whose `confirm.change` is not set has no confirm stage.                                                                                        |
 | `SpentSplitError`          | A held-out split some of whose queries a record of another declaration confirmed.                                                                             |
+| `ShallowRepositoryError`   | Why an open confirm stage cannot run in a shallow clone, whose history can lack the record of a spent split.                                                  |
 | `UnresolvedOperandError`   | A comparison's past operand names a revision that lacks its run file.                                                                                         |
 | `MissingSpeedRecordError`  | A report of a past revision that lacks the speed record.                                                                                                      |
 | `NothingToDiffError`       | `diff` of a comparison whose every operand is a past run file: no system runs now to compare.                                                                 |
 | `TwoBatchRecordsError`     | A judge stage has a record of its batch at the path of now and at that of an earlier version. Nothing is sent; a person keeps the one of the batch that runs. |
 | `BatchRecordNotMovedError` | The file system refuses to move the record of an earlier version. Nothing is sent, the record stays, and the refusal is its cause.                            |
-| `FileContentError`         | A file that its format refuses; it names the file and keeps the refusal as its cause. A decision record that does not read blocks a confirm stage with it.    |
+| `FileContentError`         | A file that its format refuses, by name, with the refusal as its cause; or why a confirm stage is blocked: a record, a folder or a split that does not read.  |
 
 ## API
 
