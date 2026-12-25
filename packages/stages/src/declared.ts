@@ -2,6 +2,7 @@ import type { QueryType } from '@zukhruf/retrieval';
 
 import type { Evaluation } from '@capricious/declarations';
 import type {
+  LoadedCheck,
   LoadedComparison,
   LoadedDecision,
   LoadedEvaluation,
@@ -13,6 +14,7 @@ export type Declared = {
   readonly evaluations: readonly LoadedEvaluation[];
   readonly comparisons: readonly LoadedComparison[];
   readonly decisions: readonly LoadedDecision[];
+  readonly checks: readonly LoadedCheck[];
   readonly heldOut: HeldOut;
   readonly confirmed: Confirmations;
 };

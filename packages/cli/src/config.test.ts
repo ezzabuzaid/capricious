@@ -2678,7 +2678,7 @@ void test.each<{ readonly args: readonly string[]; readonly message: string }>(
     {
       args: ['judge-check'],
       message:
-        'judge-check: give one evaluation, as in capricious judge-check <evaluation>',
+        'judge-check: give one evaluation or check, as in capricious judge-check <evaluation or check>',
     },
     {
       args: ['compare'],
@@ -2702,12 +2702,12 @@ void test.each<{ readonly args: readonly string[]; readonly message: string }>(
     {
       args: ['plan', 'a', 'b'],
       message:
-        'plan: give one evaluation, comparison or decision, or none, as in capricious plan [name]',
+        'plan: give one evaluation, comparison, decision or check, or none, as in capricious plan [name]',
     },
     {
       args: ['dag', 'a', 'b'],
       message:
-        'dag: give one evaluation, comparison or decision, or none, as in capricious dag [name]',
+        'dag: give one evaluation, comparison, decision or check, or none, as in capricious dag [name]',
     },
     {
       args: ['repro', 'a', 'b'],

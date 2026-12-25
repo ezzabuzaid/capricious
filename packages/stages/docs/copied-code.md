@@ -26,6 +26,15 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Changed: the folder: that of the split for a run, `judgments/` or `judge-checks/` in it for a judging.
 - A fix to one copy is made in both, and the commit names both files. A third consumer moves the two lines into one owner of the journals' root (#10425).
 
+**The graded pair of a query with itself, left out (source code).**
+
+- Places: `qrelsPool` in `src/judge-stage.ts`, the source (12aaa5c), and its copy in `JudgeCheck.checkedPairs` in `packages/assessor/src/checking/judge-check.ts` (#8932, 2026-12-25).
+- Same: a pair that people graded does not count when the collection has `ignoreIdenticalIds` and the document's id is the query's.
+- Changed: `qrelsPool` filters the qrels, for the pairs that a judge check sends and a verdict waits for; `checkedPairs` filters the grades of the recorded checks, for the pairs that a verdict and an agreement count, and also leaves out a pair that the qrels or the corpus no longer hold.
+- Why it exists: a recorded check can hold such a pair from before the collection ignored it, so filtering what is sent is not enough. If the two differ, a verdict counts other pairs than those that were sent.
+- Not a copy: the filters of `@capricious/run` and `@zukhruf/evals` leave the query's own document out of a ranking or an answer, not out of the pairs that people graded.
+- A fix to one copy is made in both, and the commit names both files. A third place that tests it on graded pairs moves the test into one function, designed from what a graded pair is, not from these copies.
+
 **The file named in a refusal of a text format (source code, a gap of `@zukhruf/evals`).**
 
 - Places: `fromFile` in `src/files.ts`, the one module-private helper of the six readers that name a file in a parse error: `readScores`, `readVerdicts`, `parseRun`, `parseConfirmation`, `SpeedFile.parse` and `SpeedFile.log` (#9220 step C5.1, which replaced the six try/catch copies; three are capricious's own formats; moved from `@capricious/cli` with the engine in #9220 step C5).

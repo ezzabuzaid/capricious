@@ -43,14 +43,21 @@ export type {
 } from './filling/hole-filling.ts';
 export { JudgeCheck } from './checking/judge-check.ts';
 export type { Ranking } from './checking/judge-check.ts';
-export { rankingFloor } from './checking/agreement.ts';
+export {
+  humanAgreement,
+  mistakes,
+  rankingFloor,
+} from './checking/agreement.ts';
 export type {
   Agreement,
   BothClassesRates,
   ByRelevanceLevel,
+  CheckedPair,
   ConfusionMatrix,
   HumanAgreement,
   MeasureTau,
+  Mistakes,
   OneClassRate,
   RankingAgreement,
+  WrongAnswers,
 } from './checking/agreement.ts';

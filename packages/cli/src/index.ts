@@ -1,5 +1,8 @@
 export type {
   AllPairs,
+  AtMost,
+  Check,
+  CheckPart,
   CollectionGrades,
   CollectionLoader,
   ComparedEvaluation,
@@ -21,6 +24,7 @@ export type {
   LoadedSplit,
   ManyToOne,
   MeasureNameOf,
+  PassMark,
   RootedFileSystem,
   ScoredSystems,
   SplitContents,
@@ -60,20 +64,25 @@ export type {
 } from '@capricious/assessor';
 export {
   DeclarationError,
+  UnknownCheckError,
   UnknownComparisonError,
   UnknownDecisionError,
   UnknownEvaluationError,
 } from '@capricious/declarations';
 export {
+  CheckLoader,
   ComparisonLoader,
   DecisionLoader,
   EvaluationLoader,
 } from '@capricious/declarations/loaders';
 export type {
   JudgedLoadedEvaluation,
+  LoadedCheck,
+  LoadedCheckPart,
   LoadedComparison,
   LoadedDecision,
   LoadedEvaluation,
   LoadedEvaluationOf,
+  LoadedMark,
   UnjudgedLoadedEvaluation,
 } from '@capricious/declarations/loaders';

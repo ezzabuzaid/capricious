@@ -32,10 +32,13 @@ import {
   type Prompt,
   makeDurableFolder,
 } from '@capricious/assessor';
-import type { LoadCollection, Splits } from '@capricious/declarations';
-import type { CollectionLoader } from '@capricious/declarations/collection';
+import type { LoadCollection } from '@capricious/declarations';
 
-import { CollectionJudge } from './collection-judge.ts';
+import type {
+  CheckedJudge,
+  CollectionJudge,
+  SplitJudge,
+} from './collection-judge.ts';
 import { CorruptJudgingError } from './corrupt-judging-error.ts';
 import {
   BatchRecordNotMovedError,
@@ -203,15 +206,15 @@ type Sending = {
   readonly prompts: readonly Prompt[];
 };
 
-// A judge stage: the command that runs it, its files, what it sends beside the
-// judgments read from them, and the event it gives before it sends.
+// A judge stage: the command that runs it, its judge, its files, what it sends
+// beside the judgments read from them, and the event it gives before it sends.
 export type JudgeStage = {
   readonly command: 'judge' | 'judge-check';
+  readonly on: SplitJudge;
   // The systems whose runs its pairs come from.
-  pooledSystems(collectionJudge: CollectionJudge): readonly string[];
+  readonly pooledSystems: readonly string[];
   files(paths: CollectionJudgePaths): JudgingFiles;
   sending(
-    collectionJudge: CollectionJudge,
     read: ReadJudgments,
     loadCollection: LoadCollection,
     paths: CollectionJudgePaths,
@@ -220,49 +223,59 @@ export type JudgeStage = {
   event(sending: Sending): StagesEvent;
 };
 
+export function judgeStageName({
+  command,
+  on: { collection, split, judge },
+}: JudgeStage): string {
+  return stageNames[command](collection.name, split, judge.name);
+}
+
 // The holes of the pool against the filled qrels, so a pair a judge already
 // graded is no hole again. Any of its evaluations names the judge command in
 // an error.
-export const grading: JudgeStage = {
-  command: 'judge',
-  pooledSystems: (collectionJudge) => collectionJudge.pooledSystems,
-  files: (paths) =>
-    new JudgingFiles({
-      folder: paths.judgments,
-      pendingBatch: paths.pendingBatch,
-      formerPendingBatch: paths.formerPendingBatch,
-      journal: paths.judgmentsJournal,
-      ignore: paths.journals.ignore,
-    }),
-  async sending(collectionJudge, read, loadCollection, paths, emit) {
-    const { pooled } = await filling(
-      collectionJudge.evaluations[0],
-      collectionJudge.split,
-      read,
-      loadCollection,
-      emit,
-    );
-    const pool = await poolRuns(collectionJudge, paths, pooled);
-    return {
-      pool,
-      prompts: await collectionJudge.routed.prompts(
-        pooled,
-        pool.select('to-grade'),
-      ),
-    };
-  },
-  event: ({ pool }) => ({ type: 'sending', stage: 'judge', pool }),
-};
+export function grading(collectionJudge: CollectionJudge): JudgeStage {
+  return {
+    command: 'judge',
+    on: collectionJudge,
+    pooledSystems: collectionJudge.pooledSystems,
+    files: (paths) =>
+      new JudgingFiles({
+        folder: paths.judgments,
+        pendingBatch: paths.pendingBatch,
+        formerPendingBatch: paths.formerPendingBatch,
+        journal: paths.judgmentsJournal,
+        ignore: paths.journals.ignore,
+      }),
+    async sending(read, loadCollection, paths, emit) {
+      const { pooled } = await filling(
+        collectionJudge.evaluations[0],
+        collectionJudge.split,
+        read,
+        loadCollection,
+        emit,
+      );
+      const pool = await poolRuns(collectionJudge, paths, pooled);
+      return {
+        pool,
+        prompts: await collectionJudge.routed.prompts(
+          pooled,
+          pool.select('to-grade'),
+        ),
+      };
+    },
+    event: ({ pool }) => ({ type: 'sending', stage: 'judge', pool }),
+  };
+}
 
 // Every pair that people graded, less each that a check holds a grade of with
 // the request the judge sends now. No run is read: how good a judge is does
 // not change with the systems, as UMBRELA checks its judge on the NIST qrels.
-export function checking(
-  graded: CollectionLoader<QueryType, Splits, 'HumanGrades'>,
-): JudgeStage {
+export function checking(checkedJudge: CheckedJudge): JudgeStage {
+  const { routed, graded, split } = checkedJudge;
   return {
     command: 'judge-check',
-    pooledSystems: () => [],
+    on: checkedJudge,
+    pooledSystems: [],
     files: (paths) =>
       new JudgingFiles({
         folder: paths.judgeChecks,
@@ -271,18 +284,12 @@ export function checking(
         journal: paths.judgeChecksJournal,
         ignore: paths.journals.ignore,
       }),
-    async sending({ routed, split }, { judgments: checks }, loadCollection) {
-      const { collection } = await loadCollection(graded, split);
-      const pool = qrelsPool(collection);
-      return {
-        pool,
-        prompts: await new JudgeCheck(routed).unchecked(
-          collection,
-          pool.select('graded'),
-          checks,
-        ),
-      };
-    },
+    sending: async ({ judgments: checks }, loadCollection) =>
+      uncheckedPairs(
+        new JudgeCheck(routed),
+        (await loadCollection(graded, split)).collection,
+        checks,
+      ),
     event: ({ pool, prompts }) => ({
       type: 'sending',
       stage: 'judge-check',
@@ -292,22 +299,27 @@ export function checking(
   };
 }
 
-// The paid stages of a split and a judge. A collection that no one graded has
-// no pair to check its judge on, so no judge-check stage.
-export function paidJudgeStages(
-  collectionJudge: CollectionJudge,
-): JudgeStage[] {
-  return [
-    grading,
-    ...collectionJudge.declared.collection
-      .peopleGraded()
-      .map((graded) => checking(graded)),
-  ];
+// The pairs that people graded, and the prompts of those that no check holds:
+// what a judge check sends, and what a verdict on the judge waits for.
+export async function uncheckedPairs(
+  judgeCheck: JudgeCheck<number>,
+  collection: TestCollection<QueryType>,
+  checks: readonly Judgments<number>[],
+): Promise<Sending> {
+  const pool = qrelsPool(collection);
+  return {
+    pool,
+    prompts: await judgeCheck.unchecked(
+      collection,
+      pool.select('graded'),
+      checks,
+    ),
+  };
 }
 
 // The pairs of the qrels, with their grades. Where the queries are documents
 // of the corpus, a query against itself is left out, as DepthPool leaves it.
-function qrelsPool({
+export function qrelsPool({
   qrels,
   ignoreIdenticalIds,
 }: TestCollection<QueryType>): Pool {
@@ -336,9 +348,8 @@ async function poolRuns(
 }
 
 export async function judge(
-  collectionJudge: CollectionJudge,
-  paths: CollectionJudgePaths,
   stage: JudgeStage,
+  paths: CollectionJudgePaths,
   {
     loadCollection,
     judging,
@@ -357,15 +368,14 @@ export async function judge(
   if (earlier !== undefined)
     emit({
       type: 'judging-resumed',
-      judge: collectionJudge.judge.name,
+      judge: stage.on.judge.name,
       answered: earlier.answered,
       requests: earlier.requests,
     });
   // Before the pairs to send are known: each reply that was paid for is in a
   // file by then, and a pair that failed is sent again.
-  if (!files.recorded) await settle(collectionJudge, files, emit);
+  if (!files.recorded) await settle(stage.on, files, emit);
   const sending = await stage.sending(
-    collectionJudge,
     await files.read(),
     loadCollection,
     paths,
@@ -373,21 +383,13 @@ export async function judge(
   );
   const { prompts } = sending;
   if (judging === 'no-send' && prompts.length > 0)
-    throw new PendingRequestsError(
-      stageNames[stage.command](
-        collectionJudge.collection.name,
-        collectionJudge.split,
-        collectionJudge.judge.name,
-      ),
-      prompts.length,
-      {
-        command: stage.command,
-        evaluation: collectionJudge.evaluations[0].name,
-      },
-    );
+    throw new PendingRequestsError(judgeStageName(stage), prompts.length, {
+      command: stage.command,
+      name: stage.on.askedBy,
+    });
   await makeDurableFolder(files.folder);
   emit(stage.event(sending));
-  await grade(collectionJudge, prompts, files, { signal, emit });
+  await grade(stage.on, prompts, files, { signal, emit });
 }
 
 // A rerun after a crash or an abort attaches to the batch at reference and
@@ -412,7 +414,7 @@ function newBatch(
 const pollInterval = 30_000;
 
 async function grade(
-  collectionJudge: CollectionJudge,
+  splitJudge: SplitJudge,
   prompts: readonly Prompt[],
   files: JudgingFiles,
   {
@@ -425,18 +427,13 @@ async function grade(
     return;
   }
 
-  const { routed } = collectionJudge;
-  const batch = newBatch(
-    collectionJudge.declared.judge,
-    files.pendingBatch,
-    emit,
-  );
+  const { routed, declared, budget } = splitJudge;
+  const batch = newBatch(declared, files.pendingBatch, emit);
   // One rendering: the batch is sent these prompts, and each grade keeps the
   // request of the route that answered it.
   const options = routed.options(prompts, signal);
   // The count is free and the batch is not: a budget is kept before the send.
   // A resumed batch is paid already.
-  const budget = collectionJudge.budget;
   if (budget !== undefined) {
     const estimate = await batch.estimate(options);
     if (
@@ -459,22 +456,21 @@ async function grade(
     judges: routed.judges,
     replies: routed.judged(prompts, batch.send(options)),
   });
-  await settle(collectionJudge, files, emit);
+  await settle(splitJudge, files, emit);
 }
 
 async function settle(
-  collectionJudge: CollectionJudge,
+  { declared: { prompt } }: SplitJudge,
   files: JudgingFiles,
   emit: Emit<StagesEvent>,
 ): Promise<void> {
-  const declared = collectionJudge.declared.judge.prompt.grades;
   for (const { path, judgments } of await files.settle()) {
     // An earlier process may have graded with grades that the judge no longer
     // declares.
     const given = [...judgments.qrels.values()].flatMap((documents) =>
       [...documents.values()].map(({ grade }) => grade),
     );
-    const grades = [...new Set([...declared, ...given])].toSorted(
+    const grades = [...new Set([...prompt.grades, ...given])].toSorted(
       (one, other) => one - other,
     );
     emit({ type: 'judgments-written', path, judgments, grades });
@@ -484,14 +480,12 @@ async function settle(
 // How many requests a judge stage would send, from the root as it is: read
 // from the disk alone, with no call of the provider, not even its free count.
 export async function pendingRequests(
-  collectionJudge: CollectionJudge,
-  paths: CollectionJudgePaths,
   stage: JudgeStage,
+  paths: CollectionJudgePaths,
   loadCollection: LoadCollection,
   emit: Emit<Warning>,
 ): Promise<number> {
   const { prompts } = await stage.sending(
-    collectionJudge,
     await stage.files(paths).read(),
     loadCollection,
     paths,
@@ -539,17 +533,16 @@ export type JudgeEstimate =
     };
 
 export async function estimateJudging(
-  collectionJudge: CollectionJudge,
-  paths: CollectionJudgePaths,
   stage: JudgeStage,
+  paths: CollectionJudgePaths,
   loadCollection: LoadCollection,
   emit: Emit<Warning>,
 ): Promise<JudgeEstimate> {
+  const { declared, routed, budget } = stage.on;
   const files = stage.files(paths);
   let sending: Sending;
   try {
     sending = await stage.sending(
-      collectionJudge,
       await files.read(),
       loadCollection,
       paths,
@@ -566,12 +559,12 @@ export async function estimateJudging(
   }
   try {
     const estimate = await newBatch(
-      collectionJudge.declared.judge,
+      declared,
       files.pendingBatch,
       // An estimate starts no batch, so it gives no progress.
       () => undefined,
-    ).estimate(collectionJudge.routed.options(sending.prompts, undefined));
-    return estimated(estimate, collectionJudge.budget?.usd);
+    ).estimate(routed.options(sending.prompts, undefined));
+    return estimated(estimate, budget?.usd);
   } catch (error) {
     if (error instanceof UnknownStartError)
       return {

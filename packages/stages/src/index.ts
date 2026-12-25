@@ -2,10 +2,10 @@ export {
   openRoot,
   surveyRoot,
   type CheckedPlan,
-  type Check,
   type EstimatedPlan,
   type FilledQrels,
   type Parallelism,
+  type PlanCheck,
   type PlannedStep,
   type Reproduction,
   type Root,
@@ -22,6 +22,7 @@ export type {
   StagesEvent,
   Warning,
 } from './events.ts';
+export type { CheckResult, DecidedMark, DecidedPart } from './check-stage.ts';
 export type { Confirmed, Place } from './declared.ts';
 export type { JudgeEstimate } from './judge-stage.ts';
 export type { ConfirmationRecord } from './files.ts';
@@ -31,7 +32,9 @@ export {
   ChangeNotSetError,
   FileContentError,
   MissingSpeedRecordError,
+  NoHumanGradesError,
   NoJudgeError,
+  NoVerdictError,
   NothingToDiffError,
   OverBudgetError,
   PaidStageError,

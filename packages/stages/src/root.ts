@@ -20,9 +20,11 @@ import {
   pickSplit,
 } from '@capricious/declarations';
 import {
+  CheckLoader,
   ComparisonLoader,
   DecisionLoader,
   EvaluationLoader,
+  type LoadedCheck,
   type LoadedComparison,
   type LoadedDecision,
   type LoadedEvaluation,
@@ -30,8 +32,9 @@ import {
   loadConfig,
 } from '@capricious/declarations/loaders';
 
+import { decide, refuseMisfit } from './check-stage.ts';
 import {
-  type CollectionJudge,
+  groupCheckedJudges,
   groupCollectionJudges,
 } from './collection-judge.ts';
 import { comparedVerdicts, diffSystem } from './compare-stage.ts';
@@ -46,7 +49,9 @@ import {
   type Blocked,
   BlockedStageError,
   type Failing,
+  NoHumanGradesError,
   NoJudgeError,
+  NoVerdictError,
   NothingToDiffError,
   PaidStageError,
   PendingRequestsError,
@@ -66,14 +71,17 @@ import {
   type JudgeEstimate,
   type JudgeStage,
   type Judging,
+  checking,
   estimateJudging,
-  paidJudgeStages,
+  grading,
+  judgeStageName,
   pendingRequests,
 } from './judge-stage.ts';
 import {
   CollectionJudgePaths,
   ComparisonPaths,
   DecisionPaths,
+  checkFile,
 } from './paths.ts';
 import { filledCollection } from './score-stage.ts';
 import { smokeRun } from './smoke-run.ts';
@@ -83,7 +91,7 @@ import { Stages } from './stages.ts';
 const lock = 'capricious.lock.json';
 
 // What a plan or a graph covers: every stage of the root, or the stages of
-// one evaluation, comparison or decision.
+// one evaluation, comparison, decision or check.
 export type Scope =
   | { readonly kind: 'root' }
   | { readonly kind: 'declaration'; readonly name: string };
@@ -91,9 +99,12 @@ export type Scope =
 // The stages of one kind that a run targets, by the declaration they are of.
 export type Target =
   | {
-      readonly stage: 'run' | 'judge' | 'judge-check' | 'score';
+      readonly stage: 'run' | 'judge' | 'score';
       readonly evaluation: string;
     }
+  // Of an evaluation, whose judge it reports on, or of a check, which it
+  // decides.
+  | { readonly stage: 'judge-check'; readonly name: string }
   | { readonly stage: 'compare' | 'report'; readonly comparison: string };
 
 export type Reproduction =
@@ -126,10 +137,11 @@ export type CheckedPlan = {
   readonly steps: readonly PlannedStep[];
   readonly blocked: readonly Blocked[];
   readonly confirmed: readonly Confirmed[];
-  readonly check: Check;
+  readonly check: PlanCheck;
 };
 
-export type Check =
+// The verdict of plan --check.
+export type PlanCheck =
   | { readonly ok: true; readonly manual: readonly string[] }
   | {
       readonly ok: false;
@@ -141,6 +153,7 @@ export type Survey = {
   readonly evaluations: readonly LoadedEvaluation[];
   readonly comparisons: readonly LoadedComparison[];
   readonly decisions: readonly LoadedDecision[];
+  readonly checks: readonly LoadedCheck[];
   readonly failed: AggregateError | undefined;
 };
 
@@ -153,7 +166,8 @@ export type FilledQrels = {
 type Named =
   | { readonly kind: 'evaluation'; readonly loaded: LoadedEvaluation }
   | { readonly kind: 'comparison'; readonly loaded: LoadedComparison }
-  | { readonly kind: 'decision'; readonly loaded: LoadedDecision };
+  | { readonly kind: 'decision'; readonly loaded: LoadedDecision }
+  | { readonly kind: 'check'; readonly loaded: LoadedCheck };
 
 // Every declaration of a root, with the records of the decisions, so that a
 // confirmed split has no stage. Rejects with an AggregateError of each
@@ -327,8 +341,12 @@ class Root {
     return streamed(async (send) => {
       const emit = this.#tellingRecords(send);
       const passes = this.#targets(target);
+      const loadCollection = loadEachCollectionOnce();
+      const check =
+        target.stage === 'judge-check' ? this.#check(target.name) : undefined;
+      if (check !== undefined) await refuseMisfit(check, loadCollection);
       const { pipeline, blocked } = await this.#pipeline(parallelism, {
-        loadCollection: loadEachCollectionOnce(),
+        loadCollection,
         judging:
           target.stage === 'judge' || target.stage === 'judge-check'
             ? 'send'
@@ -365,6 +383,19 @@ class Root {
             ),
           ),
         );
+      if (check === undefined) return;
+      const { outDir } = this.#config;
+      const result = await decide(check, outDir, loadCollection);
+      // As for a compare stage: one that ran gave its verdict.
+      if (upToDate.has(stageNames.check(check.name)))
+        emit({
+          type: 'checked',
+          check: check.name,
+          result,
+          path: checkFile(outDir, check),
+        });
+      if (result.kind === 'undecided')
+        throw new NoVerdictError(check.name, result.checked, result.pairs);
     });
   }
 
@@ -414,18 +445,13 @@ class Root {
     // the command that sends, and its pairs are known only from runs that are
     // up to date.
     if (paid !== undefined) {
-      // Any evaluation of the collection and the judge names the command.
-      const sending = {
-        command: paid.stage.command,
-        evaluation: paid.collectionJudge.evaluations[0].name,
-      };
+      const sending = { command: paid.command, name: paid.on.askedBy };
       const { steps } = await pipeline.plan({ targets: [stage] });
       for await (const each of staleJudgeStages(declared, steps, pipeline)) {
         if (!each.runsUpToDate) throw new PaidStageError(stage, sending);
         const requests = await pendingRequests(
-          each.collectionJudge,
-          CollectionJudgePaths.from(config.outDir, each.collectionJudge),
           each.stage,
+          CollectionJudgePaths.from(config.outDir, each.stage.on),
           loadCollection,
           emit,
         );
@@ -627,11 +653,8 @@ class Root {
   #records(stage: string): readonly [string, ...string[]] | undefined {
     const paid = paidStages(this.#declared).get(stage);
     if (paid === undefined) return undefined;
-    const paths = CollectionJudgePaths.from(
-      this.#config.outDir,
-      paid.collectionJudge,
-    );
-    const [first, ...rest] = paid.stage.files(paths).records;
+    const paths = CollectionJudgePaths.from(this.#config.outDir, paid.on);
+    const [first, ...rest] = paid.files(paths).records;
     return first === undefined ? undefined : [first, ...rest];
   }
 
@@ -682,34 +705,65 @@ class Root {
           ),
         ];
       }
-      case 'judge':
-      case 'judge-check': {
-        const { stage, evaluation } = target;
+      case 'judge': {
+        const { evaluation } = target;
         const loaded = this.#evaluationNamed(evaluation);
         if (loaded.judge === undefined) throw new NoJudgeError(evaluation);
         // The stages of each split and the evaluation's judge, which every
         // evaluation that declares both shares; the judge stage of a held-out
         // split pools the runs of the decision's baseline and change.
-        const collectionJudges = groupCollectionJudges(
-          splitRuns(declared),
-        ).filter(({ evaluations }) =>
-          evaluations.some(({ name }) => name === evaluation),
-        );
-        const named = (each: 'judge' | 'judge-check' | 'agreement') =>
-          collectionJudges.map(({ collection, split, judge }) =>
-            stageNames[each](collection.name, split, judge.name),
+        return [
+          groupCollectionJudges(splitRuns(declared))
+            .filter(({ evaluations }) =>
+              evaluations.some(({ name }) => name === evaluation),
+            )
+            .map((collectionJudge) => judgeStageName(grading(collectionJudge))),
+        ];
+      }
+      case 'judge-check': {
+        const { name } = target;
+        const check = this.#check(name);
+        if (check !== undefined)
+          return [
+            check.parts.map(({ collection, split }) =>
+              stageNames['judge-check'](
+                collection.name,
+                split,
+                check.judge.name,
+              ),
+            ),
+            [stageNames.check(name)],
+          ];
+        const loaded = declared.evaluations.find((each) => each.name === name);
+        if (loaded === undefined)
+          throw new UnknownNameError(
+            this.#config.srcDir,
+            ['evaluation', 'check'],
+            name,
+            [...declared.evaluations, ...declared.checks].map(
+              (each) => each.name,
+            ),
           );
-        if (stage === 'judge') return [named(stage)];
+        const { collection, judge } = loaded;
+        if (judge === undefined) throw new NoJudgeError(name);
         if (loaded.evaluation.collection.peopleGraded().length === 0)
-          throw new DeclarationError(loaded.file, [
-            'collection: has NoGrades, so no person graded a pair to check the judge on',
-          ]);
+          throw new NoHumanGradesError(name);
+        // The splits that groupCheckedJudges gives a stage.
+        const splits = evaluationSplits(loaded, declared.heldOut);
         // An agreement that ranks its systems reads their runs, so the checks
         // are a pass of their own: a system that fails keeps no judge from
         // being checked.
-        return [named(stage), named('agreement')];
+        return (['judge-check', 'agreement'] as const).map((stage) =>
+          splits.map((split) =>
+            stageNames[stage](collection.name, split, judge.name),
+          ),
+        );
       }
     }
+  }
+
+  #check(name: string): LoadedCheck | undefined {
+    return this.#declared.checks.find((each) => each.name === name);
   }
 
   #comparisonNamed(comparison: string): LoadedComparison {
@@ -749,11 +803,19 @@ class Root {
     const evaluation = declared.evaluations.find((each) => each.name === name);
     if (evaluation !== undefined)
       return { kind: 'evaluation', loaded: evaluation };
-    throw new UnknownNameError(this.#config.srcDir, name, [
-      ...declared.evaluations.map((each) => each.name),
-      ...declared.comparisons.map((each) => each.name),
-      ...declared.decisions.map((each) => each.name),
-    ]);
+    const check = this.#check(name);
+    if (check !== undefined) return { kind: 'check', loaded: check };
+    throw new UnknownNameError(
+      this.#config.srcDir,
+      ['evaluation', 'comparison', 'decision', 'check'],
+      name,
+      [
+        ...declared.evaluations,
+        ...declared.comparisons,
+        ...declared.decisions,
+        ...declared.checks,
+      ].map((each) => each.name),
+    );
   }
 }
 
@@ -807,7 +869,7 @@ async function* streamed<Event>(
 function checkPlan(
   steps: readonly PlanStep[],
   blocked: readonly Blocked[],
-): Check {
+): PlanCheck {
   const manual = [
     ...steps
       .filter((step) => step.trigger === 'manual' && isStale(step))
@@ -853,19 +915,17 @@ async function estimateHeldJudges(
   },
 ): Promise<Map<string, JudgeEstimate>> {
   const estimates = new Map<string, JudgeEstimate>();
-  for await (const {
-    collectionJudge,
-    stage,
-    name,
-    runsUpToDate,
-  } of staleJudgeStages(declared, steps, pipeline))
+  for await (const { stage, name, runsUpToDate } of staleJudgeStages(
+    declared,
+    steps,
+    pipeline,
+  ))
     estimates.set(
       name,
       runsUpToDate
         ? await estimateJudging(
-            collectionJudge,
-            CollectionJudgePaths.from(outDir, collectionJudge),
             stage,
+            CollectionJudgePaths.from(outDir, stage.on),
             loadCollection,
             emit,
           )
@@ -882,21 +942,20 @@ async function* staleJudgeStages(
   steps: readonly PlanStep[],
   pipeline: Pipeline,
 ): AsyncGenerator<{
-  readonly collectionJudge: CollectionJudge;
   readonly stage: JudgeStage;
   readonly name: string;
   readonly pooledRuns: readonly string[];
   readonly runsUpToDate: boolean;
 }> {
-  for (const [name, { collectionJudge, stage }] of paidStages(declared)) {
+  for (const [name, stage] of paidStages(declared)) {
     const step = steps.find((each) => each.stage === name);
     if (step === undefined || !isStale(step)) continue;
-    const { collection, split } = collectionJudge;
-    const pooledRuns = stage
-      .pooledSystems(collectionJudge)
-      .map((system) => stageNames.run(collection.name, split, system));
+    const { collection, split } = stage.on;
+    const pooledRuns = stage.pooledSystems.map((system) =>
+      stageNames.run(collection.name, split, system),
+    );
     const runsUpToDate = await upToDate(pipeline, pooledRuns);
-    yield { collectionJudge, stage, name, pooledRuns, runsUpToDate };
+    yield { stage, name, pooledRuns, runsUpToDate };
   }
 }
 
@@ -927,8 +986,8 @@ function refuseBlocked(
 // holds out, which loadAll leaves one or more; a comparison's are its
 // evaluation's score stage on its split, its compare and its report; a
 // decision's are the confirm stages of its held-out splits that no record
-// confirmed, none when each is confirmed. plan plans those that are not
-// blocked, with what they read.
+// confirmed, none when each is confirmed; a check's is its verdict. plan
+// plans those that are not blocked, with what they read.
 function namedStages({ heldOut, confirmed }: Declared, each: Named): string[] {
   switch (each.kind) {
     case 'comparison':
@@ -945,6 +1004,8 @@ function namedStages({ heldOut, confirmed }: Declared, each: Named): string[] {
       return evaluationSplits(each.loaded, heldOut).map((split) =>
         stageNames.score(each.loaded.name, split),
       );
+    case 'check':
+      return [stageNames.check(each.loaded.name)];
   }
 }
 
@@ -952,6 +1013,14 @@ function namedStages({ heldOut, confirmed }: Declared, each: Named): string[] {
 // pool their runs too. The decisions of the evaluations' collections stay,
 // as their held-out splits are no evaluation's.
 function declaredBy(declared: Declared, each: Named): Declared {
+  if (each.kind === 'check')
+    return {
+      ...declared,
+      evaluations: [],
+      comparisons: [],
+      decisions: [],
+      checks: [each.loaded],
+    };
   const evaluation =
     each.kind === 'evaluation' ? each.loaded : each.loaded.evaluation;
   const sharing = new Set(
@@ -977,6 +1046,7 @@ function declaredBy(declared: Declared, each: Named): Declared {
     decisions: declared.decisions.filter(({ evaluation: { collection } }) =>
       collections.has(collection.name),
     ),
+    checks: [],
     heldOut: declared.heldOut,
     confirmed: declared.confirmed,
   };
@@ -1012,7 +1082,9 @@ async function buildPipeline(
 // Each stale judge and judge-check stage that the selection runs or holds
 // that would send no request. Its pairs are known from runs that are up to
 // date, so the stale runs that it pools run first: through it, they are
-// upstream of the selection too.
+// upstream of the selection too. A stage that runs can write grades that were
+// paid before its process stopped, so the selection then runs once more, with
+// no event for a stage that is still up to date.
 async function judgeWhatSendsNothing(
   { outDir }: ResolvedConfig,
   declared: Declared,
@@ -1046,45 +1118,35 @@ async function judgeWhatSendsNothing(
     }))
       emit(event);
   const free: string[] = [];
-  for (const { collectionJudge, stage, name } of stale)
+  for (const { stage, name } of stale)
     if (
       (await pendingRequests(
-        collectionJudge,
-        CollectionJudgePaths.from(outDir, collectionJudge),
         stage,
+        CollectionJudgePaths.from(outDir, stage.on),
         loadCollection,
         emit,
       )) === 0
     )
       free.push(name);
   const [first, ...rest] = free;
-  if (first !== undefined)
-    for await (const event of pipeline.run({
-      targets: [first, ...rest],
-      signal,
-    }))
-      emit(event);
+  if (first === undefined) return;
+  for await (const event of pipeline.run({
+    targets: [first, ...rest],
+    signal,
+  }))
+    emit(event);
+  for await (const event of pipeline.run({ ...selection, signal }))
+    if (event.type !== 'skip') emit(event);
 }
 
-// A judge or judge-check stage, of a split and a judge.
-type PaidStage = {
-  readonly collectionJudge: CollectionJudge;
-  readonly stage: JudgeStage;
-};
-
 // Each judge and judge-check stage, by its name.
-function paidStages(declared: Declared): Map<string, PaidStage> {
+function paidStages(declared: Declared): Map<string, JudgeStage> {
+  const ran = splitRuns(declared);
   return new Map(
-    groupCollectionJudges(splitRuns(declared)).flatMap((collectionJudge) => {
-      const { collection, split, judge } = collectionJudge;
-      return paidJudgeStages(collectionJudge).map(
-        (stage) =>
-          [
-            stageNames[stage.command](collection.name, split, judge.name),
-            { collectionJudge, stage },
-          ] as const,
-      );
-    }),
+    [
+      ...groupCollectionJudges(ran).map((each) => grading(each)),
+      ...groupCheckedJudges(ran, declared.checks).map((each) => checking(each)),
+    ].map((stage) => [judgeStageName(stage), stage]),
   );
 }
 
@@ -1096,13 +1158,16 @@ async function loadAll({
   const evaluations = await loadEach(new EvaluationLoader({ srcDir }));
   const loadedDecisions = await loadEach(new DecisionLoader({ srcDir }));
   const loadedComparisons = await loadEach(new ComparisonLoader({ srcDir }));
-  const everyHeldOut = await findHeldOut(
-    loadedDecisions.loaded,
-    [
+  const loadedChecks = await loadEach(new CheckLoader({ srcDir }));
+  const everyHeldOut = await findHeldOut(loadedDecisions.loaded, [
+    ...[
       ...evaluations.loaded,
       ...loadedComparisons.loaded.map(({ evaluation }) => evaluation),
     ].map(({ evaluation }) => evaluation.collection),
-  );
+    ...loadedChecks.loaded.flatMap(({ parts }) =>
+      parts.map(({ graded }) => graded),
+    ),
+  ]);
   const decisions = heldOutApart(loadedDecisions, (decision) =>
     everyHeldOut
       .by(
@@ -1118,10 +1183,21 @@ async function loadAll({
   const comparisons = heldOutApart(loadedComparisons, (comparison) =>
     heldOutProblems(heldOut, comparison.evaluation, comparison.split),
   );
+  const checks = heldOutApart(loadedChecks, ({ parts }) =>
+    parts.flatMap(({ graded, split }, at) =>
+      heldOut
+        .by(graded, split)
+        .map(
+          (holder) =>
+            `parts.${at}.split: ${split} is held out by decision ${holder.name}, ${holder.file}: a judge is checked on a split that no decision holds out`,
+        ),
+    ),
+  );
   const parts = [
     ['evaluations', evaluations],
     ['comparisons', comparisons],
     ['decisions', decisions],
+    ['checks', checks],
   ] as const;
   const counts = parts.flatMap(([noun, { failed, names }]) =>
     failed.length > 0 ? [`${failed.length} of ${names} ${noun}`] : [],
@@ -1130,6 +1206,7 @@ async function loadAll({
     evaluations: evaluations.loaded,
     comparisons: comparisons.loaded,
     decisions: decisions.loaded,
+    checks: checks.loaded,
     heldOut,
     failed:
       counts.length === 0
@@ -1156,9 +1233,9 @@ function heldOutProblems(
     );
 }
 
-// A held-out split is no evaluation's and no comparison's: each declaration
-// that reads one fails with a DeclarationError of its file that names the
-// decision.
+// A held-out split is no evaluation's, no comparison's and no check's: each
+// declaration that reads one fails with a DeclarationError of its file that
+// names the decision.
 function heldOutApart<Loaded extends { readonly file: string }>(
   loaded: Loading<Loaded>,
   problemsOf: (each: Loaded) => string[],

@@ -90,6 +90,32 @@ export type UnjudgedEvaluation<Q extends QueryType = string> =
 export type Evaluation<Q extends QueryType = string> =
   JudgedEvaluation<Q> | UnjudgedEvaluation<Q>;
 
+// The most wrong answers that a judge passes with, of the pairs of one known
+// grade. of is declared, so a dataset that gains or loses pairs cannot loosen
+// the mark in silence: the check refuses a number that the data does not hold.
+export type AtMost = { readonly atMost: number; readonly of: number };
+
+// A false positive is a pair of the known grade 0 that the judge found
+// relevant, a false negative one of the known grade 1 that it did not. A mark
+// names one of the two or both.
+export type PassMark =
+  | { readonly falsePositives: AtMost; readonly falseNegatives?: AtMost }
+  | { readonly falsePositives?: AtMost; readonly falseNegatives: AtMost };
+
+// A split of known answers that a check asks its judge for. One with no pass
+// is reported and decides nothing.
+export type CheckPart = {
+  readonly collection: CollectionLoader<QueryType, Splits, 'HumanGrades'>;
+  readonly split: string;
+  readonly pass?: PassMark;
+};
+
+// The test of a judge: it passes when each part with a mark passes. No
+// Evaluation, as it runs no system and makes no score.
+export type Check = JudgeAndBudget & {
+  readonly parts: readonly [CheckPart, ...CheckPart[]];
+};
+
 // What a comparison reads of its evaluation, whatever the evaluation's query:
 // the names of its systems, of its measures and of its collection's splits.
 // A System<Q> takes Topics<Q> and answers Q, so no one Evaluation<Q> holds

@@ -8,6 +8,7 @@ import type { RunEvent } from '@zukhruf/incremental';
 
 import type { Agreement, Judgments } from '@capricious/assessor';
 
+import type { CheckResult } from './check-stage.ts';
 import type { Confirmed } from './declared.ts';
 import type { Blocked } from './errors.ts';
 import type { ConfirmationRecord } from './files.ts';
@@ -90,6 +91,12 @@ export type StagesEvent =
       readonly type: 'agreement';
       readonly checks: number;
       readonly agreement: Agreement;
+      readonly path: string;
+    }
+  | {
+      readonly type: 'checked';
+      readonly check: string;
+      readonly result: CheckResult;
       readonly path: string;
     }
   | Means

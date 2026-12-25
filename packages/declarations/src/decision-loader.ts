@@ -9,6 +9,7 @@ import {
   declaredFiles,
   findOwners,
   importDeclared,
+  nameProblems,
   repeated,
   schemaProblems,
 } from './declared-files.ts';
@@ -48,16 +49,7 @@ export class DecisionLoader {
     const { file, declared } = imported;
     const parsed = decision.safeParse(declared);
     const problems = schemaProblems(parsed.error?.issues ?? []);
-    // plan and dag look a name up in the three folders.
-    for (const other of ['evaluations', 'comparisons'] as const) {
-      const clash = (await declaredFiles(this.#srcDir, other)).find(
-        (each) => each.name === name,
-      );
-      if (clash !== undefined)
-        problems.push(
-          `the file's name: is the name of ${other === 'evaluations' ? 'an evaluation' : 'a comparison'} too, ${clash.file}`,
-        );
-    }
+    problems.push(...(await nameProblems(this.#srcDir, 'decisions', name)));
     if (!parsed.success) throw new DeclarationError(file, problems);
 
     const [owner] = (

@@ -1,9 +1,9 @@
 # @capricious/declarations
 
-This package holds the types of the files that a capricious root declares, its collections, systems, judges, evaluations, comparisons, decisions and `capricious.config.ts`, and the loaders that load each file and check its shape. It imports no stage and no command. It has three entries:
+This package holds the types of the files that a capricious root declares, its collections, systems, judges, evaluations, comparisons, decisions, checks and `capricious.config.ts`, and the loaders that load each file and check its shape. It imports no stage and no command. It has three entries:
 
 - `@capricious/declarations`: the declaration types, their errors, and the parts that read a loaded collection (`systemTopics`, `pickSplit`).
-- `@capricious/declarations/loaders`: `EvaluationLoader`, `ComparisonLoader`, `DecisionLoader` and `loadConfig`. Each imports a declared file by an `import()` of its path, which `@zukhruf/incremental` cannot follow, so a stage whose code imports this entry is stale at every call.
+- `@capricious/declarations/loaders`: `EvaluationLoader`, `ComparisonLoader`, `DecisionLoader`, `CheckLoader` and `loadConfig`. Each imports a declared file by an `import()` of its path, which `@zukhruf/incremental` cannot follow, so a stage whose code imports this entry is stale at every call.
 - `@capricious/declarations/collection`: what a collection file imports, `CollectionLoader` and its grades parts `HumanGrades` and `NoGrades`.
 
 Each entry exports every type of this package that its declarations use. A type of another package, such as `GradeScale` of `@capricious/assessor` or `Measure` of `@zukhruf/evals`, comes from that package.
@@ -22,6 +22,7 @@ A root imports these types and loaders from `@capricious/cli` and `@capricious/c
 | `UnknownEvaluationError` | No file of `evaluations/` has the name. `known` lists the names that the folder has.                                                                                                |
 | `UnknownComparisonError` | No file of `comparisons/` has the name. `known` lists the names that the folder has.                                                                                                |
 | `UnknownDecisionError`   | No file of `decisions/` has the name. `known` lists the names that the folder has.                                                                                                  |
+| `UnknownCheckError`      | No file of `checks/` has the name. `known` lists the names that the folder has.                                                                                                     |
 | `TestCollectionError`    | The parts of a collection do not agree, or a file of its layout is missing. It lists each problem, and names the file system.                                                       |
 | `UnknownSplitError`      | A loader's `load(split)`, or `qrels --split`, names a split that the collection does not declare, or `qrels` names none of a collection of more than one. `known` lists the splits. |
 

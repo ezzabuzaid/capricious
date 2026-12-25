@@ -11,9 +11,15 @@ export class UnknownNameError extends Error {
   readonly declaration: string;
   readonly known: readonly string[];
 
-  constructor(srcDir: string, name: string, known: readonly string[]) {
+  // nouns: the kinds of declaration that the name was looked up in.
+  constructor(
+    srcDir: string,
+    nouns: readonly string[],
+    name: string,
+    known: readonly string[],
+  ) {
     super(
-      `${srcDir} has no evaluation, no comparison and no decision "${name}"; it has: ${known.length === 0 ? 'none' : known.join(', ')}`,
+      `${srcDir} has ${new Intl.ListFormat('en-GB').format(nouns.map((noun) => `no ${noun}`))} "${name}"; it has: ${known.length === 0 ? 'none' : known.join(', ')}`,
     );
     this.declaration = name;
     this.known = known;
@@ -50,6 +56,40 @@ export class NoJudgeError extends Error {
   constructor(evaluation: string) {
     super(`${evaluation} declares no judge`);
     this.evaluation = evaluation;
+  }
+}
+
+// judge-check of an evaluation whose collection no person graded (NoGrades):
+// it holds no answer to check its judge on.
+export class NoHumanGradesError extends Error {
+  override readonly name = 'NoHumanGradesError';
+  static {
+    errors.brand(this, 'NoHumanGradesError');
+  }
+  readonly evaluation: string;
+
+  constructor(evaluation: string) {
+    super(
+      `no person graded a pair of the collection of ${evaluation}, so judge-check has none to check its judge on`,
+    );
+    this.evaluation = evaluation;
+  }
+}
+
+// A check some of whose pairs have no grade of the judge, such as one whose
+// reply failed: it neither passes nor fails.
+export class NoVerdictError extends Error {
+  override readonly name = 'NoVerdictError';
+  static {
+    errors.brand(this, 'NoVerdictError');
+  }
+  readonly check: string;
+
+  constructor(check: string, checked: number, pairs: number) {
+    super(
+      `${check} has no verdict: ${checked} of its ${pairs} pairs hold a grade of the judge`,
+    );
+    this.check = check;
   }
 }
 
@@ -260,14 +300,14 @@ export class PaidStageError extends Error {
     stage: string,
     {
       command,
-      evaluation,
+      name,
     }: {
       readonly command: string;
-      readonly evaluation: string;
+      readonly name: string;
     },
   ) {
     super(
-      `${stage} sends a paid batch, which repro never does; run capricious ${command} ${evaluation}`,
+      `${stage} sends a paid batch, which repro never does; run capricious ${command} ${name}`,
     );
     this.stage = stage;
   }
@@ -289,14 +329,14 @@ export class PendingRequestsError extends Error {
     requests: number,
     {
       command,
-      evaluation,
+      name,
     }: {
       readonly command: string;
-      readonly evaluation: string;
+      readonly name: string;
     },
   ) {
     super(
-      `${stage} would send ${requests} ${requests === 1 ? 'request' : 'requests'}, which repro never does; run capricious ${command} ${evaluation}`,
+      `${stage} would send ${requests} ${requests === 1 ? 'request' : 'requests'}, which repro never does; run capricious ${command} ${name}`,
     );
     this.stage = stage;
     this.requests = requests;

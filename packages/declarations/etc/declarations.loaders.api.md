@@ -36,6 +36,35 @@ export type AllPairs<E extends ComparedEvaluation = Evaluation<QueryType>> = Omi
 };
 
 // @public (undocumented)
+export type AtMost = {
+    readonly atMost: number;
+    readonly of: number;
+};
+
+// @public (undocumented)
+export type Check = JudgeAndBudget & {
+    readonly parts: readonly [CheckPart, ...CheckPart[]];
+};
+
+// @public (undocumented)
+export class CheckLoader {
+    constructor(input: {
+        readonly srcDir: string;
+    });
+    // (undocumented)
+    list(): Promise<string[]>;
+    // (undocumented)
+    load(name: string): Promise<LoadedCheck>;
+}
+
+// @public (undocumented)
+export type CheckPart = {
+    readonly collection: CollectionLoader<QueryType, Splits, 'HumanGrades'>;
+    readonly split: string;
+    readonly pass?: PassMark;
+};
+
+// @public (undocumented)
 export interface CollectionGrades<G extends GradesName> {
     // (undocumented)
     fill<Q extends JudgedQuery>(holeFilling: HoleFilling<number>, split: SplitContents<Q>[G], judgments: readonly Judgments<number>[]): Promise<FilledSplit<Q>>;
@@ -235,6 +264,26 @@ export type JudgedLoadedEvaluation = LoadedEvaluationOf<JudgedEvaluation<QueryTy
 export function loadConfig(root: string): Promise<ResolvedConfig>;
 
 // @public (undocumented)
+export type LoadedCheck = {
+    readonly name: string;
+    readonly file: string;
+    readonly check: Check;
+    readonly judge: DeclaredFile;
+    readonly parts: readonly LoadedCheckPart[];
+};
+
+// @public (undocumented)
+export type LoadedCheckPart = {
+    readonly collection: DeclaredFile;
+    readonly split: string;
+    readonly graded: CheckPart['collection'];
+    readonly pass: {
+        readonly relevanceLevel: number;
+        readonly marks: readonly LoadedMark[];
+    } | undefined;
+};
+
+// @public (undocumented)
 export type LoadedComparison = {
     readonly name: string;
     readonly file: string;
@@ -264,6 +313,13 @@ export type LoadedEvaluationOf<E extends Evaluation<QueryType>> = {
 };
 
 // @public (undocumented)
+export type LoadedMark = {
+    readonly mistake: 'falsePositives' | 'falseNegatives';
+    readonly atMost: number;
+    readonly of: number;
+};
+
+// @public (undocumented)
 export type LoadedSplit<Q, G extends GradesName> = {
     readonly snapshot: string;
 } & SplitContents<Q>[G];
@@ -279,6 +335,15 @@ export type ManyToOne<E extends ComparedEvaluation = Evaluation<QueryType>> = Om
 
 // @public (undocumented)
 export type MeasureNameOf<E extends ComparedEvaluation> = E['measures'][number]['name'];
+
+// @public (undocumented)
+export type PassMark = {
+    readonly falsePositives: AtMost;
+    readonly falseNegatives?: AtMost;
+} | {
+    readonly falsePositives?: AtMost;
+    readonly falseNegatives: AtMost;
+};
 
 // @public (undocumented)
 export type ResolvedConfig = {

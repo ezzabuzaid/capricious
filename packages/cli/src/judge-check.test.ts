@@ -483,7 +483,7 @@ void test('after a kill that left the answers of a judge check in its journal an
   assert.deepEqual(await judgedPairs(folder.path, checks), gradedPairs);
 });
 
-void test('a collection that no one graded has no judge-check stage, and judge-check of its evaluation is refused, names the file and sends nothing', async () => {
+void test('a collection that no one graded has no judge-check stage, and judge-check of its evaluation is refused in one line and sends nothing', async () => {
   // Arrange
   await using folder = await root({
     'src/collections/tiny.ts': collection('new NoGrades()'),
@@ -507,7 +507,7 @@ void test('a collection that no one graded has no judge-check stage, and judge-c
   assert.equal(result.stdout, '');
   assert.equal(
     result.stderr,
-    `capricious: ${join(folder.path, 'src/evaluations/tiny-eval.ts')} has 1 problem:\n- collection: has NoGrades, so no person graded a pair to check the judge on\n`,
+    'capricious: no person graded a pair of the collection of tiny-eval, so judge-check has none to check its judge on\n',
   );
   await assert.rejects(readdir(join(folder.path, 'provider')), {
     code: 'ENOENT',

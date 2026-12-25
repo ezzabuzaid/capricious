@@ -85,6 +85,34 @@ export function schemaProblems(issues: readonly z.core.$ZodIssue[]): string[] {
   );
 }
 
+// The folders that plan, dag and judge-check look a name up in.
+const named = {
+  evaluations: 'an evaluation',
+  comparisons: 'a comparison',
+  decisions: 'a decision',
+  checks: 'a check',
+} as const;
+
+// The problems of a declaration whose name another declaration has too.
+export async function nameProblems(
+  srcDir: string,
+  folder: keyof typeof named,
+  name: string,
+): Promise<string[]> {
+  const problems: string[] = [];
+  for (const [other, noun] of Object.entries(named)) {
+    if (other === folder) continue;
+    const clash = (await declaredFiles(srcDir, other)).find(
+      (each) => each.name === name,
+    );
+    if (clash !== undefined)
+      problems.push(
+        `the file's name: is the name of ${noun} too, ${clash.file}`,
+      );
+  }
+  return problems;
+}
+
 // The names that a declared list holds more than once, each once, in the
 // order of their second place: a split, a system, a measure or a role named
 // twice is a problem of the file.

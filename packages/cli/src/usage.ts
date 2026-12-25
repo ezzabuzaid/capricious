@@ -9,7 +9,10 @@ const meanings = {
     'plan --check and repro when an automatic stage is stale or cannot run now',
   ],
   [exit.usage]: ['a wrong command line: the message, then this help'],
-  [exit.dontShip]: ['confirm: a held-out split does not ship'],
+  [exit.no]: [
+    'the answer is no: confirm, a held-out split does not ship; judge-check',
+    '<check>, the judge is over a pass mark',
+  ],
 } as const satisfies Record<
   (typeof exit)[keyof typeof exit],
   readonly [string, ...string[]]
@@ -24,10 +27,10 @@ const exitCodes = Object.entries(meanings)
 export const usage = `Usage: capricious <command> [name] [options]
 
 Commands:
-  list                 every evaluation, comparison and decision under the
-                       root
-  plan [name]          the stages an evaluation, a comparison or a decision
-                       needs, or
+  list                 every evaluation, comparison, decision and check
+                       under the root
+  plan [name]          the stages an evaluation, a comparison, a decision
+                       or a check needs, or
                        every stage, in order, and why each will run; a
                        stale judge stage with its pairs and their
                        estimated cost; then each stage that cannot run
@@ -40,10 +43,14 @@ Commands:
                        from every evaluation that declares both, and of a
                        held-out split, from a decision's baseline and
                        change
-  judge-check <evaluation>
+  judge-check <evaluation or check>
                        grade every pair that people graded, but those a
                        check holds with the same request, in one paid
-                       batch, then the agreement of the judge with them
+                       batch for each split; then, of an evaluation, the
+                       agreement of the judge with them on each split that
+                       no decision holds out, or, of a check, its verdict:
+                       exit ${exit.done} when the judge is within each pass mark,
+                       ${exit.no} when it is over one, ${exit.failed} when a pair has no grade
   score <evaluation>   score the runs of each split that no decision holds
                        out
   compare <comparison> compare the scores as the comparison's design says
@@ -54,7 +61,7 @@ Commands:
                        lock records none of its files
   confirm <decision>   confirm the decision's change against its baseline
                        once on each held-out split, under its rule; exit ${exit.done}
-                       when every split ships, ${exit.dontShip} when one does not; never
+                       when every split ships, ${exit.no} when one does not; never
                        a judge stage, which sends a paid batch
   repro [stage]        bring one stage that plan names up to date: its
                        stale upstream stages, then it, then each stale

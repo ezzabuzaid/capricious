@@ -85,18 +85,35 @@ export class JudgeCheck<G extends number> {
     );
   }
 
-  // The agreement of the checks' grades with the people's, of the pairs that
-  // people graded and the corpus holds. A graded collection whose people gave
-  // a grade that the judge cannot give: a GradesOffJudgeError. A binary one
-  // whose people gave a grade other than 0 or 1: a RangeError.
+  // The agreement of the checks' grades with the people's, and of the ranking
+  // of the systems under each.
   async agreement(
-    { collection, scale }: JudgedCollection,
+    judged: JudgedCollection,
     checks: readonly Judgments<number>[],
     ranking: Ranking,
   ): Promise<Agreement> {
     refuseRanking(ranking);
+    const { collection, scale } = judged;
+    const pairs = await this.checkedPairs(judged, checks);
+    const [first, ...rest] = pairs;
+    if (first === undefined) return { kind: 'no-pairs' };
+    return {
+      ...humanAgreement([first, ...rest], scale, this.#judge.prompt.grades),
+      ranking: this.#rankingAgreement(collection, pairs, scale, ranking),
+    };
+  }
+
+  // The pairs that people graded and the corpus holds, with the grade that a
+  // check gave each: what every count of a judge against people is made of. A
+  // graded collection whose people gave a grade that the judge cannot give: a
+  // GradesOffJudgeError. A binary one whose people gave a grade other than 0
+  // or 1: a RangeError.
+  async checkedPairs(
+    { collection, scale }: JudgedCollection,
+    checks: readonly Judgments<number>[],
+  ): Promise<readonly CheckedPair[]> {
     const { grades } = this.#judge.prompt;
-    const { qrels, corpus } = collection;
+    const { qrels, corpus, ignoreIdenticalIds } = collection;
     switch (scale.relevance) {
       case 'graded':
         refuseOffJudge(qrels, grades);
@@ -108,13 +125,15 @@ export class JudgeCheck<G extends number> {
       }
     }
     // The checked pairs that people graded, as the collection is now: it may
-    // have lost a pair since a check graded it.
+    // have lost a pair since a check graded it, or ignore a query against
+    // itself.
     const peopleGraded = judgedGrades(
       checks,
       (query, document) =>
         qrels.queries.has(query) &&
         qrels.case(query).expected.has(document) &&
-        corpus.has(document),
+        corpus.has(document) &&
+        !(ignoreIdenticalIds && document === query),
     );
     const { held } = heldGrades(
       grades,
@@ -125,7 +144,7 @@ export class JudgeCheck<G extends number> {
       ),
       peopleGraded,
     );
-    const pairs = held
+    return held
       .entries()
       .flatMap(([query, documents]) =>
         documents.entries().flatMap(([document, { grade }]) => {
@@ -136,12 +155,6 @@ export class JudgeCheck<G extends number> {
         }),
       )
       .toArray();
-    const [firstPair, ...morePairs] = pairs;
-    if (firstPair === undefined) return { kind: 'no-pairs' };
-    return {
-      ...humanAgreement([firstPair, ...morePairs], scale, grades),
-      ranking: this.#rankingAgreement(collection, pairs, scale, ranking),
-    };
   }
 
   #rankingAgreement(

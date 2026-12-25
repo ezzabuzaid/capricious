@@ -26,9 +26,11 @@ import {
 } from '@capricious/assessor';
 import { operandLabel } from '@capricious/declarations';
 import type {
+  CheckResult,
   CheckedPlan,
   ConfirmationRecord,
   Confirmed,
+  DecidedMark,
   EstimatedPlan,
   JudgeEstimate,
   SmokeEvent,
@@ -134,6 +136,11 @@ export function renderer(): (event: StagesEvent | SmokeEvent) => void {
           `${event.checks} checks: ${event.agreement.kind === 'no-pairs' ? 0 : event.agreement.pairs} of their grades are of pairs that people graded, with the request the judge sends now`,
         );
         for (const line of agreementLines(event.agreement)) console.log(line);
+        console.log(shown(event.path));
+        return;
+      case 'checked':
+        for (const line of checkLines(event.check, event.result))
+          console.log(line);
         console.log(shown(event.path));
         return;
       case 'means':
@@ -365,6 +372,37 @@ function agreementLines(agreement: Agreement): string[] {
     ratesLine(agreement.atRelevanceLevel),
     rankingLine(agreement.ranking),
   ];
+}
+
+// Each part with its marks, then what the judge's grades say beside them, as
+// the agreement of an evaluation says it, so a part with no mark and a mistake
+// with none show too.
+function checkLines(check: string, result: CheckResult): string[] {
+  if (result.kind === 'undecided')
+    return [
+      `${check}: no verdict: ${result.checked} of ${result.pairs} pairs hold a grade`,
+    ];
+  return [
+    ...result.parts.flatMap(({ collection, split, marks, agreement }) => [
+      `${collection}@${split}: ${marks.length === 0 ? 'no pass mark' : `${passText(marks.every(({ passes }) => passes))}, ${marks.map(markText).join('; ')}`}`,
+      `  ${humanLine(agreement)}`,
+      `  ${ratesLine(agreement.atRelevanceLevel)}`,
+    ]),
+    `${check}: ${passText(result.passes)}`,
+  ];
+}
+
+function passText(passes: boolean): string {
+  return passes ? 'pass' : 'fail';
+}
+
+const mistakeNouns = {
+  falsePositives: 'false positives',
+  falseNegatives: 'false negatives',
+} as const;
+
+function markText({ mistake, wrong, of, atMost }: DecidedMark): string {
+  return `${mistakeNouns[mistake]} ${wrong} of ${of}, at most ${atMost}`;
 }
 
 function humanLine(agreement: HumanAgreement): string {
@@ -676,7 +714,7 @@ function confirmationLines({
 
 // list: a row of each declaration that loads, as JSON or a line each.
 export function surveyText(
-  { evaluations, comparisons, decisions }: Survey,
+  { evaluations, comparisons, decisions, checks }: Survey,
   json: boolean,
 ): string[] {
   const evaluationRows = evaluations.map((loaded) => ({
@@ -705,6 +743,15 @@ export function surveyText(
     baseline: decision.confirm.baseline,
     change: decision.confirm.change ?? null,
   }));
+  const checkRows = checks.map(({ name, judge, parts }) => ({
+    name,
+    judge: judge.name,
+    parts: parts.map(({ collection, split, pass }) => ({
+      collection: collection.name,
+      split,
+      marks: pass?.marks ?? [],
+    })),
+  }));
   if (json)
     return [
       JSON.stringify(
@@ -712,6 +759,7 @@ export function surveyText(
           evaluations: evaluationRows,
           comparisons: comparisonRows,
           decisions: decisionRows,
+          checks: checkRows,
         },
         null,
         2,
@@ -729,6 +777,15 @@ export function surveyText(
     ...decisionRows.map(
       (row) =>
         `${row.name}  evaluation ${row.evaluation}  selection ${row.selection}  held out ${row.heldOut.join(', ')}  baseline ${row.baseline}  ${row.change === null ? 'no change yet' : `change ${row.change}`}`,
+    ),
+    ...checkRows.map(
+      (row) =>
+        `${row.name}  judge ${row.judge}  parts ${row.parts
+          .map(
+            ({ collection, split, marks }) =>
+              `${collection}@${split} (${marks.length === 0 ? 'no pass mark' : marks.map(({ mistake, atMost, of }) => `${mistakeNouns[mistake]} at most ${atMost} of ${of}`).join('; ')})`,
+          )
+          .join(', ')}`,
     ),
   ];
 }

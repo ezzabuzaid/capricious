@@ -3,6 +3,12 @@
 // cannot follow, so a stage whose code imported them would be untracked.
 export type * from './collection-types.ts';
 export type * from './evaluation-types.ts';
+export { CheckLoader } from './check-loader.ts';
+export type {
+  LoadedCheck,
+  LoadedCheckPart,
+  LoadedMark,
+} from './check-loader.ts';
 export { ComparisonLoader } from './comparison-loader.ts';
 export type { LoadedComparison } from './comparison-loader.ts';
 export { loadConfig } from './config.ts';

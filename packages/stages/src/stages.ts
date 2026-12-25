@@ -6,7 +6,7 @@ import type { Input, JsonValue, Stage } from '@zukhruf/incremental';
 import type { QueryType } from '@zukhruf/retrieval';
 import { z } from 'zod';
 
-import { rankingFloor } from '@capricious/assessor';
+import { RoutedJudge, rankingFloor } from '@capricious/assessor';
 import {
   DeclarationError,
   type Evaluation,
@@ -16,13 +16,21 @@ import {
 } from '@capricious/declarations';
 import type { CollectionLoader } from '@capricious/declarations/collection';
 import type {
+  LoadedCheck,
   LoadedEvaluation,
   ResolvedConfig,
 } from '@capricious/declarations/loaders';
 import { OnWorkers } from '@capricious/run';
 
 import { agree } from './agreement-stage.ts';
-import { CollectionJudge, groupCollectionJudges } from './collection-judge.ts';
+import { check } from './check-stage.ts';
+import {
+  type CheckedJudge,
+  type CollectionJudge,
+  type SplitJudge,
+  groupCheckedJudges,
+  groupCollectionJudges,
+} from './collection-judge.ts';
 import { compare, report } from './compare-stage.ts';
 import {
   changeNotSet,
@@ -33,13 +41,21 @@ import { type Confirming, type Declared, splitRuns } from './declared.ts';
 import type { Blocked } from './errors.ts';
 import type { Emit, StagesEvent } from './events.ts';
 import { splitKey } from './held-out.ts';
-import { type Judging, checking, grading, judge } from './judge-stage.ts';
+import {
+  type JudgeStage,
+  type Judging,
+  checking,
+  grading,
+  judge,
+  judgeStageName,
+} from './judge-stage.ts';
 import { resolveOperands } from './operands.ts';
 import {
   CollectionJudgePaths,
   ComparisonPaths,
   DecisionPaths,
   Paths,
+  checkFile,
   posixPath,
 } from './paths.ts';
 import { runSystem } from './run-stage.ts';
@@ -117,6 +133,11 @@ export const Stages = {
     const blocked: Blocked[] = [];
     const ran = splitRuns(declared);
     const collectionJudges = groupCollectionJudges(ran);
+    const checkedJudges = groupCheckedJudges(ran, declared.checks);
+    // Two askers of a split and a judge share its stages, so each is declared
+    // once.
+    const undeclared = new Set(checkedJudges);
+    const judgeOptions = { outDir, under, loadCollection, judging, emit };
     for (const splitRun of ran) {
       const { loaded, split } = splitRun;
       const { name, evaluation, collection } = loaded;
@@ -180,17 +201,26 @@ export const Stages = {
         (each) => each.evaluations[0] === loaded && each.split === split,
       );
       if (collectionJudge !== undefined) {
-        const judgePaths = CollectionJudgePaths.from(outDir, collectionJudge);
         stages.push(
-          ...judgeStages(collectionJudge, {
-            paths: judgePaths,
-            collectionKey,
-            under,
-            loadCollection,
-            judging,
-            emit,
-          }),
+          judgeStage(collectionJudge, { collectionKey, ...judgeOptions }),
         );
+        const checkedJudge = checkedJudges.find((each) =>
+          sameStages(each, collectionJudge),
+        );
+        if (checkedJudge !== undefined) {
+          undeclared.delete(checkedJudge);
+          stages.push(
+            judgeCheckStage(checkedJudge, { collectionKey, ...judgeOptions }),
+            agreementStage(collectionJudge, checkedJudge.graded, {
+              paths: CollectionJudgePaths.from(outDir, collectionJudge),
+              request: judgeRequest(collectionJudge, collectionKey),
+              code: judgeCode(collectionJudge),
+              under,
+              loadCollection,
+              emit,
+            }),
+          );
+        }
       }
 
       const scoring = {
@@ -242,6 +272,17 @@ export const Stages = {
           score(loaded, split, { outDir, paths }, loadCollection, emit),
       });
     }
+
+    for (const checkedJudge of undeclared)
+      stages.push(
+        judgeCheckStage(checkedJudge, {
+          collectionKey: await snapshotKey(
+            checkedJudge.graded,
+            checkedJudge.split,
+          ),
+          ...judgeOptions,
+        }),
+      );
 
     // Before its change is set, a decision's confirm stage of each held-out
     // split is blocked, and the split has no other stage: no system runs on a
@@ -366,6 +407,19 @@ export const Stages = {
         run: () => report(loaded, paths, recording.all, emit),
       });
     }
+
+    // Last: a run ends at its first stage that fails, and a check fails when a
+    // mark no longer fits the data, which no other stage reads.
+    for (const loaded of declared.checks)
+      stages.push(
+        await checkStage(loaded, {
+          outDir,
+          snapshotKey,
+          under,
+          loadCollection,
+          emit,
+        }),
+      );
     return { stages, blocked };
   },
 };
@@ -382,41 +436,88 @@ function directions(
   );
 }
 
-// The judge stage of a split and a judge, which pools the runs on the split of
-// every evaluation that declares both. A collection that people graded adds
-// the judge-check stage, whose pairs are the collection's, so no run is its
-// input, and the agreement stage of the check.
-function judgeStages(
-  collectionJudge: CollectionJudge,
-  {
-    paths,
-    collectionKey,
-    under,
-    loadCollection,
-    judging,
-    emit,
-  }: {
-    readonly paths: CollectionJudgePaths;
-    readonly collectionKey: JsonValue;
-    readonly under: (path: string) => string;
-    readonly loadCollection: LoadCollection;
-    readonly judging: Judging;
-    readonly emit: Emit<StagesEvent>;
-  },
-): Stage[] {
-  const { collection, split, judge: judgeFile } = collectionJudge;
-  const declared = collectionJudge.declared.judge;
-  const runFiles = collectionJudge.pooledSystems.map((system) =>
-    under(paths.run(system)),
+function sameStages(one: SplitJudge, other: SplitJudge): boolean {
+  return (
+    one.collection.name === other.collection.name &&
+    one.split === other.split &&
+    one.judge.name === other.judge.name
   );
-  // What makes the judge send a pair as another request.
-  // Each route sends it as a request of its own model and settings.
-  // No scale: a hole is a pair with no grade, whatever a grade's value, so a
-  // change of scale stales score, not the paid judge. No budget: it changes
-  // no grade.
-  const request = {
+}
+
+type JudgeStageOptions = {
+  readonly outDir: string;
+  readonly collectionKey: JsonValue;
+  readonly under: (path: string) => string;
+  readonly loadCollection: LoadCollection;
+  readonly judging: Judging;
+  readonly emit: Emit<StagesEvent>;
+};
+
+// The judge stage of a split and a judge, which pools the runs on the split of
+// every evaluation that declares both.
+function judgeStage(
+  collectionJudge: CollectionJudge,
+  { outDir, collectionKey, under, ...options }: JudgeStageOptions,
+): Stage {
+  const paths = CollectionJudgePaths.from(outDir, collectionJudge);
+  return {
+    ...paidStage(grading(collectionJudge), paths, options),
+    // Its earlier judgments are its output, not an input: an edit of one
+    // makes it stale through its output fingerprints.
+    inputs: collectionJudge.pooledSystems.map((system) =>
+      under(paths.run(system)),
+    ),
+    outputs: [under(paths.judgments)],
+    definition: {
+      pool: collectionJudge.poolDepth,
+      ...judgeRequest(collectionJudge, collectionKey),
+    },
+  };
+}
+
+// The judge-check stage of a split that people graded and a judge. Its pairs
+// are the collection's, so no run is its input.
+function judgeCheckStage(
+  checkedJudge: CheckedJudge,
+  { outDir, collectionKey, under, ...options }: JudgeStageOptions,
+): Stage {
+  const paths = CollectionJudgePaths.from(outDir, checkedJudge);
+  return {
+    ...paidStage(checking(checkedJudge), paths, options),
+    inputs: [],
+    outputs: [under(paths.judgeChecks)],
+    definition: judgeRequest(checkedJudge, collectionKey),
+  };
+}
+
+// What both stages of a judge share: a person starts them, and their grades
+// were paid for.
+function paidStage(
+  stage: JudgeStage,
+  paths: CollectionJudgePaths,
+  options: Pick<JudgeStageOptions, 'loadCollection' | 'judging' | 'emit'>,
+): Pick<Stage, 'name' | 'trigger' | 'removalPolicy' | 'code' | 'run'> {
+  return {
+    name: judgeStageName(stage),
+    trigger: 'manual',
+    removalPolicy: 'retain',
+    code: judgeCode(stage.on),
+    run: ({ signal }) => judge(stage, paths, { ...options, signal }),
+  };
+}
+
+// What makes the judge send a pair as another request.
+// Each route sends it as a request of its own model and settings.
+// No scale: a hole is a pair with no grade, whatever a grade's value, so a
+// change of scale stales score, not the paid judge. No budget: it changes
+// no grade.
+function judgeRequest(
+  { routed, declared }: Pick<SplitJudge, 'routed' | 'declared'>,
+  collectionKey: JsonValue,
+): { readonly [key: string]: JsonValue } {
+  return {
     // JSON already (the loader checks them); the parse gives them JSON's type.
-    routes: collectionJudge.routed.models.map(({ model, settings }) => ({
+    routes: routed.models.map(({ model, settings }) => ({
       model,
       settings: z.json().parse(settings),
     })),
@@ -424,63 +525,80 @@ function judgeStages(
     prompt: declared.prompt.prompt,
     collection: collectionKey,
   };
-  const code = [
-    stagesModule,
-    pathToFileURL(judgeFile.file),
-    pathToFileURL(collection.file),
-  ] as const;
+}
+
+function judgeCode({
+  judge,
+  collection,
+}: SplitJudge): readonly [URL, ...URL[]] {
   return [
-    {
-      name: stageNames.judge(collection.name, split, judgeFile.name),
-      trigger: 'manual',
-      removalPolicy: 'retain',
-      // Its earlier judgments are its output, not an input: an edit of one
-      // makes it stale through its output fingerprints.
-      inputs: runFiles,
-      outputs: [under(paths.judgments)],
-      definition: { pool: collectionJudge.poolDepth, ...request },
-      code,
-      run: ({ signal }) =>
-        judge(collectionJudge, paths, grading, {
-          loadCollection,
-          judging,
-          signal,
-          emit,
-        }),
-    },
-    ...collectionJudge.declared.collection
-      .peopleGraded()
-      .flatMap((graded): Stage[] => [
-        {
-          name: stageNames['judge-check'](
-            collection.name,
-            split,
-            judgeFile.name,
-          ),
-          trigger: 'manual',
-          removalPolicy: 'retain',
-          inputs: [],
-          outputs: [under(paths.judgeChecks)],
-          definition: request,
-          code,
-          run: ({ signal }) =>
-            judge(collectionJudge, paths, checking(graded), {
-              loadCollection,
-              judging,
-              signal,
-              emit,
-            }),
-        },
-        agreementStage(collectionJudge, graded, {
-          paths,
-          request,
-          code,
-          under,
-          loadCollection,
-          emit,
-        }),
-      ]),
+    stagesModule,
+    pathToFileURL(judge.file),
+    pathToFileURL(collection.file),
   ];
+}
+
+// The verdict of a check on its judge. Its file is data, all of it in the
+// definition, and its marks are in no judge-check stage's: a new mark decides
+// again and sends nothing.
+async function checkStage(
+  loaded: LoadedCheck,
+  {
+    outDir,
+    snapshotKey,
+    under,
+    loadCollection,
+    emit,
+  }: {
+    readonly outDir: string;
+    readonly snapshotKey: (
+      collection: Evaluation<QueryType>['collection'],
+      split: string,
+    ) => Promise<JsonValue>;
+    readonly under: (path: string) => string;
+    readonly loadCollection: LoadCollection;
+    readonly emit: Emit<StagesEvent>;
+  },
+): Promise<Stage> {
+  const { name, judge: judgeFile, parts } = loaded;
+  const { judge: declared } = loaded.check;
+  const files = new Set([
+    judgeFile.file,
+    ...parts.map(({ collection }) => collection.file),
+  ]);
+  return {
+    name: stageNames.check(name),
+    trigger: 'automatic',
+    removalPolicy: 'delete',
+    inputs: parts.map(({ collection, split }) =>
+      judgmentsGlob(
+        under(
+          CollectionJudgePaths.from(outDir, {
+            collection,
+            split,
+            judge: judgeFile,
+          }).judgeChecks,
+        ),
+      ),
+    ),
+    outputs: [under(checkFile(outDir, loaded))],
+    definition: {
+      ...judgeRequest(
+        { routed: new RoutedJudge(declared), declared },
+        await Promise.all(
+          parts.map(({ graded, split }) => snapshotKey(graded, split)),
+        ),
+      ),
+      parts: parts.map(({ collection, split, graded, pass }) => ({
+        collection: collection.name,
+        split,
+        ...graded.grades.toJSON(),
+        pass: pass ?? null,
+      })),
+    },
+    code: [stagesModule, ...[...files].map((file) => pathToFileURL(file))],
+    run: () => check(loaded, outDir, loadCollection, emit),
+  };
 }
 
 // The agreement of the check's grades with the people's. Only the grades
@@ -512,7 +630,6 @@ function agreementStage(
     judge: judgeFile,
     pooledSystems,
   } = collectionJudge;
-  const checks = under(paths.judgeChecks);
   const ranked = pooledSystems.length >= rankingFloor;
   const measures = rankedMeasures(collectionJudge);
   return {
@@ -520,7 +637,7 @@ function agreementStage(
     trigger: 'automatic',
     removalPolicy: 'delete',
     inputs: [
-      { glob: `${checks}/*.json`, exclude: [`${checks}/*.batch.json`] },
+      judgmentsGlob(under(paths.judgeChecks)),
       ...(ranked
         ? pooledSystems.map((system) => under(paths.run(system)))
         : []),
@@ -576,10 +693,11 @@ function judgmentsInputs(
   under: (path: string) => string,
 ): Input[] {
   if (loaded.judge === undefined) return [];
-  const judgments = under(judgmentsFolder(outDir, loaded, split));
-  return [
-    { glob: `${judgments}/*.json`, exclude: [`${judgments}/*.batch.json`] },
-  ];
+  return [judgmentsGlob(under(judgmentsFolder(outDir, loaded, split)))];
+}
+
+function judgmentsGlob(folder: string): Input {
+  return { glob: `${folder}/*.json`, exclude: [`${folder}/*.batch.json`] };
 }
 
 const stagesModule = new URL(import.meta.url);

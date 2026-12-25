@@ -207,7 +207,7 @@ const splits = z.tuple([splitName], splitName).superRefine((names, context) => {
 
 // The parts that each grades part declares, by its name: a HumanGrades
 // declares its scale, a NoGrades nothing.
-const grades = z.discriminatedUnion(
+export const grades = z.discriminatedUnion(
   'name',
   [
     z.object({ name: z.literal('HumanGrades'), scale }),
@@ -223,7 +223,7 @@ const grades = z.discriminatedUnion(
 
 // The splits and the grades part of each loader are checked: by their
 // members, not by class, as the grades part declares its name.
-const collection = members<Evaluation<QueryType>['collection']>(
+export const collection = members<Evaluation<QueryType>['collection']>(
   'a CollectionLoader',
   {
     load: 'function',
@@ -287,7 +287,7 @@ const sending = members<Judge['sending']>(
     });
 });
 
-const judge = z.strictObject({
+export const judge = z.strictObject({
   prompt: members<RubricJudge<number>>('a RubricJudge', {
     prompt: 'string',
     grades: 'object',
@@ -338,7 +338,7 @@ const ownedPieces = {
   judge: { folder: 'judges', schema: judge },
 } as const;
 
-async function findOwner(
+export async function findOwner(
   srcDir: string,
   declared: unknown,
   field: keyof typeof ownedPieces,
@@ -479,15 +479,15 @@ const evaluation: z.ZodType<Evaluation<QueryType>> = z
         );
       if (budget === undefined) return { ...rest, collection, pool, judge };
       if (counted(judge)) return { ...rest, collection, pool, judge, budget };
-      return refused(
-        'budget',
-        'needs a judge whose every route has a counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: without one the cost of a batch is not known before it is paid, so the budget cannot be kept',
-      );
+      return refused('budget', uncountedBudget);
     },
   );
 
+export const uncountedBudget =
+  'needs a judge whose every route has a counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: without one the cost of a batch is not known before it is paid, so the budget cannot be kept';
+
 // A send can fail over to any route, so its cost is counted only when every
 // route counts.
-function counted(judge: Judge): judge is CountedJudge {
+export function counted(judge: Judge): judge is CountedJudge {
   return judge.sending.routes.every(({ counter }) => counter !== undefined);
 }

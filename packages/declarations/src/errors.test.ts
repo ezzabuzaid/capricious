@@ -44,6 +44,10 @@ const cases = [
     build: (m: Errors) => new m.UnknownDecisionError('src', 'x', ['y']),
   },
   {
+    name: 'UnknownCheckError',
+    build: (m: Errors) => new m.UnknownCheckError('src', 'x', ['y']),
+  },
+  {
     name: 'UnknownSplitError',
     build: (m: Errors) => new m.UnknownSplitError('dev', ['test']),
   },

@@ -1,6 +1,6 @@
 # @capricious/cli
 
-This package is the `capricious` bin. The declarations and their loaders are in [`@capricious/declarations`](../declarations), which it re-exports, so a root imports them from `@capricious/cli` and `@capricious/cli/collection`. A root declares its evaluations, comparisons and decisions in files: the collections, the systems, the judges, the evaluations, the comparisons and the decisions, one file for each, in the `collections/`, `systems/`, `judges/`, `evaluations/`, `comparisons/` and `decisions/` folders of its srcDir. The bin parses the command line, prints each line and sets the exit code; the engine is [`@capricious/stages`](../stages), which loads and checks each file, derives the stages of each evaluation, comparison and decision, and runs the stale ones with `@zukhruf/incremental`, which records each stage in the root's lock, and gives each run's events as data that the bin renders ([ADR 0013](../../docs/adr/0013-the-engine-is-capricious-stages-the-bin-parses-renders-and-exits.md)). It never runs a paid judge by itself ([ADR 0002](../../docs/adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
+This package is the `capricious` bin. The declarations and their loaders are in [`@capricious/declarations`](../declarations), which it re-exports, so a root imports them from `@capricious/cli` and `@capricious/cli/collection`. A root declares its evaluations, comparisons, decisions and checks in files: the collections, the systems, the judges, the evaluations, the comparisons, the decisions and the checks, one file for each, in the `collections/`, `systems/`, `judges/`, `evaluations/`, `comparisons/`, `decisions/` and `checks/` folders of its srcDir. The bin parses the command line, prints each line and sets the exit code; the engine is [`@capricious/stages`](../stages), which loads and checks each file, derives the stages of each evaluation, comparison, decision and check, and runs the stale ones with `@zukhruf/incremental`, which records each stage in the root's lock, and gives each run's events as data that the bin renders ([ADR 0013](../../docs/adr/0013-the-engine-is-capricious-stages-the-bin-parses-renders-and-exits.md)). It never runs a paid judge by itself ([ADR 0002](../../docs/adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
 
 The words in these documents have one meaning each. See the glossary in [GLOSSARY.md](../../GLOSSARY.md).
 
@@ -11,7 +11,7 @@ npm install @capricious/cli
 npx capricious list --root <root>
 ```
 
-`list` loads every evaluation, comparison and decision of the root, and runs no stage. `plan [<name>]` shows which stages will run and why, `score <evaluation>` runs the stale runs and the score, and `report <comparison>` runs the stale stages up to the report page. `plan --check` exits 1 when an automatic stage is stale or cannot run now, so a CI step fails on a stale lock ([ADR 0010](../../docs/adr/0010-plan-check-fails-when-an-automatic-stage-is-stale.md), [Check the lock in CI](../../docs/recipes/run-a-declared-evaluation.md#check-the-lock-in-ci)). `repro <stage>` brings one stage that `plan` names up to date, with its stale stages upstream, including a judge or judge-check stage that would send 0 requests, run in no-send mode (#8387), and nothing else; `repro` with no stage brings every stale automatic stage of the root up to date the same way, as `dvc repro` does, and is the command that `plan --check` names (#8280). A comparison's past version `{ system, at }` names a commit sha or a tag; `diff <comparison> --at <revision>` compares each system as it runs now with its run file at a revision that moves, such as `HEAD`, outside the lock (#8777, [A comparison with the run file at HEAD](../../docs/recipes/compare-declared-evaluations.md#a-comparison-with-the-run-file-at-head)). `judge <evaluation>` and `judge-check <evaluation>` send a paid batch, and no other command sends one; an evaluation whose collection's qrels are complete declares no pool and no judge, has no judge stage, and both refuse it ([ADR 0011](../../docs/adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md)). After the check, `judge-check` runs the free stage `agreement:<collection>@<split>/<judge>`, which writes how far the judge agrees with the people's grades to `agreements/<collection>/<split>/<judge>.json` ([GLOSSARY](../../GLOSSARY.md), "Agreement"). `confirm <decision>` confirms a decision's change against its baseline once on each held-out split, under the rule declared before, writes `decisions/<decision>/<split>.json`, and exits 0 when every split ships and 3 when one does not; a split is spent by its first confirmation, for every decision of the collection ([ADR 0007](../../docs/adr/0007-a-decision-confirms-one-change-once-on-a-held-out-split.md), [Confirm a decision](../../docs/recipes/confirm-a-decision.md)). `capricious --help` prints every command, option and exit code (`exit` in `src/exit.ts`). The recipe [Run a declared evaluation](../../docs/recipes/run-a-declared-evaluation.md) gives the commands, their output and their exit codes.
+`list` loads every evaluation, comparison, decision and check of the root, and runs no stage. `plan [<name>]` shows which stages will run and why, `score <evaluation>` runs the stale runs and the score, and `report <comparison>` runs the stale stages up to the report page. `plan --check` exits 1 when an automatic stage is stale or cannot run now, so a CI step fails on a stale lock ([ADR 0010](../../docs/adr/0010-plan-check-fails-when-an-automatic-stage-is-stale.md), [Check the lock in CI](../../docs/recipes/run-a-declared-evaluation.md#check-the-lock-in-ci)). `repro <stage>` brings one stage that `plan` names up to date, with its stale stages upstream, including a judge or judge-check stage that would send 0 requests, run in no-send mode (#8387), and nothing else; `repro` with no stage brings every stale automatic stage of the root up to date the same way, as `dvc repro` does, and is the command that `plan --check` names (#8280). A comparison's past version `{ system, at }` names a commit sha or a tag; `diff <comparison> --at <revision>` compares each system as it runs now with its run file at a revision that moves, such as `HEAD`, outside the lock (#8777, [A comparison with the run file at HEAD](../../docs/recipes/compare-declared-evaluations.md#a-comparison-with-the-run-file-at-head)). `judge <evaluation>` and `judge-check <evaluation>` send a paid batch, and no other command sends one; an evaluation whose collection's qrels are complete declares no pool and no judge, has no judge stage, and both refuse it ([ADR 0011](../../docs/adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md)). After the check, `judge-check` runs the free stage `agreement:<collection>@<split>/<judge>`, which writes how far the judge agrees with the people's grades to `agreements/<collection>/<split>/<judge>.json` ([GLOSSARY](../../GLOSSARY.md), "Agreement"). `confirm <decision>` confirms a decision's change against its baseline once on each held-out split, under the rule declared before, writes `decisions/<decision>/<split>.json`, and exits 0 when every split ships and 3 when one does not; a split is spent by its first confirmation, for every decision of the collection ([ADR 0007](../../docs/adr/0007-a-decision-confirms-one-change-once-on-a-held-out-split.md), [Confirm a decision](../../docs/recipes/confirm-a-decision.md)). `capricious --help` prints every command, option and exit code (`exit` in `src/exit.ts`). The recipe [Run a declared evaluation](../../docs/recipes/run-a-declared-evaluation.md) gives the commands, their output and their exit codes.
 
 ## Declare a collection
 
@@ -31,7 +31,7 @@ The recipe [Load a test collection](./docs/recipes/load-a-test-collection.md) gi
 
 ## Load the declarations in a script
 
-`EvaluationLoader`, `ComparisonLoader` and `DecisionLoader` load one declared file by its name, and check it by its shape, as the bin does. A script then calls the public pieces itself ([Load declared evaluations](../../docs/recipes/load-declared-evaluations.md)).
+`EvaluationLoader`, `ComparisonLoader`, `DecisionLoader` and `CheckLoader` load one declared file by its name, and check it by its shape, as the bin does. A script then calls the public pieces itself ([Load declared evaluations](../../docs/recipes/load-declared-evaluations.md)).
 
 ## Errors
 
@@ -41,10 +41,11 @@ The recipe [Load a test collection](./docs/recipes/load-a-test-collection.md) gi
 | `UnknownEvaluationError` | No file of `evaluations/` has the name. `known` lists the names that the folder has.                                                                                                |
 | `UnknownComparisonError` | No file of `comparisons/` has the name. `known` lists the names that the folder has.                                                                                                |
 | `UnknownDecisionError`   | No file of `decisions/` has the name. `known` lists the names that the folder has.                                                                                                  |
+| `UnknownCheckError`      | No file of `checks/` has the name. `known` lists the names that the folder has.                                                                                                     |
 | `TestCollectionError`    | The parts of a collection do not agree, or a file of its layout is missing. It lists each problem, and names the file system.                                                       |
 | `UnknownSplitError`      | A loader's `load(split)`, or `qrels --split`, names a split that the collection does not declare, or `qrels` names none of a collection of more than one. `known` lists the splits. |
 
-The errors of the engine, such as `ChangeNotSetError` (a decision whose `confirm.change` is not set) and `SpentSplitError` (a held-out split that another declaration confirmed), are `@capricious/stages`'s ([its errors](../stages/README.md#errors)). The bin exits 1 with one `capricious: <message>` line for an error that a person can fix (also a stale or blocked automatic stage under `plan --check`, and a blocked automatic stage under `repro`), 2 for a wrong command line, 3 when `confirm` decides that a held-out split does not ship, and it dies by SIGINT after Ctrl-C: the codes are `exit` in `src/exit.ts`, which `capricious --help` lists ([Exit codes](../../docs/recipes/run-a-declared-evaluation.md#exit-codes)).
+The errors of the engine, such as `ChangeNotSetError` (a decision whose `confirm.change` is not set) and `SpentSplitError` (a held-out split that another declaration confirmed), are `@capricious/stages`'s ([its errors](../stages/README.md#errors)). The bin exits 1 with one `capricious: <message>` line for an error that a person can fix (also a stale or blocked automatic stage under `plan --check`, and a blocked automatic stage under `repro`), 2 for a wrong command line, 3 when `confirm` decides that a held-out split does not ship or `judge-check <check>` finds the judge over a pass mark, and it dies by SIGINT after Ctrl-C: the codes are `exit` in `src/exit.ts`, which `capricious --help` lists ([Exit codes](../../docs/recipes/run-a-declared-evaluation.md#exit-codes)).
 
 ## API
 
@@ -59,6 +60,7 @@ export type {
   UnjudgedEvaluation, // of complete qrels: no pool, no judge (ADR 0011)
   Comparison,
   Decision,
+  Check, // one judge, the splits it must answer, a pass mark for each
   ManyToOne,
   AllPairs,
   System,
@@ -83,10 +85,16 @@ export class DecisionLoader {
   list(): Promise<string[]>;
   load(name: string): Promise<LoadedDecision>;
 }
+export class CheckLoader {
+  constructor(options: { readonly srcDir: string });
+  list(): Promise<string[]>;
+  load(name: string): Promise<LoadedCheck>;
+}
 export class DeclarationError extends Error {}
 export class UnknownEvaluationError extends Error {}
 export class UnknownComparisonError extends Error {}
 export class UnknownDecisionError extends Error {}
+export class UnknownCheckError extends Error {}
 
 // @capricious/cli/collection
 export type Splits = readonly [string, ...string[]];

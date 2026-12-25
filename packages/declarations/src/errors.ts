@@ -75,6 +75,23 @@ export class UnknownDecisionError extends Error {
   }
 }
 
+export class UnknownCheckError extends Error {
+  override readonly name = 'UnknownCheckError';
+  static {
+    errors.brand(this, 'UnknownCheckError');
+  }
+  readonly check: string;
+  readonly known: readonly string[];
+
+  constructor(folder: string, check: string, known: readonly string[]) {
+    super(
+      `${folder} has no check "${check}"; it has: ${known.length === 0 ? 'none' : known.join(', ')}`,
+    );
+    this.check = check;
+    this.known = known;
+  }
+}
+
 // A split that the collection does not declare, or none of a collection that
 // declares more than one.
 export class UnknownSplitError extends Error {

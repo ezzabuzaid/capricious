@@ -1,7 +1,11 @@
 // The types that the main entry and the loaders entry both use: the declared
-// evaluations, comparisons and decisions, and each type that these are made of.
+// evaluations, comparisons, decisions and checks, and each type that these are
+// made of.
 export type {
   AllPairs,
+  AtMost,
+  Check,
+  CheckPart,
   ComparedEvaluation,
   Comparison,
   ComparisonSplit,
@@ -16,6 +20,7 @@ export type {
   JudgedEvaluation,
   ManyToOne,
   MeasureNameOf,
+  PassMark,
   ScoredSystems,
   SplitNameOf,
   System,

@@ -4,13 +4,13 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 
 **The load of one declared file (source code).**
 
-- Moved at strike 3 (2026-12-15, #8014 step D3): the third loader, `DecisionLoader` in `src/decision-loader.ts`, came beside `EvaluationLoader` and `ComparisonLoader`. The shared part moved into `importDeclared` of `src/declared-files.ts`, shaped as c12's `loadConfig` and Vite's `loadConfigFromFile` give a config with the file it came from: the default export of `<folder>/<name>.ts` with its file, or `missing` with the names the folder has, for which each loader throws its own error. The three loaders call it.
+- Moved at strike 3 (2026-12-15, #8014 step D3): the third loader, `DecisionLoader` in `src/decision-loader.ts`, came beside `EvaluationLoader` and `ComparisonLoader`. The shared part moved into `importDeclared` of `src/declared-files.ts`, shaped as c12's `loadConfig` and Vite's `loadConfigFromFile` give a config with the file it came from: the default export of `<folder>/<name>.ts` with its file, or `missing` with the names the folder has, for which each loader throws its own error. The four loaders call it: these three and `CheckLoader` in `src/check-loader.ts` (#8932).
 
 **The evaluation that a declaration names, by module identity (source code).**
 
 - Places: `ComparisonLoader#load` in `src/comparison-loader.ts` (#7756) and `DecisionLoader#load` in `src/decision-loader.ts` (#8014 step D3).
-- Same: the name that is no other folder's file (an evaluation's; a comparison checks the decisions too, a decision the comparisons), `findOwners` of the declaration's `evaluation` in `evaluations/`, the `EvaluationLoader#load` of its owner with each problem of it prefixed `evaluation (<owner>):`, and the problem `evaluation: is not the default export of a file in <folder>` when no file owns it.
-- Changed: the schema, the folder it clashes with, and the checks after (a comparison's design and split; a decision's selection, held-out splits, baseline, change and rule).
+- Same: `findOwners` of the declaration's `evaluation` in `evaluations/`, the `EvaluationLoader#load` of its owner with each problem of it prefixed `evaluation (<owner>):`, and the problem `evaluation: is not the default export of a file in <folder>` when no file owns it.
+- Changed: the schema and the checks after (a comparison's design and split; a decision's selection, held-out splits, baseline, change and rule).
 - A fix to one copy is made in both, and the commit names both files. A third declaration that names an evaluation moves the part into one function of `src/declared-files.ts`, designed from the leaders, not from these copies.
 
 **The schema of a judge's sampling (source code).**

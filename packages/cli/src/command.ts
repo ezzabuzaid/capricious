@@ -67,11 +67,13 @@ export const noName: Operand<undefined> = {
   read: () => undefined,
 };
 
+type Noun = 'evaluation' | 'comparison' | 'decision' | 'evaluation or check';
+
 export class OneName implements Operand<string> {
   readonly positionals = true;
-  readonly #noun: 'evaluation' | 'comparison' | 'decision';
+  readonly #noun: Noun;
 
-  constructor(noun: 'evaluation' | 'comparison' | 'decision') {
+  constructor(noun: Noun) {
     this.#noun = noun;
   }
 
@@ -86,7 +88,7 @@ export class OneName implements Operand<string> {
 
 // What the placeholder of an optional name in a usage line names.
 const optionalNouns = {
-  name: 'evaluation, comparison or decision',
+  name: 'evaluation, comparison, decision or check',
   stage: 'stage',
 } as const;
 

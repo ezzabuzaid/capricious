@@ -31,7 +31,9 @@ import {
   BlockedStageError,
   FileContentError,
   MissingSpeedRecordError,
+  NoHumanGradesError,
   NoJudgeError,
+  NoVerdictError,
   NothingToDiffError,
   OverBudgetError,
   PaidStageError,
@@ -143,7 +145,7 @@ const run = staged(options({ ...parallel, limit: { type: 'string' } }), {
   },
 });
 
-function evaluationStage(stage: 'score' | 'judge' | 'judge-check'): Command {
+function evaluationStage(stage: 'score' | 'judge'): Command {
   return staged(options(parallel), {
     operand: new OneName('evaluation'),
     parse:
@@ -152,6 +154,30 @@ function evaluationStage(stage: 'score' | 'judge' | 'judge-check'): Command {
         await show(root.run({ stage, evaluation }, parallelism, signal)),
   });
 }
+
+const judgeCheck = staged(options(parallel), {
+  operand: new OneName('evaluation or check'),
+  parse:
+    (_, name) =>
+    async ({ root, parallelism, signal }) => {
+      const render = renderer();
+      let ended: Ended = exit.done;
+      for await (const event of root.run(
+        { stage: 'judge-check', name },
+        parallelism,
+        signal,
+      )) {
+        render(event);
+        if (
+          event.type === 'checked' &&
+          event.result.kind === 'decided' &&
+          !event.result.passes
+        )
+          ended = exit.no;
+      }
+      return ended;
+    },
+});
 
 function comparisonStage(stage: 'compare' | 'report'): Command {
   return staged(options(parallel), {
@@ -184,7 +210,7 @@ const confirm = staged(options(parallel), {
       for await (const event of root.confirm(decision, parallelism, signal))
         if (event.type !== 'decided') render(event);
         // Not an error: the command did its work, and its answer is no.
-        else if (event.decision === 'dont-ship') ended = exit.dontShip;
+        else if (event.decision === 'dont-ship') ended = exit.no;
       return ended;
     },
 });
@@ -212,7 +238,7 @@ const commands = new Map<string, Command>([
   ['run', run],
   ['score', evaluationStage('score')],
   ['judge', evaluationStage('judge')],
-  ['judge-check', evaluationStage('judge-check')],
+  ['judge-check', judgeCheck],
   ['compare', comparisonStage('compare')],
   ['report', comparisonStage('report')],
   ['diff', diff],
@@ -343,6 +369,8 @@ export const userErrors = [
   TestCollectionError,
   UngradedTopicsError,
   NoJudgeError,
+  NoHumanGradesError,
+  NoVerdictError,
   GradesOffJudgeError,
   RunError,
   MissingOutputError,

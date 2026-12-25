@@ -9,11 +9,14 @@ import type { BatchProgress } from '@zukhruf/batch';
 import type { ComparisonResult } from '@zukhruf/evals/ranking';
 import { DecisionResult } from '@zukhruf/evals/ranking';
 import type { Evaluation } from '@capricious/declarations';
+import { HumanAgreement } from '@capricious/assessor';
 import type { JsonValue } from '@zukhruf/incremental';
 import type { Judgments } from '@capricious/assessor';
+import { LoadedCheck } from '@capricious/declarations/loaders';
 import { LoadedComparison } from '@capricious/declarations/loaders';
 import { LoadedDecision } from '@capricious/declarations/loaders';
 import { LoadedEvaluation } from '@capricious/declarations/loaders';
+import type { LoadedMark } from '@capricious/declarations/loaders';
 import { PlanStep } from '@zukhruf/incremental';
 import type { Pool } from '@zukhruf/evals/ranking';
 import { Qrels } from '@zukhruf/evals/ranking';
@@ -72,21 +75,22 @@ export class ChangeNotSetError extends Error {
 }
 
 // @public (undocumented)
-export type Check = {
-    readonly ok: true;
-    readonly manual: readonly string[];
-} | {
-    readonly ok: false;
-    readonly failing: readonly [Failing, ...Failing[]];
-    readonly manual: readonly string[];
-};
-
-// @public (undocumented)
 export type CheckedPlan = {
     readonly steps: readonly PlannedStep[];
     readonly blocked: readonly Blocked[];
     readonly confirmed: readonly Confirmed[];
-    readonly check: Check;
+    readonly check: PlanCheck;
+};
+
+// @public (undocumented)
+export type CheckResult = {
+    readonly kind: 'decided';
+    readonly passes: boolean;
+    readonly parts: readonly DecidedPart[];
+} | {
+    readonly kind: 'undecided';
+    readonly checked: number;
+    readonly pairs: number;
 };
 
 // @public (undocumented)
@@ -107,6 +111,20 @@ export type Confirmed = {
 export type Decided = {
     readonly type: 'decided';
     readonly decision: 'ship' | 'dont-ship';
+};
+
+// @public (undocumented)
+export type DecidedMark = LoadedMark & {
+    readonly wrong: number;
+    readonly passes: boolean;
+};
+
+// @public (undocumented)
+export type DecidedPart = {
+    readonly collection: string;
+    readonly split: string;
+    readonly marks: readonly DecidedMark[];
+    readonly agreement: HumanAgreement;
 };
 
 // @public (undocumented)
@@ -195,6 +213,15 @@ export class MissingSpeedRecordError extends Error {
 }
 
 // @public (undocumented)
+export class NoHumanGradesError extends Error {
+    constructor(evaluation: string);
+    // (undocumented)
+    readonly evaluation: string;
+    // (undocumented)
+    readonly name = "NoHumanGradesError";
+}
+
+// @public (undocumented)
 export class NoJudgeError extends Error {
     constructor(evaluation: string);
     // (undocumented)
@@ -210,6 +237,15 @@ export class NothingToDiffError extends Error {
     readonly file: string;
     // (undocumented)
     readonly name = "NothingToDiffError";
+}
+
+// @public (undocumented)
+export class NoVerdictError extends Error {
+    constructor(check: string, checked: number, pairs: number);
+    // (undocumented)
+    readonly check: string;
+    // (undocumented)
+    readonly name = "NoVerdictError";
 }
 
 // @public (undocumented)
@@ -236,7 +272,7 @@ export class OverBudgetError extends Error {
 export class PaidStageError extends Error {
     constructor(stage: string, input: {
         readonly command: string;
-        readonly evaluation: string;
+        readonly name: string;
     });
     // (undocumented)
     readonly name = "PaidStageError";
@@ -260,7 +296,7 @@ export type Parallelism = {
 export class PendingRequestsError extends Error {
     constructor(stage: string, requests: number, input: {
         readonly command: string;
-        readonly evaluation: string;
+        readonly name: string;
     });
     // (undocumented)
     readonly name = "PendingRequestsError";
@@ -278,6 +314,16 @@ export type Place = {
 } | {
     readonly kind: 'file';
     readonly path: string;
+};
+
+// @public (undocumented)
+export type PlanCheck = {
+    readonly ok: true;
+    readonly manual: readonly string[];
+} | {
+    readonly ok: false;
+    readonly failing: readonly [Failing, ...Failing[]];
+    readonly manual: readonly string[];
 };
 
 // @public (undocumented)
@@ -433,6 +479,11 @@ export type StagesEvent = RunEvent | {
     readonly checks: number;
     readonly agreement: Agreement;
     readonly path: string;
+} | {
+    readonly type: 'checked';
+    readonly check: string;
+    readonly result: CheckResult;
+    readonly path: string;
 } | Means | {
     readonly type: 'scores-written';
     readonly path: string;
@@ -470,6 +521,7 @@ export type Survey = {
     readonly evaluations: readonly LoadedEvaluation[];
     readonly comparisons: readonly LoadedComparison[];
     readonly decisions: readonly LoadedDecision[];
+    readonly checks: readonly LoadedCheck[];
     readonly failed: AggregateError | undefined;
 };
 
@@ -478,8 +530,11 @@ export function surveyRoot(folder: string): Promise<Survey>;
 
 // @public (undocumented)
 export type Target = {
-    readonly stage: 'run' | 'judge' | 'judge-check' | 'score';
+    readonly stage: 'run' | 'judge' | 'score';
     readonly evaluation: string;
+} | {
+    readonly stage: 'judge-check';
+    readonly name: string;
 } | {
     readonly stage: 'compare' | 'report';
     readonly comparison: string;
@@ -505,7 +560,7 @@ export class UngradedTopicsError extends Error {
 
 // @public (undocumented)
 export class UnknownNameError extends Error {
-    constructor(srcDir: string, name: string, known: readonly string[]);
+    constructor(srcDir: string, nouns: readonly string[], name: string, known: readonly string[]);
     // (undocumented)
     readonly declaration: string;
     // (undocumented)

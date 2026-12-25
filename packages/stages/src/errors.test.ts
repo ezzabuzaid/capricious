@@ -26,12 +26,12 @@ async function otherCopy(): Promise<Errors> {
 }
 
 const operand = { label: 'old', at: 'abc123', path: 'runs/bm25.trec' };
-const command = { command: 'judge', evaluation: 'scifact' };
+const command = { command: 'judge', name: 'scifact' };
 
 const cases = [
   {
     name: 'UnknownNameError',
-    build: (m: Errors) => new m.UnknownNameError('src', 'x', ['y']),
+    build: (m: Errors) => new m.UnknownNameError('src', ['check'], 'x', ['y']),
   },
   {
     name: 'UngradedTopicsError',
@@ -51,6 +51,14 @@ const cases = [
   {
     name: 'NoJudgeError',
     build: (m: Errors) => new m.NoJudgeError('scifact'),
+  },
+  {
+    name: 'NoHumanGradesError',
+    build: (m: Errors) => new m.NoHumanGradesError('scifact'),
+  },
+  {
+    name: 'NoVerdictError',
+    build: (m: Errors) => new m.NoVerdictError('scifact', 1, 2),
   },
   {
     name: 'FileContentError',

@@ -44,6 +44,14 @@ export type ChangedPair = {
 };
 
 // @public (undocumented)
+export type CheckedPair = {
+    readonly query: string;
+    readonly document: string;
+    readonly human: number;
+    readonly judge: number;
+};
+
+// @public (undocumented)
 export type ConfusionMatrix = {
     readonly human: readonly number[];
     readonly judge: readonly number[];
@@ -157,6 +165,9 @@ export type HumanAgreement = {
 };
 
 // @public (undocumented)
+export function humanAgreement(pairs: readonly [CheckedPair, ...CheckedPair[]], scale: GradeScale, grades: readonly number[]): HumanAgreement;
+
+// @public (undocumented)
 export type Judge<G extends number = number> = {
     readonly prompt: RubricJudge<G>;
     readonly sending: Sending;
@@ -168,7 +179,9 @@ export type Judge<G extends number = number> = {
 export class JudgeCheck<G extends number> {
     constructor(judge: Pick<RoutedJudge<G>, 'prompt' | 'models'>);
     // (undocumented)
-    agreement(input: JudgedCollection, checks: readonly Judgments<number>[], ranking: Ranking): Promise<Agreement>;
+    agreement(judged: JudgedCollection, checks: readonly Judgments<number>[], ranking: Ranking): Promise<Agreement>;
+    // (undocumented)
+    checkedPairs(input: JudgedCollection, checks: readonly Judgments<number>[]): Promise<readonly CheckedPair[]>;
     // (undocumented)
     unchecked(topics: Topics<JudgedQuery>, pairs: readonly Pair[], checks: readonly Judgments<number>[]): Promise<Prompt[]>;
 }
@@ -266,6 +279,15 @@ export type MeasureTau = {
     readonly measure: string;
     readonly tau: null;
 };
+
+// @public (undocumented)
+export type Mistakes = {
+    readonly falsePositives: WrongAnswers;
+    readonly falseNegatives: WrongAnswers;
+};
+
+// @public (undocumented)
+export function mistakes(pairs: readonly CheckedPair[], relevanceLevel: number): Mistakes;
 
 // @public (undocumented)
 export type OneClassRate = {
@@ -394,6 +416,12 @@ export type UnfilledPairs = {
 // @public (undocumented)
 export type UngradedTopics = {
     readonly topics: Topics<JudgedQuery>;
+};
+
+// @public (undocumented)
+export type WrongAnswers = {
+    readonly wrong: number;
+    readonly of: number;
 };
 
 // (No @packageDocumentation comment for this package)

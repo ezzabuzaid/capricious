@@ -36,6 +36,24 @@ export type AllPairs<E extends ComparedEvaluation = Evaluation<QueryType>> = Omi
 };
 
 // @public (undocumented)
+export type AtMost = {
+    readonly atMost: number;
+    readonly of: number;
+};
+
+// @public (undocumented)
+export type Check = JudgeAndBudget & {
+    readonly parts: readonly [CheckPart, ...CheckPart[]];
+};
+
+// @public (undocumented)
+export type CheckPart = {
+    readonly collection: CollectionLoader<QueryType, Splits, 'HumanGrades'>;
+    readonly split: string;
+    readonly pass?: PassMark;
+};
+
+// @public (undocumented)
 export interface CollectionGrades<G extends GradesName> {
     // (undocumented)
     fill<Q extends JudgedQuery>(holeFilling: HoleFilling<number>, split: SplitContents<Q>[G], judgments: readonly Judgments<number>[]): Promise<FilledSplit<Q>>;
@@ -242,6 +260,15 @@ export type MeasureNameOf<E extends ComparedEvaluation> = E['measures'][number][
 export function operandLabel(ref: SystemRef): string;
 
 // @public (undocumented)
+export type PassMark = {
+    readonly falsePositives: AtMost;
+    readonly falseNegatives?: AtMost;
+} | {
+    readonly falsePositives?: AtMost;
+    readonly falseNegatives: AtMost;
+};
+
+// @public (undocumented)
 export type PickedSplit = {
     readonly kind: 'picked';
     readonly split: string;
@@ -310,6 +337,17 @@ export type UnjudgedEvaluation<Q extends QueryType = string> = ScoredSystems<Q> 
     readonly judge?: never;
     readonly budget?: never;
 };
+
+// @public (undocumented)
+export class UnknownCheckError extends Error {
+    constructor(folder: string, check: string, known: readonly string[]);
+    // (undocumented)
+    readonly check: string;
+    // (undocumented)
+    readonly known: readonly string[];
+    // (undocumented)
+    readonly name = "UnknownCheckError";
+}
 
 // @public (undocumented)
 export class UnknownComparisonError extends Error {

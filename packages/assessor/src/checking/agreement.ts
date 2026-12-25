@@ -182,6 +182,40 @@ export function humanAgreement(
   }
 }
 
+// The wrong answers of the judge, of the pairs of one class of the people.
+export type WrongAnswers = { readonly wrong: number; readonly of: number };
+
+// The two mistakes of a judge on pairs that people graded 0 or 1: a pair of
+// grade 0 that it graded the level or more, and one of grade 1 that it graded
+// below. The counts behind the rates at that level, but with a value for a
+// class that people did not give: 0 of 0.
+export type Mistakes = {
+  readonly falsePositives: WrongAnswers;
+  readonly falseNegatives: WrongAnswers;
+};
+
+export function mistakes(
+  pairs: readonly CheckedPair[],
+  relevanceLevel: number,
+): Mistakes {
+  const sides: AtLevel = {
+    human: pairs.map((pair) => pair.human),
+    judge: atLevel(
+      relevanceLevel,
+      pairs.map((pair) => pair.judge),
+    ),
+  };
+  const graded0 = judgedRelevant(sides, 0);
+  const graded1 = judgedRelevant(sides, 1);
+  return {
+    falsePositives: { wrong: graded0.relevant, of: graded0.of },
+    falseNegatives: {
+      wrong: graded1.of - graded1.relevant,
+      of: graded1.of,
+    },
+  };
+}
+
 // The same pairs on both sides, each 1 (relevant) or 0 at one level.
 type AtLevel = {
   readonly human: readonly number[];
@@ -196,24 +230,34 @@ function atLevel(level: number, given: readonly number[]): number[] {
   );
 }
 
-// The share that the judge found relevant, of the pairs of one class of the
-// people.
-function judgedRelevant({ human, judge }: AtLevel, people: 0 | 1): number {
+// How many the judge found relevant, of the pairs of one class of the people.
+function judgedRelevant(
+  { human, judge }: AtLevel,
+  people: 0 | 1,
+): { readonly relevant: number; readonly of: number } {
   const given = judge.filter((_, pair) => human[pair] === people);
-  return given.filter((grade) => grade === 1).length / given.length;
+  return {
+    relevant: given.filter((grade) => grade === 1).length,
+    of: given.length,
+  };
+}
+
+function relevantRate(sides: AtLevel, people: 0 | 1): number {
+  const { relevant, of } = judgedRelevant(sides, people);
+  return relevant / of;
 }
 
 function oneClassRate(sides: AtLevel): OneClassRate {
   return sides.human.includes(1)
-    ? { people: 'all-relevant', truePositiveRate: judgedRelevant(sides, 1) }
-    : { people: 'none-relevant', falsePositiveRate: judgedRelevant(sides, 0) };
+    ? { people: 'all-relevant', truePositiveRate: relevantRate(sides, 1) }
+    : { people: 'none-relevant', falsePositiveRate: relevantRate(sides, 0) };
 }
 
 function bothClassesRates(sides: AtLevel): BothClassesRates {
   return {
     people: 'both',
-    truePositiveRate: judgedRelevant(sides, 1),
-    falsePositiveRate: judgedRelevant(sides, 0),
+    truePositiveRate: relevantRate(sides, 1),
+    falsePositiveRate: relevantRate(sides, 0),
     kappa: valued(
       new CohenKappa({ labels: [0, 1], weights: new Unweighted() }).of(
         sides.human,

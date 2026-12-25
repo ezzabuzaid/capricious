@@ -212,6 +212,14 @@ export const DecisionPaths = {
   anyRecord: '**/decisions/*/*.json',
 };
 
+// The verdict of a check on its judge.
+export function checkFile(
+  outDir: string,
+  { name }: { readonly name: string },
+): string {
+  return join(outDir, 'checks', `${name}.json`);
+}
+
 // A path from a folder with / on every platform, as the lock and git name a
 // file.
 export function posixPath(from: string, path: string): string {
