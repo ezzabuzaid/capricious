@@ -75,6 +75,13 @@ Commands:
                        and name the manual stages held stale and the
                        stages that cannot run now; exit ${exit.failed} when one of
                        them is automatic
+  prune                delete the outputs of the stages that no declaration
+                       derives any more: only those that are free to make
+                       again, or that nothing reads any more, and that were
+                       not edited since; never a run file, a judgment, a
+                       judge check or a decision record, nor the scores or
+                       the agreement of a held-out split that no record
+                       confirmed
   qrels <evaluation>   print the filled qrels that score uses on one split,
                        as ranx's qrels JSON
 
@@ -102,6 +109,7 @@ Options:
                        cannot run now;
                        a stale manual stage is only named, with no
                        estimate
+  --dry-run            prune: print what it would delete, and delete nothing
   -h, --help           print this help
 
 Exit codes:

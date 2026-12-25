@@ -19,6 +19,8 @@ import { LoadedEvaluation } from '@capricious/declarations/loaders';
 import type { LoadedMark } from '@capricious/declarations/loaders';
 import { PlanStep } from '@zukhruf/incremental';
 import type { Pool } from '@zukhruf/evals/ranking';
+import type { PruneEvent } from '@zukhruf/incremental';
+import { PruneStep } from '@zukhruf/incremental';
 import { Qrels } from '@zukhruf/evals/ranking';
 import type { QueryType } from '@zukhruf/retrieval';
 import { ResolvedConfig } from '@capricious/declarations/loaders';
@@ -348,6 +350,12 @@ export type PlanCheck = {
 };
 
 // @public (undocumented)
+export type PlannedPrune = {
+    readonly steps: readonly PruneStep[];
+    readonly blocked: readonly Blocked[];
+};
+
+// @public (undocumented)
 export type PlannedStep = PlanStep | (PlanStep & {
     readonly records: readonly [string, ...string[]];
 });
@@ -381,6 +389,10 @@ export class Root {
     // (undocumented)
     plan(scope: Scope, mode: 'check'): Promise<CheckedPlan>;
     // (undocumented)
+    planPrune(): Promise<PlannedPrune>;
+    // (undocumented)
+    prune(signal: AbortSignal): AsyncGenerator<RootPruneEvent>;
+    // (undocumented)
     qrels(evaluation: string, split: string | undefined): Promise<FilledQrels>;
     // (undocumented)
     reproduce(selection: Reproduction, parallelism: Parallelism, signal: AbortSignal): AsyncIterable<StagesEvent>;
@@ -389,6 +401,17 @@ export class Root {
     // (undocumented)
     smoke(evaluation: string, limit: number, parallelism: Parallelism, signal: AbortSignal): AsyncIterable<SmokeEvent>;
 }
+
+// @public (undocumented)
+export type RootPruneEvent = Exclude<PruneEvent, {
+    readonly type: 'retain';
+}> | {
+    readonly type: 'kept';
+    readonly step: PruneStep;
+} | {
+    readonly type: 'blocked';
+    readonly blocked: Blocked;
+};
 
 // @public (undocumented)
 export type Scope = {

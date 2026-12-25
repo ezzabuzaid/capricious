@@ -4,7 +4,7 @@ import type {
   Pool,
   RunEvaluation,
 } from '@zukhruf/evals/ranking';
-import type { RunEvent } from '@zukhruf/incremental';
+import type { PruneEvent, PruneStep, RunEvent } from '@zukhruf/incremental';
 
 import type { Agreement, Judgments } from '@capricious/assessor';
 
@@ -192,5 +192,12 @@ export type Decided = {
   readonly type: 'decided';
   readonly decision: 'ship' | 'dont-ship';
 };
+
+// A stage whose policy is retain is no target of the prune, so the engine's
+// event of one never comes: a kept step names its files.
+export type RootPruneEvent =
+  | Exclude<PruneEvent, { readonly type: 'retain' }>
+  | { readonly type: 'kept'; readonly step: PruneStep }
+  | { readonly type: 'blocked'; readonly blocked: Blocked };
 
 export type Emit<Event> = (event: Event) => void;

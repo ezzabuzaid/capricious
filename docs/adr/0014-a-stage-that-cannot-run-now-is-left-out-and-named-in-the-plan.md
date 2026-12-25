@@ -6,6 +6,8 @@ Changed 2026-12-18 (#9220 step C5, Ezz approved the design on 2026-12-18): the e
 
 Changed 2026-12-24 (#10210, on zukhruf #10035): a blocked stage keeps its lock entry (Consequences, first point). Since `@zukhruf/incremental` 0.8.759 a run drops the entry of no stage; only a prune does, and the bin has no command that prunes.
 
+Changed 2026-12-25 (#9178): the bin has `capricious prune` ([ADR 0020](./0020-capricious-prune-deletes-the-free-outputs-that-no-declaration-derives.md)). It leaves out each blocked stage, which the engine would take as removed, so the files and the lock entry of a blocked stage stay. It prints the stage's blocked line last when the lock has an entry of it.
+
 Changed 2026-12-25 (#8944, Ezz: "Yes, plur"): the stale part of the line that `plan --check` prints (point 5) is `<n> stale automatic stages: …; run capricious repro --root <root>`. The blocked lines and the exit code stand.
 
 Changed 2026-12-25 (#10701, 30ba2e4): the plan of the whole root (point 2) prints an `undeclared` line for each judge or judge-check stage that the root does not declare and that left a recorded batch or paid replies. These lines come after the confirmed lines and before the `manual stages not checked` line, and `--json` gives their steps last. `plan <name>` prints none.

@@ -13,6 +13,7 @@ import {
 } from '@zukhruf/incremental';
 import { CorruptJournalError } from '@zukhruf/journal';
 import { ExitError } from '@zukhruf/process';
+import { Shutdown } from '@zukhruf/shutdown';
 
 import { GradesOffJudgeError, JudgmentsFileError } from '@capricious/assessor';
 import {
@@ -64,7 +65,15 @@ import {
 } from './command.ts';
 import { StaleStagesError } from './errors.ts';
 import { type Ended, type Refused, exit } from './exit.ts';
-import { planText, renderer, surveyText, warningLine } from './render.ts';
+import {
+  nothingToPrune,
+  planText,
+  pruneLine,
+  prunePlanText,
+  renderer,
+  surveyText,
+  warningLine,
+} from './render.ts';
 import { usage } from './usage.ts';
 
 import './startup.ts';
@@ -229,6 +238,30 @@ const repro = staged(options(parallel), {
       ),
 });
 
+const prune = opened(
+  options({ 'dry-run': { type: 'boolean', default: false } }),
+  {
+    operand: noName,
+    parse: ({ 'dry-run': dryRun }) => {
+      if (dryRun)
+        return async (root) => {
+          console.log(prunePlanText(await root.planPrune()));
+          return exit.done;
+        };
+      return async (root) => {
+        using shutdown = new Shutdown();
+        let printed = false;
+        for await (const event of root.prune(shutdown.signal)) {
+          console.log(pruneLine(event));
+          printed = true;
+        }
+        if (!printed) console.log(nothingToPrune);
+        return exit.done;
+      };
+    },
+  },
+);
+
 // A Map, so a name such as toString is an unknown command.
 const commands = new Map<string, Command>([
   ['list', list],
@@ -244,6 +277,7 @@ const commands = new Map<string, Command>([
   ['diff', diff],
   ['confirm', confirm],
   ['repro', repro],
+  ['prune', prune],
 ]);
 
 export async function cli(argv: readonly string[]): Promise<void> {

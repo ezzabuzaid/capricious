@@ -6,6 +6,7 @@ import { ComparisonDesign, type Qrels } from '@zukhruf/evals/ranking';
 import {
   Pipeline,
   type PlanStep,
+  type PruneStep,
   type RunEvent,
   type Selection,
   StageFailedError,
@@ -63,6 +64,7 @@ import {
 import type {
   Decided,
   Emit,
+  RootPruneEvent,
   SmokeEvent,
   StagesEvent,
   Warning,
@@ -158,6 +160,12 @@ export type PlanCheck =
       readonly failing: readonly [Failing, ...Failing[]];
       readonly manual: readonly string[];
     };
+
+// What a prune would do, and each blocked stage whose files it leaves.
+export type PlannedPrune = {
+  readonly steps: readonly PruneStep[];
+  readonly blocked: readonly Blocked[];
+};
 
 export type Survey = {
   readonly evaluations: readonly LoadedEvaluation[];
@@ -661,6 +669,126 @@ class Root {
     });
   }
 
+  // A dry run of prune: it writes nothing.
+  async planPrune(): Promise<PlannedPrune> {
+    const { pipeline, targets, kept, blocked } = await this.#prunable();
+    if (targets === undefined) return { steps: kept, blocked };
+    try {
+      const { steps } = await pipeline.planPrune({ targets });
+      return { steps: [...steps, ...kept], blocked };
+    } catch (error) {
+      if (error instanceof UnknownTargetError) return this.planPrune();
+      throw error;
+    }
+  }
+
+  // Deletes the outputs that no declaration derives any more, each only when
+  // it is free to make again, or nothing reads it any more, and it has the
+  // bytes that the lock records. The engine's prune reads no event ahead, so a
+  // host that leaves the loop loses no later file; streamed would read ahead. A
+  // target is unknown when another prune took it after the plan: the engine
+  // says so before it deletes anything, so the prune starts again on what is
+  // left.
+  async *prune(signal: AbortSignal): AsyncGenerator<RootPruneEvent> {
+    const { pipeline, targets, kept, blocked } = await this.#prunable();
+    if (targets !== undefined)
+      try {
+        for await (const event of pipeline.prune({ targets, signal }))
+          if (event.type !== 'retain') yield event;
+      } catch (error) {
+        if (!(error instanceof UnknownTargetError)) throw error;
+        yield* this.prune(signal);
+        return;
+      }
+    for (const step of kept) yield { type: 'kept', step };
+    for (const each of blocked) yield { type: 'blocked', blocked: each };
+  }
+
+  // The stages to prune, undefined when there is none, as a prune with no
+  // target takes every stage. Left out are a blocked stage, which the pipeline
+  // lacks though the root declares it, and each kept one: a stage whose policy
+  // is retain, as a target would lose the lock record of each file that is not
+  // on the disk, such as on a fresh clone; and a stage that awaits a confirm,
+  // which is retained the same way. What a stage that is left out reads stays
+  // too, so the steps of the targets come from a plan of them, not from this
+  // one.
+  async #prunable(): Promise<{
+    readonly pipeline: Pipeline;
+    readonly targets: readonly [string, ...string[]] | undefined;
+    readonly kept: readonly PruneStep[];
+    readonly blocked: readonly Blocked[];
+  }> {
+    const { pipeline, blocked } = await this.#pipeline(
+      { concurrency: 1, workers: 1 },
+      {
+        loadCollection: loadEachCollectionOnce(),
+        judging: 'no-send',
+        emit: () => undefined,
+      },
+    );
+    const { steps } = await pipeline.planPrune();
+    const blockedStages = new Set(blocked.map(({ stage }) => stage));
+    const targets: string[] = [];
+    const kept: PruneStep[] = [];
+    for (const step of steps) {
+      const { stage } = step;
+      if (blockedStages.has(stage)) continue;
+      if (step.policy === 'delete' && !this.#awaitsConfirm(stage)) {
+        targets.push(stage);
+        continue;
+      }
+      const retained =
+        step.policy === 'retain'
+          ? step.retained
+          : step.files.map(({ path }) => path);
+      // A step with no file on the disk has no line.
+      if (retained.length > 0)
+        kept.push({ stage, entry: 'keep', policy: 'retain', retained });
+    }
+    const [first, ...rest] = targets;
+    return {
+      pipeline,
+      targets: first === undefined ? undefined : [first, ...rest],
+      kept,
+      blocked: blocked.filter(({ stage }) =>
+        steps.some((step) => step.stage === stage),
+      ),
+    };
+  }
+
+  // Whether the stage is a score or agreement stage of a held-out split that no
+  // record of the declared decision confirmed: no stage makes its files again,
+  // and the record that confirm writes learns from the scores files that the
+  // split was scored before. Once a record confirmed the split, a later confirm
+  // learns it from that record.
+  #awaitsConfirm(stage: string): boolean {
+    const { evaluations, heldOut, confirmed } = this.#declared;
+    for (const { name, collection, evaluation } of evaluations)
+      for (const split of evaluation.collection.splits) {
+        const score = stageNames.score(name, split);
+        const ofSplit =
+          stage === score ||
+          // A past run's score.
+          stage.startsWith(`${score}:`) ||
+          stage.startsWith(stageNames.agreement(collection.name, split, ''));
+        if (!ofSplit) continue;
+        const same = heldOut.same(evaluation.collection, split);
+        if (
+          same.some(
+            (each) => confirmed.of(each.decision, each.split) !== undefined,
+          )
+        )
+          continue;
+        if (
+          same.some((each) =>
+            each.decision.decision.confirm.splits.includes(each.split),
+          )
+        )
+          return true;
+      }
+    return false;
+  }
+
   // Gives each event, and after that of a judge or judge-check stage that is
   // up to date, the batch that is recorded for it.
   #tellingRecords(emit: Emit<StagesEvent>): Emit<StagesEvent> {
@@ -681,9 +809,7 @@ class Root {
     return first === undefined ? undefined : [first, ...rest];
   }
 
-  // Every stage: the coming prune (#9178) needs the whole list, because it takes
-  // a stage that the list lacks as removed. A run does not: it no longer drops
-  // the entry of an undeclared stage.
+  // Every stage: a prune takes a stage that the list lacks as removed.
   #pipeline(
     parallelism: Parallelism,
     run: {

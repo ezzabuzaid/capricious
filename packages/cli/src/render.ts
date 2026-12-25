@@ -14,7 +14,7 @@ import {
   type RunEvaluation,
   Unjudged,
 } from '@zukhruf/evals/ranking';
-import { Plan, type RunEvent } from '@zukhruf/incremental';
+import { Plan, PrunePlan, type RunEvent } from '@zukhruf/incremental';
 import type { Experimental_BatchStatus } from 'ai';
 import plur from 'plur';
 
@@ -34,6 +34,8 @@ import {
   type DecidedMark,
   type EstimatedPlan,
   type JudgeEstimate,
+  type PlannedPrune,
+  type RootPruneEvent,
   type SmokeEvent,
   type StagesEvent,
   type Survey,
@@ -894,6 +896,40 @@ export function planText(
       ? []
       : [`manual stages not checked: ${check.manual.join(', ')}`]),
   ].join('\n');
+}
+
+export const nothingToPrune = 'nothing to prune';
+
+// prune --dry-run: the lines that the prune would print.
+export function prunePlanText({ steps, blocked }: PlannedPrune): string {
+  const lines = [new PrunePlan(steps).toString(), ...blocked.map(blockedLine)]
+    .filter((line) => line !== '')
+    .join('\n');
+  return lines === '' ? nothingToPrune : lines;
+}
+
+// An event of a prune as the engine's plan words it: a line, or one for each
+// file of a kept stage.
+export function pruneLine(event: RootPruneEvent): string {
+  switch (event.type) {
+    case 'file':
+      return new PrunePlan([
+        {
+          stage: event.stage,
+          entry: 'keep',
+          policy: 'delete',
+          files: [event.file],
+        },
+      ]).toString();
+    case 'forget':
+      return new PrunePlan([
+        { stage: event.stage, entry: 'forget', policy: 'delete', files: [] },
+      ]).toString();
+    case 'kept':
+      return new PrunePlan([event.step]).toString();
+    case 'blocked':
+      return blockedLine(event.blocked);
+  }
 }
 
 // The check as --json prints it: the stale stages and the blocked ones by

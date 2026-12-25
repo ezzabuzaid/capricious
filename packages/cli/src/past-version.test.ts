@@ -26,6 +26,7 @@ import {
 import { JsonDecision, TrecRes } from '@zukhruf/evals/ranking';
 import { isErrno } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
+import { Command } from '@zukhruf/process';
 import { z } from 'zod';
 
 import { type Judgments, JudgmentsFile } from '@capricious/assessor';
@@ -5960,3 +5961,590 @@ void test('confirm whose rule fails on the held-out scores writes no record', as
     { code: 'ENOENT' },
   );
 });
+
+// The bytes of each file of the root's output folder and its lock.
+async function readOutputs(root: string) {
+  const entries = await readdir(join(root, 'output'), {
+    recursive: true,
+    withFileTypes: true,
+  });
+  const files: Record<string, string> = {};
+  for (const path of entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name)))
+    files[relative(root, path)] = await readFile(path, 'base64');
+  const lock = await readFile(join(root, 'capricious.lock.json'), 'utf8');
+  return { files, lock };
+}
+
+// Reports words-vs-v1, words against its run file at the tag v1. Gives the
+// file of the comparison and the name of the past run's scores.
+async function reportWordsVsV1(folder: string) {
+  await commitRun(folder);
+  await git(folder, 'tag', 'v1');
+  const run = await git(
+    folder,
+    'rev-parse',
+    'v1:output/runs/tiny/test/words.txt',
+  );
+  const file = await declareComparison(
+    folder,
+    'words-vs-v1',
+    comparison(`{ system: 'words', at: 'v1' }`, `['words']`),
+  );
+  const reported = await capricious('report', 'words-vs-v1', '--root', folder);
+  assert.equal(reported.exitCode, 0, reported.stderr);
+  return { file, past: `words@${run.slice(0, 12)}` };
+}
+
+void test('prune after a comparison is removed deletes its verdicts, its page and the scores of its past run, which repro leaves and --dry-run lists, and a second prune finds nothing', async () => {
+  // Arrange
+  await using folder = await root();
+  const { file, past } = await reportWordsVsV1(folder.path);
+  await rm(file);
+  const reproduced = await capricious('repro', '--root', folder.path);
+  assert.equal(reproduced.exitCode, 0, reproduced.stderr);
+  const before = await readOutputs(folder.path);
+
+  // Act
+  const dry = await capricious('prune', '--dry-run', '--root', folder.path);
+  const afterDry = await readOutputs(folder.path);
+  const pruned = await capricious('prune', '--root', folder.path);
+  const after = await readOutputs(folder.path);
+  const again = await capricious('prune', '--root', folder.path);
+
+  // Assert
+  const lines = [
+    'compare:words-vs-v1: delete "output/verdicts/words-vs-v1.json"',
+    'compare:words-vs-v1: forget',
+    'report:words-vs-v1: delete "output/reports/words-vs-v1.html"',
+    'report:words-vs-v1: forget',
+    `score:tiny-eval@test:${past}: delete "output/scores/tiny-eval/test/unjudged/${past}.txt"`,
+    `score:tiny-eval@test:${past}: delete "output/scores/tiny-eval/test/${past}.txt"`,
+    `score:tiny-eval@test:${past}: forget`,
+    '',
+  ];
+  assert.equal(dry.exitCode, 0, dry.stderr);
+  assert.deepEqual(dry.lines, lines);
+  assert.deepEqual(afterDry, before);
+  assert.equal(pruned.exitCode, 0, pruned.stderr);
+  assert.deepEqual(pruned.lines, lines);
+  const gone = [
+    'output/verdicts/words-vs-v1.json',
+    'output/reports/words-vs-v1.html',
+    `output/scores/tiny-eval/test/unjudged/${past}.txt`,
+    `output/scores/tiny-eval/test/${past}.txt`,
+  ];
+  for (const path of gone) assert.ok(path in before.files, path);
+  assert.notEqual(after.lock, before.lock);
+  assert.deepEqual(
+    after.files,
+    Object.fromEntries(
+      Object.entries(before.files).filter(([path]) => !gone.includes(path)),
+    ),
+  );
+  assert.equal(again.exitCode, 0, again.stderr);
+  assert.equal(again.stdout, 'nothing to prune\n');
+});
+
+void test('prune leaves every file of a comparison whose tag is gone and names its blocked stages, and once the tag is back plan shows them up to date', async () => {
+  // Arrange
+  await using folder = await root();
+  const { file, past } = await reportWordsVsV1(folder.path);
+  const tagged = (await git(folder.path, 'rev-parse', 'v1')).trim();
+  await git(folder.path, 'tag', '--delete', 'v1');
+  const before = await readOutputs(folder.path);
+
+  // Act
+  const dry = await capricious('prune', '--dry-run', '--root', folder.path);
+  const pruned = await capricious('prune', '--root', folder.path);
+  const after = await readOutputs(folder.path);
+  await git(folder.path, 'tag', 'v1', tagged);
+  const plan = await capricious('plan', 'words-vs-v1', '--root', folder.path);
+
+  // Assert
+  assert.equal(pruned.exitCode, 0, pruned.stderr);
+  assert.deepEqual(after, before);
+  const used = 'used by "compare:words-vs-v1"';
+  assert.deepEqual(pruned.lines.slice(0, 2), [
+    `score:tiny-eval@test:${past}: leave "output/scores/tiny-eval/test/unjudged/${past}.txt": ${used}`,
+    `score:tiny-eval@test:${past}: leave "output/scores/tiny-eval/test/${past}.txt": ${used}`,
+  ]);
+  const blocked = pruned.lines.slice(2).filter(Boolean);
+  assert.equal(blocked.length, 2, pruned.stdout);
+  for (const [at, stage] of ['compare', 'report'].entries())
+    assert.ok(
+      blocked[at]?.startsWith(
+        `${stage}:words-vs-v1: blocked (automatic): ${file}: `,
+      ),
+      pruned.stdout,
+    );
+  assert.equal(dry.stdout, pruned.stdout);
+  for (const stage of ['compare', 'report'])
+    assert.ok(
+      plan.lines.includes(`${stage}:words-vs-v1: skip (automatic): up to date`),
+      plan.stdout,
+    );
+});
+
+// A root whose evaluation dropped its system again after a score of both.
+async function dropSystem(folder: string) {
+  const evaluation = join(folder, 'src/evaluations/tiny-eval.ts');
+  const declared = await readFile(evaluation, 'utf8');
+  await writeFile(
+    evaluation,
+    declared.replace('{ words }', '{ words, again: words }'),
+  );
+  const scored = await capricious('score', 'tiny-eval', '--root', folder);
+  assert.equal(scored.exitCode, 0, scored.stderr);
+  await writeFile(evaluation, declared);
+}
+
+void test('prune after an evaluation drops a system deletes its scores and keeps its run file and speed record', async () => {
+  // Arrange
+  await using folder = await root();
+  await dropSystem(folder.path);
+
+  // Act
+  const dry = await capricious('prune', '--dry-run', '--root', folder.path);
+  const pruned = await capricious('prune', '--root', folder.path);
+
+  // Assert
+  assert.equal(dry.exitCode, 0, dry.stderr);
+  assert.deepEqual(dry.lines, [
+    'score:tiny-eval@test: delete "output/scores/tiny-eval/test/again.txt"',
+    'score:tiny-eval@test: delete "output/scores/tiny-eval/test/unjudged/again.txt"',
+    'run:tiny@test/again: retain "output/runs/tiny/test/again.json"',
+    'run:tiny@test/again: retain "output/runs/tiny/test/again.txt"',
+    '',
+  ]);
+  assert.equal(pruned.exitCode, 0, pruned.stderr);
+  assert.equal(pruned.stdout, dry.stdout);
+  const left = await readOutputs(folder.path);
+  assert.deepEqual(Object.keys(left.files).toSorted(), [
+    'output/.journal/.gitignore',
+    'output/runs/tiny/test/again.json',
+    'output/runs/tiny/test/again.txt',
+    'output/runs/tiny/test/words.json',
+    'output/runs/tiny/test/words.txt',
+    'output/scores/tiny-eval/test/unjudged/words.txt',
+    'output/scores/tiny-eval/test/words.txt',
+  ]);
+});
+
+void test('prune on a clone that lacks the run file of a dropped system keeps the entry of its run in the lock', async () => {
+  // Arrange
+  await using folder = await root();
+  await dropSystem(folder.path);
+  const first = await capricious('prune', '--root', folder.path);
+  assert.equal(first.exitCode, 0, first.stderr);
+  for (const file of ['again.txt', 'again.json'])
+    await rm(join(folder.path, 'output/runs/tiny/test', file));
+
+  // Act
+  const pruned = await capricious('prune', '--root', folder.path);
+
+  // Assert
+  assert.equal(pruned.exitCode, 0, pruned.stderr);
+  assert.equal(pruned.stdout, 'nothing to prune\n');
+  assert.ok('run:tiny@test/again' in (await lockedStages(folder.path)));
+});
+
+void test('prune after an evaluation removes its judge deletes the agreement, and no byte of the judgments, the judge checks, the runs, the record of a batch or a journal', async () => {
+  // Arrange
+  await using folder = await root();
+  const batches = [[2], [2], [2]];
+  await declareBatches(folder.path, { ...oneRoute, batches });
+  const judged = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(judged.exitCode, 0, judged.stderr);
+  const checked = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+  assert.equal(checked.exitCode, 0, checked.stderr);
+  await declareBatches(folder.path, {
+    ...oneRoute,
+    models: ['claude-sonnet-5'],
+    batches,
+    killedAfter: 2,
+  });
+  const killed = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+  await writeFile(
+    join(folder.path, 'src/evaluations/tiny-eval.ts'),
+    `import { NormalizedDcg, ReciprocalRank } from '@zukhruf/evals/ranking';
+import tiny from '../collections/tiny.ts';
+import words from '../systems/words.ts';
+
+export default {
+  collection: tiny,
+  systems: { words },
+  depth: 3,
+  measures: [new NormalizedDcg({ k: 10 }), new ReciprocalRank()],
+};
+`,
+  );
+  await rm(join(folder.path, 'src/judges/judge.ts'));
+  const before = await readOutputs(folder.path);
+
+  // Act
+  const pruned = await capricious('prune', '--root', folder.path);
+
+  // Assert
+  assert.equal(pruned.exitCode, 0, pruned.stderr);
+  const retained = (stage: string, outputs: string) =>
+    Object.keys(before.files)
+      .filter((path) => path.startsWith(`${outputs}/`))
+      .toSorted()
+      .map((path) => `${stage}: retain "${path}"`);
+  assert.deepEqual(pruned.lines, [
+    'agreement:tiny@test/judge: delete "output/agreements/tiny/test/judge.json"',
+    'agreement:tiny@test/judge: forget',
+    ...retained('judge-check:tiny@test/judge', 'output/judge-checks'),
+    ...retained('judge:tiny@test/judge', judging.judgments),
+    '',
+  ]);
+  const after = await readOutputs(folder.path);
+  const { 'output/agreements/tiny/test/judge.json': agreement, ...paid } =
+    before.files;
+  assert.notEqual(agreement, undefined);
+  assert.deepEqual(after.files, paid);
+  for (const path of [judging.journal, judging.record])
+    assert.ok(path in after.files, path);
+  for (const paidFolder of [judging.judgments, 'output/judge-checks'])
+    assert.ok(
+      Object.keys(after.files).some((path) =>
+        path.startsWith(`${paidFolder}/`),
+      ),
+      paidFolder,
+    );
+});
+
+void test('prune after a decision confirmed its held-out split deletes no file', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareDecision(folder.path, confirmSource('reverse', 'words'));
+  await declareBatches(folder.path, { ...oneRoute, batches: [[0], [0]] });
+  const judged = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  assert.equal(judged.exitCode, 0, judged.stderr);
+  const confirmed = await capricious('confirm', 'pick', '--root', folder.path);
+  assert.equal(confirmed.exitCode, 0, confirmed.stderr);
+  const before = await readOutputs(folder.path);
+
+  // Act
+  const pruned = await capricious('prune', '--root', folder.path);
+
+  // Assert
+  assert.equal(pruned.exitCode, 0, pruned.stderr);
+  assert.ok(
+    pruned.lines.includes(
+      'confirm:pick@test: retain "output/decisions/pick/test.json"',
+    ),
+    pruned.stdout,
+  );
+  assert.ok('output/decisions/pick/test.json' in before.files);
+  assert.deepEqual(await readOutputs(folder.path), before);
+});
+
+void test('prune leaves the page of a removed comparison that was edited after its stage ran, and says modified', async () => {
+  // Arrange
+  await using folder = await root();
+  const { file } = await reportWordsVsV1(folder.path);
+  const page = join(folder.path, 'output/reports/words-vs-v1.html');
+  await appendFile(page, '<!-- a note -->');
+  const edited = await readFile(page, 'utf8');
+  await rm(file);
+
+  // Act
+  const pruned = await capricious('prune', '--root', folder.path);
+  const again = await capricious('prune', '--root', folder.path);
+
+  // Assert
+  const modified =
+    'report:words-vs-v1: leave "output/reports/words-vs-v1.html": modified';
+  assert.equal(pruned.exitCode, 0, pruned.stderr);
+  assert.ok(pruned.lines.includes(modified), pruned.stdout);
+  assert.equal(await readFile(page, 'utf8'), edited);
+  assert.equal(again.stdout, `${modified}\n`);
+});
+
+void test('prune of a root with a file that does not load exits 1 and deletes nothing', async () => {
+  // Arrange
+  await using folder = await root();
+  const { file } = await reportWordsVsV1(folder.path);
+  await rm(file);
+  await declareComparison(folder.path, 'broken', 'export default {};\n');
+  const before = await readOutputs(folder.path);
+
+  // Act
+  const pruned = await capricious('prune', '--root', folder.path);
+
+  // Assert
+  assert.equal(pruned.exitCode, 1, pruned.stdout);
+  assert.equal(pruned.stdout, '');
+  assert.equal(
+    pruned.stderr.trimEnd().split('\n').at(-1),
+    'capricious: 1 of 1 comparisons do not load',
+  );
+  assert.deepEqual(await readOutputs(folder.path), before);
+});
+
+void test('prune leaves the page of a comparison whose report alone is blocked, and prints its blocked line only', async () => {
+  // Arrange
+  await using folder = await root();
+  const { file } = await reportWordsVsV1(folder.path);
+  const speed = 'output/runs/tiny/test/words.json';
+  await git(folder.path, 'rm', '--cached', '--quiet', speed);
+  await git(folder.path, 'commit', '--quiet', '--message', 'no speed record');
+  await git(folder.path, 'tag', '--force', 'v1');
+  const before = await readOutputs(folder.path);
+
+  // Act
+  const pruned = await capricious('prune', '--root', folder.path);
+
+  // Assert
+  assert.equal(pruned.exitCode, 0, pruned.stderr);
+  assert.ok('output/reports/words-vs-v1.html' in before.files);
+  assert.deepEqual(await readOutputs(folder.path), before);
+  const [blocked, ...others] = pruned.lines;
+  assert.ok(
+    blocked?.startsWith('report:words-vs-v1: blocked (automatic): '),
+    `${file}: ${pruned.stdout}`,
+  );
+  assert.deepEqual(others, ['']);
+});
+
+void test('prune after a new outDir keeps the entry of a run that has one of its former files left, and names that file as --dry-run does', async () => {
+  // Arrange
+  await using folder = await root();
+  const first = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.equal(first.exitCode, 0, first.stderr);
+  await writeFile(
+    join(folder.path, 'capricious.config.ts'),
+    "export default { outDir: 'out2' };\n",
+  );
+  const second = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.equal(second.exitCode, 0, second.stderr);
+  await rm(join(folder.path, 'output/runs/tiny/test/words.json'));
+  const before = await readOutputs(folder.path);
+
+  // Act
+  const dry = await capricious('prune', '--dry-run', '--root', folder.path);
+  const pruned = await capricious('prune', '--root', folder.path);
+
+  // Assert
+  assert.equal(pruned.exitCode, 0, pruned.stderr);
+  assert.equal(
+    pruned.stdout,
+    'run:tiny@test/words: retain "output/runs/tiny/test/words.txt"\n',
+  );
+  assert.equal(dry.stdout, pruned.stdout);
+  assert.deepEqual(await readOutputs(folder.path), before);
+});
+
+// Every automatic stage of a split runs, then the decision pick holds the
+// split out: the scores of now and of a past run, the agreement of the judge,
+// and the verdicts and the page of a comparison, whose file is then removed.
+async function holdOutScoredSplit(folder: string) {
+  const pick = await declareDecision(folder, confirmSource('reverse', 'words'));
+  const declared = await readFile(pick, 'utf8');
+  await rm(pick);
+  await declareBatches(folder, { ...oneRoute, batches: [[2], [2]] });
+  await commitRun(folder);
+  await git(folder, 'tag', 'v1');
+  const run = await git(
+    folder,
+    'rev-parse',
+    'v1:output/runs/tiny/test/words.txt',
+  );
+  const file = await declareComparison(
+    folder,
+    'words-vs-v1',
+    comparison(`{ system: 'words', at: 'v1' }`, `['words']`).replace(
+      '  evaluation,',
+      "  evaluation,\n  split: 'test',",
+    ),
+  );
+  for (const args of [
+    ['score', 'tiny-eval'],
+    ['report', 'words-vs-v1'],
+    ['judge-check', 'tiny-eval'],
+  ]) {
+    const made = await capricious(...args, '--root', folder);
+    assert.equal(made.exitCode, 0, made.stderr);
+  }
+  await rm(file);
+  await writeFile(pick, declared);
+  const past = `words@${run.slice(0, 12)}`;
+  const scores = 'output/scores/tiny-eval/test';
+  return {
+    past,
+    // By stage, as prune orders them.
+    held: [
+      ['agreement:tiny@test/judge', 'output/agreements/tiny/test/judge.json'],
+      ['score:tiny-eval@test', `${scores}/reverse.txt`],
+      ['score:tiny-eval@test', `${scores}/unjudged/reverse.txt`],
+      ['score:tiny-eval@test', `${scores}/unjudged/words.txt`],
+      ['score:tiny-eval@test', `${scores}/words.txt`],
+      [`score:tiny-eval@test:${past}`, `${scores}/unjudged/${past}.txt`],
+      [`score:tiny-eval@test:${past}`, `${scores}/${past}.txt`],
+    ] as const,
+  };
+}
+
+void test('prune retains the scores and the agreement of a split that a decision holds out now and deletes the past scores of its selection split, so its confirm records that the split was scored before', async () => {
+  // Arrange
+  await using folder = await root();
+  const { held } = await holdOutScoredSplit(folder.path);
+  const onDev = await declareComparison(
+    folder.path,
+    'words-vs-v1-on-dev',
+    comparison(`{ system: 'words', at: 'v1' }`, `['words']`).replace(
+      '  evaluation,',
+      "  evaluation,\n  split: 'dev',",
+    ),
+  );
+  const reported = await capricious(
+    'report',
+    'words-vs-v1-on-dev',
+    '--root',
+    folder.path,
+  );
+  assert.equal(reported.exitCode, 0, reported.stderr);
+  await rm(onDev);
+  const devRun = await git(
+    folder.path,
+    'rev-parse',
+    'v1:output/runs/tiny/dev/words.txt',
+  );
+  const devPast = `words@${devRun.slice(0, 12)}`;
+  const before = await readOutputs(folder.path);
+
+  // Act
+  const dry = await capricious('prune', '--dry-run', '--root', folder.path);
+  const pruned = await capricious('prune', '--root', folder.path);
+  const after = await readOutputs(folder.path);
+  const confirmed = await capricious('confirm', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(pruned.exitCode, 0, pruned.stderr);
+  assert.deepEqual(
+    pruned.lines.filter((line) => /^(?:agreement|score):/.test(line)),
+    [
+      `score:tiny-eval@dev:${devPast}: delete "output/scores/tiny-eval/dev/unjudged/${devPast}.txt"`,
+      `score:tiny-eval@dev:${devPast}: delete "output/scores/tiny-eval/dev/${devPast}.txt"`,
+      `score:tiny-eval@dev:${devPast}: forget`,
+      ...held.map(([stage, path]) => `${stage}: retain "${path}"`),
+    ],
+  );
+  assert.equal(dry.stdout, pruned.stdout);
+  const gone = [
+    'output/verdicts/words-vs-v1.json',
+    'output/reports/words-vs-v1.html',
+    'output/verdicts/words-vs-v1-on-dev.json',
+    'output/reports/words-vs-v1-on-dev.html',
+    `output/scores/tiny-eval/dev/${devPast}.txt`,
+    `output/scores/tiny-eval/dev/unjudged/${devPast}.txt`,
+  ];
+  for (const path of [...held.map(([, path]) => path), ...gone])
+    assert.ok(path in before.files, path);
+  assert.deepEqual(
+    after.files,
+    Object.fromEntries(
+      Object.entries(before.files).filter(([path]) => !gone.includes(path)),
+    ),
+  );
+  assert.equal(confirmed.exitCode, 0, confirmed.stderr);
+  const record: unknown = JSON.parse(
+    await readFile(
+      join(folder.path, 'output/decisions/pick/test.json'),
+      'utf8',
+    ),
+  );
+  assert.deepEqual(
+    z
+      .object({
+        confirmation: z.object({ foreknowledge: z.array(z.string()) }),
+      })
+      .parse(record).confirmation.foreknowledge,
+    ['dev', 'test'],
+  );
+});
+
+void test('prune after the confirm of a split that was scored before deletes its scores and its agreement', async () => {
+  // Arrange
+  await using folder = await root();
+  const { held } = await holdOutScoredSplit(folder.path);
+  const confirmed = await capricious('confirm', 'pick', '--root', folder.path);
+  assert.equal(confirmed.exitCode, 0, confirmed.stderr);
+
+  // Act
+  const pruned = await capricious('prune', '--root', folder.path);
+
+  // Assert
+  assert.equal(pruned.exitCode, 0, pruned.stderr);
+  const { files: left } = await readOutputs(folder.path);
+  for (const [stage, path] of held) {
+    assert.ok(
+      pruned.lines.includes(`${stage}: delete "${path}"`),
+      pruned.stdout,
+    );
+    assert.ok(!(path in left), path);
+  }
+  assert.ok('output/decisions/pick/test.json' in left);
+});
+
+void test.each<{ readonly name: string; readonly args: readonly string[] }>(
+  [
+    { name: 'prune', args: ['prune'] },
+    { name: 'prune --dry-run', args: ['prune', '--dry-run'] },
+  ],
+  ({ name, args }) =>
+    test(`${name} whose files another prune deletes between its plan and its next step prints nothing to prune and exits 0`, async () => {
+      // Arrange
+      await using folder = await root();
+      const { file } = await reportWordsVsV1(folder.path);
+      await rm(file);
+      const { NODE_OPTIONS: options = '' } = process.env;
+      const other = join(folder.path, 'other-prune.mjs');
+      // Runs another prune, to its end, once this one has its first plan.
+      await writeFile(
+        other,
+        `import { execFileSync } from 'node:child_process';
+import { Pipeline } from '@zukhruf/incremental';
+
+const { planPrune } = Pipeline.prototype;
+let planned = false;
+Pipeline.prototype.planPrune = async function (...selection) {
+  const plan = await planPrune.apply(this, selection);
+  if (!planned) {
+    planned = true;
+    execFileSync(process.execPath, ${JSON.stringify([cli, 'prune', '--root', folder.path])}, {
+      env: { ...process.env, NODE_OPTIONS: ${JSON.stringify(options)} },
+    });
+  }
+  return plan;
+};
+`,
+      );
+
+      // Act
+      const pruned = await new Command(
+        process.execPath,
+        [cli, ...args, '--root', folder.path],
+        {
+          env: { ...process.env, NODE_OPTIONS: `${options} --import=${other}` },
+          clock: globalThis,
+        },
+      ).run();
+
+      // Assert
+      assert.equal(pruned.exitCode, 0, pruned.stderr);
+      assert.equal(pruned.stderr, '');
+      assert.equal(pruned.stdout, 'nothing to prune\n');
+      const { files: left } = await readOutputs(folder.path);
+      assert.ok(!('output/reports/words-vs-v1.html' in left));
+    }),
+);
