@@ -861,7 +861,7 @@ function declaredNamed<Loaded extends { readonly name: string }>(
 // engine's own stream: the next run starts that stage again, and pays again.
 // Every other later error is dropped: emitted with no listener, it would end
 // the process.
-async function* streamed<Event>(
+function streamed<Event>(
   body: (
     emit: Emit<Event>,
     runStages: RunStages,
@@ -869,9 +869,10 @@ async function* streamed<Event>(
   ) => Promise<void>,
 ): AsyncGenerator<Event> {
   const channel = new EventEmitter();
-  const events = on(channel, 'event', { close: ['end'] });
   const left = new AbortController();
-  // Rejects with an error of the engine's own work only.
+  // Rejects with an error of the engine's own work only, and only until the
+  // host is told: the stream's end and a leave each replace it, so that a
+  // second leave does not throw the same error again.
   let engine = Promise.resolve();
   const runStages: RunStages = (pipeline, selection, each) => {
     const run = async () => {
@@ -893,30 +894,53 @@ async function* streamed<Event>(
     engine.catch(() => undefined);
     return running;
   };
-  body(
-    (event) => {
-      channel.emit('event', event);
-    },
-    runStages,
-    left.signal,
-  ).then(
-    () => channel.emit('end'),
-    (error: unknown) => {
-      if (!left.signal.aborted) channel.emit('error', error);
-    },
-  );
-  for await (const [event] of events) {
-    let read = false;
+  const read = async function* (): AsyncGenerator<Event> {
+    const events = on(channel, 'event', { close: ['end'] });
+    body(
+      (event) => {
+        channel.emit('event', event);
+      },
+      runStages,
+      left.signal,
+    ).then(
+      () => channel.emit('end'),
+      (error: unknown) => {
+        if (!left.signal.aborted) channel.emit('error', error);
+      },
+    );
     try {
-      yield event;
-      read = true;
+      for await (const [event] of events) yield event;
     } finally {
-      if (!read) {
-        left.abort();
-        await engine;
-      }
+      engine = engine.catch(() => undefined);
     }
-  }
+  };
+  const reading = read();
+  // A generator queues its return() behind a next() that still waits, so the
+  // leave is heard here first, and it ends that next().
+  const leave = async (value: unknown) => {
+    left.abort();
+    channel.emit('end');
+    // Read before the generator closes: its finally replaces engine.
+    const inFlight = engine;
+    engine = inFlight.catch(() => undefined);
+    const last = await reading.return(value);
+    await inFlight;
+    return last;
+  };
+  return {
+    next: () => reading.next(),
+    return: leave,
+    throw: async (error) => {
+      await leave(undefined);
+      return reading.throw(error);
+    },
+    [Symbol.asyncIterator]() {
+      return this;
+    },
+    [Symbol.asyncDispose]: async () => {
+      await leave(undefined);
+    },
+  };
 }
 
 // Runs the selected stages, and gives each event of the engine.

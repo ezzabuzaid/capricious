@@ -806,3 +806,174 @@ void test('an abort of the signal ends a smoke run that is read to its end with 
   await assert.rejects(read, (error) => error === reason);
   assert.equal(await host.asked(), 1);
 });
+
+void test('a host that leaves a smoke run while its next() calls still wait pays for no query after the one in flight, and each next() ends', async (t) => {
+  // Arrange
+  await using host = await smokingRoot(1000);
+  const smoke = host.events(new AbortController().signal);
+  const events = smoke[Symbol.asyncIterator]();
+  await events.next();
+  const waiting = [events.next(), events.next()];
+  await host.asking(t.signal);
+
+  // Act
+  await events.return?.();
+
+  // Assert
+  const done = { done: true, value: undefined };
+  assert.deepEqual(await Promise.all(waiting), [done, done]);
+  await host.disposed(t.signal);
+  assert.equal(await host.asked(), 1);
+});
+
+void test('a host that leaves a judge run between the run and the judge stage, while a next() still waits, sends no batch', async () => {
+  // Arrange: no person graded d2 for q1, and the judge logs what it sends.
+  await using folder = await root();
+  await mkdir(join(folder.path, 'src/judges'));
+  await writeFile(
+    join(folder.path, 'data/qrels.json'),
+    '{"q1":{"d1":2},"q2":{"d1":0,"d2":2}}\n',
+  );
+  await writeFile(join(folder.path, 'sent'), '');
+  await writeFile(
+    join(folder.path, 'src/judges/judge.ts'),
+    `import { appendFileSync } from 'node:fs';
+import { UmbrelaJudge } from '@capricious/assessor';
+import { Route, WaitForEnd } from '@zukhruf/batch';
+
+const doStartBatch = () => {
+  appendFileSync(new URL('../../sent', import.meta.url), 'a batch\\n');
+  throw new Error('sent');
+};
+
+export default {
+  prompt: new UmbrelaJudge(),
+  sampling: { kind: 'fixed' },
+  sending: new WaitForEnd(
+    new Route({ api: { provider: 'anthropic.batch', doStartBatch }, model: 'claude-haiku-5-5' }),
+  ),
+};
+`,
+  );
+  await writeFile(
+    join(folder.path, 'src/evaluations/tiny-eval.ts'),
+    `import { NormalizedDcg } from '@zukhruf/evals/ranking';
+import tiny from '../collections/tiny.ts';
+import judge from '../judges/judge.ts';
+import words from '../systems/words.ts';
+
+export default {
+  collection: tiny,
+  systems: { words },
+  depth: 2,
+  pool: { depth: 2 },
+  judge,
+  measures: [new NormalizedDcg({ k: 10 })],
+};
+`,
+  );
+  const loaded = await openRoot(folder.path);
+  const judging = () =>
+    loaded.run(
+      { stage: 'judge', evaluation: 'tiny-eval' },
+      parallelism,
+      new AbortController().signal,
+    );
+  const sent = () => readFile(join(folder.path, 'sent'), 'utf8');
+  const events = judging()[Symbol.asyncIterator]();
+  let last = await events.next();
+  while (!last.done && last.value.type !== 'done') last = await events.next();
+  const waiting = events.next();
+
+  // Act
+  await events.return?.();
+
+  // Assert: the run is recorded, and only a run that is not left sends.
+  assert.deepEqual(await waiting, { done: true, value: undefined });
+  assert.equal(await sent(), '');
+  const next: StagesEvent[] = [];
+  await assert.rejects(
+    async () => {
+      for await (const event of judging()) next.push(event);
+    },
+    { name: 'StageFailedError' },
+  );
+  assert.deepEqual(started(next), ['judge:tiny@test/judge']);
+  assert.equal(await sent(), 'a batch\n');
+});
+
+void test('a host that leaves a run during a stage, while a next() still waits, leaves once that stage is recorded, and no later stage starts', async () => {
+  // Arrange
+  await using host = await leavingRoot('ends well');
+  const events = host.events()[Symbol.asyncIterator]();
+  await events.next();
+  const waiting = events.next();
+  await host.leaving();
+
+  // Act
+  await events.return?.();
+
+  // Assert
+  assert.deepEqual(await waiting, { done: true, value: undefined });
+  assert.deepEqual(started(await Array.fromAsync(host.events())), [
+    'score:tiny-eval@test',
+  ]);
+});
+
+void test(
+  'a host that leaves a run twice, while a next() still waits, gets the error of a lock that cannot be written from the first leave only',
+  unwritable,
+  async () => {
+    // Arrange
+    await using host = await leavingRoot('refuses the lock');
+    const events = host.events()[Symbol.asyncIterator]();
+    await events.next();
+    const waiting = events.next();
+    await host.leaving();
+
+    // Act
+    const first = events.return?.();
+    const second = events.return?.();
+
+    // Assert
+    const done = { done: true, value: undefined };
+    await assert.rejects(async () => first, { code: 'EACCES' });
+    assert.deepEqual(await second, done);
+    assert.deepEqual(await waiting, done);
+  },
+);
+
+void test(
+  'a host that read the error of a lock that cannot be written does not get it again when it then leaves',
+  unwritable,
+  async () => {
+    // Arrange
+    await using host = await leavingRoot('refuses the lock');
+    const events = host.events()[Symbol.asyncIterator]();
+    await host.leaving();
+    const read = async () => {
+      while (!(await events.next()).done);
+    };
+    await assert.rejects(read, { code: 'EACCES' });
+
+    // Act
+    const left = await events.return?.();
+
+    // Assert
+    assert.deepEqual(left, { done: true, value: undefined });
+  },
+);
+
+void test('a host that leaves a smoke run before its first next() starts nothing', async () => {
+  // Arrange
+  await using host = await smokingRoot(1);
+  const smoke = host.events(new AbortController().signal);
+  const events = smoke[Symbol.asyncIterator]();
+
+  // Act
+  await events.return?.();
+
+  // Assert
+  assert.deepEqual(await events.next(), { done: true, value: undefined });
+  assert.equal(await host.asked(), 0);
+});
