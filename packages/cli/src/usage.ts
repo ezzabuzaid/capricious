@@ -34,7 +34,9 @@ Commands:
                        every stage, in order, and why each will run; a
                        stale judge stage with its pairs and their
                        estimated cost; then each stage that cannot run
-                       now, and why
+                       now, and why; then each held-out split that a
+                       decision has confirmed; then, with no name, each
+                       paid batch or reply that no declared stage reads
   dag [name]           a Mermaid graph of the same stages and their files
   run <evaluation>     run the systems on each split of the collection
                        that no decision holds out

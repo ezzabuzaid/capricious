@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-18 (backlog #9220, step C5, commit C5.3).
 
+Changed 2026-12-25 (#10701, 30ba2e4): the index (decision 2) also exports the types `UndeclaredJudging` (a judge or judge-check stage that the root does not declare and that left paid files), `PaidFiles` (the records of its batch, with a journal or without one, or a journal alone), `UndeclaredReason` (why no declared stage reads them) and `HoldingDecision` (the name and the file of a decision that the reason names). `EstimatedPlan` and `CheckedPlan` gain the required field `undeclared`, a list of `UndeclaredJudging` that is empty in the plan of one declaration.
+
 Changed 2026-12-25 (#8932, d03c0cb): in decision 2's list the type `Check`, the verdict of `plan --check`, is now `PlanCheck`, because a check is now a declaration ([ADR 0019](./0019-a-judge-is-checked-against-a-pass-mark-that-a-check-declares.md)) whose type `Check` is of `@capricious/declarations`. The index gains `CheckResult`, `DecidedMark` and `DecidedPart`, the errors `NoHumanGradesError` and `NoVerdictError`, and the event `checked` of `StagesEvent`. The target of `judge-check` holds a `name`, of an evaluation or a check, in place of `evaluation`.
 
 Changed 2026-12-25 (#10556, 69be649): the index (decision 2) also exports the type `PlannedStep`, a step of `EstimatedPlan` and `CheckedPlan` that can carry `records`, the paths of a batch that is recorded for an up-to-date judge or judge-check stage. Its error classes gain `TwoBatchRecordsError` (a batch's record is at its earlier path and at its path of now) and `BatchRecordNotMovedError` (the system refused to move the record), and `StagesEvent` gains the event `batch-recorded`.
