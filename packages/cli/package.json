@@ -1,7 +1,7 @@
 {
   "name": "@capricious/cli",
   "version": "0.1.0",
-  "description": "The capricious bin: runs the stale stages of the evaluations, comparisons and decisions that a root declares, and re-exports their types and loaders from @capricious/declarations.",
+  "description": "The capricious bin: runs the stale stages of the evaluations, comparisons, decisions and checks that a root declares, and re-exports their types and loaders from @capricious/declarations.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

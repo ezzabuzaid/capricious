@@ -1,7 +1,7 @@
 {
   "name": "@capricious/stages",
   "version": "0.1.0",
-  "description": "The stages of the evaluations, comparisons and decisions that a root declares: planned, run and reproduced as a lock records them, with each run's events as data for a host to show.",
+  "description": "The stages of the evaluations, comparisons, decisions and checks that a root declares: planned, run and reproduced as a lock records them, with each run's events as data for a host to show.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

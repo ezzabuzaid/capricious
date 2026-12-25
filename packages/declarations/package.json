@@ -1,7 +1,7 @@
 {
   "name": "@capricious/declarations",
   "version": "0.1.0",
-  "description": "The types of the files a capricious root declares (its collections, systems, judges, evaluations, comparisons, decisions and config) and the loaders that load and check each file.",
+  "description": "The types of the files a capricious root declares (its collections, systems, judges, evaluations, comparisons, decisions, checks and config) and the loaders that load and check each file.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
