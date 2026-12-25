@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 
+import { report } from '@zukhruf/errors';
 import { test } from '@zukhruf/parameterized-test';
 
 import * as errors from './errors.ts';
@@ -185,6 +186,23 @@ void test.each(cases, ({ name, build }) =>
 
     // Assert
     assert.equal(recognized, false);
+  }),
+);
+
+void test.each(cases, ({ name, build }) =>
+  test(`report gives the message of an error ${name} of this copy and of another copy, as a person can fix it`, async () => {
+    // Arrange
+    const fromThis = build(errors);
+    const fromCopy = build(await otherCopy());
+
+    // Act
+    const reports = [report(fromThis), report(fromCopy)];
+
+    // Assert
+    assert.deepEqual(reports, [
+      { kind: 'operational', message: fromThis.message },
+      { kind: 'operational', message: fromCopy.message },
+    ]);
   }),
 );
 

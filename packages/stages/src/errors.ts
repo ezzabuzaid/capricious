@@ -7,7 +7,7 @@ const errors = new ErrorScope('@capricious/stages');
 export class UnknownNameError extends Error {
   override readonly name = 'UnknownNameError';
   static {
-    errors.brand(this, 'UnknownNameError');
+    errors.brandOperational(this, 'UnknownNameError');
   }
   readonly declaration: string;
   readonly known: readonly string[];
@@ -33,7 +33,7 @@ export class UnknownNameError extends Error {
 export class UngradedTopicsError extends Error {
   override readonly name = 'UngradedTopicsError';
   static {
-    errors.brand(this, 'UngradedTopicsError');
+    errors.brandOperational(this, 'UngradedTopicsError');
   }
   readonly evaluation: string;
 
@@ -50,7 +50,7 @@ export class UngradedTopicsError extends Error {
 export class NoJudgeError extends Error {
   override readonly name = 'NoJudgeError';
   static {
-    errors.brand(this, 'NoJudgeError');
+    errors.brandOperational(this, 'NoJudgeError');
   }
   readonly evaluation: string;
 
@@ -65,7 +65,7 @@ export class NoJudgeError extends Error {
 export class NoHumanGradesError extends Error {
   override readonly name = 'NoHumanGradesError';
   static {
-    errors.brand(this, 'NoHumanGradesError');
+    errors.brandOperational(this, 'NoHumanGradesError');
   }
   readonly evaluation: string;
 
@@ -82,7 +82,7 @@ export class NoHumanGradesError extends Error {
 export class NoVerdictError extends Error {
   override readonly name = 'NoVerdictError';
   static {
-    errors.brand(this, 'NoVerdictError');
+    errors.brandOperational(this, 'NoVerdictError');
   }
   readonly check: string;
 
@@ -102,7 +102,7 @@ export class NoVerdictError extends Error {
 export class FileContentError extends Error {
   override readonly name = 'FileContentError';
   static {
-    errors.brand(this, 'FileContentError');
+    errors.brandOperational(this, 'FileContentError');
   }
   readonly file: string;
 
@@ -125,7 +125,7 @@ export type UnresolvedOperand = {
 export class UnresolvedOperandError extends Error {
   override readonly name = 'UnresolvedOperandError';
   static {
-    errors.brand(this, 'UnresolvedOperandError');
+    errors.brandOperational(this, 'UnresolvedOperandError');
   }
   readonly file: string;
   readonly operands: readonly [UnresolvedOperand, ...UnresolvedOperand[]];
@@ -148,7 +148,7 @@ export class UnresolvedOperandError extends Error {
 export class MissingSpeedRecordError extends Error {
   override readonly name = 'MissingSpeedRecordError';
   static {
-    errors.brand(this, 'MissingSpeedRecordError');
+    errors.brandOperational(this, 'MissingSpeedRecordError');
   }
   readonly missing: readonly [string, ...string[]];
 
@@ -170,7 +170,7 @@ export function usd(amount: number): string {
 export class OverBudgetError extends Error {
   override readonly name = 'OverBudgetError';
   static {
-    errors.brand(this, 'OverBudgetError');
+    errors.brandOperational(this, 'OverBudgetError');
   }
   readonly file: string;
   readonly budget: number;
@@ -198,7 +198,7 @@ export class OverBudgetError extends Error {
 export class UnknownStageError extends Error {
   override readonly name = 'UnknownStageError';
   static {
-    errors.brand(this, 'UnknownStageError');
+    errors.brandOperational(this, 'UnknownStageError');
   }
   readonly stage: string;
 
@@ -213,7 +213,7 @@ export class UnknownStageError extends Error {
 export class NothingToDiffError extends Error {
   override readonly name = 'NothingToDiffError';
   static {
-    errors.brand(this, 'NothingToDiffError');
+    errors.brandOperational(this, 'NothingToDiffError');
   }
   readonly file: string;
 
@@ -231,7 +231,7 @@ export class NothingToDiffError extends Error {
 export class ChangeNotSetError extends Error {
   override readonly name = 'ChangeNotSetError';
   static {
-    errors.brand(this, 'ChangeNotSetError');
+    errors.brandOperational(this, 'ChangeNotSetError');
   }
   readonly decision: string;
 
@@ -263,7 +263,7 @@ export class ChangeNotSetError extends Error {
 export class SpentSplitError extends Error {
   override readonly name = 'SpentSplitError';
   static {
-    errors.brand(this, 'SpentSplitError');
+    errors.brandOperational(this, 'SpentSplitError');
   }
   readonly collection: string;
   readonly split: string;
@@ -293,7 +293,7 @@ export class SpentSplitError extends Error {
 export class PaidStageError extends Error {
   override readonly name = 'PaidStageError';
   static {
-    errors.brand(this, 'PaidStageError');
+    errors.brandOperational(this, 'PaidStageError');
   }
   readonly stage: string;
 
@@ -320,7 +320,7 @@ export class PaidStageError extends Error {
 export class PendingRequestsError extends Error {
   override readonly name = 'PendingRequestsError';
   static {
-    errors.brand(this, 'PendingRequestsError');
+    errors.brandOperational(this, 'PendingRequestsError');
   }
   readonly stage: string;
   readonly requests: number;
@@ -350,7 +350,7 @@ export class PendingRequestsError extends Error {
 export class TwoBatchRecordsError extends Error {
   override readonly name = 'TwoBatchRecordsError';
   static {
-    errors.brand(this, 'TwoBatchRecordsError');
+    errors.brandOperational(this, 'TwoBatchRecordsError');
   }
   readonly records: readonly [string, string];
 
@@ -368,7 +368,7 @@ export class TwoBatchRecordsError extends Error {
 export class BatchRecordNotMovedError extends Error {
   override readonly name = 'BatchRecordNotMovedError';
   static {
-    errors.brand(this, 'BatchRecordNotMovedError');
+    errors.brandOperational(this, 'BatchRecordNotMovedError');
   }
   readonly from: string;
   readonly to: string;
@@ -402,7 +402,7 @@ export function blockedLine({ stage, trigger, reason }: Blocked): string {
 export class BlockedStageError extends Error {
   override readonly name = 'BlockedStageError';
   static {
-    errors.brand(this, 'BlockedStageError');
+    errors.brandOperational(this, 'BlockedStageError');
   }
   readonly blocked: readonly [Blocked, ...Blocked[]];
 

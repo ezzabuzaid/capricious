@@ -6,7 +6,7 @@ const errors = new ErrorScope('@capricious/declarations');
 export class DeclarationError extends Error {
   override readonly name = 'DeclarationError';
   static {
-    errors.brand(this, 'DeclarationError');
+    errors.brandOperational(this, 'DeclarationError');
   }
   readonly file: string;
   readonly problems: readonly string[];
@@ -28,7 +28,7 @@ export class DeclarationError extends Error {
 export class UnknownEvaluationError extends Error {
   override readonly name = 'UnknownEvaluationError';
   static {
-    errors.brand(this, 'UnknownEvaluationError');
+    errors.brandOperational(this, 'UnknownEvaluationError');
   }
   readonly evaluation: string;
   readonly known: readonly string[];
@@ -45,7 +45,7 @@ export class UnknownEvaluationError extends Error {
 export class UnknownComparisonError extends Error {
   override readonly name = 'UnknownComparisonError';
   static {
-    errors.brand(this, 'UnknownComparisonError');
+    errors.brandOperational(this, 'UnknownComparisonError');
   }
   readonly comparison: string;
   readonly known: readonly string[];
@@ -62,7 +62,7 @@ export class UnknownComparisonError extends Error {
 export class UnknownDecisionError extends Error {
   override readonly name = 'UnknownDecisionError';
   static {
-    errors.brand(this, 'UnknownDecisionError');
+    errors.brandOperational(this, 'UnknownDecisionError');
   }
   readonly decision: string;
   readonly known: readonly string[];
@@ -79,7 +79,7 @@ export class UnknownDecisionError extends Error {
 export class UnknownCheckError extends Error {
   override readonly name = 'UnknownCheckError';
   static {
-    errors.brand(this, 'UnknownCheckError');
+    errors.brandOperational(this, 'UnknownCheckError');
   }
   readonly check: string;
   readonly known: readonly string[];
@@ -98,7 +98,7 @@ export class UnknownCheckError extends Error {
 export class UnknownSplitError extends Error {
   override readonly name = 'UnknownSplitError';
   static {
-    errors.brand(this, 'UnknownSplitError');
+    errors.brandOperational(this, 'UnknownSplitError');
   }
   readonly split: string | undefined;
   readonly known: readonly string[];
@@ -120,7 +120,7 @@ export class UnknownSplitError extends Error {
 export class TestCollectionError extends Error {
   override readonly name = 'TestCollectionError';
   static {
-    errors.brand(this, 'TestCollectionError');
+    errors.brandOperational(this, 'TestCollectionError');
   }
   readonly problems: readonly string[];
 
