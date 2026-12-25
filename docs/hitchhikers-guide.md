@@ -24,12 +24,14 @@ my-root/
 │   ├── judges/               the LLM judge: only when the qrels have holes
 │   ├── evaluations/          runs the systems and scores them: output is scores
 │   ├── comparisons/          reads those scores, tests one change: output is verdicts
-│   └── decisions/            optional: runs a held-out split once: output is ship or not
+│   ├── decisions/            optional: runs a held-out split once: output is ship or not
+│   └── checks/               optional: tests a judge against a pass mark: output is pass or fail
 └── output/
     ├── runs/                 TREC run files and speed records: commit them
     ├── judgments/            the judge's paid grades: commit them
     ├── judge-checks/         the judge graded against people: commit them
     ├── agreements/           how far the judge agrees with people: commit them
+    ├── checks/               derived: the verdict of each check of a judge
     ├── scores/               derived: ignored by git
     ├── verdicts/             derived: ignored by git
     └── reports/              HTML pages: ignored by git
@@ -43,16 +45,18 @@ The stages flow in one direction:
       ┌─────────── evaluation ───────────┐   ┌──── comparison ────┐
       run ──► (judge) ──► score ──► scores ──► compare ──► report
 
-      the collection's qrels ──► (judge-check) ──► agreement
+      the collection's qrels ──► (judge-check) ──► agreement   of an evaluation
+                                               └──► check       of a check: pass or fail
 ```
 
 `judge-check` reads no run, so it can go first. The `agreement` stage reads the runs too, but only when 5 or more systems pool the collection for the judge.
 
-All three kinds of file are declarations: none runs by itself. The bin derives stages from each one:
+All four kinds of file are declarations: none runs by itself. The bin derives stages from each one:
 
 - An **evaluation** says what to score: the collection, the systems, the measures, and the pool and the judge when the qrels have holes. Its stages run each system, judge the pool, and score each run. Their output is the scores files: each run's value of each measure on each query.
 - A **comparison** asks one question about one evaluation's scores, such as "is `word-overlap` better than `by-id` on nDCG@10?" It holds no system code and names the systems and the measures by name. Its stages read the scores files and write the verdicts and the report page. One evaluation can have many comparisons, each with its own question.
 - A **decision** also imports an evaluation. It reads the evaluation's scores on the selection split to name the leader, but on the held-out split it has stages of its own: only it runs the baseline and the change there, and it confirms the change once ([Decisions](#decisions-when-you-want-to-ship-it)).
+- A **check** asks one question about a judge: "does it make at most this many mistakes on pairs that people graded?" It imports a judge and collections, and no evaluation, because it scores no system ([Where the money goes](#where-the-money-goes)).
 
 `capricious compare <comparison>` first runs the stale stages of its evaluation, so you never run `score` by hand before `compare`.
 
@@ -289,7 +293,7 @@ The lock follows the code that each stage imports. Only the edited system runs a
 The loop, then:
 
 1. Edit a system, an evaluation or a comparison.
-2. `plan` tells you what will run and why. `plan <name>` shows one evaluation, comparison or decision.
+2. `plan` tells you what will run and why. `plan <name>` shows one evaluation, comparison, decision or check.
 3. `repro` (or `score`, `compare`, `report` for one target) runs the stale automatic stages.
 4. `plan --check` exits 0. Put it in CI: it fails on a stale lock.
 5. Commit the lock, the run files and any judgments, with the code that made them. A comparison can name a past version of a system by commit (`{ system, at: '<sha or tag>' }`), so the run files must be in git. To compare with `HEAD` before you commit, use `capricious diff <comparison> --at HEAD`.
@@ -301,6 +305,7 @@ Most real collections have holes: pairs that a system now returns and no person 
 - An evaluation with a judge also declares a **pool**: `pool: { depth: 10 }` takes the top 10 of every run, as TREC does. The holes of the pool are what the judge grades.
 - `capricious judge <evaluation>` sends **one paid batch**. Nothing else sends one. `score`, `compare`, `repro` and CI never do, and `plan` shows the judge stage as `hold (manual)`.
 - `capricious judge-check <evaluation>` is also paid. It has the judge grade pairs that people already graded, and the free `agreement` stage then tells you how far the judge agrees with them. Run it before you trust a judge.
+- `capricious judge-check <check>` asks the same paid question with a pass mark that you wrote down first, such as "at most 6 wrong of the 100 pairs that people graded 0". It exits 0 when the judge passes and 3 when it fails, so a script can stop on it. A second run, or a new mark on the same pairs, sends nothing ([Check a judge against a pass mark](./recipes/check-a-judge-against-a-pass-mark.md)).
 - Before you pay, `plan --env-file .env` shows each stale judge stage with its pairs and an estimated cost, when every route of the judge can count tokens. An evaluation can declare `budget` (US dollars): above it the stage refuses and sends nothing. A budget is a limit, not a permission.
 - A grade is kept by its **request**: a hash of the model, the sampling, the settings, the prompt, the query text and the passage text. Change any of them, and the pair is a hole again. Change none, and you never pay for the same pair twice.
 - A collection whose qrels are complete declares no pool and no judge, as the towel does. Then nothing costs money.
@@ -360,7 +365,7 @@ The full walk-through is [Confirm a decision](./recipes/confirm-a-decision.md).
 
 These are the questions that real first sessions asked. Each answer was checked in the code.
 
-**Does the evaluation run, or does the comparison run it?** The evaluation's stages run. All three kinds of file are declarations, and the bin derives stages from each. The evaluation's stages run the systems, judge the pool and write the scores. The comparison's stages only read those scores and write verdicts. `compare` first brings its evaluation's stages up to date, so it looks as if the comparison runs everything. See [The map](#the-map).
+**Does the evaluation run, or does the comparison run it?** The evaluation's stages run. Both files are declarations, and the bin derives stages from each. The evaluation's stages run the systems, judge the pool and write the scores. The comparison's stages only read those scores and write verdicts. `compare` first brings its evaluation's stages up to date, so it looks as if the comparison runs everything. See [The map](#the-map).
 
 **How do the pool and the judge work together?** The pool picks the pairs, and the judge grades them. For each query, the pool takes the top `pool.depth` documents of every run. A pair that people graded keeps its grade. Every other pair is a hole, and `capricious judge` sends only the holes. The score stage then reads the filled qrels: the people's grades plus the judge's grades of the holes.
 
@@ -386,11 +391,11 @@ These are the questions that real first sessions asked. Each answer was checked 
 
 One collection can have both. An evaluation with no judge, beside a judged one, reuses the same runs and shows how much the judge moves the scores.
 
-**What is the judge check for? Is it like LLM evals?** It evaluates the judge, not the people. The industry names this _judge validation_ or _meta-evaluation_, and in LLM evals it is called "aligning the judge with human labels". `judge-check` has the judge grade the pairs that people graded, and `agreement` measures how far the two agree (Cohen's kappa, Krippendorff's alpha, and at each relevance level the judge's true positive rate on the pairs that people found relevant and its false positive rate on the pairs that they did not). There is one difference from a typical LLM eval. There, the judge grades each new output of a system, so it is the metric. Here, the judge grades (query, document) pairs from a fixed corpus, so it is a source of qrels, and its grades are reused by every system. The agreement blocks nothing: `score` and `compare` do not read it. Read it yourself before you trust a judge.
+**What is the judge check for? Is it like LLM evals?** It evaluates the judge, not the people. The industry names this _judge validation_ or _meta-evaluation_, and in LLM evals it is called "aligning the judge with human labels". `judge-check` has the judge grade the pairs that people graded, and `agreement` measures how far the two agree (Cohen's kappa, Krippendorff's alpha, and at each relevance level the judge's true positive rate on the pairs that people found relevant and its false positive rate on the pairs that they did not). There is one difference from a typical LLM eval. There, the judge grades each new output of a system, so it is the metric. Here, the judge grades (query, document) pairs from a fixed corpus, so it is a source of qrels, and its grades are reused by every system. The agreement blocks nothing: `score` and `compare` do not read it. Read it yourself before you trust a judge, or declare a check, whose pass mark gives the command a yes or a no. A failed check blocks nothing either: it gives an exit code.
 
 **How do the judge check and the agreement work together?** Like run and score: one stage pays for grades, and the next reads them for free.
 
-1. `judge-check` (manual, paid) takes every pair that the collection's qrels grade for the split, a 0 too. It reads no run, so no system has to run first; `judge` is the opposite, as it takes the holes in the pool of the runs. A collection of `NoGrades` has no such pair, so it has neither of these two stages, and `judge-check` of its evaluation is refused. The stage skips each pair that an earlier check holds with the same request, refuses two checks that hold one pair, sends the rest in one batch, and writes `judge-checks/<collection>/<split>/<judge>/<id>.json`. Both rules are `JudgeCheck` of `@capricious/assessor`, the rule that `HoleFilling` keeps a judge's grade by.
+1. `judge-check` (manual, paid) takes every pair that the collection's qrels grade for the split, a 0 too. It reads no run, so no system has to run first; `judge` is the opposite, as it takes the holes in the pool of the runs. A collection of `NoGrades` has no such pair, so it has neither of these two stages, and `judge-check` of its evaluation is refused. A split that a decision holds out has neither of them too. The stage skips each pair that an earlier check holds with the same request, refuses two checks that hold one pair, sends the rest in one batch, and writes `judge-checks/<collection>/<split>/<judge>/<id>.json`. Both rules are `JudgeCheck` of `@capricious/assessor`, the rule that `HoleFilling` keeps a judge's grade by.
 2. `agreement` (automatic, free) runs right after. It reads every check file of that folder, keeps only the grades that the judge gives with the request it sends now, compares them with the people's grades of the same pairs, and writes `agreements/<collection>/<split>/<judge>.json`. Before the first check it writes `{ "kind": "no-pairs" }` and prints `no judge-check yet: run capricious judge-check <evaluation>`.
 
 SciFact's people graded every pair 1, so its agreement is `one-class`, and at every level people found all the pairs relevant: the file holds the judge's true positive rate (its recall), the share of those pairs that it graded the level or more.
@@ -406,40 +411,44 @@ SciFact counts a judge grade of 2 or more as relevant, so the judge agrees with 
 
 ## Mostly harmless: the errors you will meet
 
-| You see                                                  | It means                                                                                                                                                           | Do this                                                                                                                                       |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Unjudged@10 0.3 > 0: the top holds pairs no one graded` | The runs return documents that the qrels do not grade.                                                                                                             | With a judge: `capricious judge <evaluation>`, then `score` again. Without one: expected.                                                     |
-| `this test cannot give a p below …, so it cannot reject` | Too few queries for any verdict.                                                                                                                                   | More queries. More resamples helps only when its p is drawn.                                                                                  |
-| `N stale automatic stages: … run capricious repro`       | `plan --check` found work to do.                                                                                                                                   | `capricious repro --root <root>`, then commit the lock.                                                                                       |
-| `<stage>: blocked (automatic): <reason>`                 | A comparison's revision lacks a run file or a speed record, so its stage cannot run.                                                                               | Commit the file at that revision, or name another one.                                                                                        |
-| `hold (manual)` in `plan`                                | A paid judge stage. The bin never runs it alone.                                                                                                                   | Run `judge` or `judge-check` yourself, when you choose to pay.                                                                                |
-| `… holds a start of … whose outcome is unknown`          | The process or the connection ended while `judge` asked the provider for a batch, or the provider answered with a server error, so a batch may run and cost money. | Follow the message: it names the two ways out.                                                                                                |
-| `The lock file … is of format 2`                         | The lock is from before `@zukhruf/incremental` 0.8.759.                                                                                                            | [Convert it by hand](./recipes/run-a-declared-evaluation.md#the-stages-and-the-lock). Do not delete it: the paid judge stages would be stale. |
-| `TestCollectionError`                                    | The collection's files do not agree, such as a qrels row for a document that the corpus does not hold.                                                             | Fix the data. The error lists each problem.                                                                                                   |
-| `DeclarationError`                                       | A declared file does not load, or its default export has the wrong shape.                                                                                          | The error lists each problem of the file.                                                                                                     |
-| `UnknownEvaluationError` / `UnknownComparisonError`      | No file of that name.                                                                                                                                              | `known` lists the names. `capricious list` too.                                                                                               |
-| `blocked (manual): confirm.change is not set`            | `confirm` on a decision with no `change`.                                                                                                                          | It names the leader on the selection split. Set `confirm.change`.                                                                             |
-| `SpentSplitError`                                        | The held-out split was already confirmed under another declaration.                                                                                                | Add a new held-out split. Do not edit the record.                                                                                             |
-| `<evaluation> declares no judge`                         | `judge` on an evaluation of complete qrels.                                                                                                                        | Nothing to judge.                                                                                                                             |
+| You see                                                     | It means                                                                                                                                                           | Do this                                                                                                                                       |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Unjudged@10 0.3 > 0: the top holds pairs no one graded`    | The runs return documents that the qrels do not grade.                                                                                                             | With a judge: `capricious judge <evaluation>`, then `score` again. Without one: expected.                                                     |
+| `this test cannot give a p below …, so it cannot reject`    | Too few queries for any verdict.                                                                                                                                   | More queries. More resamples helps only when its p is drawn.                                                                                  |
+| `N stale automatic stages: … run capricious repro`          | `plan --check` found work to do.                                                                                                                                   | `capricious repro --root <root>`, then commit the lock.                                                                                       |
+| `<stage>: blocked (automatic): <reason>`                    | A comparison's revision lacks a run file or a speed record, so its stage cannot run.                                                                               | Commit the file at that revision, or name another one.                                                                                        |
+| `hold (manual)` in `plan`                                   | A paid judge stage. The bin never runs it alone.                                                                                                                   | Run `judge` or `judge-check` yourself, when you choose to pay.                                                                                |
+| `… holds a start of … whose outcome is unknown`             | The process or the connection ended while `judge` asked the provider for a batch, or the provider answered with a server error, so a batch may run and cost money. | Follow the message: it names the two ways out.                                                                                                |
+| `The lock file … is of format 2`                            | The lock is from before `@zukhruf/incremental` 0.8.759.                                                                                                            | [Convert it by hand](./recipes/run-a-declared-evaluation.md#the-stages-and-the-lock). Do not delete it: the paid judge stages would be stale. |
+| `TestCollectionError`                                       | The collection's files do not agree, such as a qrels row for a document that the corpus does not hold.                                                             | Fix the data. The error lists each problem.                                                                                                   |
+| `DeclarationError`                                          | A declared file does not load, or its default export has the wrong shape.                                                                                          | The error lists each problem of the file.                                                                                                     |
+| `UnknownEvaluationError` / `UnknownComparisonError`         | No file of that name.                                                                                                                                              | `known` lists the names. `capricious list` too.                                                                                               |
+| `blocked (manual): confirm.change is not set`               | `confirm` on a decision with no `change`.                                                                                                                          | It names the leader on the selection split. Set `confirm.change`.                                                                             |
+| `SpentSplitError`                                           | The held-out split was already confirmed under another declaration.                                                                                                | Add a new held-out split. Do not edit the record.                                                                                             |
+| `<evaluation> declares no judge`                            | `judge` on an evaluation of complete qrels.                                                                                                                        | Nothing to judge.                                                                                                                             |
+| `<check> has no verdict: 6 of its 7 pairs hold a grade …`   | The judge failed a pair, so the check cannot say pass or fail.                                                                                                     | [What a failed pair means today](./recipes/check-a-judge-against-a-pass-mark.md#a-failed-pair-leaves-no-verdict).                             |
+| `parts.0.pass.falsePositives.of: is 5, and … holds 4 pairs` | The pass mark of a check was written for other data. Nothing was sent.                                                                                             | Count again, and choose `atMost` again for the new number.                                                                                    |
 
-Exit codes: 0 is done, 1 is an error that you can fix (also a stale or blocked automatic stage under `plan --check`, and a blocked automatic stage under `repro`), 2 is a wrong command line, and 3 is a `dont-ship` from `confirm`.
+Exit codes: 0 is done, 1 is an error that you can fix (also a stale or blocked automatic stage under `plan --check`, and a blocked automatic stage under `repro`), 2 is a wrong command line, and 3 is an answer of no: a `dont-ship` from `confirm`, or a judge over a pass mark from `judge-check <check>`.
 
 ## The Babel fish
 
 The docs use one word for each idea. Most are the standard IR words:
 
-| You may say                 | The docs say           |
-| --------------------------- | ---------------------- |
-| dataset, benchmark          | test collection        |
-| labels, ground truth        | qrels, grades          |
-| unlabelled pair             | hole                   |
-| LLM-as-a-judge              | judge                  |
-| the judge's labels          | judgments              |
-| results of one system       | run (a TREC run file)  |
-| metric                      | measure                |
-| holdout, test set           | held-out split         |
-| pre-registered A/B decision | decision, confirmation |
-| stale cache                 | stale stage            |
+| You may say                       | The docs say           |
+| --------------------------------- | ---------------------- |
+| dataset, benchmark                | test collection        |
+| labels, ground truth              | qrels, grades          |
+| unlabelled pair                   | hole                   |
+| LLM-as-a-judge                    | judge                  |
+| judge validation, meta-evaluation | judge check            |
+| a threshold for the judge         | pass mark, of a check  |
+| the judge's labels                | judgments              |
+| results of one system             | run (a TREC run file)  |
+| metric                            | measure                |
+| holdout, test set                 | held-out split         |
+| pre-registered A/B decision       | decision, confirmation |
+| stale cache                       | stale stage            |
 
 Every word has a full entry in [GLOSSARY.md](../GLOSSARY.md).
 
@@ -452,6 +461,7 @@ Every word has a full entry in [GLOSSARY.md](../GLOSSARY.md).
 | All-pairs designs, past versions, `diff`     | [Compare declared evaluations](./recipes/compare-declared-evaluations.md)                                               |
 | A ship rule with a regression count          | [A safety rule is a measure and its regression count](./recipes/a-safety-rule-is-a-measure-and-its-regression-count.md) |
 | Confirm a change on a held-out split         | [Confirm a decision](./recipes/confirm-a-decision.md)                                                                   |
+| Test a judge, with an exit code              | [Check a judge against a pass mark](./recipes/check-a-judge-against-a-pass-mark.md)                                     |
 | Use the pieces from your own script          | [Load declared evaluations](./recipes/load-declared-evaluations.md)                                                     |
 | The qrels that `score` really used           | [Export an evaluation's filled qrels](./recipes/export-filled-qrels.md)                                                 |
 | Hugging Face datasets, layouts, grade scales | [Load a test collection](../packages/cli/docs/recipes/load-a-test-collection.md)                                        |
