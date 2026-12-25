@@ -63,15 +63,16 @@ const readLimit = 10_000;
 // can hold line breaks, terminal codes, direction controls that show the line in
 // another order (CVE-2021-42574), any length, and private text, such as a reply
 // that quotes a passage. An … ends a first line of more than 200 characters, and
-// one that others follow. A JudgmentsFileError is not such a text, and prints
+// one that others follow. Control characters alone are no line, so they become
+// spaces before the trim. A JudgmentsFileError is not such a text, and prints
 // whole: its remedy is at its end. The same rule is in @zukhruf/model-middleware
 // (docs/copied-code.md).
 function foreign(text: string): string {
   return stripVTControlCharacters(text.slice(0, readLimit))
     .replace(/[\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/[\p{Cc}--[\r\n]]+/gv, ' ')
     .trim()
     .replace(/[\r\n].*/s, '…')
-    .replace(/\p{Cc}+/gu, ' ')
     .replace(/^(.{199}).{2,}$/su, '$1…');
 }
 

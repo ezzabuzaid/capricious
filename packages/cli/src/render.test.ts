@@ -47,6 +47,26 @@ void test.each(
       printed: 'The quota is spent',
     },
     {
+      name: 'a bell alone on the first line, which is no line',
+      words: '\u0007\nThe quota is spent',
+      printed: 'The quota is spent',
+    },
+    {
+      name: 'a bell alone on the last line, which cuts nothing',
+      words: 'The quota is spent\n\u0007',
+      printed: 'The quota is spent',
+    },
+    {
+      name: 'a bell at the end, which leaves no space',
+      words: 'The quota is spent\u0007',
+      printed: 'The quota is spent',
+    },
+    {
+      name: 'control characters alone, which print nothing',
+      words: '\u0007\u0000\u001B',
+      printed: '',
+    },
+    {
       name: '10,000 characters, which are all read',
       words: `${codes}abcd`,
       printed: 'abcd',
@@ -62,13 +82,33 @@ void test.each(
       printed: 'out of credit now',
     },
     {
+      name: 'a tab and a bell side by side, which become one space',
+      words: 'out of\t\u0007credit',
+      printed: 'out of credit',
+    },
+    {
       name: 'two lines, of which the first is kept',
       words: 'The quota is spent\r\nrequest 7',
       printed: 'The quota is spent…',
     },
     {
+      name: 'two lines that a line feed parts, of which the first is kept',
+      words: 'The quota is spent\nrequest 7',
+      printed: 'The quota is spent…',
+    },
+    {
+      name: 'two lines that a carriage return parts, of which the first is kept',
+      words: 'The quota is spent\rrequest 7',
+      printed: 'The quota is spent…',
+    },
+    {
       name: '200 characters, which are kept',
       words: 'w'.repeat(200),
+      printed: 'w'.repeat(200),
+    },
+    {
+      name: '200 characters and a bell, which counts for no character',
+      words: `${'w'.repeat(200)}\u0007`,
       printed: 'w'.repeat(200),
     },
     {
