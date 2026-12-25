@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { report } from '@zukhruf/errors';
 import { TemporaryFiles } from '@zukhruf/fs';
 
+import { JudgmentsFileError } from './judgments-file-error.ts';
 import { JudgmentsFile } from './judgments-file.ts';
 
 test('a file written with the snapshot of its collection reads as the same judgments', async () => {
@@ -54,6 +55,50 @@ test('report gives the message of the refusal of a damaged file, as a person can
       kind: 'operational',
       message: `${path} is not a judgments file: judge: Invalid input: expected object, received undefined`,
     });
+    return true;
+  });
+});
+
+test('a file cut short is refused as not JSON, and the refusal names the file, never says to delete it, and keeps the error of the parser', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('judgments-file-');
+  const path = join(folder.path, 'cut-short.json');
+  const whole = JSON.stringify({
+    id: 'j1',
+    judge: {
+      model: 'a model',
+      sampling: { kind: 'fixed' },
+      settings: {},
+      prompt: 'a prompt',
+    },
+    qrels: {
+      q1: {
+        d1: {
+          grade: 2,
+          request: `sha256:${'a'.repeat(64)}`,
+          rationale: 'a rationale',
+        },
+      },
+    },
+    failed: [],
+    usage: { calls: 1, inputTokens: 10, outputTokens: 4, cost: 0.5 },
+  });
+  await writeFile(path, whole.slice(0, whole.length / 2));
+
+  // Act
+  const read = new JudgmentsFile(path).read();
+
+  // Assert
+  await assert.rejects(read, (error) => {
+    assert.ok(error instanceof JudgmentsFileError);
+    assert.ok(
+      error.message.startsWith(
+        `${path} is not a judgments file: it is not JSON`,
+      ),
+      error.message,
+    );
+    assert.doesNotMatch(error.message, /delete/i);
+    assert.ok(error.cause instanceof SyntaxError);
     return true;
   });
 });

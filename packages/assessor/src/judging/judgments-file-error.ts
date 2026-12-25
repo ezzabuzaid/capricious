@@ -10,8 +10,8 @@ export class JudgmentsFileError extends Error {
   }
   readonly file: string;
 
-  constructor(file: string, problem: string) {
-    super(`${file} is not a judgments file: ${problem}`);
+  constructor(file: string, problem: string, options?: ErrorOptions) {
+    super(`${file} is not a judgments file: ${problem}`, options);
     this.file = file;
   }
 }

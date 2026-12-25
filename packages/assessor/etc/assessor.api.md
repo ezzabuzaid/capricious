@@ -246,7 +246,7 @@ export class JudgmentsFile {
 
 // @public (undocumented)
 export class JudgmentsFileError extends Error {
-    constructor(file: string, problem: string);
+    constructor(file: string, problem: string, options?: ErrorOptions);
     // (undocumented)
     readonly file: string;
     // (undocumented)

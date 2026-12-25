@@ -60,9 +60,20 @@ export class JudgmentsFile {
   }
 
   async read(): Promise<Judgments<number>> {
-    const parsed = judgments.safeParse(
-      JSON.parse(await readFile(this.#path, 'utf8')),
-    );
+    const text = await readFile(this.#path, 'utf8');
+    let value: unknown;
+    try {
+      value = JSON.parse(text);
+    } catch (error) {
+      // The message of JSON.parse can quote lines of the file, and a refusal is
+      // one line.
+      throw new JudgmentsFileError(
+        this.#path,
+        'it is not JSON, as when it is cut short or holds merge conflict marks; its grades may be paid for: keep a copy of it, then repair it or take it back from git',
+        { cause: error },
+      );
+    }
+    const parsed = judgments.safeParse(value);
     if (!parsed.success) {
       const [first] = parsed.error.issues;
       throw new JudgmentsFileError(
