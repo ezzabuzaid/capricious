@@ -12,8 +12,8 @@ import {
   warehouse,
 } from '@eltjs/elt-sqlite';
 import { SemaphoreSlim } from '@zukhruf/async';
-import { DatasetCard } from '@zukhruf/evals/hugging-face';
 import { TemporaryFiles } from '@zukhruf/fs';
+import { DatasetCard } from '@zukhruf/hugging-face';
 import { open } from '@zukhruf/sqlite-open';
 
 import {
@@ -647,7 +647,7 @@ async function assertOnlyDev(
     await readFile(join(output, 'README.md'), 'utf8'),
   );
   assert.deepEqual(
-    [...(card.dataFiles('asked-queries')?.keys() ?? [])],
+    [...(card.config('asked-queries')?.patterns?.keys() ?? [])],
     ['dev'],
   );
   assert.deepEqual(lock.splits, { asked: { frozen: 0, dev: 1 } });
@@ -673,6 +673,49 @@ test('a split with no query in a subset without qrels has no file and no entry i
   ]);
 });
 
+test('the card is one YAML block with its configs sorted by name, then the prose', async () => {
+  await using scratch = await scratchFolder();
+  const builder = await builderOver(scratch.path, {
+    ...sound,
+    subsets: { asked: { queries: asked.queries, splits: [dev] } },
+  });
+
+  await builder.build();
+
+  assert.equal(
+    await readFile(join(scratch.path, 'output/checked/README.md'), 'utf8'),
+    `---
+configs:
+- config_name: asked-corpus
+  data_files:
+  - split: corpus
+    path: corpus.parquet
+- config_name: asked-queries
+  data_files:
+  - split: dev
+    path: queries/asked/dev.parquet
+---
+# Checked
+`,
+  );
+});
+
+test('a release with no query in any split is refused, since a folder with no data file is no Hugging Face dataset', async () => {
+  await using scratch = await scratchFolder();
+  const builder = await builderOver(scratch.path, {
+    ...sound,
+    subsets: { asked: { ...asked, splits: [frozen] } },
+  });
+
+  await assert.rejects(builder.build(), {
+    name: 'Error',
+    message:
+      /^The release \S+ is not a Hugging Face dataset: \[ \{ kind: 'no-data-files', config: 'default' \} \]$/,
+  });
+
+  assert.deepEqual(await readdir(join(scratch.path, 'output')), []);
+});
+
 test('a subset with no query in any split has no entry in the card', async () => {
   await using scratch = await scratchFolder();
   const builder = await builderOver(scratch.path, {
@@ -686,7 +729,7 @@ test('a subset with no query in any split has no entry in the card', async () =>
     'README.md',
     await readFile(join(scratch.path, 'output/checked/README.md'), 'utf8'),
   );
-  assert.deepEqual(card.names().sort(), [
+  assert.deepEqual(card.configs.map(({ name }) => name).sort(), [
     'asked-corpus',
     'asked-qrels',
     'asked-queries',

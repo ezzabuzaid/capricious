@@ -1,6 +1,6 @@
-import { DatasetCard } from '@zukhruf/evals/hugging-face';
 import { HfDatasetLayout, type Qrels } from '@zukhruf/evals/ranking';
 import type { DirFileSystem } from '@zukhruf/fs';
+import { DatasetCard } from '@zukhruf/hugging-face';
 
 import type { Subset } from '../declaration/subset.ts';
 import type { AnswerRow, DocumentRow } from '../warehouse/gold-rows.ts';
@@ -41,7 +41,7 @@ async function readSplits(
   { files }: PublishedCopy,
 ) {
   const published = await readCard(files);
-  const splits = published.dataFiles(`${name}-queries`)?.keys() ?? [];
+  const splits = published.config(`${name}-queries`)?.patterns?.keys() ?? [];
   return await Promise.all(
     [...splits].map(async (split) => {
       const layout = new HfDatasetLayout({

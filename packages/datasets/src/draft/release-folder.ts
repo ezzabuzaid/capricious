@@ -3,7 +3,6 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { inspect } from 'node:util';
 
-import { DatasetCard, validateDataset } from '@zukhruf/evals/hugging-face';
 import {
   HfDatasetLayout,
   Qrels,
@@ -11,6 +10,7 @@ import {
   Topics,
 } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
+import { DatasetCard, DatasetRepository } from '@zukhruf/hugging-face';
 
 import { card } from '../release/published-copy.ts';
 import { PublishedQueryFormat } from '../release/published-query.ts';
@@ -30,7 +30,7 @@ async function writeCard(
   subsets: readonly DraftSubset[],
   prose: string,
 ): Promise<void> {
-  let named = DatasetCard.parse(card, `---\n---\n${prose}`);
+  let named = DatasetCard.parse(card, `---\n{}\n---\n${prose}`);
   for (const { name, corpus, splits } of subsets) {
     named = named.withSplit(`${name}-corpus`, 'corpus', corpus.path);
     for (const split of splits)
@@ -107,7 +107,13 @@ export async function writeRelease(
     for (const [path, count] of await writeSubset(subset, folder))
       rows.set(path, count);
 
-  const problems = await validateDataset(new DirFileSystem(folder));
+  const dataset = await new DatasetRepository(
+    new DirFileSystem(folder),
+  ).resolve();
+  const problems = [
+    ...dataset.problems,
+    ...dataset.undeclared.map((path) => ({ kind: 'undeclared-file', path })),
+  ];
   if (problems.length > 0)
     throw new Error(
       `The release ${name} is not a Hugging Face dataset: ${inspect(problems)}`,

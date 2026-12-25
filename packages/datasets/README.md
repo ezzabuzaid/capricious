@@ -1,6 +1,6 @@
 # @capricious/datasets
 
-Builds a versioned evaluation dataset from raw sources in three layers, and writes each release as a Hugging Face dataset folder with a lock file. The layers are bronze (the source as it was copied), silver (facts of the domain) and gold (one consumer's shape). [elt](https://github.com/ezzabuzaid/elt) runs the copies and the derived tables; `@zukhruf/evals` writes the Hugging Face layout and card. This package adds what turns tables into a dataset release: the sides (`dev` and `test`), splits, subsets, releases, the checks and the lock file.
+Builds a versioned evaluation dataset from raw sources in three layers, and writes each release as a Hugging Face dataset folder with a lock file. The layers are bronze (the source as it was copied), silver (facts of the domain) and gold (one consumer's shape). [elt](https://github.com/ezzabuzaid/elt) runs the copies and the derived tables; `@zukhruf/evals` writes the Hugging Face layout, and `@zukhruf/hugging-face` the card. This package adds what turns tables into a dataset release: the sides (`dev` and `test`), splits, subsets, releases, the checks and the lock file.
 
 The words in these documents have one meaning each. See the glossary in [GLOSSARY.md](./GLOSSARY.md).
 
@@ -155,7 +155,7 @@ Two builds from one point of the warehouse give one digest and the same bytes. E
 ## What the package does not do
 
 - **It does not copy, derive tables, read as of a point or redact.** elt does these ([ADR 0002](./docs/adr/0002-a-dataset-builder-composes-an-elt-pipeline-and-owns-no-sql-engine.md)).
-- **It does not write the Hugging Face layout or card.** `@zukhruf/evals` does (card metadata fields: zukhruf #9389).
+- **It does not write the Hugging Face layout or card.** `@zukhruf/evals` writes the layout and `@zukhruf/hugging-face` the card (card metadata fields: zukhruf #9389).
 - **It does not upload, and it does not judge.** The `hf` CLI uploads, and the evaluation judges.
 - **It does not look for secrets yet** (#9395). No dataset is uploaded to Hugging Face before it does.
 
