@@ -22,7 +22,7 @@ The program is SciFact's root. These are its files as they were in the retrieval
 
 ### The config
 
-The root's `capricious.config.ts` default-exports a `Config` (`packages/declarations/src/config.ts`). `srcDir` holds the declared folders of the steps above, and its default is `./src`. `outDir` holds the outputs, and its default is `./output`. Each one is absolute or relative to the root. The loader refuses an `outDir` outside the root, because the lock records each output by its path under the root (`loadConfig`, `packages/declarations/src/config.ts`). SciFact writes the two defaults:
+The root's `capricious.config.ts` default-exports a `Config` (`packages/declarations/src/config.ts`). `srcDir` holds the declared folders of the steps above, and its default is `./src`. `outDir` holds the outputs, and its default is `./output`. Each one is absolute or relative to the root. The loader refuses an `outDir` outside the root, because the lock records each output by its path under the root (`loadConfig`, `packages/declarations/src/config.ts`). A root that does not list the file gets the two defaults. When the root lists it and Node does not find it, as for a symbolic link whose target is gone, every command that reads the root stops with exit code 1 and names the file with `cannot be opened`, as for a declaration file ([below](#what-the-loaders-refuse)). SciFact writes the two defaults:
 
 ```ts title="apps/scifact/capricious.config.ts"
 import type { Config } from '@capricious/cli';

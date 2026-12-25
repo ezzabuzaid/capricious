@@ -2183,6 +2183,52 @@ void test('list of a root with a dangling link in collections, which no evaluati
   assert.equal(result.stderr, '');
 });
 
+void test.each(
+  [
+    { command: ['list'] },
+    { command: ['plan', 'words-vs-reverse'] },
+    { command: ['report', 'words-vs-reverse'] },
+  ],
+  ({ command }) =>
+    test(`${command.join(' ')} of a root whose config is a dangling link names the config that cannot be opened, and writes nothing`, async () => {
+      // Arrange
+      await using root = await temporaryRoot(declarations('src'));
+      const file = join(root.path, 'capricious.config.ts');
+      await symlink(join(root.path, 'no-such-file.ts'), file);
+      const before = await readdir(root.path);
+
+      // Act
+      const result = await capricious(...command, '--root', root.path);
+
+      // Assert
+      assert.equal(result.exitCode, 1, result.stdout);
+      assert.equal(result.stdout, '');
+      assert.equal(
+        result.stderr,
+        `capricious: ${file} has 1 problem:\n- cannot be opened: the folder lists it, but Node finds no file there, as for a symbolic link whose target is gone\n`,
+      );
+      assert.deepEqual(await readdir(root.path), before);
+    }),
+);
+
+void test('a config that imports a file that is not there is refused as a config that does not load', async () => {
+  // Arrange
+  await using root = await temporaryRoot({
+    ...declarations('src'),
+    'capricious.config.ts': "import './absent.ts';\n\nexport default {};\n",
+  });
+
+  // Act
+  const result = await capricious('list', '--root', root.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.match(
+    result.stderr,
+    /^capricious: \S*capricious\.config\.ts has 1 problem:\n- does not load: Error \[ERR_MODULE_NOT_FOUND\]: Cannot find module '\S*absent\.ts' imported from \S*capricious\.config\.ts\n$/,
+  );
+});
+
 void test('qrels of a collection of two splits with no --split is refused, and the error names the splits', async () => {
   await using folder = await temporaryRoot({
     ...declarations('src'),

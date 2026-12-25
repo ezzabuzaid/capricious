@@ -23,6 +23,7 @@ import {
   ComparisonLoader,
   DecisionLoader,
   EvaluationLoader,
+  loadConfig,
 } from './loaders.ts';
 
 const words: System = () => {
@@ -60,6 +61,45 @@ void test.each(
       });
     }),
 );
+
+void test('loadConfig of a root whose config is a dangling link says that the file cannot be opened, and names the file', async () => {
+  // Arrange
+  await using root = await new TemporaryFiles().directory('dangling-config-', {
+    files: { 'package.json': '{ "type": "module" }' },
+  });
+  const file = join(root.path, 'capricious.config.ts');
+  await symlink(join(root.path, 'no-such-file.ts'), file);
+
+  // Act
+  const loaded = loadConfig(root.path);
+
+  // Assert
+  await assert.rejects(loaded, (error) => {
+    assert.ok(error instanceof DeclarationError);
+    assert.equal(error.file, file);
+    assert.deepEqual(error.problems, [
+      'cannot be opened: the folder lists it, but Node finds no file there, as for a symbolic link whose target is gone',
+    ]);
+    return true;
+  });
+});
+
+void test('loadConfig of a root that lists no config gives src and output', async () => {
+  // Arrange
+  await using root = await new TemporaryFiles().directory('no-config-', {
+    files: { 'package.json': '{ "type": "module" }' },
+  });
+
+  // Act
+  const loaded = await loadConfig(root.path);
+
+  // Assert
+  assert.deepEqual(loaded, {
+    root: root.path,
+    srcDir: join(root.path, 'src'),
+    outDir: join(root.path, 'output'),
+  });
+});
 
 void test.each(
   [

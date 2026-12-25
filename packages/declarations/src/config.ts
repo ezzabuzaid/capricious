@@ -1,8 +1,8 @@
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 
 import { z } from 'zod';
 
-import { defaultExport, isNotFound, schemaProblems } from './declared-files.ts';
+import { importDeclared, schemaProblems } from './declared-files.ts';
 import { DeclarationError } from './errors.ts';
 
 // What capricious.config.ts at the root default-exports. Each folder is
@@ -33,14 +33,10 @@ const config = z.strictObject({
 
 export async function loadConfig(root: string): Promise<ResolvedConfig> {
   const file = join(root, configFile);
-  let declared: unknown;
-  try {
-    declared = await defaultExport(file);
-  } catch (error) {
-    if (isNotFound(error, file)) declared = {};
-    else throw error;
-  }
-  const parsed = config.safeParse(declared);
+  const imported = await importDeclared(root, '.', basename(configFile, '.ts'));
+  const parsed = config.safeParse(
+    imported.kind === 'missing' ? {} : imported.declared,
+  );
   if (!parsed.success)
     throw new DeclarationError(file, schemaProblems(parsed.error.issues));
   const resolved = {

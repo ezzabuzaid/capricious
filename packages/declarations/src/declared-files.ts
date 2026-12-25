@@ -24,9 +24,10 @@ export async function declaredFiles(
 // The default export of <folder>/<name>.ts of srcDir with its file, as c12's
 // loadConfig and Vite's loadConfigFromFile give a config with the file it
 // came from. A name that is no file's stem in the folder is missing, with the
-// names the folder has, and each loader throws its own error for it. Node
-// gives a dangling link the error of a path with no file, so the listing tells
-// the two apart: a name that the folder lists is a problem of its file.
+// names the folder has: each loader throws its own error for it, and loadConfig
+// takes the defaults. Node gives a dangling link the error of a path with no
+// file, so the listing tells the two apart: a name that the folder lists is a
+// problem of its file.
 export type Imported =
   | {
       readonly kind: 'found';
@@ -70,7 +71,7 @@ export async function importDeclared(
 // A file that throws while Node loads it (a syntax error, a throw at the top
 // level) is a problem of that file, so a command that loads every file names
 // each one that fails. The cause keeps the error and its stack.
-export async function defaultExport(file: string): Promise<unknown> {
+async function defaultExport(file: string): Promise<unknown> {
   let module: unknown;
   try {
     module = await import(pathToFileURL(file).href);
@@ -153,7 +154,7 @@ export async function findOwners(
 }
 
 // A missing import inside file is another failure.
-export function isNotFound(error: unknown, file: string): boolean {
+function isNotFound(error: unknown, file: string): boolean {
   return (
     Error.isError(error) &&
     'code' in error &&
