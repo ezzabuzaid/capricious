@@ -93,7 +93,7 @@ A run of each system of an evaluation on only the first `n` queries of each spli
 _Avoid_: Dry run (a smoke run asks the systems), sample (the queries are the first, not drawn)
 
 **Retry**:
-One more ask of a query after a transient failure, by `Runner.answer` of `@capricious/run`: at most 2 for each query, the wait before retry `n` (from 0) a random time from 0 to `min(60 s, 10 s · 2^n)` on the runner's clock, which an abort stops (ADR 0008). A transient failure is an answer with `failures`, a thrown `RetrieverUnavailableError`, a thrown `APICallError` whose `isRetryable` is true, or a thrown `RetryError` whose AI SDK retries ran out; any other failure, and any failure after the abort, fails at once. The outcome counts its retries in `retries`. The AI SDK's own retries of each model call run under it.
+One more ask of a query after a transient failure, by `Runner.answer` of `@capricious/run`: at most 2 for each query, the wait before retry `n` (from 0) a random time from 0 to `min(60 s, 10 s · 2^n)` on the runner's clock, which an abort stops (ADR 0008). A transient failure is an answer with `failures`, a thrown `RetrieverUnavailableError`, or a thrown `APICallError`, or `GatewayError` of `@ai-sdk/gateway`, whose `isRetryable` is true (a `RetryError` counts as its `lastError` and a `GatewayResponseError` as its `cause`); any other failure, and any failure after the abort, fails at once. The outcome counts its retries in `retries`. The AI SDK's own retries of each model call run under it.
 _Avoid_: Rerun (a stage run again), attempt (the first ask is an attempt and no retry)
 
 **Answering**:

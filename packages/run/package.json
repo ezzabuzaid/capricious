@@ -28,6 +28,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@ai-sdk/gateway": "^4.0.167",
     "@zukhruf/async": "^0.8.776",
     "@zukhruf/batch": "^0.8.776",
     "@zukhruf/evals": "^0.8.776",

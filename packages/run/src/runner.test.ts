@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 
+import {
+  GatewayAuthenticationError,
+  GatewayInternalServerError,
+  GatewayRateLimitError,
+  GatewayResponseError,
+} from '@ai-sdk/gateway';
 import type { Clock } from '@zukhruf/async';
 import {
   JsonQrels,
@@ -124,6 +130,27 @@ void test.each<{
         }),
     },
     {
+      kind: "a thrown rate limit of the AI SDK's gateway (429)",
+      failure: () => new GatewayRateLimitError({ message: 'slow down' }),
+    },
+    {
+      kind: "a thrown server error of the AI SDK's gateway (500)",
+      failure: () => new GatewayInternalServerError({ message: 'try later' }),
+    },
+    {
+      kind: "the AI SDK's RetryError whose last error is a rate limit of its gateway",
+      failure: () =>
+        new RetryError({
+          message: 'Failed after 3 attempts',
+          reason: 'maxRetriesExceeded',
+          errors: [new GatewayRateLimitError({ message: 'slow down' })],
+        }),
+    },
+    {
+      kind: 'a gateway response error whose cause is a retryable call (502)',
+      failure: () => new GatewayResponseError({ cause: apiCallError(502) }),
+    },
+    {
       kind: 'an answer whose failures name an unavailable retriever',
       failure: () =>
         new Map([['dense', new RetrieverUnavailableError('timeout')]]),
@@ -217,6 +244,40 @@ void test.each<{ readonly kind: string; readonly failure: () => Error }>(
           message: 'Failed after 2 attempts with non-retryable error',
           reason: 'errorNotRetryable',
           errors: [apiCallError(429), apiCallError(400)],
+        }),
+    },
+    {
+      kind: "the AI SDK's RetryError whose retries ran out on a TypeError",
+      failure: () =>
+        new RetryError({
+          message: 'Failed after 3 attempts',
+          reason: 'maxRetriesExceeded',
+          errors: [
+            apiCallError(429),
+            apiCallError(429),
+            new TypeError('a bug in the system'),
+          ],
+        }),
+    },
+    {
+      kind: "the AI SDK's RetryError whose retries ran out on a non-retryable call (400)",
+      failure: () =>
+        new RetryError({
+          message: 'Failed after 3 attempts',
+          reason: 'maxRetriesExceeded',
+          errors: [apiCallError(429), apiCallError(429), apiCallError(400)],
+        }),
+    },
+    {
+      kind: "a refused key of the AI SDK's gateway (401)",
+      failure: () => new GatewayAuthenticationError({ message: 'bad key' }),
+    },
+    {
+      kind: 'a gateway response error whose cause is a TypeError in fetch',
+      failure: () =>
+        new GatewayResponseError({
+          statusCode: 500,
+          cause: new TypeError('a bug in fetch'),
         }),
     },
     {

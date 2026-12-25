@@ -1,3 +1,4 @@
+import { GatewayError, GatewayResponseError } from '@ai-sdk/gateway';
 import { Backoff, type Clock, delay } from '@zukhruf/async';
 import { Run, type ScoredDocument, type Topics } from '@zukhruf/evals/ranking';
 import {
@@ -152,16 +153,19 @@ function otherThan(query: string): Filter {
 }
 
 // A failure that may pass when the query is asked again: the retrieval
-// package's own name for an unavailable source, a call the AI SDK calls
-// retryable (408, 409, 429, 5xx, a dropped connection), and the AI SDK's own
-// retries running out on such a call. A RetryError whose last error was not
-// retryable, a non-retryable call (a bad key, a bad request) and every other
-// error are not.
+// package's own name for an unavailable source, or a call that the AI SDK or
+// its gateway calls retryable (408, 409, 429, 5xx, a dropped connection). Two
+// errors only hold the failure to judge, because their own fields can call a
+// bug retryable: a RetryError has the reason maxRetriesExceeded also when its
+// last attempt threw a TypeError, and a GatewayResponseError is retryable also
+// when its cause is a TypeError in fetch.
 function transient(error: unknown): boolean {
+  if (RetryError.isInstance(error)) return transient(error.lastError);
+  if (GatewayResponseError.isInstance(error)) return transient(error.cause);
   return (
     error instanceof RetrieverUnavailableError ||
-    (APICallError.isInstance(error) && error.isRetryable) ||
-    (RetryError.isInstance(error) && error.reason === 'maxRetriesExceeded')
+    ((APICallError.isInstance(error) || GatewayError.isInstance(error)) &&
+      error.isRetryable)
   );
 }
 
