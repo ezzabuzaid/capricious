@@ -2,7 +2,7 @@ import { dirname } from 'node:path';
 
 import type { ModelCall } from '@zukhruf/evals';
 import { Topics, TrecRun } from '@zukhruf/evals/ranking';
-import { atomicWrite, createExclusive } from '@zukhruf/fs';
+import { createExclusive, durableWrite } from '@zukhruf/fs';
 import type { StageIdentity } from '@zukhruf/incremental';
 import type { QueryType } from '@zukhruf/retrieval';
 
@@ -157,8 +157,10 @@ export async function runSystem(
   // journal, so this can be what makes the outDir.
   await makeDurableFolder(dirname(path));
   // A second Ctrl-C takes Node's default exit during this write, so one
-  // rename puts the whole run file at the path, or nothing.
-  await atomicWrite(path, new TrecRun().stringify(run), {
+  // rename puts the whole run file at the path, or nothing. This file and the
+  // speed record are durable, as the journal is deleted next and is the only
+  // other copy of what they hold.
+  await durableWrite(path, new TrecRun().stringify(run), {
     clock: globalThis,
   });
   emit({ type: 'run-written', path, queries: run.queries.size });
@@ -184,7 +186,7 @@ export async function runSystem(
         }
       : { kind: 'resumed', segments: [first, second, ...more], ...perQuery };
   const speedPath = paths.speed(name);
-  await atomicWrite(speedPath, new SpeedRecord().stringify(speed), {
+  await durableWrite(speedPath, new SpeedRecord().stringify(speed), {
     clock: globalThis,
   });
   emit({ type: 'speed-written', path: speedPath, times: latencyMs.size });

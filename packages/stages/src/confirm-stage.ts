@@ -8,13 +8,14 @@ import {
   type RunScores,
   decideRuns,
 } from '@zukhruf/evals/ranking';
-import { atomicWrite, createExclusive, isErrno } from '@zukhruf/fs';
+import { createExclusive, durableWrite, isErrno } from '@zukhruf/fs';
 import type { JsonValue } from '@zukhruf/incremental';
 import { ExitError } from '@zukhruf/process';
 import type { QueryType } from '@zukhruf/retrieval';
 import canonicalize from 'canonicalize';
 import { z } from 'zod';
 
+import { makeDurableFolder } from '@capricious/assessor';
 import {
   DeclarationError,
   type Evaluation,
@@ -207,8 +208,10 @@ export async function confirmSplit(
       }),
     },
   };
-  await mkdir(dirname(record), { recursive: true });
-  await atomicWrite(record, `${JSON.stringify(written, null, 2)}\n`, {
+  // Durable, as this record alone says that the split is spent until it is
+  // committed: a lost one would let another declaration confirm the split.
+  await makeDurableFolder(dirname(record));
+  await durableWrite(record, `${JSON.stringify(written, null, 2)}\n`, {
     clock: globalThis,
   });
   emit({ type: 'record-written', path: record });
