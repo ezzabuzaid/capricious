@@ -138,12 +138,11 @@ function members<T>(
 ) {
   return z.custom<T>().superRefine((value, context) => {
     const missing = Object.entries(wanted)
-      .filter(
-        ([member, type]) =>
-          typeof value !== 'object' ||
-          value === null ||
-          typeof Reflect.get(value, member) !== type,
-      )
+      .filter(([member, type]) => {
+        if (typeof value !== 'object' || value === null) return true;
+        const declared: unknown = Reflect.get(value, member);
+        return typeof declared !== type || declared === null;
+      })
       .map(([member, type]) =>
         type === 'function' ? `${member} method` : `${member} ${type}`,
       );
@@ -362,61 +361,66 @@ export async function findOwner(
   return { kind: 'owned', file: owner };
 }
 
-const evaluation: z.ZodType<Evaluation<QueryType>> = z
-  .strictObject({
-    collection,
-    systems: record(
-      (name) =>
-        runName.test(name)
-          ? undefined
-          : 'names a run file and a TREC run: letters, digits, "_", "." and "-"',
-      z.custom<System<QueryType>>(
-        (value) => typeof value === 'function',
-        'is not a system: a function from the collection to a retriever',
-      ),
+const fields = z.strictObject({
+  collection,
+  systems: record(
+    (name) =>
+      runName.test(name)
+        ? undefined
+        : 'names a run file and a TREC run: letters, digits, "_", "." and "-"',
+    z.custom<System<QueryType>>(
+      (value) => typeof value === 'function',
+      'is not a system: a function from the collection to a retriever',
     ),
-    depth: z.int().min(1),
-    pool: z.strictObject({ depth: z.int().min(1) }).optional(),
-    judge: judge.optional(),
-    budget: z.number().positive().optional(),
-    measures: z
-      .array(
-        members<Measure>('a Measure', {
-          name: 'string',
-          score: 'function',
-          higherIsBetter: 'boolean',
-        }).superRefine((measure, context) => {
-          const name = declaredName(measure);
-          if (name === undefined) return;
-          const problem = measureNameProblem(name);
-          if (problem !== undefined)
-            context.addIssue({
-              code: 'custom',
-              path: ['name'],
-              message: problem,
-            });
-        }),
-      )
-      // A measure's checks above are continuable, so a measure with no name
-      // reaches this one too.
-      .superRefine((measures, context) => {
-        const names = measures.flatMap(
-          (measure) => declaredName(measure) ?? [],
-        );
-        for (const name of repeated(names))
+  ),
+  depth: z.int().min(1),
+  pool: z.strictObject({ depth: z.int().min(1) }).optional(),
+  judge: judge.optional(),
+  budget: z.number().positive().optional(),
+  measures: z
+    .array(
+      members<Measure>('a Measure', {
+        name: 'string',
+        score: 'function',
+        higherIsBetter: 'boolean',
+      }).superRefine((measure, context) => {
+        const name = declaredName(measure);
+        if (name === undefined) return;
+        const problem = measureNameProblem(name);
+        if (problem !== undefined)
           context.addIssue({
             code: 'custom',
-            message: `names ${name} twice: each measure keys its own lines of a scores file`,
+            path: ['name'],
+            message: problem,
           });
       }),
-  })
+    )
+    // A measure's checks above are continuable, so a measure with no name
+    // reaches this one too.
+    .superRefine((measures, context) => {
+      const names = measures.flatMap((measure) => declaredName(measure) ?? []);
+      for (const name of repeated(names))
+        context.addIssue({
+          code: 'custom',
+          message: `names ${name} twice: each measure keys its own lines of a scores file`,
+        });
+    }),
+});
+
+// zod runs a check that has a `when` on a value its schema refused too, so
+// each `when` below parses the fields that its check reads. strip: fields is
+// strict, and to a pick of it each other field of the evaluation is an unknown
+// key, so without strip neither check would ever run.
+const depths = fields.pick({ depth: true, pool: true }).strip();
+const graders = fields.pick({ collection: true, judge: true }).strip();
+
+const evaluation: z.ZodType<Evaluation<QueryType>> = fields
   .refine(({ depth, pool }) => pool === undefined || pool.depth <= depth, {
     path: ['pool', 'depth'],
     error:
       'is more than depth: a pool takes the top documents of runs that hold depth documents',
     // Compare the two only when both are whole numbers.
-    when: ({ issues }) =>
-      issues.every(({ path }) => path?.[0] !== 'depth' && path?.[0] !== 'pool'),
+    when: ({ value }) => depths.safeParse(value).success,
   })
   // A binary collection's level is a grade of its judge above the least, so
   // a judge grade can fall on each side of it. The collection and the judge
@@ -435,10 +439,7 @@ const evaluation: z.ZodType<Evaluation<QueryType>> = z
     },
     {
       // Check the two only when both parse.
-      when: ({ issues }) =>
-        issues.every(
-          ({ path }) => path?.[0] !== 'collection' && path?.[0] !== 'judge',
-        ),
+      when: ({ value }) => graders.safeParse(value).success,
     },
   )
   // Evaluation's union, built: a pool and a judge together or neither (ADR
