@@ -954,6 +954,38 @@ void test('a system that reads a missing file prints one line, as a person can p
   );
 });
 
+void test("a system that answers with the query's own document prints one capricious: message and ends the bin with exit 1", async () => {
+  // Arrange
+  const files = declarations('src');
+  const collection = files['src/collections/tiny.ts'];
+  if (collection === undefined)
+    throw new Error('The files hold no src/collections/tiny.ts');
+  await using folder = await temporaryRoot({
+    ...files,
+    'data/queries.jsonl': '{"_id":"d1","text":"apple"}\n',
+    'data/qrels.json': '{"d1":{"d2":2}}\n',
+    'src/collections/tiny.ts': collection.replace(
+      'ignoreIdenticalIds: false',
+      'ignoreIdenticalIds: true',
+    ),
+  });
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'run:tiny@test/words',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stderr);
+  assert.equal(
+    result.stderr,
+    'capricious: The stage "run:tiny@test/words" failed: words failed on 1 query:\n- d1: the answer holds the query\'s own document "d1", which the filter of the retrieve options leaves out: give the filter to each retriever, or leave the document out before any cut, fusion or rerank\n',
+  );
+});
+
 void test('a bug in a system that left a timer running ends the bin with exit 1 before the timer fires', async () => {
   // Arrange
   await using folder = await temporaryRoot({

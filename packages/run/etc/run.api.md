@@ -85,8 +85,12 @@ export type Outcome = {
 });
 
 // @public (undocumented)
-export class OwnDocumentError extends RunError {
+export class OwnDocumentError extends Error {
     constructor(failures: ReadonlyMap<string, ReadonlyMap<string, string>>);
+    // (undocumented)
+    readonly failures: ReadonlyMap<string, ReadonlyMap<string, string>>;
+    // (undocumented)
+    readonly name = "OwnDocumentError";
 }
 
 // @public (undocumented)
@@ -109,6 +113,8 @@ export class RunError extends Error {
     constructor(failures: ReadonlyMap<string, ReadonlyMap<string, string>>);
     // (undocumented)
     readonly failures: ReadonlyMap<string, ReadonlyMap<string, string>>;
+    // (undocumented)
+    readonly name = "RunError";
 }
 
 // @public (undocumented)

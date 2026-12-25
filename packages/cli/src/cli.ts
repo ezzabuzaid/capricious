@@ -25,7 +25,7 @@ import {
   TestCollectionError,
   UnknownSplitError,
 } from '@capricious/declarations/collection';
-import { RunError } from '@capricious/run';
+import { OwnDocumentError, RunError } from '@capricious/run';
 import {
   BatchRecordNotMovedError,
   BlockedStageError,
@@ -373,6 +373,7 @@ export const userErrors = [
   NoVerdictError,
   GradesOffJudgeError,
   RunError,
+  OwnDocumentError,
   MissingOutputError,
   LockFileError,
   PipelineBusyError,

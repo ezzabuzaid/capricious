@@ -40,10 +40,10 @@ export interface Progress {
 // Where a system answers its queries (ADR 0004): it builds the system, asks
 // each query of the topics and gives their outcomes in the order of the
 // topics' queries. A failed query is an outcome; Runner's assemble turns the
-// outcomes into a run, or a RunError. An abort of the signal rejects with the
-// signal's reason: at once while a system is being built, else once the
-// queries in flight have settled and the scope is disposed of. It starts no
-// further query.
+// outcomes into a run, or throws a RunError or an OwnDocumentError. An abort of
+// the signal rejects with the signal's reason: at once while a system is being
+// built, else once the queries in flight have settled and the scope is disposed
+// of. It starts no further query.
 export interface Answering<Q extends QueryType> {
   answer(
     topics: Topics<Q>,

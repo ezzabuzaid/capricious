@@ -14,7 +14,7 @@ npm install @capricious/run
 
 ## Answer on this thread or on workers
 
-An `Answering` builds a system, asks it each query of the topics and gives the outcomes in the order of the topics' queries; `runner.assemble(name, outcomes, wallMs)` makes them a run, or a `RunError` ([ADR 0004](../../docs/adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md)). Pick the strategy by the class you build; there is no switch between them.
+An `Answering` builds a system, asks it each query of the topics and gives the outcomes in the order of the topics' queries; `runner.assemble(name, outcomes, wallMs)` makes them a run, or throws a `RunError` or an `OwnDocumentError` ([ADR 0004](../../docs/adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md)). Pick the strategy by the class you build; there is no switch between them.
 
 - `new InThread(build, runner)` builds the system on the calling thread, with `build(scope, signal)`, a `BuildSystem`, and answers up to `runner.concurrency` queries at once.
 - `new OnWorkers(systemModule, { workers, runner })` starts `workers` worker threads. Each imports `systemModule.url` and calls its export named `systemModule.factory`, a `SystemFactory`, with `systemModule.data`, so it builds its own system: the factory gives the topics it reads each query from and the build. The main thread sends each query by its id, so a host's record is never cloned ([ADR 0005](../../docs/adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md)), and a worker with a free slot of `runner.concurrency` takes the next query. Each worker answers with a runner of `runner.depth` on the real clock. The calls go over `@zukhruf/rpc`: an error that a system throws on a worker keeps its name, message, `code` and the fields that clone; its class is kept for a native error and a `DOMException` only. An `AggregateError` and a `SuppressedError` keep the errors they hold, each with its message and stack. A worker that exits before its queries are answered rejects the run with an error that names the system module and the exit code. A scope whose dispose fails on a worker prints a `ServerWarning` on stderr, and the run goes on.
@@ -51,11 +51,13 @@ Before retry `n` (from 0) the runner waits a random time from 0 to `min(60 s, 10
 
 ## Errors
 
-| Error              | When                                                                                                                                                                                                     |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RunError`         | A query of a system failed after its retries, or a system answered with a source that the corpus does not hold. `failures` maps each system to its failed queries and their reasons. No run is returned. |
-| `OwnDocumentError` | A `RunError` of a system that answered a query with the query's own document under `ignoreIdenticalIds`. Its message names the system, the query and the document.                                       |
-| `signal.reason`    | The signal aborted the run: no further query starts, a wait before a retry stops, and the run rejects with the signal's reason, at once during a build, else once the retrievals in flight have settled. |
+`RunError` and `OwnDocumentError` are errors that a person can fix, under `ErrorScope('@capricious/run')`, so an error of another copy of the package is one of this copy. `report` of `@zukhruf/errors` gives their message and no stack, without the middle of a message of more than 10,000 characters. Neither is a kind of the other: a `catch` that handles both names both.
+
+| Error              | When                                                                                                                                                                                                                                                           |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RunError`         | A query of a system failed after its retries, or a system answered with a source that the corpus does not hold. `failures` maps each system to its failed queries and their reasons. No run is returned.                                                       |
+| `OwnDocumentError` | A system answered a query with the query's own document under `ignoreIdenticalIds`. Its message names the system, the query and the document. `failures` is as of a `RunError`, and also holds the queries that failed for another reason. No run is returned. |
+| `signal.reason`    | The signal aborted the run: no further query starts, a wait before a retry stops, and the run rejects with the signal's reason, at once during a build, else once the retrievals in flight have settled.                                                       |
 
 ## What the package does not do
 
@@ -81,7 +83,7 @@ export class Runner {
     options?: { readonly signal?: AbortSignal },
   ): Promise<Outcome>;
   // The outcomes in the topics' order of queries; a failure throws a
-  // RunError of that system.
+  // RunError or an OwnDocumentError of that system.
   assemble(
     name: string,
     outcomes: readonly Outcome[],
@@ -109,7 +111,9 @@ export class RunError extends Error {
   readonly failures: ReadonlyMap<string, ReadonlyMap<string, string>>; // system → query → reason
 }
 
-export class OwnDocumentError extends RunError {}
+export class OwnDocumentError extends Error {
+  readonly failures: ReadonlyMap<string, ReadonlyMap<string, string>>; // system → query → reason
+}
 
 export interface Answering<Q extends QueryType> {
   answer(

@@ -7,6 +7,7 @@ import {
   GatewayResponseError,
 } from '@ai-sdk/gateway';
 import type { Clock } from '@zukhruf/async';
+import { report } from '@zukhruf/errors';
 import {
   JsonQrels,
   MemoryCorpus,
@@ -25,7 +26,7 @@ import {
 } from '@zukhruf/retrieval';
 import { APICallError, LoadAPIKeyError, RetryError } from 'ai';
 
-import { InThread, Runner } from './index.ts';
+import { InThread, OwnDocumentError, RunError, Runner } from './index.ts';
 
 // q1 over three documents, each judged.
 function collection(): TestCollection {
@@ -577,6 +578,63 @@ test("under ignoreIdenticalIds a system that answers with the query's own docume
       'unfiltered failed on 1 query:\n- q1: the answer holds the query\'s own document "q1", which the filter of the retrieve options leaves out: give the filter to each retriever, or leave the document out before any cut, fusion or rerank',
   });
 });
+
+void test.each<{
+  readonly answer: string;
+  readonly source: string;
+  readonly thrown: typeof OwnDocumentError | typeof RunError;
+  readonly sibling: typeof OwnDocumentError | typeof RunError;
+  readonly message: string;
+}>(
+  [
+    {
+      answer: "with the query's own document",
+      source: 'q1',
+      thrown: OwnDocumentError,
+      sibling: RunError,
+      message:
+        'sys failed on 1 query:\n- q1: the answer holds the query\'s own document "q1", which the filter of the retrieve options leaves out: give the filter to each retriever, or leave the document out before any cut, fusion or rerank',
+    },
+    {
+      answer: 'with a document the corpus does not hold',
+      source: 'x',
+      thrown: RunError,
+      sibling: OwnDocumentError,
+      message:
+        'sys failed on 1 query:\n- q1: 1 of 1 passages come from documents the corpus does not hold, the first "x": a run ranks documents of the corpus, so give each passage the id of its document as its source',
+    },
+  ],
+  ({ answer, source, thrown, sibling, message }) =>
+    test(`an answer ${answer} ends the run in an error of ${thrown.name} and not of ${sibling.name}, and report gives its message`, async () => {
+      // Arrange
+      const runner = new Runner({
+        depth: 2,
+        concurrency: 1,
+        clock: instantClock(),
+      });
+      const outcome = await runner.answer(
+        ownDocumentTopics({ ignoreIdenticalIds: true }),
+        {
+          retrieve: async () => ({
+            passages: [{ passage: passage(source, source) }],
+            failures: new Map(),
+          }),
+        },
+        ['q1', 'the query'],
+      );
+
+      // Act
+      const assemble = () => runner.assemble('sys', [outcome], 0);
+
+      // Assert
+      assert.throws(assemble, (error) => {
+        assert.ok(error instanceof thrown);
+        assert.ok(!(error instanceof sibling));
+        assert.deepEqual(report(error), { kind: 'operational', message });
+        return true;
+      });
+    }),
+);
 
 test("without ignoreIdenticalIds a system gets no filter, and the document of the query's id keeps its place", async () => {
   // Arrange

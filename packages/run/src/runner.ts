@@ -10,8 +10,7 @@ import {
 } from '@zukhruf/retrieval';
 import { APICallError, RetryError } from 'ai';
 
-import { OwnDocumentError } from './own-document-error.ts';
-import { RunError } from './run-error.ts';
+import { OwnDocumentError, RunError } from './errors.ts';
 
 // One query's answer reduced to what a run keeps: a failure, or each
 // document's id and score, and how many times the query was asked again. It
@@ -57,10 +56,10 @@ const backoff = new Backoff({
 // outcomes of its queries; an Answering asks the queries with it. A query
 // that fails transiently is asked again after a wait on the clock (ADR 0008).
 // Failed queries, and queries answered with a source the corpus does not
-// hold, end up in one RunError of the system, an OwnDocumentError when a query
-// is answered with its own document under ignoreIdenticalIds; any other thrown
-// error rejects the query. An abort of the signal gives the retrieval and the
-// wait the abort, and rejects with the signal's reason.
+// hold, end up in one error of the system: a RunError, or an OwnDocumentError
+// when a query is answered with its own document under ignoreIdenticalIds. Any
+// other thrown error rejects the query. An abort of the signal gives the
+// retrieval and the wait the abort, and rejects with the signal's reason.
 export class Runner {
   // The documents a run keeps of each query's answer.
   readonly depth: number;
@@ -113,7 +112,8 @@ export class Runner {
   }
 
   // A system's run from the outcomes of its queries, in the order of the
-  // topics' queries; failed queries end in a RunError of that system.
+  // topics' queries; failed queries end in a RunError or an OwnDocumentError of
+  // that system.
   assemble(
     name: string,
     outcomes: readonly Outcome[],

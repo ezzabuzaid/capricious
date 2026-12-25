@@ -1,4 +1,5 @@
 export type { Answering, BuildSystem, Process, Progress } from './answering.ts';
+export { OwnDocumentError, RunError } from './errors.ts';
 export { InThread } from './in-thread.ts';
 export {
   OnWorkers,
@@ -7,8 +8,6 @@ export {
   type SystemModule,
   type WorkerSystem,
 } from './on-workers.ts';
-export { OwnDocumentError } from './own-document-error.ts';
-export { RunError } from './run-error.ts';
 export {
   type Answered,
   type Earlier,
