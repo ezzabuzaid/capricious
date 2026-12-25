@@ -15,11 +15,11 @@ import {
   HoleFilling,
   type JudgeGrades,
   type JudgeModel,
-  type Judgments,
   JudgmentsFile,
   RubricJudge,
   UmbrelaJudge,
 } from '../index.ts';
+import { HandJudge } from '../testing/hand-judge.ts';
 
 const template =
   'Is the passage directly useful to a prescribing decision?\nQuery: {query}\nPassage: {passage}\nAnswer 0, 1 or 2.';
@@ -45,39 +45,6 @@ function qrelsCollection(
     queries: new Map([['q1', 'what lowers fever']]),
     qrels: new JsonQrels().parse(JSON.stringify(qrels)),
   });
-}
-
-// The grades of q1's documents, each with the request that judge sends the
-// model for its pair from the collection.
-async function q1Judgments<G extends number>(
-  judge: RubricJudge<G>,
-  collection: TestCollection,
-  grades: Readonly<Record<string, G>>,
-): Promise<Judgments<G>> {
-  const prompts = await judge.prompts(
-    collection,
-    Object.keys(grades).map((document) => ({ query: 'q1', document })),
-    [judgeModel],
-  );
-  return {
-    id: 'judgments-1',
-    judge: { ...judgeModel, prompt: judge.prompt },
-    qrels: new Map([
-      [
-        'q1',
-        new Map(
-          prompts.map(({ document, requests: [request] }) => {
-            const grade = grades[document];
-            if (grade === undefined)
-              throw new Error(`The prompt of ${document} has no grade`);
-            return [document, { grade, request, rationale: 'a rationale' }];
-          }),
-        ),
-      ],
-    ]),
-    failed: [],
-    usage: { calls: 1, inputTokens: 1, outputTokens: 1, cost: 0 },
-  };
 }
 
 test('a RubricJudge renders its template with the query and the passage of each pair', async () => {
@@ -299,7 +266,9 @@ test('a judgments file of a RubricJudge on 0 to 2 keeps its grades, and a graded
   const judge = new RubricJudge({ template, grades: [0, 1, 2] });
   const collection = qrelsCollection({ q1: { d1: 2 } });
   const file = new JudgmentsFile(join(folder.path, 'judgments.json'));
-  await file.write(await q1Judgments(judge, collection, { d2: 0, d3: 2 }));
+  await file.write(
+    await new HandJudge(judge).judge(collection, judgeModel, { d2: 0, d3: 2 }),
+  );
 
   // Act
   const read = await file.read();
@@ -326,11 +295,9 @@ test('a judgments file of a RubricJudge on 0 to 2 keeps its grades, and a graded
 test('a grade that the judge cannot give now is a hole again, though its request is the same', async () => {
   // Arrange
   const collection = qrelsCollection({ q1: { d1: 2 } });
-  const judgments = await q1Judgments(
+  const judgments = await new HandJudge(
     new RubricJudge({ template, grades: [0, 1, 2, 3] }),
-    collection,
-    { d2: 3, d3: 1 },
-  );
+  ).judge(collection, judgeModel, { d2: 3, d3: 1 });
 
   // Act
   const filled = await new HoleFilling({
@@ -376,7 +343,7 @@ test("a binary collection's people grade 0 or 1 whatever the judge's grades", as
     prompt: judge,
     models: [judgeModel],
   }).fill({ collection, scale: { relevance: 'binary', relevanceLevel: 4 } }, [
-    await q1Judgments(judge, collection, { d3: 4 }),
+    await new HandJudge(judge).judge(collection, judgeModel, { d3: 4 }),
   ]);
 
   // Assert

@@ -20,6 +20,7 @@ import {
   JudgmentsFile,
   UmbrelaJudge,
 } from '../index.ts';
+import { HandJudge } from '../testing/hand-judge.ts';
 
 const sampling: JudgeModel['sampling'] = {
   kind: 'temperature',
@@ -27,6 +28,8 @@ const sampling: JudgeModel['sampling'] = {
 };
 
 const judgeModel: JudgeModel = { model: 'a-model', sampling, settings: {} };
+
+const handJudge = new HandJudge<number>(new UmbrelaJudge());
 
 type Loaded = Parameters<HoleFilling<number>['fill']>[0];
 
@@ -53,37 +56,12 @@ function loadedCollection(
   };
 }
 
-// The grades of q1's documents, each with the request that the judge sends
-// the model for its pair from the collection.
-async function q1Judgments(
+function q1Judgments(
   { collection }: Loaded,
   model: JudgeModel,
   grades: Readonly<Record<string, number>>,
 ): Promise<Judgments<number>> {
-  const prompts = await new UmbrelaJudge().prompts(
-    collection,
-    Object.keys(grades).map((document) => ({ query: 'q1', document })),
-    [model],
-  );
-  return {
-    id: 'judgments-1',
-    judge: { ...model, prompt: new UmbrelaJudge().prompt },
-    qrels: new Map([
-      [
-        'q1',
-        new Map(
-          prompts.map(({ document, requests: [request] }) => {
-            const grade = grades[document];
-            if (grade === undefined)
-              throw new Error(`The prompt of ${document} has no grade`);
-            return [document, { grade, request, rationale: 'a rationale' }];
-          }),
-        ),
-      ],
-    ]),
-    failed: [],
-    usage: { calls: 1, inputTokens: 1, outputTokens: 1, cost: 0 },
-  };
+  return handJudge.judge(collection, model, grades);
 }
 
 test('a graded collection keeps the 0 to 3 of the judge in each hole, beside the grades of people', async () => {
@@ -444,50 +422,25 @@ test('a binary scale must name its relevance level, and a graded one cannot', ()
 
 test('topics that no one graded take each grade of the judge as given, and leave out a judged pair whose document their corpus lacks', async () => {
   // Arrange
-  const topics = new Topics({
-    ignoreIdenticalIds: false,
-    corpus: new MemoryCorpus(
-      new Map([
-        ['d1', { title: '', text: 'd1' }],
-        ['d2', { title: '', text: 'd2' }],
-      ]),
-    ),
-    queries: new Map([['q1', 'first query']]),
-  });
-  const prompts = await new UmbrelaJudge().prompts(
-    topics,
-    [
-      { query: 'q1', document: 'd1' },
-      { query: 'q1', document: 'd2' },
-    ],
-    [judgeModel],
+  const createTopics = (...documents: readonly string[]) =>
+    new Topics({
+      ignoreIdenticalIds: false,
+      corpus: new MemoryCorpus(
+        new Map(documents.map((id) => [id, { title: '', text: id }])),
+      ),
+      queries: new Map([['q1', 'first query']]),
+    });
+  const judgments = await handJudge.judge(
+    createTopics('d1', 'd2', 'd9'),
+    judgeModel,
+    { d1: 3, d2: 0, d9: 2 },
   );
-  const judgments: Judgments<number> = {
-    id: 'judgments-1',
-    judge: { ...judgeModel, prompt: new UmbrelaJudge().prompt },
-    qrels: new Map([
-      [
-        'q1',
-        new Map<string, Graded<number>>([
-          ...prompts.map(
-            ({ document, requests: [request] }): [string, Graded<number>] => [
-              document,
-              { grade: document === 'd1' ? 3 : 0, request, rationale: 'why' },
-            ],
-          ),
-          ['d9', { grade: 2, request: 'sha256:elsewhere', rationale: 'why' }],
-        ]),
-      ],
-    ]),
-    failed: [],
-    usage: { calls: 3, inputTokens: 1, outputTokens: 1, cost: 0 },
-  };
 
   // Act
   const filled = await new HoleFilling({
     prompt: new UmbrelaJudge(),
     models: [judgeModel],
-  }).fill({ topics }, [judgments]);
+  }).fill({ topics: createTopics('d1', 'd2') }, [judgments]);
 
   // Assert
   assert.deepEqual(filled, {

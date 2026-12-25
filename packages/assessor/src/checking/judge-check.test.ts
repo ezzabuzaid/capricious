@@ -16,6 +16,7 @@ import {
   type Judgments,
   UmbrelaJudge,
 } from '../index.ts';
+import { HandJudge } from '../testing/hand-judge.ts';
 
 const judgeModel: JudgeModel = {
   model: 'a-model',
@@ -47,31 +48,15 @@ function topics(): Topics {
 async function check(
   id: string,
   model: JudgeModel,
-  grades: ReadonlyMap<string, number> = new Map([['d1', 2]]),
+  grades: Readonly<Record<string, number>> = { d1: 2 },
 ): Promise<Judgments<number>> {
-  const prompts = await new UmbrelaJudge().prompts(
-    topics(),
-    [...grades.keys()].map((document) => ({ query: 'q1', document })),
-    [model],
-  );
   return {
+    ...(await new HandJudge<number>(new UmbrelaJudge()).judge(
+      topics(),
+      model,
+      grades,
+    )),
     id,
-    judge: { ...model, prompt: new UmbrelaJudge().prompt },
-    qrels: new Map([
-      [
-        'q1',
-        new Map(
-          prompts.map(({ document, requests: [request] }) => {
-            const grade = grades.get(document);
-            if (grade === undefined)
-              throw new Error(`The prompt of ${document} has no grade`);
-            return [document, { grade, request, rationale: 'a rationale' }];
-          }),
-        ),
-      ],
-    ]),
-    failed: [],
-    usage: { calls: 1, inputTokens: 1, outputTokens: 1, cost: 0 },
   };
 }
 
@@ -82,12 +67,10 @@ async function checkAgainstPeople(
   graded: readonly { readonly people: number; readonly judge: number }[],
 ): Promise<Agreement> {
   const grades = (side: 'people' | 'judge') =>
-    new Map(graded.map((pair, at) => [`d${at + 1}`, pair[side]]));
+    Object.fromEntries(graded.map((pair, at) => [`d${at + 1}`, pair[side]]));
   const collection = new TestCollection({
     ...topicsOptions,
-    qrels: new JsonQrels().parse(
-      JSON.stringify({ q1: Object.fromEntries(grades('people')) }),
-    ),
+    qrels: new JsonQrels().parse(JSON.stringify({ q1: grades('people') })),
   });
   return new JudgeCheck({
     prompt: new UmbrelaJudge(),
