@@ -139,6 +139,85 @@ export default {
     assert.ok(reason instanceof UnresolvedOperandError, reason.message);
 });
 
+void test("plan names the missing key of a judge's counter as the reason that its pairs are not counted", async () => {
+  // Arrange: people graded one document of each query, so each query leaves
+  // the judge one pair to grade and one to check. The counter throws what
+  // AnthropicTokenCounter throws with no key, whatever key the process has.
+  await using folder = await root();
+  await writeFile(
+    join(folder.path, 'data/qrels.json'),
+    '{"q1":{"d1":2},"q2":{"d2":2}}\n',
+  );
+  await mkdir(join(folder.path, 'src/judges'));
+  await writeFile(
+    join(folder.path, 'src/judges/judge.ts'),
+    `import { LoadAPIKeyError } from 'ai';
+import { Route, WaitForEnd } from '@zukhruf/batch';
+import { UmbrelaJudge } from '@capricious/assessor';
+
+export default {
+  prompt: new UmbrelaJudge(),
+  sending: new WaitForEnd(new Route({
+    api: { provider: 'anthropic.batch', doStartBatch() {} },
+    model: 'claude-haiku-5-5',
+    counter: {
+      async count() {
+        throw new LoadAPIKeyError({ message: 'Anthropic API key is missing.' });
+      },
+    },
+  })),
+  sampling: { kind: 'fixed' },
+};
+`,
+  );
+  await writeFile(
+    join(folder.path, 'src/evaluations/tiny-eval.ts'),
+    `import { NormalizedDcg } from '@zukhruf/evals/ranking';
+import tiny from '../collections/tiny.ts';
+import judge from '../judges/judge.ts';
+import words from '../systems/words.ts';
+
+export default {
+  collection: tiny,
+  systems: { words },
+  depth: 2,
+  pool: { depth: 2 },
+  judge,
+  measures: [new NormalizedDcg({ k: 10 })],
+};
+`,
+  );
+  const loaded = await openRoot(folder.path);
+  await Array.fromAsync(
+    loaded.run(
+      { stage: 'run', evaluation: 'tiny-eval' },
+      parallelism,
+      new AbortController().signal,
+    ),
+  );
+
+  // Act
+  const plan = await loaded.plan({ kind: 'root' }, 'estimate');
+
+  // Assert
+  const notCounted = {
+    status: 'not-counted',
+    pairs: 2,
+    reason: 'Anthropic API key is missing.',
+  };
+  assert.deepEqual(
+    plan.steps.flatMap((step) =>
+      'estimate' in step
+        ? [{ stage: step.stage, estimate: step.estimate }]
+        : [],
+    ),
+    [
+      { stage: 'judge:tiny@test/judge', estimate: notCounted },
+      { stage: 'judge-check:tiny@test/judge', estimate: notCounted },
+    ],
+  );
+});
+
 void test('plan of a decision with a guardrail, no success measure and no change names the leader on the guardrail measure', async () => {
   // Arrange
   await using folder = await root();

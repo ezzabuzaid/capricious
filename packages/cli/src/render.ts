@@ -243,8 +243,7 @@ function batchLines(): (
 }
 
 // After an unknown outcome the batch may run, so no other route starts and the
-// send rejects (@zukhruf/batch ADR 0013). A start that got no response, such as
-// a failed fetch, has no status code.
+// send rejects (@zukhruf/batch ADR 0013).
 function unstartedLine(
   {
     route,
@@ -256,10 +255,7 @@ function unstartedLine(
 ): string {
   const place = routes.indexOf(route) + 1;
   const on = `batch on route ${place} (${route.model}, ${route.api.provider})`;
-  const answer =
-    statusCode === undefined
-      ? foreign(message)
-      : `${statusCode} ${foreign(message)}`;
+  const answer = foreign(message);
   switch (outcome) {
     case 'nothing-started': {
       const next =
@@ -268,8 +264,15 @@ function unstartedLine(
           : `its pairs go to route ${place + 1}`;
       return `${on} refused: ${answer}; ${next}`;
     }
-    case 'unknown':
-      return `${on}: the outcome of its start is unknown: ${answer}; the send stops, and no other route starts`;
+    case 'unknown': {
+      // The message names a status of 400 or more itself. A lower one, such as
+      // a proxy's 302 or a 200 that cannot be read, is only in the event.
+      const status =
+        statusCode !== undefined && statusCode < 400
+          ? `HTTP ${statusCode}: `
+          : '';
+      return `${on}: the outcome of its start is unknown: ${status}${answer}; the send stops, and no other route starts`;
+    }
   }
 }
 

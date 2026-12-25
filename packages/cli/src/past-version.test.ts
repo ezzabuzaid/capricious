@@ -912,14 +912,15 @@ export default {
 });
 
 // tiny-eval's judge on two routes: the start of the first fails with an
-// APICallError of the message, with the status code or the code of its cause
-// when given, and the second answers each pair 2. Each start writes a line into
+// APICallError of the message, with the status code, the body or the code of its
+// cause when given, and the second answers each pair 2. Each start writes a line into
 // provider.log at the root, and nothing reaches the network.
 async function declareFailover(
   folder: string,
   failure: {
     readonly message: string;
     readonly statusCode?: number;
+    readonly responseBody?: string;
     readonly code?: string;
   },
 ): Promise<void> {
@@ -939,7 +940,7 @@ const log = (line) =>
 const started = [];
 const reply = JSON.stringify({ rationale: 'The passage answers the query.', score: 2 });
 
-const { message, statusCode, code } = ${JSON.stringify(failure)};
+const { message, statusCode, responseBody, code } = ${JSON.stringify(failure)};
 const failing = {
   specificationVersion: 'v4',
   provider: 'anthropic.batch',
@@ -951,6 +952,7 @@ const failing = {
       url: 'https://example.com/batches',
       requestBodyValues: {},
       statusCode,
+      responseBody,
       cause: Object.assign(new Error(message), { code }),
     });
   },
@@ -1021,17 +1023,18 @@ void test.each<{
         message: 'No endpoints found for claude-haiku-5-5',
         statusCode: 404,
       },
-      answer: '404 No endpoints found for claude-haiku-5-5',
+      answer:
+        'The model call failed with HTTP 404: No endpoints found for claude-haiku-5-5',
     },
     {
       name: 'an overloaded provider, whose text has several lines',
       failure: { message: 'Overloaded\nrequest 7', statusCode: 529 },
-      answer: '529 Overloaded…',
+      answer: 'The model call failed with HTTP 529: Overloaded request 7',
     },
     {
       name: 'a connection that was never made, which has no status code',
       failure: { message: 'Cannot connect to API', code: 'ECONNREFUSED' },
-      answer: 'Cannot connect to API',
+      answer: 'The model call got no answer: Cannot connect to API',
     },
   ],
   ({ name, failure, answer }) =>
@@ -1076,7 +1079,7 @@ void test.each<{
     }),
 );
 
-void test('judge prints a line when the outcome of a start is unknown, and starts no batch on the next route', async () => {
+void test('judge prints a line when the outcome of a start is unknown, starts no batch on the next route, and fails in one line that names the refusal', async () => {
   // Arrange
   await using folder = await root();
   await declareFailover(folder.path, {
@@ -1091,14 +1094,187 @@ void test('judge prints a line when the outcome of a start is unknown, and start
   assert.equal(result.exitCode, 1, result.stdout);
   assert.ok(
     result.lines.includes(
-      'batch on route 1 (claude-haiku-5-5, anthropic.batch): the outcome of its start is unknown: 500 Internal Server Error; the send stops, and no other route starts',
+      'batch on route 1 (claude-haiku-5-5, anthropic.batch): the outcome of its start is unknown: The model call failed with HTTP 500: Internal Server Error; the send stops, and no other route starts',
     ),
     result.stdout,
+  );
+  assert.equal(
+    result.stderr,
+    'capricious: The stage "judge:tiny@test/judge" failed: The model call failed with HTTP 500: Internal Server Error\n',
   );
   assert.equal(
     await readFile(join(folder.path, 'provider.log'), 'utf8'),
     'failed\n',
   );
+});
+
+void test.each<{
+  readonly name: string;
+  readonly failure: Parameters<typeof declareFailover>[1];
+  readonly answer: string;
+}>(
+  [
+    {
+      name: 'a redirect of a proxy, whose words are left out',
+      failure: {
+        message: 'Found',
+        statusCode: 302,
+        responseBody: '<html>login</html>',
+      },
+      answer:
+        'HTTP 302: AI_APICallError was thrown. Its message can hold a request or an answer, so it is left out.',
+    },
+    {
+      name: 'a redirect with an empty body',
+      failure: { message: 'Found', statusCode: 302, responseBody: '' },
+      answer: 'HTTP 302: The model call got no answer: Found',
+    },
+    {
+      name: 'a 200 that cannot be read',
+      failure: {
+        message: 'Invalid JSON response',
+        statusCode: 200,
+        responseBody: '<html>login</html>',
+      },
+      answer: 'HTTP 200: Invalid JSON response',
+    },
+  ],
+  ({ name, failure, answer }) =>
+    test(`judge names the status of a start whose outcome is unknown, when the message of its error does not: ${name}`, async () => {
+      // Arrange
+      await using folder = await root();
+      await declareFailover(folder.path, failure);
+
+      // Act
+      const result = await capricious(
+        'judge',
+        'tiny-eval',
+        '--root',
+        folder.path,
+      );
+
+      // Assert
+      assert.equal(result.exitCode, 1, result.stdout);
+      assert.ok(
+        result.lines.includes(
+          `batch on route 1 (claude-haiku-5-5, anthropic.batch): the outcome of its start is unknown: ${answer}; the send stops, and no other route starts`,
+        ),
+        result.stdout,
+      );
+      assert.equal(
+        await readFile(join(folder.path, 'provider.log'), 'utf8'),
+        'failed\n',
+      );
+    }),
+);
+
+// tiny-eval's judge on one route with the counter, TypeScript source. Each
+// fetch of the bin gives the answer, and nothing reaches the network.
+async function declareCounter(
+  folder: string,
+  counter: string,
+  answer: { readonly status: number; readonly body: string },
+): Promise<void> {
+  await writeFile(
+    join(folder, 'src/judges/judge.ts'),
+    `import { Route, WaitForEnd } from '@zukhruf/batch';
+import { AnthropicTokenCounter } from '@zukhruf/batch/anthropic';
+import { UmbrelaJudge } from '@capricious/assessor';
+
+delete process.env.ANTHROPIC_API_KEY;
+const { status, body } = ${JSON.stringify(answer)};
+globalThis.fetch = async () => new Response(body, { status });
+
+export default {
+  prompt: new UmbrelaJudge(),
+  sending: new WaitForEnd(new Route({
+    api: { provider: 'anthropic.batch', doStartBatch() {} },
+    model: 'claude-haiku-5-5',
+    counter: ${counter},
+  })),
+  sampling: { kind: 'fixed' },
+};
+`,
+  );
+}
+
+const keyedCounter = "new AnthropicTokenCounter({ apiKey: 'fake' })";
+
+void test.each(
+  [
+    {
+      name: 'the provider refuses the request',
+      counter: keyedCounter,
+      status: 400,
+      body: '{"type":"error","error":{"type":"x","message":"bad request"}}',
+      reason: 'The model call failed with HTTP 400: count_tokens: bad request',
+    },
+    {
+      name: 'the provider refuses the key',
+      counter: keyedCounter,
+      status: 401,
+      body: '{"type":"error","error":{"type":"x","message":"invalid x-api-key"}}',
+      reason:
+        'The model call failed with HTTP 401: count_tokens: invalid x-api-key',
+    },
+    {
+      name: 'there is no key',
+      counter: 'new AnthropicTokenCounter()',
+      status: 200,
+      body: '{"input_tokens":1}',
+      reason:
+        "Anthropic API key is missing. Pass it using the 'apiKey' parameter or the ANTHROPIC_API_KEY environment variable.",
+    },
+    {
+      name: 'the count cannot be read',
+      counter: keyedCounter,
+      status: 200,
+      body: '{"tokens":"many"}',
+      reason: 'Invalid JSON response',
+    },
+  ],
+  ({ name, counter, status, body, reason }) =>
+    test(`plan names why it could not count the pairs of a judge, and plans every other stage: ${name}`, async () => {
+      // Arrange
+      await using folder = await root();
+      await declareCounter(folder.path, counter, { status, body });
+      const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+      assert.equal(ran.exitCode, 0, ran.stderr);
+
+      // Act
+      const result = await capricious('plan', '--root', folder.path);
+
+      // Assert
+      assert.equal(result.exitCode, 0, result.stderr);
+      const estimates = result.lines
+        .filter((each) => /^judge(?:-check)?:/.test(each))
+        .map((each) => each.slice(each.lastIndexOf('; ')));
+      assert.deepEqual(estimates, [
+        `; 6 pairs, not counted: ${reason}`,
+        `; 3 pairs, not counted: ${reason}`,
+      ]);
+      assert.ok(
+        result.lines.some((each) => each.startsWith('score:tiny-eval@test: ')),
+        result.stdout,
+      );
+    }),
+);
+
+void test('plan fails with the stack of a bug in the counter of a judge', async () => {
+  // Arrange
+  await using folder = await root();
+  const counter =
+    "{ count() { throw new TypeError('a bug of the counter'); } }";
+  await declareCounter(folder.path, counter, { status: 200, body: '{}' });
+  const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.equal(ran.exitCode, 0, ran.stderr);
+
+  // Act
+  const result = await capricious('plan', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.match(result.stderr, /^TypeError: a bug of the counter\n\s+at /);
 });
 
 // Writes at file, under the root, the record of a start that no batch was

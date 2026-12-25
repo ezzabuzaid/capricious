@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import {
   type BatchEstimate,
   BatchMismatchError,
+  BatchSdkError,
   ProviderBatch,
   UnknownPriceError,
   UnknownStartError,
@@ -12,8 +13,8 @@ import {
 import { DepthPool, Pool, Topics } from '@zukhruf/evals/ranking';
 import { createExclusive } from '@zukhruf/fs';
 import { CorruptJournalError } from '@zukhruf/journal';
+import { ModelCallError } from '@zukhruf/model-middleware/calls';
 import type { QueryType } from '@zukhruf/retrieval';
-import { APICallError, LoadAPIKeyError } from 'ai';
 
 import {
   type EarlierJudging,
@@ -484,14 +485,13 @@ export async function estimateJudging(
         pairs: sending.prompts.length,
         reason: error.message,
       };
-    // What judge would refuse with, a count the provider refused, or no key
-    // to count with (the counter reads ANTHROPIC_API_KEY itself and fails with
-    // the AI SDK's LoadAPIKeyError): the plan names it and goes on.
+    // What judge would refuse with, no key to count with, or a count that the
+    // provider refused or that cannot be read: the plan names it and goes on.
     if (
       error instanceof UnknownPriceError ||
       error instanceof BatchMismatchError ||
-      APICallError.isInstance(error) ||
-      LoadAPIKeyError.isInstance(error)
+      error instanceof ModelCallError ||
+      error instanceof BatchSdkError
     )
       return {
         status: 'not-counted',
