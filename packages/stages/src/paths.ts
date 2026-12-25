@@ -40,17 +40,24 @@ function runPaths(
 // collection and UMBRELA caches them per collection and model.
 export type CollectionJudgePaths = RunPaths & {
   readonly judgments: string;
-  readonly pendingBatch: string;
   // Not under judgments: the engine refuses an output inside another stage's
   // output.
   readonly judgeChecks: string;
-  readonly pendingCheckBatch: string;
   // Not under judgeChecks, for the same reason.
   readonly agreement: string;
   // The journal of a judging that has not ended, and of a check that has not:
   // outside the judgments, as score and agreement read each file there.
   readonly judgmentsJournal: string;
   readonly judgeChecksJournal: string;
+  // The record of a batch that has not ended, beside the journal: the lock
+  // file that @zukhruf/batch keeps beside it would otherwise be an output of
+  // the stage, which a clone lacks.
+  readonly pendingBatch: string;
+  readonly pendingCheckBatch: string;
+  // A record that an earlier version left in the stage's output. Its batch is
+  // paid for, so the next start moves it to the path above.
+  readonly formerPendingBatch: string;
+  readonly formerPendingCheckBatch: string;
 };
 
 export const CollectionJudgePaths = {
@@ -81,13 +88,14 @@ export const CollectionJudgePaths = {
       judge.name,
     );
     const runs = runPaths(outDir, collection, split);
+    const journals = join(runs.journals.folder, 'judgments');
+    const checkJournals = join(runs.journals.folder, 'judge-checks');
     const journal = `${judge.name}.jsonl`;
+    const batch = `${judge.name}.batch.json`;
     return {
       ...runs,
       judgments,
-      pendingBatch: join(judgments, 'pending.batch.json'),
       judgeChecks,
-      pendingCheckBatch: join(judgeChecks, 'pending.batch.json'),
       agreement: join(
         outDir,
         'agreements',
@@ -95,8 +103,12 @@ export const CollectionJudgePaths = {
         split,
         `${judge.name}.json`,
       ),
-      judgmentsJournal: join(runs.journals.folder, 'judgments', journal),
-      judgeChecksJournal: join(runs.journals.folder, 'judge-checks', journal),
+      judgmentsJournal: join(journals, journal),
+      judgeChecksJournal: join(checkJournals, journal),
+      pendingBatch: join(journals, batch),
+      pendingCheckBatch: join(checkJournals, batch),
+      formerPendingBatch: join(judgments, 'pending.batch.json'),
+      formerPendingCheckBatch: join(judgeChecks, 'pending.batch.json'),
     };
   },
 };

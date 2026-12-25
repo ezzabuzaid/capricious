@@ -106,9 +106,15 @@ export type Parallelism = {
   readonly concurrency: number;
 };
 
+// A step of the plan. A judge or judge-check stage that is up to date while a
+// batch is recorded for it has the paths of the records: nothing reads that
+// batch until a change makes the stage stale.
+export type PlannedStep =
+  PlanStep | (PlanStep & { readonly records: readonly [string, ...string[]] });
+
 export type EstimatedPlan = {
   readonly steps: readonly (
-    PlanStep | (PlanStep & { readonly estimate: JudgeEstimate })
+    PlannedStep | (PlanStep & { readonly estimate: JudgeEstimate })
   )[];
   readonly blocked: readonly Blocked[];
   readonly confirmed: readonly Confirmed[];
@@ -117,7 +123,7 @@ export type EstimatedPlan = {
 };
 
 export type CheckedPlan = {
-  readonly steps: readonly PlanStep[];
+  readonly steps: readonly PlannedStep[];
   readonly blocked: readonly Blocked[];
   readonly confirmed: readonly Confirmed[];
   readonly check: Check;
@@ -230,12 +236,16 @@ class Root {
     else if (each.kind === 'decision')
       confirmed = declared.confirmed.by(each.loaded);
     else confirmed = [];
+    const steps = planned.map((step): PlannedStep => {
+      const records = isStale(step) ? undefined : this.#records(step.stage);
+      return records === undefined ? step : { ...step, records };
+    });
     // A manual stage never fails the check, so it reads no collection to
     // estimate one, and needs no network for a collection on the Hugging Face
     // Hub (ADR 0010).
     if (mode === 'check')
       return {
-        steps: planned,
+        steps,
         blocked,
         confirmed,
         check: checkPlan(planned, blocked),
@@ -249,7 +259,7 @@ class Root {
       },
     });
     return {
-      steps: planned.map((step) => {
+      steps: steps.map((step) => {
         const estimate = estimates.get(step.stage);
         return estimate === undefined ? step : { ...step, estimate };
       }),
@@ -314,7 +324,8 @@ class Root {
     parallelism: Parallelism,
     signal: AbortSignal,
   ): AsyncIterable<StagesEvent> {
-    return streamed(async (emit) => {
+    return streamed(async (send) => {
+      const emit = this.#tellingRecords(send);
       const passes = this.#targets(target);
       const { pipeline, blocked } = await this.#pipeline(parallelism, {
         loadCollection: loadEachCollectionOnce(),
@@ -364,11 +375,12 @@ class Root {
     parallelism: Parallelism,
     signal: AbortSignal,
   ): AsyncIterable<StagesEvent> {
-    return streamed((emit) =>
-      selection.kind === 'every'
+    return streamed((send) => {
+      const emit = this.#tellingRecords(send);
+      return selection.kind === 'every'
         ? this.#reproduceEvery(parallelism, signal, emit)
-        : this.#reproduceStage(selection.stage, parallelism, signal, emit),
-    );
+        : this.#reproduceStage(selection.stage, parallelism, signal, emit);
+    });
   }
 
   // Its stale upstream stages, then it. The engine holds a manual stage that
@@ -402,9 +414,14 @@ class Root {
     // the command that sends, and its pairs are known only from runs that are
     // up to date.
     if (paid !== undefined) {
+      // Any evaluation of the collection and the judge names the command.
+      const sending = {
+        command: paid.stage.command,
+        evaluation: paid.collectionJudge.evaluations[0].name,
+      };
       const { steps } = await pipeline.plan({ targets: [stage] });
       for await (const each of staleJudgeStages(declared, steps, pipeline)) {
-        if (!each.runsUpToDate) throw new PaidStageError(stage, paid);
+        if (!each.runsUpToDate) throw new PaidStageError(stage, sending);
         const requests = await pendingRequests(
           each.collectionJudge,
           CollectionJudgePaths.from(config.outDir, each.collectionJudge),
@@ -412,7 +429,8 @@ class Root {
           loadCollection,
           emit,
         );
-        if (requests > 0) throw new PendingRequestsError(stage, requests, paid);
+        if (requests > 0)
+          throw new PendingRequestsError(stage, requests, sending);
       }
     }
     try {
@@ -594,6 +612,29 @@ class Root {
     });
   }
 
+  // Gives each event, and after that of a judge or judge-check stage that is
+  // up to date, the batch that is recorded for it.
+  #tellingRecords(emit: Emit<StagesEvent>): Emit<StagesEvent> {
+    return (event) => {
+      emit(event);
+      if (event.type !== 'skip' && event.type !== 'cutoff') return;
+      const records = this.#records(event.stage);
+      if (records !== undefined)
+        emit({ type: 'batch-recorded', stage: event.stage, records });
+    };
+  }
+
+  #records(stage: string): readonly [string, ...string[]] | undefined {
+    const paid = paidStages(this.#declared).get(stage);
+    if (paid === undefined) return undefined;
+    const paths = CollectionJudgePaths.from(
+      this.#config.outDir,
+      paid.collectionJudge,
+    );
+    const [first, ...rest] = paid.stage.files(paths).records;
+    return first === undefined ? undefined : [first, ...rest];
+  }
+
   // Every stage: the coming prune (#9178) needs the whole list, because it takes
   // a stage that the list lacks as removed. A run does not: it no longer drops
   // the entry of an undeclared stage.
@@ -769,12 +810,7 @@ function checkPlan(
 ): Check {
   const manual = [
     ...steps
-      .filter(
-        (step) =>
-          step.trigger === 'manual' &&
-          (step.action === 'run' ||
-            (step.action === 'hold' && step.status.state === 'stale')),
-      )
+      .filter((step) => step.trigger === 'manual' && isStale(step))
       .map(({ stage }) => stage),
     ...blocked
       .filter(({ trigger }) => trigger === 'manual')
@@ -790,6 +826,13 @@ function checkPlan(
   ];
   if (first === undefined) return { ok: true, manual };
   return { ok: false, failing: [first, ...rest], manual };
+}
+
+function isStale(step: PlanStep): boolean {
+  return (
+    step.action === 'run' ||
+    (step.action === 'hold' && step.status.state === 'stale')
+  );
 }
 
 // The estimate of each stale judge stage that plan holds: what the judge
@@ -845,26 +888,15 @@ async function* staleJudgeStages(
   readonly pooledRuns: readonly string[];
   readonly runsUpToDate: boolean;
 }> {
-  for (const collectionJudge of groupCollectionJudges(splitRuns(declared))) {
-    const { collection, split, judge } = collectionJudge;
-    for (const stage of paidJudgeStages(collectionJudge)) {
-      const name = stageNames[stage.command](
-        collection.name,
-        split,
-        judge.name,
-      );
-      const step = steps.find((each) => each.stage === name);
-      if (
-        step?.action !== 'run' &&
-        !(step?.action === 'hold' && step.status.state === 'stale')
-      )
-        continue;
-      const pooledRuns = stage
-        .pooledSystems(collectionJudge)
-        .map((system) => stageNames.run(collection.name, split, system));
-      const runsUpToDate = await upToDate(pipeline, pooledRuns);
-      yield { collectionJudge, stage, name, pooledRuns, runsUpToDate };
-    }
+  for (const [name, { collectionJudge, stage }] of paidStages(declared)) {
+    const step = steps.find((each) => each.stage === name);
+    if (step === undefined || !isStale(step)) continue;
+    const { collection, split } = collectionJudge;
+    const pooledRuns = stage
+      .pooledSystems(collectionJudge)
+      .map((system) => stageNames.run(collection.name, split, system));
+    const runsUpToDate = await upToDate(pipeline, pooledRuns);
+    yield { collectionJudge, stage, name, pooledRuns, runsUpToDate };
   }
 }
 
@@ -1034,22 +1066,22 @@ async function judgeWhatSendsNothing(
       emit(event);
 }
 
-// Each judge and judge-check stage, with the command that runs it: any
-// evaluation of its collection and judge names it.
-function paidStages(
-  declared: Declared,
-): Map<
-  string,
-  { readonly command: JudgeStage['command']; readonly evaluation: string }
-> {
+// A judge or judge-check stage, of a split and a judge.
+type PaidStage = {
+  readonly collectionJudge: CollectionJudge;
+  readonly stage: JudgeStage;
+};
+
+// Each judge and judge-check stage, by its name.
+function paidStages(declared: Declared): Map<string, PaidStage> {
   return new Map(
     groupCollectionJudges(splitRuns(declared)).flatMap((collectionJudge) => {
-      const { collection, split, judge, evaluations } = collectionJudge;
+      const { collection, split, judge } = collectionJudge;
       return paidJudgeStages(collectionJudge).map(
-        ({ command }) =>
+        (stage) =>
           [
-            stageNames[command](collection.name, split, judge.name),
-            { command, evaluation: evaluations[0].name },
+            stageNames[stage.command](collection.name, split, judge.name),
+            { collectionJudge, stage },
           ] as const,
       );
     }),

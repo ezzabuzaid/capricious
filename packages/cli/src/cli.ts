@@ -27,6 +27,7 @@ import {
 } from '@capricious/declarations/collection';
 import { RunError } from '@capricious/run';
 import {
+  BatchRecordNotMovedError,
   BlockedStageError,
   FileContentError,
   MissingSpeedRecordError,
@@ -39,6 +40,7 @@ import {
   type SmokeEvent,
   SpentSplitError,
   type StagesEvent,
+  TwoBatchRecordsError,
   UngradedTopicsError,
   UnknownNameError,
   UnknownStageError,
@@ -335,6 +337,8 @@ export const userErrors = [
   MissingSpeedRecordError,
   FileContentError,
   JudgmentsFileError,
+  TwoBatchRecordsError,
+  BatchRecordNotMovedError,
   CorruptJournalError,
   TestCollectionError,
   UngradedTopicsError,

@@ -1,10 +1,15 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import type { Measure } from '@zukhruf/evals/ranking';
 import type { QueryType } from '@zukhruf/retrieval';
 
-import { type Agreement, JudgeCheck, rankingFloor } from '@capricious/assessor';
+import {
+  type Agreement,
+  JudgeCheck,
+  makeDurableFolder,
+  rankingFloor,
+} from '@capricious/assessor';
 import type { LoadCollection, Splits } from '@capricious/declarations';
 import type { CollectionLoader } from '@capricious/declarations/collection';
 
@@ -45,7 +50,9 @@ export async function agree(
                 measures,
               },
         );
-  await mkdir(dirname(paths.agreement), { recursive: true });
+  // Durable, as this stage can be the first to make the outDir, which holds the
+  // record of a judging's paid batch too.
+  await makeDurableFolder(dirname(paths.agreement));
   await writeFile(paths.agreement, `${JSON.stringify(agreement, null, 2)}\n`);
   emit(
     sources.length === 0

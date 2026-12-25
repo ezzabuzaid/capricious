@@ -112,6 +112,17 @@ const cases = [
     build: (m: Errors) =>
       new m.PendingRequestsError('judge:scifact', 2, command),
   },
+  {
+    name: 'TwoBatchRecordsError',
+    build: (m: Errors) => new m.TwoBatchRecordsError(['old.json', 'new.json']),
+  },
+  {
+    name: 'BatchRecordNotMovedError',
+    build: (m: Errors) =>
+      new m.BatchRecordNotMovedError('old.json', 'new.json', {
+        cause: new Error('EACCES: permission denied'),
+      }),
+  },
 ] as const satisfies readonly {
   name: keyof Errors;
   build: (m: Errors) => Error;

@@ -183,9 +183,10 @@ export function parseConfirmation(
   );
 }
 
-// Each judgments file of a folder, but the running batch's reference, in the
-// order of the names that the working directory gives them, which a refusal
-// to read one names.
+// Each judgments file of a folder, but a batch's record that an earlier version
+// left there: score and agreement can read the folder before a judge moves the
+// record out. In the order of the names that the working directory gives them,
+// which a refusal to read one names.
 export async function readJudgments(folder: string): Promise<{
   readonly sources: readonly string[];
   readonly judgments: readonly Judgments<number>[];

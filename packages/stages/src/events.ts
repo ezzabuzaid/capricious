@@ -65,6 +65,13 @@ export type StagesEvent =
       readonly answered: number;
       readonly requests: number;
     }
+  // After the skip or the cutoff of a judge or judge-check stage: a batch is
+  // recorded for it, which nothing reads until a change makes the stage stale.
+  | {
+      readonly type: 'batch-recorded';
+      readonly stage: string;
+      readonly records: readonly [string, ...string[]];
+    }
   | { readonly type: 'nothing-to-grade' }
   | {
       readonly type: 'judgments-written';

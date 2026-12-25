@@ -3,11 +3,13 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
   appendFile,
+  chmod,
   copyFile,
   glob,
   mkdir,
   readFile,
   readdir,
+  rename,
   rm,
   writeFile,
 } from 'node:fs/promises';
@@ -1306,12 +1308,12 @@ async function writeUnknownStart(
 const senders = [
   {
     command: 'judge',
-    pending: 'output/judgments/tiny/test/judge/pending.batch.json',
+    pending: 'output/.journal/tiny/test/judgments/judge.batch.json',
     pairs: 6,
   },
   {
     command: 'judge-check',
-    pending: 'output/judge-checks/tiny/test/judge/pending.batch.json',
+    pending: 'output/.journal/tiny/test/judge-checks/judge.batch.json',
     pairs: 3,
   },
 ] as const;
@@ -2146,7 +2148,7 @@ const oneRoute = {
 // The files of tiny's judging, under the root.
 const judging = {
   judgments: 'output/judgments/tiny/test/judge',
-  record: 'output/judgments/tiny/test/judge/pending.batch.json',
+  record: 'output/.journal/tiny/test/judgments/judge.batch.json',
   journal: 'output/.journal/tiny/test/judgments/judge.jsonl',
 };
 
@@ -2596,7 +2598,7 @@ void test('repro of a judge whose journal holds every answer and whose batch is 
   });
 });
 
-void test('judge on runs that another clone of the root made keeps its journal out of git', async () => {
+void test('judge on runs that another clone of the root made keeps its journal and the record of its batch out of git', async () => {
   // Arrange
   await using folder = await root();
   await declareBatches(folder.path, {
@@ -2614,11 +2616,270 @@ void test('judge on runs that another clone of the root made keeps its journal o
 
   // Assert
   assert.equal(killed.signal, 'SIGKILL', killed.stderr);
-  assert.equal(
-    (await git(folder.path, 'check-ignore', judging.journal)).trim(),
-    judging.journal,
+  const kept = [judging.journal, judging.record];
+  for (const file of kept) await readFile(join(folder.path, file));
+  assert.deepEqual(
+    (await git(folder.path, 'check-ignore', ...kept)).trim().split('\n'),
+    kept,
   );
 });
+
+// Each command that sends a batch, its folder of judgments, the record of its
+// batch, the record as an earlier version left it, and the pairs it sends.
+const formerRecords = [
+  {
+    command: 'judge',
+    judgments: judging.judgments,
+    record: judging.record,
+    former: 'output/judgments/tiny/test/judge/pending.batch.json',
+    pairs: sixHoles,
+  },
+  {
+    command: 'judge-check',
+    judgments: 'output/judge-checks/tiny/test/judge',
+    record: 'output/.journal/tiny/test/judge-checks/judge.batch.json',
+    former: 'output/judge-checks/tiny/test/judge/pending.batch.json',
+    pairs: ['q1 d1', 'q2 d2', 'q3 d3'],
+  },
+] as const;
+
+void test.each(formerRecords, ({ command, judgments, record, former, pairs }) =>
+  test(`${command} moves the record of a batch that an earlier version left with the judgments out of them, and attaches to the batch in place of starting it again`, async () => {
+    // Arrange
+    await using folder = await root();
+    const killedAtOnce = { ...oneRoute, batches: [[2]], killedAfter: 0 };
+    await declareBatches(folder.path, killedAtOnce);
+    const run = () => capricious(command, 'tiny-eval', '--root', folder.path);
+    const killed = await run();
+    assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+    const recorded = await readFile(join(folder.path, record), 'utf8');
+    await rename(join(folder.path, record), join(folder.path, former));
+    // An earlier version kept no journal of a judging.
+    await rm(join(folder.path, 'output/.journal'), { recursive: true });
+
+    // Act
+    const resumed = await run();
+    const leftWithJudgments = await readdir(join(folder.path, judgments));
+    const moved = await readFile(join(folder.path, record), 'utf8');
+    await declareBatches(folder.path, { ...oneRoute, batches: [[2]] });
+    const result = await run();
+
+    // Assert
+    assert.equal(resumed.signal, 'SIGKILL', resumed.stderr);
+    assert.deepEqual(leftWithJudgments, []);
+    assert.equal(moved, recorded);
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.equal(await startedBatches(folder.path), 1);
+    const files = await readJudgings(folder.path, judgments);
+    assert.deepEqual(files.map(gradedPairs), [
+      pairs.map((pair) => `${pair} 2`),
+    ]);
+  }),
+);
+
+void test.each(formerRecords, ({ command, record, former, pairs }) =>
+  test(`plan counts the batch of ${command} that an earlier version recorded with the judgments as one that runs already, and leaves the record there`, async () => {
+    // Arrange
+    await using folder = await root();
+    await declareBatches(folder.path, {
+      ...oneRoute,
+      batches: [[2]],
+      killedAfter: 2,
+    });
+    const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+    assert.equal(ran.exitCode, 0, ran.stderr);
+    const killed = await capricious(
+      command,
+      'tiny-eval',
+      '--root',
+      folder.path,
+    );
+    assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+    const recorded = await readFile(join(folder.path, record), 'utf8');
+    await rename(join(folder.path, record), join(folder.path, former));
+
+    // Act
+    const result = await capricious('plan', '--root', folder.path);
+
+    // Assert
+    assert.equal(result.exitCode, 0, result.stderr);
+    const line = result.lines.find((each) =>
+      each.startsWith(`${command}:tiny@test/judge: hold (manual): `),
+    );
+    assert.ok(
+      line?.endsWith(
+        `; ${pairs.length} pairs in a batch that runs already, nothing new to pay`,
+      ),
+      result.stdout,
+    );
+    assert.equal(await readFile(join(folder.path, former), 'utf8'), recorded);
+    await assert.rejects(readFile(join(folder.path, record)), {
+      code: 'ENOENT',
+    });
+  }),
+);
+
+void test.each(formerRecords, ({ command, record, former }) =>
+  test(`${command} refuses two records of its batch in one line that names both files, which plan names in place of the pairs, and it changes neither and sends nothing`, async () => {
+    // Arrange
+    await using folder = await root();
+    await declareBatches(folder.path, {
+      ...oneRoute,
+      batches: [[2], [2]],
+      killedAfter: 2,
+    });
+    const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+    assert.equal(ran.exitCode, 0, ran.stderr);
+    const killed = await capricious(
+      command,
+      'tiny-eval',
+      '--root',
+      folder.path,
+    );
+    assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+    const formerPath = join(folder.path, former);
+    const path = join(folder.path, record);
+    const other = '{"attempts":[]}\n';
+    await writeFile(formerPath, other);
+    const recorded = await readFile(path, 'utf8');
+
+    // Act
+    const planned = await capricious('plan', '--root', folder.path);
+    const result = await capricious(
+      command,
+      'tiny-eval',
+      '--root',
+      folder.path,
+    );
+
+    // Assert
+    const shown = (each: string) => relative(process.cwd(), each);
+    const refusal = `${shown(formerPath)} and ${shown(path)} each record a batch of the same judge, and one of them records the batch that runs: keep that one, move the other out of the root, and run the command again; never delete a record of a batch, which may be paid for`;
+    assert.equal(planned.exitCode, 0, planned.stderr);
+    assert.ok(
+      planned.lines.some(
+        (line) =>
+          line.startsWith(`${command}:tiny@test/judge: `) &&
+          line.endsWith(`; pairs unknown: ${refusal}`),
+      ),
+      planned.stdout,
+    );
+    assert.equal(result.exitCode, 1, result.stdout);
+    assert.equal(
+      result.stderr,
+      `capricious: The stage "${command}:tiny@test/judge" failed: ${refusal}\n`,
+    );
+    assert.equal(await startedBatches(folder.path), 1);
+    assert.deepEqual(
+      [await readFile(formerPath, 'utf8'), await readFile(path, 'utf8')],
+      [other, recorded],
+    );
+  }),
+);
+
+void test.each(formerRecords, ({ command, record, former }) =>
+  test(
+    `${command} that may not move the record of an earlier version says in one line why, sends nothing and leaves the record, and attaches to the batch once a person moved the file to the path that the line names`,
+    // Root moves a file out of a folder of any mode.
+    { skip: process.getuid?.() === 0 },
+    async () => {
+      // Arrange
+      await using folder = await root();
+      await declareBatches(folder.path, {
+        ...oneRoute,
+        batches: [[2]],
+        killedAfter: 0,
+      });
+      const run = () => capricious(command, 'tiny-eval', '--root', folder.path);
+      const killed = await run();
+      assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+      await declareBatches(folder.path, { ...oneRoute, batches: [[2]] });
+      const formerPath = join(folder.path, former);
+      const path = join(folder.path, record);
+      const recorded = await readFile(path, 'utf8');
+      await rename(path, formerPath);
+      await chmod(dirname(formerPath), 0o555);
+
+      // Act
+      let refused: Awaited<ReturnType<typeof run>>;
+      try {
+        refused = await run();
+      } finally {
+        await chmod(dirname(formerPath), 0o755);
+      }
+      const left = await readFile(formerPath, 'utf8');
+      await rename(formerPath, path);
+      const result = await run();
+
+      // Assert
+      const shown = (each: string) => relative(process.cwd(), each);
+      assert.equal(refused.exitCode, 1, refused.stdout);
+      assert.equal(
+        refused.stderr,
+        `capricious: The stage "${command}:tiny@test/judge" failed: ${shown(formerPath)} records a batch and could not be moved to ${shown(path)}: EACCES: permission denied, rename '${formerPath}' -> '${path}'; nothing was sent, and the record is where it was: move the file to that path by hand, and run the command again\n`,
+      );
+      assert.equal(left, recorded);
+      assert.equal(result.exitCode, 0, result.stderr);
+      assert.equal(await startedBatches(folder.path), 1);
+    },
+  ),
+);
+
+void test.each(formerRecords, ({ command, judgments, record, pairs }) =>
+  test(`plan and ${command} name the batch that is recorded for a stage that is up to date, and the next change of its judge reads that batch`, async () => {
+    // Arrange
+    await using folder = await root();
+    const batches = [[2, 2, 'failed'], [1]] as const;
+    const at = (...args: string[]) =>
+      capricious(...args, '--root', folder.path);
+    const stage = `${command}:tiny@test/judge`;
+    await declareBatches(folder.path, { ...oneRoute, batches });
+    const ended = await at(command, 'tiny-eval');
+    assert.equal(ended.exitCode, 0, ended.stderr);
+    const endedPlan = await at('plan');
+    // The change sends the failed pairs, and the process dies.
+    await declareBatches(folder.path, {
+      ...oneRoute,
+      batches,
+      killedAfter: 0,
+    });
+    const killed = await at(command, 'tiny-eval');
+    assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+    await declareBatches(folder.path, { ...oneRoute, batches });
+
+    // Act
+    const planned = await at('plan');
+    const checked = await at('plan', '--check');
+    const skipped = await at(command, 'tiny-eval');
+    const reproduced = await at('repro', stage);
+    await declareBatches(folder.path, {
+      ...oneRoute,
+      batches: [...batches, [3]],
+    });
+    const changed = await at(command, 'tiny-eval');
+
+    // Assert
+    const told = `a batch is recorded for it at ${relative(process.cwd(), join(folder.path, record))}; it is read at the next change that makes the stage stale`;
+    const planLine = `${stage}: hold (manual): up to date`;
+    assert.ok(endedPlan.lines.includes(planLine), endedPlan.stdout);
+    for (const { lines, stdout } of [planned, checked])
+      assert.ok(lines.includes(`${planLine}; ${told}`), stdout);
+    for (const { exitCode, lines, stdout } of [skipped, reproduced]) {
+      assert.equal(exitCode, 0);
+      const skip = lines.indexOf(`${stage}: up to date`);
+      assert.ok(skip >= 0, stdout);
+      assert.equal(lines[skip + 1], `${stage}: ${told}`);
+    }
+    assert.equal(changed.exitCode, 0, changed.stderr);
+    assert.equal(await startedBatches(folder.path), 2);
+    const graded = (await readJudgings(folder.path, judgments)).flatMap(
+      gradedPairs,
+    );
+    assert.deepEqual(graded.map((pair) => pair.slice(0, -2)).toSorted(), [
+      ...pairs,
+    ]);
+  }),
+);
 
 void test('a damaged line of a journal is refused by judge in one line that names the file, the line and how to keep the paid replies, which plan names in place of the pairs, and it stays there', async () => {
   // Arrange

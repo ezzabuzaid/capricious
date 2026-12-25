@@ -28,33 +28,35 @@ for await (const event of root.reproduce(
 
 ## Plan and run
 
-- `plan(scope, 'estimate')` gives the steps that a run would take, each held judge stage with its `JudgeEstimate` once the runs that it pools are up to date (a free count of the provider; a judge check pools none), the stages that cannot run now (`Blocked`, [ADR 0014](../../docs/adr/0014-a-stage-that-cannot-run-now-is-left-out-and-named-in-the-plan.md)) and the confirmed splits. `plan(scope, 'check')` reads no collection and gives the verdict of the lock, `Check`, failing on each stale or blocked automatic stage ([ADR 0010](../../docs/adr/0010-plan-check-fails-when-an-automatic-stage-is-stale.md)). The scope is the root or one declaration by its name.
+- `plan(scope, 'estimate')` gives the steps that a run would take, each held judge stage with its `JudgeEstimate` once the runs that it pools are up to date (a free count of the provider; a judge check pools none), the stages that cannot run now (`Blocked`, [ADR 0014](../../docs/adr/0014-a-stage-that-cannot-run-now-is-left-out-and-named-in-the-plan.md)) and the confirmed splits. A judge stage that is up to date while a batch is recorded for it has the `records` of it (`PlannedStep`), and a run that skips the stage gives a `batch-recorded` event: nothing reads that batch until a change makes the stage stale. `plan(scope, 'check')` reads no collection and gives the verdict of the lock, `Check`, failing on each stale or blocked automatic stage ([ADR 0010](../../docs/adr/0010-plan-check-fails-when-an-automatic-stage-is-stale.md)). The scope is the root or one declaration by its name.
 - `graph(scope)` is the stage graph, `qrels(evaluation, split)` the filled qrels that a score computes.
 - `run(target, parallelism, signal)` brings the stages of one kind of one declaration up to date (`Target`); only a `judge` or `judge-check` target sends a paid batch. `reproduce(selection, parallelism, signal)` brings one stage, or every stale automatic stage, up to date, and runs a judge stage only when it sends no request. `confirm(decision, …)` confirms a decision's change on each held-out split and ends with `Decided`. `diff(comparison, at, …)` compares each system as it runs now with its run file at a revision, outside the lock. `smoke(evaluation, limit, …)` runs a few queries and writes nothing.
 - A judge-check stage sends every pair that the collection's qrels grade, a 0 too, but those that a check holds with the same request. It reads no run, so a new system or a new run costs nothing there. A collection of `NoGrades` has no such stage, and a `judge-check` target of its evaluation is refused with a `DeclarationError`.
-- A judge or judge-check stage keeps each reply in a journal under `.journal/` of the outDir as it arrives. When its process dies, the next one gives a `judging-resumed` event, attaches to the batch that the provider still runs, or else writes the replies to a judgments file, and sends only the pairs that have no grade. When no batch is recorded, `plan` counts the replies of such a journal, and it writes nothing ([ADR 0018](../../docs/adr/0018-the-judge-stage-keeps-each-paid-reply-in-a-journal-and-settles-it-at-the-next-start.md)).
+- A judge or judge-check stage keeps each reply in a journal under `.journal/` of the outDir as it arrives. When its process dies, the next one gives a `judging-resumed` event, attaches to the batch that the provider still runs, or else writes the replies to a judgments file, and sends only the pairs that have no grade. The batch's record, `<judge>.batch.json`, is beside the journal, so it is no output of the stage; one that an earlier version left with the judgments is moved there at the next start. When no batch is recorded, `plan` counts the replies of such a journal, and it writes nothing ([ADR 0018](../../docs/adr/0018-the-judge-stage-keeps-each-paid-reply-in-a-journal-and-settles-it-at-the-next-start.md)).
 - Each run method returns an object-mode `Readable` of `StagesEvent` (or `SmokeEvent`) for `for await`. Every path in an event is absolute. A host that stops reading early is not crashed by a later failure of the run.
 
 ## Errors
 
 The errors that a person can fix, each with one line of message, under `ErrorScope('@capricious/stages')`, so an error of another copy of the package is one of this copy.
 
-| Error                     | When                                                                                                                                                     |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `UnknownNameError`        | No evaluation, comparison or decision of the root has the name.                                                                                          |
-| `UnknownStageError`       | `reproduce` names a stage that the root does not declare.                                                                                                |
-| `BlockedStageError`       | A run targets a stage that cannot run now; it lists each `Blocked`.                                                                                      |
-| `PaidStageError`          | `reproduce` names a judge stage that would send a paid batch.                                                                                            |
-| `PendingRequestsError`    | A judge stage in no-send mode has requests to send.                                                                                                      |
-| `NoJudgeError`            | `judge` or `judge-check` of an evaluation that declares no judge ([ADR 0011](../../docs/adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md)). |
-| `OverBudgetError`         | A batch's high estimate is above the lowest budget of its evaluations; nothing is sent.                                                                  |
-| `UngradedTopicsError`     | A score of a collection that no one graded, before the judge graded a pair.                                                                              |
-| `ChangeNotSetError`       | Why a decision whose `confirm.change` is not set has no confirm stage.                                                                                   |
-| `SpentSplitError`         | A held-out split some of whose queries a record of another declaration confirmed.                                                                        |
-| `UnresolvedOperandError`  | A comparison's past operand names a revision that lacks its run file.                                                                                    |
-| `MissingSpeedRecordError` | A report of a past revision that lacks the speed record.                                                                                                 |
-| `NothingToDiffError`      | `diff` of a comparison whose every operand is a past run file: no system runs now to compare.                                                            |
-| `FileContentError`        | A file that its format refuses; it names the file and keeps the refusal as its cause.                                                                    |
+| Error                      | When                                                                                                                                                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UnknownNameError`         | No evaluation, comparison or decision of the root has the name.                                                                                               |
+| `UnknownStageError`        | `reproduce` names a stage that the root does not declare.                                                                                                     |
+| `BlockedStageError`        | A run targets a stage that cannot run now; it lists each `Blocked`.                                                                                           |
+| `PaidStageError`           | `reproduce` names a judge stage that would send a paid batch.                                                                                                 |
+| `PendingRequestsError`     | A judge stage in no-send mode has requests to send.                                                                                                           |
+| `NoJudgeError`             | `judge` or `judge-check` of an evaluation that declares no judge ([ADR 0011](../../docs/adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md)).      |
+| `OverBudgetError`          | A batch's high estimate is above the lowest budget of its evaluations; nothing is sent.                                                                       |
+| `UngradedTopicsError`      | A score of a collection that no one graded, before the judge graded a pair.                                                                                   |
+| `ChangeNotSetError`        | Why a decision whose `confirm.change` is not set has no confirm stage.                                                                                        |
+| `SpentSplitError`          | A held-out split some of whose queries a record of another declaration confirmed.                                                                             |
+| `UnresolvedOperandError`   | A comparison's past operand names a revision that lacks its run file.                                                                                         |
+| `MissingSpeedRecordError`  | A report of a past revision that lacks the speed record.                                                                                                      |
+| `NothingToDiffError`       | `diff` of a comparison whose every operand is a past run file: no system runs now to compare.                                                                 |
+| `TwoBatchRecordsError`     | A judge stage has a record of its batch at the path of now and at that of an earlier version. Nothing is sent; a person keeps the one of the batch that runs. |
+| `BatchRecordNotMovedError` | The file system refuses to move the record of an earlier version. Nothing is sent, the record stays, and the refusal is its cause.                            |
+| `FileContentError`         | A file that its format refuses; it names the file and keeps the refusal as its cause.                                                                         |
 
 ## API
 

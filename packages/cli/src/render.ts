@@ -114,6 +114,9 @@ export function renderer(): (event: StagesEvent | SmokeEvent) => void {
       case 'estimated':
         console.log(estimateLine(event.estimate));
         return;
+      case 'batch-recorded':
+        console.log(`${event.stage}: ${recordedBatch(event.records)}`);
+        return;
       case 'nothing-to-grade':
         console.log('0 pairs to grade');
         return;
@@ -464,6 +467,11 @@ function estimateLine(estimate: JudgeEstimate): string {
   }
 }
 
+// Beside a judge stage that is up to date, which hides no paid batch.
+function recordedBatch(records: readonly string[]): string {
+  return `a batch is recorded for it at ${records.map(shown).join(' and ')}; it is read at the next change that makes the stage stale`;
+}
+
 // low is the first attempt alone, high every route's attempt at every pair.
 function attemptsLine(attempts: number): string {
   return attempts === 1 ? 'in 1 attempt' : `in up to ${attempts} attempts`;
@@ -751,6 +759,7 @@ export function planText(
   return [
     ...plan.steps.map((step) => {
       const line = new Plan([step]).toString();
+      if ('records' in step) return `${line}; ${recordedBatch(step.records)}`;
       return 'estimate' in step
         ? `${line}; ${estimateLine(step.estimate)}`
         : line;

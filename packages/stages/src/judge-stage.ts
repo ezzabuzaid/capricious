@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import {
@@ -16,7 +16,7 @@ import {
   type TestCollection,
   Topics,
 } from '@zukhruf/evals/ranking';
-import { createExclusive } from '@zukhruf/fs';
+import { createExclusive, isErrno, syncDirectory } from '@zukhruf/fs';
 import { CorruptJournalError } from '@zukhruf/journal';
 import { ModelCallError } from '@zukhruf/model-middleware/calls';
 import type { QueryType } from '@zukhruf/retrieval';
@@ -37,7 +37,12 @@ import type { CollectionLoader } from '@capricious/declarations/collection';
 
 import { CollectionJudge } from './collection-judge.ts';
 import { CorruptJudgingError } from './corrupt-judging-error.ts';
-import { OverBudgetError, PendingRequestsError } from './errors.ts';
+import {
+  BatchRecordNotMovedError,
+  OverBudgetError,
+  PendingRequestsError,
+  TwoBatchRecordsError,
+} from './errors.ts';
 import type { Emit, StagesEvent, Warning } from './events.ts';
 import { readJudgments, readRuns, shown } from './files.ts';
 import { CollectionJudgePaths } from './paths.ts';
@@ -54,7 +59,8 @@ export type Judging = 'send' | 'no-send';
 // batch that a provider runs for it, which ProviderBatch writes and deletes.
 class JudgingFiles {
   readonly folder: string;
-  readonly pendingBatch: string;
+  readonly #pendingBatch: string;
+  readonly #formerPendingBatch: string;
   readonly #journalPath: string;
   readonly #ignore: string;
   readonly #journal: JudgmentsJournal;
@@ -62,20 +68,66 @@ class JudgingFiles {
   constructor({
     folder,
     pendingBatch,
+    formerPendingBatch,
     journal,
     ignore,
   }: {
     readonly folder: string;
     readonly pendingBatch: string;
+    readonly formerPendingBatch: string;
     readonly journal: string;
     // The .gitignore of the journals' root.
     readonly ignore: string;
   }) {
     this.folder = folder;
-    this.pendingBatch = pendingBatch;
+    this.#pendingBatch = pendingBatch;
+    this.#formerPendingBatch = formerPendingBatch;
     this.#journalPath = journal;
     this.#ignore = ignore;
     this.#journal = new JudgmentsJournal(journal);
+  }
+
+  // Each record that is there, of the two places that one can be in.
+  get records(): readonly string[] {
+    return [this.#formerPendingBatch, this.#pendingBatch].filter((path) =>
+      existsSync(path),
+    );
+  }
+
+  // Where the record is now, for a command that writes nothing too.
+  get pendingBatch(): string {
+    const [first, second] = this.records;
+    if (first === undefined) return this.#pendingBatch;
+    if (second !== undefined)
+      throw new TwoBatchRecordsError([shown(first), shown(second)]);
+    return first;
+  }
+
+  // Before a send, which would start a second batch at a path with no record.
+  // The root's file lock keeps every other start out while the record moves.
+  async carryOver(): Promise<void> {
+    const from = this.pendingBatch;
+    const to = this.#pendingBatch;
+    if (from === to) return;
+    try {
+      await this.#makeJournals();
+      await rename(from, to);
+    } catch (error) {
+      if (
+        Error.isError(error) &&
+        ['EACCES', 'EPERM', 'EROFS', 'EXDEV'].some((code) =>
+          isErrno(error, code),
+        )
+      )
+        throw new BatchRecordNotMovedError(shown(from), shown(to), {
+          cause: error,
+        });
+      throw error;
+    }
+    // The new place first: a power loss between the two leaves the record in
+    // both, never in neither.
+    await syncDirectory(dirname(to));
+    await syncDirectory(dirname(from));
   }
 
   // A recorded batch attaches to the requests it was sent and to no others. So
@@ -115,11 +167,16 @@ class JudgingFiles {
   }
 
   async keep(judging: Parameters<JudgmentsJournal['keep']>[0]): Promise<void> {
-    // The root of the journals ignores itself in git, as pytest's cache folder
-    // does, so no root needs a line of its own for it.
-    await mkdir(dirname(this.#ignore), { recursive: true });
-    await createExclusive(this.#ignore, '*\n', { clock: globalThis });
+    await this.#makeJournals();
     await this.#journal.keep(judging);
+  }
+
+  // The root of the journals ignores itself in git, as pytest's cache folder
+  // does, so no root needs a line of its own for it. The folder is durable, as
+  // the record in it is what finds a paid batch again.
+  async #makeJournals(): Promise<void> {
+    await makeDurableFolder(dirname(this.#pendingBatch));
+    await createExclusive(this.#ignore, '*\n', { clock: globalThis });
   }
 
   // Turns the journal into its judgments files. It goes last: a process that
@@ -173,6 +230,7 @@ export const grading: JudgeStage = {
     new JudgingFiles({
       folder: paths.judgments,
       pendingBatch: paths.pendingBatch,
+      formerPendingBatch: paths.formerPendingBatch,
       journal: paths.judgmentsJournal,
       ignore: paths.journals.ignore,
     }),
@@ -209,6 +267,7 @@ export function checking(
       new JudgingFiles({
         folder: paths.judgeChecks,
         pendingBatch: paths.pendingCheckBatch,
+        formerPendingBatch: paths.formerPendingCheckBatch,
         journal: paths.judgeChecksJournal,
         ignore: paths.journals.ignore,
       }),
@@ -293,6 +352,7 @@ export async function judge(
   },
 ): Promise<void> {
   const files = stage.files(paths);
+  await files.carryOver();
   const earlier = await files.earlier();
   if (earlier !== undefined)
     emit({
@@ -447,7 +507,8 @@ export type JudgeEstimate =
   | { readonly status: 'runs-stale' }
   // A judgments file of the stage that the judge would refuse to read, such
   // as one written before judges declared their sampling: the pairs to grade
-  // are known once it is gone. Or its journal, with a damaged line.
+  // are known once it is gone. Or its journal, with a damaged line. Or two
+  // records of its batch, of which a person has to pick one.
   | { readonly status: 'unreadable'; readonly reason: string }
   | {
       readonly status: 'counted';
@@ -497,6 +558,7 @@ export async function estimateJudging(
   } catch (error) {
     if (
       error instanceof JudgmentsFileError ||
+      error instanceof TwoBatchRecordsError ||
       error instanceof CorruptJournalError
     )
       return { status: 'unreadable', reason: error.message };

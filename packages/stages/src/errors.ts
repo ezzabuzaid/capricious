@@ -303,6 +303,45 @@ export class PendingRequestsError extends Error {
   }
 }
 
+// Two records of the batch of one judge stage, at the path of now and at that
+// of an earlier version. Each names a batch that may be paid for, so a person
+// picks, and neither is ever deleted: a batch is found only by its record.
+export class TwoBatchRecordsError extends Error {
+  override readonly name = 'TwoBatchRecordsError';
+  static {
+    errors.brand(this, 'TwoBatchRecordsError');
+  }
+  readonly records: readonly [string, string];
+
+  constructor(records: readonly [string, string]) {
+    super(
+      `${records.join(' and ')} each record a batch of the same judge, and one of them records the batch that runs: keep that one, move the other out of the root, and run the command again; never delete a record of a batch, which may be paid for`,
+    );
+    this.records = records;
+  }
+}
+
+// The record of a batch that the file system does not let a start move from
+// the path of an earlier version. A start with no record at the path of now
+// would pay for a second batch, so nothing is sent.
+export class BatchRecordNotMovedError extends Error {
+  override readonly name = 'BatchRecordNotMovedError';
+  static {
+    errors.brand(this, 'BatchRecordNotMovedError');
+  }
+  readonly from: string;
+  readonly to: string;
+
+  constructor(from: string, to: string, options: { readonly cause: Error }) {
+    super(
+      `${from} records a batch and could not be moved to ${to}: ${options.cause.message}; nothing was sent, and the record is where it was: move the file to that path by hand, and run the command again`,
+      options,
+    );
+    this.from = from;
+    this.to = to;
+  }
+}
+
 // A stage that cannot run in the root's state: the root declares no stage
 // for it, and the plan names it with the error that keeps it out (ADR 0014).
 export type Blocked = {

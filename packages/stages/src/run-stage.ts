@@ -1,4 +1,3 @@
-import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import type { ModelCall } from '@zukhruf/evals';
@@ -7,6 +6,7 @@ import { atomicWrite, createExclusive } from '@zukhruf/fs';
 import type { StageIdentity } from '@zukhruf/incremental';
 import type { QueryType } from '@zukhruf/retrieval';
 
+import { makeDurableFolder } from '@capricious/assessor';
 import {
   type LoadCollection,
   type System,
@@ -153,7 +153,9 @@ export async function runSystem(
     first.wallMs,
   );
   const path = paths.run(name);
-  await mkdir(dirname(path), { recursive: true });
+  // Durable for the same reason as in runJournal: an untracked run keeps no
+  // journal, so this can be what makes the outDir.
+  await makeDurableFolder(dirname(path));
   // A second Ctrl-C takes Node's default exit during this write, so one
   // rename puts the whole run file at the path, or nothing.
   await atomicWrite(path, new TrecRun().stringify(run), {
@@ -203,9 +205,11 @@ async function runJournal(
     return undefined;
   }
   const journal = await journals.open(identity.fingerprint);
+  // Durable, as a judging keeps the record of its paid batch below this folder
+  // and only the one who makes a folder can tell that it needs a sync.
+  await makeDurableFolder(paths.folder);
   // The root of the journals ignores itself in git, as pytest's cache folder
   // does, so no root needs a line of its own for it.
-  await mkdir(dirname(paths.ignore), { recursive: true });
   await createExclusive(paths.ignore, '*\n', { clock: globalThis });
   return journal;
 }

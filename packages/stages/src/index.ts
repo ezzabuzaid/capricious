@@ -6,6 +6,7 @@ export {
   type EstimatedPlan,
   type FilledQrels,
   type Parallelism,
+  type PlannedStep,
   type Reproduction,
   type Root,
   type Scope,
@@ -25,6 +26,7 @@ export type { Confirmed, Place } from './declared.ts';
 export type { JudgeEstimate } from './judge-stage.ts';
 export type { ConfirmationRecord } from './files.ts';
 export {
+  BatchRecordNotMovedError,
   BlockedStageError,
   ChangeNotSetError,
   FileContentError,
@@ -35,6 +37,7 @@ export {
   PaidStageError,
   PendingRequestsError,
   SpentSplitError,
+  TwoBatchRecordsError,
   UngradedTopicsError,
   UnknownNameError,
   UnknownStageError,

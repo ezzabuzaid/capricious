@@ -27,6 +27,19 @@ import { StageGraph } from '@zukhruf/incremental';
 import { z } from 'zod';
 
 // @public (undocumented)
+export class BatchRecordNotMovedError extends Error {
+    constructor(from: string, to: string, options: {
+        readonly cause: Error;
+    });
+    // (undocumented)
+    readonly from: string;
+    // (undocumented)
+    readonly name = "BatchRecordNotMovedError";
+    // (undocumented)
+    readonly to: string;
+}
+
+// @public (undocumented)
 export type Blocked = {
     readonly stage: string;
     readonly trigger: Stage['trigger'];
@@ -70,7 +83,7 @@ export type Check = {
 
 // @public (undocumented)
 export type CheckedPlan = {
-    readonly steps: readonly PlanStep[];
+    readonly steps: readonly PlannedStep[];
     readonly blocked: readonly Blocked[];
     readonly confirmed: readonly Confirmed[];
     readonly check: Check;
@@ -98,7 +111,7 @@ export type Decided = {
 
 // @public (undocumented)
 export type EstimatedPlan = {
-    readonly steps: readonly (PlanStep | (PlanStep & {
+    readonly steps: readonly (PlannedStep | (PlanStep & {
         readonly estimate: JudgeEstimate;
     }))[];
     readonly blocked: readonly Blocked[];
@@ -268,6 +281,11 @@ export type Place = {
 };
 
 // @public (undocumented)
+export type PlannedStep = PlanStep | (PlanStep & {
+    readonly records: readonly [string, ...string[]];
+});
+
+// @public (undocumented)
 export type Remedy = {
     readonly kind: 'no-judge' | 'judge' | 'judge-before-confirm';
     readonly evaluation: string;
@@ -396,6 +414,10 @@ export type StagesEvent = RunEvent | {
     readonly answered: number;
     readonly requests: number;
 } | {
+    readonly type: 'batch-recorded';
+    readonly stage: string;
+    readonly records: readonly [string, ...string[]];
+} | {
     readonly type: 'nothing-to-grade';
 } | {
     readonly type: 'judgments-written';
@@ -462,6 +484,15 @@ export type Target = {
     readonly stage: 'compare' | 'report';
     readonly comparison: string;
 };
+
+// @public (undocumented)
+export class TwoBatchRecordsError extends Error {
+    constructor(records: readonly [string, string]);
+    // (undocumented)
+    readonly name = "TwoBatchRecordsError";
+    // (undocumented)
+    readonly records: readonly [string, string];
+}
 
 // @public (undocumented)
 export class UngradedTopicsError extends Error {

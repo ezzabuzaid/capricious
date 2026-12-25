@@ -21,9 +21,9 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 
 **The `.gitignore` of the journals' root (source code).**
 
-- Places: `runJournal` in `src/run-stage.ts`, the source, and its copy `JudgingFiles.keep` in `src/judge-stage.ts` (#10293, 2026-12-25).
-- Same: the folder of `.journal/.gitignore` made, then the file with `*`, unless it is there.
-- Changed: nothing.
+- Places: `runJournal` in `src/run-stage.ts`, the source, and its copy `JudgingFiles.#makeJournals` in `src/judge-stage.ts` (#10293, #10556, 2026-12-25).
+- Same: a folder of journals under `.journal/` made with `makeDurableFolder`, then `.journal/.gitignore` with `*`, unless it is there.
+- Changed: the folder: that of the split for a run, `judgments/` or `judge-checks/` in it for a judging.
 - A fix to one copy is made in both, and the commit names both files. A third consumer moves the two lines into one owner of the journals' root (#10425).
 
 **The file named in a refusal of a text format (source code, a gap of `@zukhruf/evals`).**

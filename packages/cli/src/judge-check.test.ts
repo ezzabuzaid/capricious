@@ -447,7 +447,12 @@ void test('after a kill that left the answers of a judge check in its journal an
     folder.path,
   );
   assert.equal(killed.signal, 'SIGKILL', killed.stderr);
-  await rm(join(folder.path, checks, 'pending.batch.json'));
+  await rm(
+    join(
+      folder.path,
+      'output/.journal/tiny/test/judge-checks/judge.batch.json',
+    ),
+  );
   await writeFile(
     join(folder.path, 'src/judges/judge.ts'),
     judge({ batches: [[2], [1]] }),
