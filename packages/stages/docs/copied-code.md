@@ -15,7 +15,7 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 **The choice of a declared system's Answering, InThread or OnWorkers (source code).**
 
 - Places: `runSystem` in `src/run-stage.ts` and `smokeRun` in `src/smoke-run.ts` (#9220 step C2, 2026-12-18, when the run runtime moved into `@capricious/run` as the Answering strategies; both moved from `@capricious/cli` with the engine in #9220 step C5).
-- Same: `new InThread((scope) => system(topics, scope, snapshot), runner)` for one worker, else `new OnWorkers(systemModule, { workers, runner })`, then answer the topics and assemble the run.
+- Same: `new InThread((scope, signal) => system(topics, scope, snapshot, signal), runner)` for one worker, else `new OnWorkers(systemModule, { workers, runner })`, then answer the topics and assemble the run.
 - Changed: the run stage also keeps a journal and writes the TREC run and the speed record; the smoke run answers a few queries and writes nothing.
 - A fix to one copy is made in both, and the commit names both files. A third caller moves the choice into one function of the engine, designed from the Strategy that `@capricious/run` exports, not from these copies (#9364).
 

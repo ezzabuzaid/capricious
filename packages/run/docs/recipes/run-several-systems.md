@@ -7,7 +7,7 @@
 ## The steps
 
 1. Index the collection's corpus yourself, before the run, as TREC and Pyserini build the index before any search: stage 2 assumes the corpus is indexed, and the host owns the index and frees it.
-2. For each system, one after the other, give its build and a `Runner` to an `InThread`: `answer(topics)` builds the system and asks it for the first `depth` passages of each query, at most `concurrency` queries at once, and `runner.assemble(name, outcomes, wallMs)` gives the system's `TimedRun`, its name the run file's tag: its `Run` of `@zukhruf/evals/ranking`, the ms of each query's retrieve by query id (`latencyMs`) and the wall ms of all its queries (`wallMs`). A query that fails transiently (a 429, a 503, a dropped connection) is asked again, at most 2 times, after a wait on the `clock` you give ([ADR 0008](../../../../docs/adr/0008-a-run-asks-a-query-again-after-a-transient-failure.md)). Give it a `signal` to stop it: an abort rejects with the signal's reason.
+2. For each system, one after the other, give its build and a `Runner` to an `InThread`: `answer(topics, { signal })` builds the system and asks it for the first `depth` passages of each query, at most `concurrency` queries at once, and `runner.assemble(name, outcomes, wallMs)` gives the system's `TimedRun`, its name the run file's tag: its `Run` of `@zukhruf/evals/ranking`, the ms of each query's retrieve by query id (`latencyMs`) and the wall ms of all its queries (`wallMs`). A query that fails transiently (a 429, a 503, a dropped connection) is asked again, at most 2 times, after a wait on the `clock` you give ([ADR 0008](../../../../docs/adr/0008-a-run-asks-a-query-again-after-a-transient-failure.md)). An abort of the `signal` stops it and rejects with the signal's reason.
 3. Write each run with `new TrecRun().stringify(run)`, and read it back with `new TrecRun().parse(text, { name })`, which names the run. The times stay out of the run file: a TREC line has no column for them.
 
 ## The program
@@ -65,7 +65,7 @@ export async function runSystem(
   // retriever's retrieve is its query time (search(queries)), so timing the
   // factory times the indexing (#7989).
   const started = performance.now();
-  const retriever = await system(topics, scope, snapshot);
+  const retriever = await system(topics, scope, snapshot, signal);
   const buildMs = performance.now() - started;
   console.log(`${name}: indexed in ${Math.round(buildMs)} ms`);
   // An abort rejects before any run file is written.
@@ -163,6 +163,7 @@ Each tied query keeps SQLite's order among its tied documents; query 128 of `sql
 // scored answer fits and its scores are not read.
 type BuildSystem<Q extends QueryType> = (
   scope: AsyncDisposableStack, // disposed of once the queries are answered
+  signal: AbortSignal, // aborts when the run is aborted
 ) => Promise<Retriever<Q, Passage, RankedPassage<Passage>>>;
 
 // What the package gives.
@@ -188,7 +189,7 @@ class InThread<Q extends QueryType> {
   constructor(build: BuildSystem<Q>, runner: Runner);
   answer(
     topics: Topics<Q>, // each retriever gets each query as it is
-    options?: { readonly signal?: AbortSignal }, // its abort stops the run
+    options: { readonly signal: AbortSignal }, // its abort stops the run
   ): Promise<readonly Outcome[]>; // in the topics' order of queries
 }
 type Outcome = {
@@ -221,7 +222,7 @@ class OwnDocumentError extends RunError {} // a query answered with its own docu
 | the times                             | `performance.now()` before and after each `retriever.retrieve`, so a query's time is the system's alone and not the runner's reduction of its answer; every query of the collection has one, a query with no passage too. `wallMs` spans `ErrGroup.map` of the system: the queries per second are its queries over it, at its `concurrency`                                                                                                                                                                                                                                                                                                |
 | a retry                               | a result with `failures`, a thrown `RetrieverUnavailableError`, a thrown `APICallError` whose `isRetryable` is true, or a thrown `RetryError` whose `reason` is `maxRetriesExceeded` asks the query again, at most 2 times, after a wait from 0 to `min(60 s, 10 s · 2^n)` before retry `n` (`Backoff` and `delay` of `@zukhruf/async`, full jitter, on the `clock`); the outcome's `retries` counts them, and its `latencyMs` times the last retrieve. Nothing else is retried, and nothing once the signal aborted (ADR 0008)                                                                                                            |
 | a failed query                        | a result with `failures` after its retries fails the query with each failure's name and message; the other queries still run, and `run()` throws one `RunError` that lists each system's failed queries. A passage whose source the corpus does not hold fails its query at once: a system that indexes chunks gives each chunk the id of its document as its source. Under `ignoreIdenticalIds`, a passage of the query's own document fails its query at once too, and the error is an `OwnDocumentError`, a `RunError`. Any other thrown error, or a transient one after its retries, stops the run and aborts the retrievals in flight |
-| an abort                              | an abort of the `signal` starts no further query, gives each retrieval in flight the abort through its `signal`, and stops each wait before a retry; `run()` rejects with the signal's reason once they have settled, and gives no run of any system                                                                                                                                                                                                                                                                                                                                                                                       |
+| an abort                              | an abort of the `signal` starts no further query, gives each retrieval in flight the abort through its `signal`, and stops each wait before a retry; `run()` rejects with the signal's reason once they have settled, and gives no run of any system; a build still pending gets the abort through its `signal`, and the run does not wait for it                                                                                                                                                                                                                                                                                          |
 | `new TrecRun().stringify(run)`        | `TrecRun` of `@zukhruf/evals/ranking`: each query's documents in trec_eval's order, the score from the highest, then the greater id; `rank` counts from 1; no two documents of a query share a score, so that order is the system's                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `new TrecRun().parse(text, { name })` | splits each line on any white space, keeps the score, drops the rank, as trec_eval reads a run; the caller names the run, as ranx's `Run.from_file(path, name=...)` does; a line whose run tag is another name and a document listed twice for a query are each a `RangeError`; text with no line is the run of that name that answered no query                                                                                                                                                                                                                                                                                           |
 

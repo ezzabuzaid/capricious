@@ -4092,6 +4092,58 @@ void test('SIGINT during a run on workers aborts the retrievals of every worker,
   );
 });
 
+void test.each(['1', '2'], (workers) =>
+  test(`SIGINT while a system that never settles is being built on --workers ${workers} ends the bin by SIGINT and writes no run file`, async (t) => {
+    await using folder = await root();
+    // A timer keeps the build's process or thread alive until the abort, as
+    // the socket of a server that does not answer.
+    await writeFile(
+      join(folder.path, 'src/systems/words.ts'),
+      `export default async function words(collection, scope, snapshot, signal) {
+  const waiting = setInterval(() => {}, 1000);
+  signal.addEventListener('abort', () => clearInterval(waiting));
+  console.log('building');
+  await new Promise(() => {});
+}
+`,
+    );
+    const child = spawn(
+      process.execPath,
+      [cli, 'run', 'tiny-eval', '--root', folder.path, '--workers', workers],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    try {
+      const stderr = text(child.stderr);
+      const closed = once(child, 'close', { signal: t.signal });
+      const building: PromiseWithResolvers<void> = Promise.withResolvers();
+      let stdout = '';
+      child.stdout.on('data', (chunk) => {
+        stdout += String(chunk);
+        if (stdout.split('building').length > Number(workers))
+          building.resolve();
+      });
+      // A bin that ends before its builds start fails here, not at the limit.
+      await Promise.race([building.promise, closed]);
+
+      child.kill('SIGINT');
+      await closed;
+
+      assert.deepEqual(
+        { exitCode: child.exitCode, signalCode: child.signalCode },
+        { exitCode: null, signalCode: 'SIGINT' },
+        await stderr,
+      );
+      assert.match(await stderr, /^capricious: The process received SIGINT$/m);
+      await assert.rejects(
+        readFile(join(folder.path, 'output/runs/tiny/test/words.txt')),
+        { code: 'ENOENT' },
+      );
+    } finally {
+      child.kill('SIGKILL');
+    }
+  }),
+);
+
 // tiny as a collection that no one graded yet: NoGrades of the same
 // corpus and queries, and no qrels file.
 async function topicsRoot() {

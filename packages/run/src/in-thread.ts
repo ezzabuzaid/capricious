@@ -1,4 +1,7 @@
-import { ErrGroup } from '@zukhruf/async';
+import { addAbortListener } from 'node:events';
+import { inspect } from 'node:util';
+
+import { ErrGroup, untilAborted } from '@zukhruf/async';
 import type { Topics } from '@zukhruf/evals/ranking';
 import type { QueryType } from '@zukhruf/retrieval';
 
@@ -24,20 +27,35 @@ export class InThread<Q extends QueryType> implements Answering<Q> {
       signal,
       progress,
     }: {
-      readonly signal?: AbortSignal;
+      readonly signal: AbortSignal;
       readonly progress?: Progress;
-    } = {},
+    },
   ): Promise<readonly Outcome[]> {
+    signal.throwIfAborted();
     recordModelCalls();
-    await using scope = new AsyncDisposableStack();
-    const building = performance.now();
-    const { value: retriever, calls } = await collectCalls(() =>
-      this.#build(scope),
-    );
+    // The build's signal, apart from the caller's: the caller may abort its own
+    // after a run that ended well, and a child process that a build spawned
+    // with it would end with an error event.
+    const run = new AbortController();
+    using _abort = addAbortListener(signal, () => run.abort(signal.reason));
+    await using owner = new AsyncDisposableStack();
+    // Nested in its owner, which an abort moves: a stack that is moved itself
+    // takes nothing more from the build that holds it.
+    const scope = owner.use(new AsyncDisposableStack());
+    const asked = performance.now();
+    const building = collectCalls(() => this.#build(scope, run.signal));
+    let built: Awaited<typeof building>;
+    try {
+      built = await untilAborted(building, signal);
+    } catch (error) {
+      if (signal.aborted) void disposeOnceSettled(building, owner.move());
+      throw error;
+    }
+    const { value: retriever, calls } = built;
     await progress?.began({
       build: {
         replayed: false,
-        latencyMs: performance.now() - building,
+        latencyMs: performance.now() - asked,
         calls,
       },
       workers: 1,
@@ -56,6 +74,28 @@ export class InThread<Q extends QueryType> implements Answering<Q> {
         );
         await progress?.answered(outcome, calls, performance.now() - started);
         return outcome;
+      },
+    );
+  }
+}
+
+// Disposes of the scope of a build that an abort left behind. The run has
+// rejected by then, so the build's value or error is dropped, and a failure to
+// dispose goes to the process.
+async function disposeOnceSettled(
+  building: Promise<unknown>,
+  scope: AsyncDisposableStack,
+): Promise<void> {
+  await Promise.allSettled([building]);
+  try {
+    await scope.disposeAsync();
+  } catch (error) {
+    process.emitWarning(
+      'The scope of a system whose build an abort left behind was not disposed of.',
+      {
+        type: 'LateDisposeWarning',
+        code: 'CAPRICIOUS_RUN_LATE_DISPOSE_FAILED',
+        detail: inspect(error),
       },
     );
   }

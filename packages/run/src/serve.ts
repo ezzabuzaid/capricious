@@ -33,6 +33,11 @@ export function serve(
     new ParentPortConnection<RpcMessage>(port, { tag }),
   );
   const controller = new AbortController();
+  // Apart from the run's abort, since the build's signal must not abort when a
+  // run ends well: a child process that a build spawned with it would end with
+  // an error event.
+  const closing = new AbortController();
+  const retrieving = AbortSignal.any([controller.signal, closing.signal]);
   const scope = new AsyncDisposableStack();
   const runner = new Runner({
     depth: job.depth,
@@ -42,9 +47,10 @@ export function serve(
   const built = Future.run(async () => {
     recordModelCalls();
     const { topics, build } = await (await factory())(job.data);
+    controller.signal.throwIfAborted();
     const started = performance.now();
     const { value: retriever, calls: buildCalls } = await collectCalls(() =>
-      build(scope),
+      build(scope, controller.signal),
     );
     const buildMs = performance.now() - started;
     return { topics, retriever, buildMs, buildCalls };
@@ -61,7 +67,7 @@ export function serve(
         if (topic === undefined)
           throw new Error(`the topics of the worker hold no query ${query}`);
         return await runner.answer(topics, retriever, [query, topic], {
-          signal: controller.signal,
+          signal: retrieving,
         });
       });
       return { outcome, calls };
@@ -70,9 +76,14 @@ export function serve(
     close: async () => {
       // Work that a retrieval left behind on its signal would keep the thread
       // from exiting.
-      controller.abort();
-      // A build that still runs gives the scope what it opens.
+      closing.abort();
+      // A build that still runs gives the scope what it opens. One that never
+      // settles must not keep the thread alive by the open port.
+      port.unref();
       await Promise.allSettled([built.wait()]);
+      // Keeps the thread alive until the scope is disposed of: the dispose may
+      // wait on a handle that does not.
+      port.ref();
       try {
         await scope.disposeAsync();
       } finally {

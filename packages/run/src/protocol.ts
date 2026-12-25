@@ -34,9 +34,11 @@ export interface WorkerMethods {
   build(): Promise<WorkerBuild>;
   // A query goes by its id: the worker reads the query from its own topics.
   answer(query: string): Promise<WorkerAnswer>;
-  // Aborts the retrievals in flight; their calls still settle.
+  // Aborts the signal of the build and of the retrievals in flight; their
+  // calls still settle.
   abort(): void;
-  // Disposes the system and lets the worker exit: no call comes after it.
+  // Disposes the system, once its build has settled, and lets the worker exit:
+  // no call comes after it.
   close(): void;
 }
 

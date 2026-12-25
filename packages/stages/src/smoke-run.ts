@@ -76,7 +76,10 @@ export async function smokeRun(
       // and disposed of before the next is built.
       const answering =
         workers === 1
-          ? new InThread((scope) => system(topics, scope, snapshot), runner)
+          ? new InThread(
+              (scope, signal) => system(topics, scope, snapshot, signal),
+              runner,
+            )
           : new OnWorkers(
               declaredSystemModule({
                 srcDir,

@@ -23,14 +23,14 @@ export type Answered = {
 // @public (undocumented)
 export interface Answering<Q extends QueryType> {
     // (undocumented)
-    answer(topics: Topics<Q>, options?: {
-        readonly signal?: AbortSignal;
+    answer(topics: Topics<Q>, options: {
+        readonly signal: AbortSignal;
         readonly progress?: Progress;
     }): Promise<readonly Outcome[]>;
 }
 
 // @public (undocumented)
-export type BuildSystem<Q extends QueryType> = (scope: AsyncDisposableStack) => Promise<Retriever<Q>>;
+export type BuildSystem<Q extends QueryType> = (scope: AsyncDisposableStack, signal: AbortSignal) => Promise<Retriever<Q>>;
 
 // @public (undocumented)
 export type Built = {
@@ -49,8 +49,8 @@ export type Earlier = {
 export class InThread<Q extends QueryType> implements Answering<Q> {
     constructor(build: BuildSystem<Q>, runner: Runner);
     // (undocumented)
-    answer(topics: Topics<Q>, input?: {
-        readonly signal?: AbortSignal;
+    answer(topics: Topics<Q>, input: {
+        readonly signal: AbortSignal;
         readonly progress?: Progress;
     }): Promise<readonly Outcome[]>;
 }
@@ -62,8 +62,8 @@ export class OnWorkers implements Answering<QueryType> {
         readonly runner: Runner;
     });
     // (undocumented)
-    answer(topics: Topics<QueryType>, input?: {
-        readonly signal?: AbortSignal;
+    answer(topics: Topics<QueryType>, input: {
+        readonly signal: AbortSignal;
         readonly progress?: Progress;
     }): Promise<readonly Outcome[]>;
     // (undocumented)

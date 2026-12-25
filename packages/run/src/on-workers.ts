@@ -81,7 +81,9 @@ const servingModule = new URL(`./serve${extension}`, import.meta.url);
 // measured on the main thread, which hands each event to the progress as it
 // comes, so it is the progress's one writer (ADR 0009). An abort, a worker's
 // error or exit, or a rejection of the progress, stops every worker, and the
-// promise rejects once all have exited.
+// promise rejects once each worker whose system is built has exited. A worker
+// that is still building is left behind: it exits once its build has settled
+// and its scope is disposed of, unless the process ends first.
 export class OnWorkers implements Answering<QueryType> {
   // The code that the workers run and that no import of the main thread
   // reaches, so a host that fingerprints the code of a run lists it: the
@@ -109,20 +111,22 @@ export class OnWorkers implements Answering<QueryType> {
       signal,
       progress,
     }: {
-      readonly signal?: AbortSignal;
+      readonly signal: AbortSignal;
       readonly progress?: Progress;
-    } = {},
+    },
   ): Promise<readonly Outcome[]> {
-    signal?.throwIfAborted();
+    signal.throwIfAborted();
     const { concurrency } = this.#runner;
     // Aborted by the loss of a worker and by a rejection of the progress.
     const stop = new AbortController();
     const threads = Array.from({ length: this.#workers }, () =>
       this.#start(stop),
     );
+    // The threads whose build has not settled.
+    const building = new Set(threads);
     const options = {
       limit: Infinity,
-      signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal,
+      signal: AbortSignal.any([signal, stop.signal]),
     };
     // The progress's promises: no query waits for them, and the run settles
     // only once they have.
@@ -136,9 +140,12 @@ export class OnWorkers implements Answering<QueryType> {
       const builds = await ErrGroup.map(
         threads,
         options,
-        async ({ client, notify }, signal) => {
-          using _abort = addAbortListener(signal, () => notify('abort'));
-          return await client.call('build', []);
+        async (thread, signal) => {
+          try {
+            return await thread.client.call('build', [], { signal });
+          } finally {
+            if (!signal.aborted) building.delete(thread);
+          }
         },
       );
       hand(
@@ -182,9 +189,16 @@ export class OnWorkers implements Answering<QueryType> {
           throw new Error(`no worker gave the outcome of query ${query}`);
         return outcome;
       });
+    } catch (error) {
+      for (const { notify } of threads) notify('abort');
+      throw error;
     } finally {
       for (const { notify } of threads) notify('close');
-      await Promise.all(threads.map(({ exited }) => exited));
+      await Promise.all(
+        threads
+          .filter((thread) => !building.has(thread))
+          .map(({ exited }) => exited),
+      );
       await Promise.allSettled(handed);
     }
   }

@@ -94,7 +94,10 @@ export async function runSystem(
               // and the retriever's retrieve is its query time
               // (search(queries)), so timing the factory times the indexing
               // (#7989).
-              new InThread((scope) => system(topics, scope, snapshot), runner)
+              new InThread(
+                (scope, signal) => system(topics, scope, snapshot, signal),
+                runner,
+              )
             : new OnWorkers(
                 declaredSystemModule({
                   srcDir,

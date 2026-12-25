@@ -146,7 +146,7 @@ export default async function byId(collection: Topics) {
 }
 ```
 
-A real system builds an index here and puts it on the second argument, `scope`, which the bin disposes after the run (`apps/scifact/src/systems/sqlite-bm25.ts`).
+A real system builds an index here and puts it on the second argument, `scope`, which the bin disposes after the run (`apps/scifact/src/systems/sqlite-bm25.ts`). It gives the fourth argument, `signal`, to what the build waits for, such as a `fetch`, so Ctrl-C ends the build.
 
 **The evaluation.** The collection, the systems by name, how deep each run goes, and the measures:
 

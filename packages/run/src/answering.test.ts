@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
-import { readdir } from 'node:fs/promises';
+import { once } from 'node:events';
+import { glob, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
+import { inspect } from 'node:util';
 import { BroadcastChannel } from 'node:worker_threads';
 
+import { untilAborted } from '@zukhruf/async';
 import type { ModelCall } from '@zukhruf/evals';
 import { MemoryCorpus, Topics } from '@zukhruf/evals/ranking';
 import { TemporaryFiles } from '@zukhruf/fs';
@@ -26,8 +30,11 @@ import {
   wordTopics,
 } from './testing/word-system.ts';
 import {
+  type HeldBuild,
+  heldBuildSystem,
   heldBuildSystemModule,
   listeningSystemModule,
+  unrefDisposeSystemModule,
 } from './testing/worker-systems.ts';
 
 const words: Words = {
@@ -55,6 +62,67 @@ const strategies: readonly {
       new OnWorkers(wordSystemModule(words), { workers, runner }),
   },
 ];
+
+// Each strategy over a system whose build ends as its data says.
+const heldStrategies: readonly {
+  readonly kind: string;
+  readonly answering: (
+    held: HeldBuild,
+    runner: Runner,
+  ) => Promise<Answering<QueryType>>;
+}[] = [
+  {
+    kind: 'InThread',
+    answering: async (held, runner) =>
+      new InThread((await heldBuildSystem(held)).build, runner),
+  },
+  {
+    kind: 'OnWorkers',
+    answering: async (held, runner) =>
+      new OnWorkers(heldBuildSystemModule(held), { workers: 1, runner }),
+  },
+];
+
+// What the builds of a held system say. A wait ends with the test's signal, so a
+// hang fails the test, and the disposal lets each build finish.
+class Builds implements Disposable {
+  readonly #channel: BroadcastChannel;
+  readonly #signal: AbortSignal;
+  readonly #said: unknown[] = [];
+
+  constructor(folder: string, signal: AbortSignal) {
+    this.#signal = signal;
+    this.#channel = new BroadcastChannel(folder);
+    this.#channel.addEventListener('message', ({ data }) => {
+      this.#said.push(data);
+    });
+  }
+
+  async said(
+    word: 'building' | 'built' | 'disposed',
+    times: number,
+  ): Promise<void> {
+    while (this.#said.filter((said) => said === word).length < times)
+      await once(this.#channel, 'message', { signal: this.#signal });
+  }
+
+  finish(): void {
+    this.#channel.postMessage('finish');
+  }
+
+  [Symbol.dispose](): void {
+    this.finish();
+    this.#channel.close();
+  }
+}
+
+// What each disposed scope of a held system wrote.
+async function disposals(folder: string): Promise<string[]> {
+  const files = await Array.fromAsync(glob('disposed-*', { cwd: folder }));
+  return await Promise.all(
+    files.map((file) => readFile(join(folder, file), 'utf8')),
+  );
+}
 
 // A progress that keeps what it is told.
 function recording(): Progress & {
@@ -91,6 +159,7 @@ void test('InThread and OnWorkers on 2 workers give the same outcomes, in the or
 
   const inThread = await new InThread(wordBuild(words), runner).answer(
     wordTopics(words),
+    { signal: t.signal },
   );
   const onWorkers = await new OnWorkers(wordSystemModule(words), {
     workers: 2,
@@ -141,6 +210,7 @@ void test('OnWorkers builds a system on each of its 3 workers: the build has the
   );
   await new InThread(wordBuild(words), runner).answer(wordTopics(words), {
     progress: inThread,
+    signal: t.signal,
   });
 
   assert.deepEqual(
@@ -228,12 +298,14 @@ void test.each(strategies, ({ kind, answering }) =>
   }),
 );
 
-void test('OnWorkers rejects with the error of a system module that exports no such factory', async () => {
+void test('OnWorkers rejects with the error of a system module that exports no such factory', async (t) => {
   const runner = new Runner({ depth: 10, concurrency: 1, clock: globalThis });
   const module = { ...wordSystemModule(words), factory: 'missing' };
 
   await assert.rejects(
-    new OnWorkers(module, { workers: 2, runner }).answer(wordTopics(words)),
+    new OnWorkers(module, { workers: 2, runner }).answer(wordTopics(words), {
+      signal: t.signal,
+    }),
     {
       name: 'TypeError',
       message: `${module.url.href} exports no function missing`,
@@ -241,13 +313,15 @@ void test('OnWorkers rejects with the error of a system module that exports no s
   );
 });
 
-void test('OnWorkers names the system module and the exit code of a worker that exits in the middle of a query', async () => {
+void test('OnWorkers names the system module and the exit code of a worker that exits in the middle of a query', async (t) => {
   const failing = { documents: ['apple'], queries: ['fail'] };
   const module = failingSystemModule({ ...failing, end: 'exit' });
   const runner = new Runner({ depth: 10, concurrency: 1, clock: globalThis });
 
   await assert.rejects(
-    new OnWorkers(module, { workers: 2, runner }).answer(wordTopics(failing)),
+    new OnWorkers(module, { workers: 2, runner }).answer(wordTopics(failing), {
+      signal: t.signal,
+    }),
     {
       name: 'Error',
       message: `a worker of ${module.url.href} exited with code 3 before its queries were answered`,
@@ -255,24 +329,28 @@ void test('OnWorkers names the system module and the exit code of a worker that 
   );
 });
 
-void test('OnWorkers rejects with the message and the code of an error that holds a function', async () => {
+void test('OnWorkers rejects with the message and the code of an error that holds a function', async (t) => {
   const failing = { documents: ['apple'], queries: ['fail'] };
   const module = failingSystemModule({ ...failing, end: 'function field' });
   const runner = new Runner({ depth: 10, concurrency: 1, clock: globalThis });
 
   await assert.rejects(
-    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing)),
+    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing), {
+      signal: t.signal,
+    }),
     { name: 'Error', message: 'the index is closed', code: 'E_CLOSED' },
   );
 });
 
-void test("OnWorkers rejects with the name, the code and the fields of a system's own error", async () => {
+void test("OnWorkers rejects with the name, the code and the fields of a system's own error", async (t) => {
   const failing = { documents: ['apple'], queries: ['fail'] };
   const module = failingSystemModule({ ...failing, end: 'named error' });
   const runner = new Runner({ depth: 10, concurrency: 1, clock: globalThis });
 
   await assert.rejects(
-    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing)),
+    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing), {
+      signal: t.signal,
+    }),
     {
       name: 'QuotaError',
       message: 'the quota is spent',
@@ -282,13 +360,15 @@ void test("OnWorkers rejects with the name, the code and the fields of a system'
   );
 });
 
-void test('OnWorkers rejects with an AggregateError that holds the errors of the one a system throws', async () => {
+void test('OnWorkers rejects with an AggregateError that holds the errors of the one a system throws', async (t) => {
   const failing = { documents: ['apple'], queries: ['fail'] };
   const module = failingSystemModule({ ...failing, end: 'aggregate error' });
   const runner = new Runner({ depth: 10, concurrency: 1, clock: globalThis });
 
   await assert.rejects(
-    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing)),
+    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing), {
+      signal: t.signal,
+    }),
     (error) => {
       assert.ok(error instanceof AggregateError);
       assert.equal(error.message, 'no host answered');
@@ -301,13 +381,15 @@ void test('OnWorkers rejects with an AggregateError that holds the errors of the
   );
 });
 
-void test('OnWorkers rejects with a SuppressedError that holds both errors of the one a system throws', async () => {
+void test('OnWorkers rejects with a SuppressedError that holds both errors of the one a system throws', async (t) => {
   const failing = { documents: ['apple'], queries: ['fail'] };
   const module = failingSystemModule({ ...failing, end: 'suppressed error' });
   const runner = new Runner({ depth: 10, concurrency: 1, clock: globalThis });
 
   await assert.rejects(
-    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing)),
+    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing), {
+      signal: t.signal,
+    }),
     (error) => {
       assert.ok(error instanceof SuppressedError);
       assert.deepEqual(error.error, new Error('the index did not close'));
@@ -317,24 +399,28 @@ void test('OnWorkers rejects with a SuppressedError that holds both errors of th
   );
 });
 
-void test('OnWorkers rejects with the error of a query while another query of the same worker answers only an abort', async () => {
+void test('OnWorkers rejects with the error of a query while another query of the same worker answers only an abort', async (t) => {
   const failing = { documents: ['apple'], queries: ['hang', 'fail'] };
   const module = failingSystemModule({ ...failing, end: 'named error' });
   const runner = new Runner({ depth: 10, concurrency: 2, clock: globalThis });
 
   await assert.rejects(
-    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing)),
+    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing), {
+      signal: t.signal,
+    }),
     { name: 'QuotaError', message: 'the quota is spent' },
   );
 });
 
-void test('OnWorkers rejects when a system throws an error whose message is an object', async () => {
+void test('OnWorkers rejects when a system throws an error whose message is an object', async (t) => {
   const failing = { documents: ['apple'], queries: ['fail'] };
   const module = failingSystemModule({ ...failing, end: 'object message' });
   const runner = new Runner({ depth: 10, concurrency: 1, clock: globalThis });
 
   await assert.rejects(
-    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing)),
+    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing), {
+      signal: t.signal,
+    }),
     { name: 'Error', code: 'E_REFUSED' },
   );
 });
@@ -351,42 +437,333 @@ void test('OnWorkers ends the thread of a system that listens on its port', asyn
   );
 });
 
-void test('OnWorkers, on an abort in the same tick as the call, rejects with its reason once each worker has built its system and disposed of its scope', async () => {
-  await using disposed = await new TemporaryFiles().directory(
-    'capricious-run-',
-  );
-  const channel = new BroadcastChannel(disposed.path);
-  try {
-    const building: PromiseWithResolvers<void> = Promise.withResolvers();
-    let builds = 0;
-    channel.addEventListener('message', () => {
-      if (++builds === 2) building.resolve();
-    });
+void test.each(heldStrategies, ({ kind, answering }) =>
+  test(`${kind} rejects with the reason of an abort in the same tick as the call, of a build that never settles`, async (t) => {
+    await using folder = await new TemporaryFiles().directory(
+      'capricious-run-',
+    );
     const controller = new AbortController();
     const reason = new Error('stopped by the test');
+    const strategy = await answering(
+      { ...words, folder: folder.path, first: 'never', others: 'never' },
+      new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+    );
 
-    const answered = new OnWorkers(
-      heldBuildSystemModule({
-        ...words,
-        channel: disposed.path,
-        disposed: disposed.path,
-      }),
-      {
-        workers: 2,
-        runner: new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
-      },
-    ).answer(wordTopics(words), { signal: controller.signal });
+    const answered = strategy.answer(wordTopics(words), {
+      signal: controller.signal,
+    });
     controller.abort(reason);
-    const rejected = assert.rejects(answered, (error) => error === reason);
-    // Each worker was told to close before its build said that it runs.
-    await building.promise;
-    channel.postMessage('finish');
 
-    await rejected;
-    assert.equal((await readdir(disposed.path)).length, 2);
+    await assert.rejects(
+      untilAborted(answered, t.signal),
+      (error) => error === reason,
+    );
+  }),
+);
+
+void test.each(heldStrategies, ({ kind, answering }) =>
+  test(`${kind} rejects with the reason of an abort while a build that never settles is pending`, async (t) => {
+    await using folder = await new TemporaryFiles().directory(
+      'capricious-run-',
+    );
+    using builds = new Builds(folder.path, t.signal);
+    const controller = new AbortController();
+    const reason = new Error('stopped by the test');
+    const strategy = await answering(
+      { ...words, folder: folder.path, first: 'never', others: 'never' },
+      new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+    );
+
+    const answered = strategy.answer(wordTopics(words), {
+      signal: controller.signal,
+    });
+    await builds.said('building', 1);
+    controller.abort(reason);
+
+    await assert.rejects(
+      untilAborted(answered, t.signal),
+      (error) => error === reason,
+    );
+  }),
+);
+
+void test.each(heldStrategies, ({ kind, answering }) =>
+  test(`${kind} gives the build its abort, and disposes of the scope of a build that ends on it`, async (t) => {
+    await using folder = await new TemporaryFiles().directory(
+      'capricious-run-',
+    );
+    using builds = new Builds(folder.path, t.signal);
+    const controller = new AbortController();
+    const reason = new Error('stopped by the test');
+    const strategy = await answering(
+      {
+        ...words,
+        folder: folder.path,
+        first: 'on the abort',
+        others: 'on the abort',
+      },
+      new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+    );
+
+    const answered = strategy.answer(wordTopics(words), {
+      signal: controller.signal,
+    });
+    await builds.said('building', 1);
+    controller.abort(reason);
+
+    await assert.rejects(
+      untilAborted(answered, t.signal),
+      (error) => error === reason,
+    );
+    await builds.said('disposed', 1);
+    assert.deepEqual(await disposals(folder.path), ['after an abort']);
+  }),
+);
+
+void test.each(heldStrategies, ({ kind, answering }) =>
+  test(`${kind} leaves behind a build that ignores the abort, and disposes of its scope once it settles`, async (t) => {
+    await using folder = await new TemporaryFiles().directory(
+      'capricious-run-',
+    );
+    using builds = new Builds(folder.path, t.signal);
+    const controller = new AbortController();
+    const reason = new Error('stopped by the test');
+    const strategy = await answering(
+      {
+        ...words,
+        folder: folder.path,
+        first: 'on finish',
+        others: 'on finish',
+      },
+      new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+    );
+
+    const answered = strategy.answer(wordTopics(words), {
+      signal: controller.signal,
+    });
+    await builds.said('building', 1);
+    controller.abort(reason);
+
+    await assert.rejects(
+      untilAborted(answered, t.signal),
+      (error) => error === reason,
+    );
+    assert.deepEqual(await disposals(folder.path), []);
+    builds.finish();
+    await builds.said('disposed', 1);
+    assert.deepEqual(await disposals(folder.path), ['after an abort']);
+  }),
+);
+
+void test.each(heldStrategies, ({ kind, answering }) =>
+  test(`${kind} rejects with the abort's reason and drops the error of a build that fails after it`, async (t) => {
+    await using folder = await new TemporaryFiles().directory(
+      'capricious-run-',
+    );
+    using builds = new Builds(folder.path, t.signal);
+    const controller = new AbortController();
+    const reason = new Error('stopped by the test');
+    const strategy = await answering(
+      {
+        ...words,
+        folder: folder.path,
+        first: 'on finish, with an error',
+        others: 'on finish, with an error',
+      },
+      new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+    );
+
+    const answered = strategy.answer(wordTopics(words), {
+      signal: controller.signal,
+    });
+    await builds.said('building', 1);
+    controller.abort(reason);
+
+    await assert.rejects(
+      untilAborted(answered, t.signal),
+      (error) => error === reason,
+    );
+    builds.finish();
+    await builds.said('disposed', 1);
+    // An unhandled rejection of the build would fail the test in this turn.
+    await setImmediate();
+    assert.deepEqual(await disposals(folder.path), ['after an abort']);
+  }),
+);
+
+void test.each(heldStrategies, ({ kind, answering }) =>
+  test(`${kind} does not abort the signal of the build when the run ends well, nor when the caller aborts its own after that`, async () => {
+    await using folder = await new TemporaryFiles().directory(
+      'capricious-run-',
+    );
+    const controller = new AbortController();
+    const strategy = await answering(
+      { ...words, folder: folder.path, first: 'at once', others: 'at once' },
+      new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+    );
+
+    await strategy.answer(wordTopics(words), { signal: controller.signal });
+    controller.abort(new Error('the caller has ended'));
+
+    assert.deepEqual(await disposals(folder.path), ['after no abort']);
+    assert.deepEqual(
+      await Array.fromAsync(glob('aborted-*', { cwd: folder.path })),
+      [],
+    );
+  }),
+);
+
+void test('InThread gives the build a signal that stays unaborted when the caller aborts its own after the run', async () => {
+  const controller = new AbortController();
+  const given: AbortSignal[] = [];
+
+  await new InThread(
+    async (_scope, signal) => {
+      given.push(signal);
+      return await wordBuild(words)();
+    },
+    new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+  ).answer(wordTopics(words), { signal: controller.signal });
+  controller.abort(new Error('the caller has ended'));
+
+  assert.deepEqual(
+    given.map(({ aborted }) => aborted),
+    [false],
+  );
+});
+
+void test('OnWorkers resolves once each scope is disposed of, when the dispose waits on a handle that does not keep the thread alive', async (t) => {
+  await using folder = await new TemporaryFiles().directory('capricious-run-');
+
+  await new OnWorkers(
+    unrefDisposeSystemModule({ ...words, folder: folder.path }),
+    {
+      workers: 2,
+      runner: new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+    },
+  ).answer(wordTopics(words), { signal: t.signal });
+
+  assert.deepEqual(await disposals(folder.path), [
+    'after a wait',
+    'after a wait',
+  ]);
+});
+
+void test('InThread builds nothing for a signal that is already aborted, and rejects with its reason', async () => {
+  const reason = new Error('stopped by the test');
+  let builds = 0;
+  const answering = new InThread(
+    async () => {
+      builds++;
+      return await wordBuild(words)();
+    },
+    new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+  );
+
+  await assert.rejects(
+    answering.answer(wordTopics(words), { signal: AbortSignal.abort(reason) }),
+    (error) => error === reason,
+  );
+
+  assert.equal(builds, 0);
+});
+
+void test('InThread prints a warning when the scope of a build that an abort left behind fails to dispose', async (t) => {
+  const controller = new AbortController();
+  const finish: PromiseWithResolvers<void> = Promise.withResolvers();
+  const answered = new InThread(
+    async (scope) => {
+      scope.defer(() => {
+        throw new Error('the index did not close');
+      });
+      await finish.promise;
+      return await wordBuild(words)();
+    },
+    new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+  ).answer(wordTopics(words), { signal: controller.signal });
+  controller.abort(new Error('stopped by the test'));
+  await assert.rejects(untilAborted(answered, t.signal), {
+    message: 'stopped by the test',
+  });
+
+  const warned: PromiseWithResolvers<Error> = Promise.withResolvers();
+  process.once('warning', warned.resolve);
+  try {
+    finish.resolve();
+    const warning = await untilAborted(warned.promise, t.signal);
+
+    assert.partialDeepStrictEqual(warning, {
+      name: 'LateDisposeWarning',
+      code: 'CAPRICIOUS_RUN_LATE_DISPOSE_FAILED',
+    });
+    assert.match(inspect(warning), /the index did not close/);
   } finally {
-    channel.close();
+    process.off('warning', warned.resolve);
   }
+});
+
+void test('OnWorkers, on an abort while one of two workers still builds, rejects once the built one has disposed of its scope', async (t) => {
+  await using folder = await new TemporaryFiles().directory('capricious-run-');
+  using builds = new Builds(folder.path, t.signal);
+  const controller = new AbortController();
+  const reason = new Error('stopped by the test');
+
+  const answered = new OnWorkers(
+    heldBuildSystemModule({
+      ...words,
+      folder: folder.path,
+      first: 'at once',
+      others: 'on finish',
+    }),
+    {
+      workers: 2,
+      runner: new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+    },
+  ).answer(wordTopics(words), { signal: controller.signal });
+  await builds.said('building', 2);
+  await builds.said('built', 1);
+  // The build that the worker sent is read in the turns after its word.
+  await setImmediate();
+  await setImmediate();
+  controller.abort(reason);
+
+  await assert.rejects(
+    untilAborted(answered, t.signal),
+    (error) => error === reason,
+  );
+  assert.deepEqual(await disposals(folder.path), ['after an abort']);
+  builds.finish();
+  await builds.said('disposed', 2);
+  assert.deepEqual(await disposals(folder.path), [
+    'after an abort',
+    'after an abort',
+  ]);
+});
+
+void test('OnWorkers rejects with the error of a build while the build of another worker never settles', async (t) => {
+  await using folder = await new TemporaryFiles().directory('capricious-run-');
+  using builds = new Builds(folder.path, t.signal);
+
+  const answered = new OnWorkers(
+    heldBuildSystemModule({
+      ...words,
+      folder: folder.path,
+      first: 'on finish, with an error',
+      others: 'never',
+    }),
+    {
+      workers: 2,
+      runner: new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+    },
+  ).answer(wordTopics(words), { signal: new AbortController().signal });
+  await builds.said('building', 2);
+  builds.finish();
+
+  await assert.rejects(untilAborted(answered, t.signal), {
+    name: 'Error',
+    message: 'the index is corrupt',
+  });
+  assert.equal((await disposals(folder.path)).length, 1);
 });
 
 void test.each(strategies, ({ kind, answering }) =>
@@ -405,7 +782,7 @@ void test.each(strategies, ({ kind, answering }) =>
 );
 
 void test.each(strategies, ({ kind, answering }) =>
-  test(`${kind} rejects with the error of a progress that rejects the first outcome, and leaves the later queries unasked`, async () => {
+  test(`${kind} rejects with the error of a progress that rejects the first outcome, and leaves the later queries unasked`, async (t) => {
     const full = new Error('the disk is full');
     const told: string[] = [];
 
@@ -415,6 +792,7 @@ void test.each(strategies, ({ kind, answering }) =>
         1,
         new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
       ).answer(wordTopics(words), {
+        signal: t.signal,
         progress: {
           began: async () => {},
           answered: async ({ query }) => {
@@ -433,7 +811,7 @@ void test.each(strategies, ({ kind, answering }) =>
 );
 
 void test.each(strategies, ({ kind, answering }) =>
-  test(`${kind} waits for the progress of the last outcome, and rejects with the error it ends with`, async () => {
+  test(`${kind} waits for the progress of the last outcome, and rejects with the error it ends with`, async (t) => {
     const last: Words = { documents: ['apple'], queries: ['apple'] };
     const full = new Error('the disk is full');
 
@@ -443,6 +821,7 @@ void test.each(strategies, ({ kind, answering }) =>
         1,
         new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
       ).answer(wordTopics(last), {
+        signal: t.signal,
         progress: {
           began: async () => {},
           answered: async () => {

@@ -16,10 +16,10 @@ npm install @capricious/run
 
 An `Answering` builds a system, asks it each query of the topics and gives the outcomes in the order of the topics' queries; `runner.assemble(name, outcomes, wallMs)` makes them a run, or a `RunError` ([ADR 0004](../../docs/adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md)). Pick the strategy by the class you build; there is no switch between them.
 
-- `new InThread(build, runner)` builds the system on the calling thread, with `build(scope)`, a `BuildSystem`, and answers up to `runner.concurrency` queries at once.
+- `new InThread(build, runner)` builds the system on the calling thread, with `build(scope, signal)`, a `BuildSystem`, and answers up to `runner.concurrency` queries at once.
 - `new OnWorkers(systemModule, { workers, runner })` starts `workers` worker threads. Each imports `systemModule.url` and calls its export named `systemModule.factory`, a `SystemFactory`, with `systemModule.data`, so it builds its own system: the factory gives the topics it reads each query from and the build. The main thread sends each query by its id, so a host's record is never cloned ([ADR 0005](../../docs/adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md)), and a worker with a free slot of `runner.concurrency` takes the next query. Each worker answers with a runner of `runner.depth` on the real clock. The calls go over `@zukhruf/rpc`: an error that a system throws on a worker keeps its name, message, `code` and the fields that clone; its class is kept for a native error and a `DOMException` only. An `AggregateError` and a `SuppressedError` keep the errors they hold, each with its message and stack. A worker that exits before its queries are answered rejects the run with an error that names the system module and the exit code. A scope whose dispose fails on a worker prints a `ServerWarning` on stderr, and the run goes on.
 
-`answer(topics, { signal, progress })` tells its `progress` what happens, and awaits each: `began(process)` once the system is built (on every worker), with the build's ms and model calls (the slowest worker's ms, every worker's calls), the workers and the concurrency; then `answered(outcome, calls, wallMs)` for each query, with the model calls its retrieve made through the AI SDK and the ms since the first query. A rejection of the progress stops the run. Each thread records the AI SDK's model calls itself, so a host writes nothing to get them ([ADR 0002](../../docs/adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md), #8119). An abort of the signal starts no further query and rejects with its reason once the queries in flight have settled; on workers, once every worker has disposed of its system and exited.
+`answer(topics, { signal, progress })` takes the `signal` that stops the run and may take a `progress`. It tells the `progress` what happens, and awaits each: `began(process)` once the system is built (on every worker), with the build's ms and model calls (the slowest worker's ms, every worker's calls), the workers and the concurrency; then `answered(outcome, calls, wallMs)` for each query, with the model calls its retrieve made through the AI SDK and the ms since the first query. A rejection of the progress stops the run. Each thread records the AI SDK's model calls itself, so a host writes nothing to get them ([ADR 0002](../../docs/adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md), #8119). An abort of the signal rejects with its reason: at once while a system is being built, else once the queries in flight have settled. It starts no further query. The build gets the run's abort as its `signal`, so give it to what the build waits for; the signal does not abort when the run ends well, nor when you abort yours after that. The run does not wait for a build that goes on after the abort: its scope is disposed of once it settles, and a failure to dispose prints a `LateDisposeWarning` on stderr. On workers, the run rejects once each worker whose system is built has disposed of it and exited. A build that fails on one worker rejects the run without a wait for the builds that still run on the others: they get the abort, and the scope of each is disposed of once it settles, if the process still runs then. The `capricious` bin ends at once on such a failure, so there that scope is not disposed of, and what the build started, such as a child process, can outlive the bin.
 
 `OnWorkers.modules` is the code that its workers run and that no import of the main thread reaches, for a host that fingerprints the code of a run. The worker entry imports the system module by an expression, which a lock cannot follow, so neither is in it.
 
@@ -54,7 +54,7 @@ Before retry `n` (from 0) the runner waits a random time from 0 to `min(60 s, 10
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `RunError`         | A query of a system failed after its retries, or a system answered with a source that the corpus does not hold. `failures` maps each system to its failed queries and their reasons. No run is returned. |
 | `OwnDocumentError` | A `RunError` of a system that answered a query with the query's own document under `ignoreIdenticalIds`. Its message names the system, the query and the document.                                       |
-| `signal.reason`    | The signal aborted the run: no further query starts, a wait before a retry stops, and the run rejects with the signal's reason once the retrievals in flight have settled.                               |
+| `signal.reason`    | The signal aborted the run: no further query starts, a wait before a retry stops, and the run rejects with the signal's reason, at once during a build, else once the retrievals in flight have settled. |
 
 ## What the package does not do
 
@@ -113,8 +113,8 @@ export class OwnDocumentError extends RunError {}
 export interface Answering<Q extends QueryType> {
   answer(
     topics: Topics<Q>, // the queries to ask
-    options?: {
-      readonly signal?: AbortSignal;
+    options: {
+      readonly signal: AbortSignal;
       readonly progress?: Progress;
     },
   ): Promise<readonly Outcome[]>; // in the topics' order of queries
@@ -137,6 +137,7 @@ export type Process = {
 
 export type BuildSystem<Q extends QueryType> = (
   scope: AsyncDisposableStack,
+  signal: AbortSignal, // aborts when the run is aborted
 ) => Promise<Retriever<Q, Passage, RankedPassage<Passage>>>;
 
 export class InThread<Q extends QueryType> implements Answering<Q> {

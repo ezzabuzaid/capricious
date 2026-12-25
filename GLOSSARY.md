@@ -58,7 +58,7 @@ _Avoid_: Subset (a Hugging Face config, which a layout names apart), a collectio
 ### Runs
 
 **Retrieval system**:
-A ready `Retriever` of `@zukhruf/retrieval`, by its name: a query in, as the collection's layout read it, passages out, best first (`RankedPassage`; a scored list fits, and its scores are not read). `Runner` only asks it. A system file default-exports a `System`: a function from the test collection to the retriever, which indexes the corpus itself and puts what it holds (an index) on the scope that the caller disposes after the run (`apps/scifact/src/systems/*.ts`, `packages/declarations/src/declarations.ts`).
+A ready `Retriever` of `@zukhruf/retrieval`, by its name: a query in, as the collection's layout read it, passages out, best first (`RankedPassage`; a scored list fits, and its scores are not read). `Runner` only asks it. A system file default-exports a `System`: a function from the test collection to the retriever, which indexes the corpus itself and puts what it holds (an index) on the scope that the caller disposes after the run; its last argument, `signal`, is the run's abort, for what its build waits for (`apps/scifact/src/systems/*.ts`, `packages/declarations/src/declarations.ts`).
 
 **Evaluation**:
 What makes the scores, declared in one file of the srcDir's `evaluations/`: the collection, the systems by name, the run depth, the pool depth, the judge and the measures (`Evaluation`, `packages/declarations/src/declarations.ts`). An evaluation of a collection whose qrels are complete declares neither a pool nor a judge, and scores the qrels as they are: a hole counts as not relevant (`UnjudgedEvaluation`, ADR 0011). `EvaluationLoader` loads it by its file's name and checks each field by its shape (`apps/scifact/src/evaluations/scifact-bm25.ts`, ADR 0002).
@@ -97,7 +97,7 @@ One more ask of a query after a transient failure, by `Runner.answer` of `@capri
 _Avoid_: Rerun (a stage run again), attempt (the first ask is an attempt and no retry)
 
 **Answering**:
-Where a system answers the queries of a run, an interface of `@capricious/run` with one strategy for each way (ADR 0004): `InThread` builds the system on the calling thread and answers up to the runner's concurrency of queries at once; `OnWorkers` starts worker threads, each of which builds its own system from a system module and answers up to that many. Each gives the outcomes in the order of the topics' queries, and tells its `Progress` the build (`began`) and each query's outcome with its model calls (`answered`). The run stage picks one by `--workers`, by the class it builds.
+Where a system answers the queries of a run, an interface of `@capricious/run` with one strategy for each way (ADR 0004): `InThread` builds the system on the calling thread and answers up to the runner's concurrency of queries at once; `OnWorkers` starts worker threads, each of which builds its own system from a system module and answers up to that many. Each gives the outcomes in the order of the topics' queries, and tells its `Progress` the build (`began`) and each query's outcome with its model calls (`answered`). An abort of its signal ends the run without a wait for a system that is still being built: that build is left behind, and its scope is disposed once it settles. The run stage picks one by `--workers`, by the class it builds.
 _Avoid_: Executor, backend, mode (no flag picks a path inside one class)
 
 **System module**:

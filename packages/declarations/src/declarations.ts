@@ -21,10 +21,14 @@ import type { Splits } from './splits.ts';
 // its answer, best first, so a scored answer fits and its scores are not read.
 // Q is the collection's query: a string, or the host's record that its
 // layout's QueryFormat reads, which the retriever gets unchanged (ADR 0005).
+// The signal aborts when the run is aborted: a system gives it to what its
+// build waits for, since the run does not wait for the build after an abort
+// (ADR 0004).
 export type System<Q extends QueryType = string> = (
   collection: Topics<Q>,
   scope: AsyncDisposableStack,
   snapshot: string,
+  signal: AbortSignal,
 ) => Promise<Retriever<Q>>;
 
 // A route whose provider counts each request before the send.

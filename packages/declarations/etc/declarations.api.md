@@ -289,7 +289,7 @@ export type SplitNameOf<E extends ComparedEvaluation> = E['collection']['splits'
 export type Splits = readonly [string, ...string[]];
 
 // @public (undocumented)
-export type System<Q extends QueryType = string> = (collection: Topics<Q>, scope: AsyncDisposableStack, snapshot: string) => Promise<Retriever<Q>>;
+export type System<Q extends QueryType = string> = (collection: Topics<Q>, scope: AsyncDisposableStack, snapshot: string, signal: AbortSignal) => Promise<Retriever<Q>>;
 
 // @public (undocumented)
 export type SystemNameOf<E extends ComparedEvaluation> = keyof E['systems'] & string;

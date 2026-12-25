@@ -400,7 +400,7 @@ test('a document takes the place of the first passage of its source, and its lat
   );
 });
 
-test('a query whose answer has no passages has no line in the run file, and the other queries keep theirs', async () => {
+test('a query whose answer has no passages has no line in the run file, and the other queries keep theirs', async (t) => {
   const topics = new TestCollection({
     ignoreIdenticalIds: false,
     corpus: new MemoryCorpus(
@@ -429,7 +429,9 @@ test('a query whose answer has no passages has no line in the run file, and the 
 
   const { run } = runner.assemble(
     'sparse',
-    await new InThread(async () => sparse, runner).answer(topics),
+    await new InThread(async () => sparse, runner).answer(topics, {
+      signal: t.signal,
+    }),
     0,
   );
 

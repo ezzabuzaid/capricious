@@ -27,6 +27,9 @@ export async function declaredSystem({
     split,
     loadEachCollectionOnce(),
   );
-  return { topics, build: (scope) => system(topics, scope, snapshot) };
+  return {
+    topics,
+    build: (scope, signal) => system(topics, scope, snapshot, signal),
+  };
 }
 declaredSystem satisfies SystemFactory<DeclaredSystem>;
