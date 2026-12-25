@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { cp, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  cp,
+  mkdir,
+  readFile,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { devNull } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -375,8 +382,8 @@ void test('a host that stops reading a run early is not crashed when the run the
   };
   process.on('unhandledRejection', collect);
   try {
-    // Act: the host stops after the first event, then aborts, so the run
-    // fails with no reader.
+    // Act: the host stops after the first event, so the run ends with no
+    // reader, then aborts.
     for await (const event of loaded.reproduce(
       { kind: 'every' },
       parallelism,
@@ -463,4 +470,223 @@ void test('a run made before its collection ignored identical ids is stale, for 
     trigger: 'automatic',
     reasons: [{ kind: 'definition' }],
   });
+});
+
+// A root whose run stage works until the host is about to leave, then ends as
+// the file `end` says.
+async function leavingRoot(end: 'refuses the lock' | 'fails' | 'ends well') {
+  const folder = await root();
+  await mkdir(join(folder.path, 'output'));
+  await writeFile(join(folder.path, 'end'), end);
+  await writeFile(
+    join(folder.path, 'src/systems/words.ts'),
+    `import { chmod, readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { setTimeout } from 'node:timers/promises';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const read = (name) => readFile(root + name, 'utf8').catch(() => undefined);
+
+export default async function words(collection) {
+  while ((await read('leaving')) === undefined) await setTimeout(5);
+  const end = await read('end');
+  if (end === 'fails') throw new Error('no key');
+  if (end === 'refuses the lock') await chmod(root, 0o555);
+  return {
+    retrieve: async () => ({
+      passages: (await Array.fromAsync(collection.corpus)).map(([id, doc]) => ({
+        passage: { id, source: id, content: doc.text },
+        score: 1,
+      })),
+      failures: new Map(),
+    }),
+  };
+}
+`,
+  );
+  const loaded = await openRoot(folder.path);
+  const events = (signal = new AbortController().signal) =>
+    loaded.run(
+      { stage: 'score', evaluation: 'tiny-eval' },
+      parallelism,
+      signal,
+    );
+  return {
+    events,
+    leaving: () => writeFile(join(folder.path, 'leaving'), ''),
+    // A second run gets the file lock once the run has ended.
+    ended: async (signal: AbortSignal) => {
+      const free = new Error('the lock is free');
+      await waitFor(
+        () =>
+          assert.rejects(
+            Array.fromAsync(events(AbortSignal.abort(free))),
+            (error) => error === free,
+          ),
+        { signal },
+      );
+    },
+    // The next work of the stage ends well.
+    mend: async () => {
+      await chmod(folder.path, 0o755);
+      await writeFile(join(folder.path, 'end'), 'ends well');
+    },
+    [Symbol.asyncDispose]: async () => {
+      await chmod(folder.path, 0o755);
+      await folder[Symbol.asyncDispose]();
+    },
+  };
+}
+
+const started = (events: readonly StagesEvent[]) =>
+  events.flatMap((event) => (event.type === 'start' ? [event.stage] : []));
+
+// Root writes in a folder of any mode.
+const unwritable = { skip: process.getuid?.() === 0 };
+
+void test(
+  'a host that breaks out of a run during a stage gets the error of a lock that cannot be written after it, and the next run starts that stage again',
+  unwritable,
+  async () => {
+    // Arrange
+    await using host = await leavingRoot('refuses the lock');
+
+    // Act
+    const left = async () => {
+      for await (const { type } of host.events()) {
+        if (type !== 'start') continue;
+        await host.leaving();
+        break;
+      }
+    };
+
+    // Assert
+    await assert.rejects(left, { code: 'EACCES' });
+    await host.mend();
+    assert.deepEqual(started(await Array.fromAsync(host.events())), [
+      'run:tiny@test/words',
+      'score:tiny-eval@test',
+    ]);
+  },
+);
+
+void test(
+  'a host that breaks out of a run after the lock could not be written gets that error',
+  unwritable,
+  async (t) => {
+    // Arrange
+    await using host = await leavingRoot('refuses the lock');
+
+    // Act
+    const left = async () => {
+      for await (const { type } of host.events()) {
+        if (type !== 'start') continue;
+        await host.leaving();
+        await host.ended(t.signal);
+        break;
+      }
+    };
+
+    // Assert
+    await assert.rejects(left, { code: 'EACCES' });
+  },
+);
+
+void test('a host that breaks out of a run during a stage that then fails by itself gets no error, and the next run starts that stage again', async () => {
+  // Arrange
+  await using host = await leavingRoot('fails');
+
+  // Act: an error of the break fails the test.
+  for await (const { type } of host.events()) {
+    if (type !== 'start') continue;
+    await host.leaving();
+    break;
+  }
+
+  // Assert
+  await host.mend();
+  assert.deepEqual(started(await Array.fromAsync(host.events())), [
+    'run:tiny@test/words',
+    'score:tiny-eval@test',
+  ]);
+});
+
+void test(
+  'a host that throws in its loop over a run keeps its own error, also when the lock cannot be written after the stage',
+  unwritable,
+  async () => {
+    // Arrange
+    await using host = await leavingRoot('refuses the lock');
+    const mine = new Error('mine');
+
+    // Act
+    const left = async () => {
+      for await (const { type } of host.events()) {
+        if (type !== 'start') continue;
+        await host.leaving();
+        throw mine;
+      }
+    };
+
+    // Assert
+    await assert.rejects(left, (error) => error === mine);
+  },
+);
+
+void test('a break out of a run during a stage returns once that stage is recorded, and no later stage starts', async () => {
+  // Arrange
+  await using host = await leavingRoot('ends well');
+
+  // Act
+  for await (const { type } of host.events()) {
+    if (type !== 'start') continue;
+    await host.leaving();
+    break;
+  }
+
+  // Assert
+  assert.deepEqual(started(await Array.fromAsync(host.events())), [
+    'score:tiny-eval@test',
+  ]);
+});
+
+void test('a host that breaks out of a run after a stage failed by itself gets no error, and the next run starts that stage again', async (t) => {
+  // Arrange
+  await using host = await leavingRoot('fails');
+
+  // Act: an error of the break fails the test.
+  for await (const { type } of host.events()) {
+    if (type !== 'start') continue;
+    await host.leaving();
+    await host.ended(t.signal);
+    break;
+  }
+
+  // Assert
+  await host.mend();
+  assert.deepEqual(started(await Array.fromAsync(host.events())), [
+    'run:tiny@test/words',
+    'score:tiny-eval@test',
+  ]);
+});
+
+void test('a host that aborts a run and breaks out of it once it has ended gets no error', async (t) => {
+  // Arrange
+  await using host = await leavingRoot('ends well');
+  const stopping = new AbortController();
+
+  // Act: an error of the break fails the test.
+  for await (const { type } of host.events(stopping.signal)) {
+    if (type !== 'start') continue;
+    stopping.abort(new Error('stopped by the host'));
+    await host.leaving();
+    await host.ended(t.signal);
+    break;
+  }
+
+  // Assert
+  assert.deepEqual(started(await Array.fromAsync(host.events())), [
+    'run:tiny@test/words',
+    'score:tiny-eval@test',
+  ]);
 });

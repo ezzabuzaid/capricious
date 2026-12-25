@@ -1,11 +1,14 @@
 import { EventEmitter, on } from 'node:events';
 import { join } from 'node:path';
+import { type Readable, addAbortSignal } from 'node:stream';
 
 import { ComparisonDesign, type Qrels } from '@zukhruf/evals/ranking';
 import {
   Pipeline,
   type PlanStep,
+  type RunEvent,
   type Selection,
+  StageFailedError,
   type StageGraph,
   UnknownTargetError,
 } from '@zukhruf/incremental';
@@ -338,7 +341,7 @@ class Root {
     parallelism: Parallelism,
     signal: AbortSignal,
   ): AsyncIterable<StagesEvent> {
-    return streamed(async (send) => {
+    return streamed(async (send, runStages) => {
       const emit = this.#tellingRecords(send);
       const passes = this.#targets(target);
       const loadCollection = loadEachCollectionOnce();
@@ -358,14 +361,15 @@ class Root {
       for (const [first, ...rest] of passes) {
         // An evaluation with no system has no run to target.
         if (first === undefined) continue;
-        for await (const event of pipeline.run({
-          targets: [first, ...rest],
-          signal,
-        })) {
-          if (event.type === 'skip' || event.type === 'cutoff')
-            upToDate.add(event.stage);
-          emit(event);
-        }
+        await runStages(
+          pipeline,
+          { targets: [first, ...rest], signal },
+          (event) => {
+            if (event.type === 'skip' || event.type === 'cutoff')
+              upToDate.add(event.stage);
+            emit(event);
+          },
+        );
       }
       // A compare stage that ran gave its verdicts; one up to date gives those
       // of its file, as dvc metrics show shows metrics without a rerun. A
@@ -406,11 +410,11 @@ class Root {
     parallelism: Parallelism,
     signal: AbortSignal,
   ): AsyncIterable<StagesEvent> {
-    return streamed((send) => {
-      const emit = this.#tellingRecords(send);
+    return streamed((send, runStages) => {
+      const run = { signal, runStages, emit: this.#tellingRecords(send) };
       return selection.kind === 'every'
-        ? this.#reproduceEvery(parallelism, signal, emit)
-        : this.#reproduceStage(selection.stage, parallelism, signal, emit);
+        ? this.#reproduceEvery(parallelism, run)
+        : this.#reproduceStage(selection.stage, parallelism, run);
     });
   }
 
@@ -423,8 +427,7 @@ class Root {
   async #reproduceStage(
     stage: string,
     parallelism: Parallelism,
-    signal: AbortSignal,
-    emit: Emit<StagesEvent>,
+    { signal, runStages, emit }: Reproducing,
   ): Promise<void> {
     const config = this.#config;
     const declared = this.#declared;
@@ -463,11 +466,7 @@ class Root {
       }
     }
     try {
-      for await (const event of pipeline.run({
-        targets: [stage],
-        signal,
-      }))
-        emit(event);
+      await runStages(pipeline, { targets: [stage], signal }, emit);
     } catch (error) {
       if (error instanceof UnknownTargetError)
         throw new UnknownStageError(stage);
@@ -478,6 +477,7 @@ class Root {
       selection: { targets: [stage] },
       loadCollection,
       signal,
+      runStages,
       emit,
     });
   }
@@ -489,8 +489,7 @@ class Root {
   // stage is blocked, which fails it as it fails the check.
   async #reproduceEvery(
     parallelism: Parallelism,
-    signal: AbortSignal,
-    emit: Emit<StagesEvent>,
+    { signal, runStages, emit }: Reproducing,
   ): Promise<void> {
     const loadCollection = loadEachCollectionOnce();
     const { pipeline, blocked } = await this.#pipeline(parallelism, {
@@ -498,15 +497,13 @@ class Root {
       judging: 'no-send',
       emit,
     });
-    for await (const event of pipeline.run({
-      signal,
-    }))
-      emit(event);
+    await runStages(pipeline, { signal }, emit);
     await judgeWhatSendsNothing(this.#config, this.#declared, {
       pipeline,
       selection: {},
       loadCollection,
       signal,
+      runStages,
       emit,
     });
     const [firstHeld, ...held] = (await pipeline.plan()).steps
@@ -532,7 +529,7 @@ class Root {
     parallelism: Parallelism,
     signal: AbortSignal,
   ): AsyncIterable<StagesEvent | Decided> {
-    return streamed<StagesEvent | Decided>(async (emit) => {
+    return streamed<StagesEvent | Decided>(async (emit, runStages) => {
       const declared = this.#declared;
       const loaded = this.#decisionNamed(decision);
       for (const each of declared.confirmed.by(loaded))
@@ -548,11 +545,7 @@ class Root {
           emit,
         });
         refuseBlocked(blocked, [first, ...rest]);
-        for await (const event of pipeline.run({
-          targets: [first, ...rest],
-          signal,
-        }))
-          emit(event);
+        await runStages(pipeline, { targets: [first, ...rest], signal }, emit);
       }
       const paths = DecisionPaths.from(this.#config.outDir, loaded);
       const records: ConfirmationRecord[] = [];
@@ -586,7 +579,7 @@ class Root {
     parallelism: Parallelism,
     signal: AbortSignal,
   ): AsyncIterable<StagesEvent> {
-    return streamed(async (emit) => {
+    return streamed(async (emit, runStages) => {
       const loaded = this.#comparisonNamed(comparison);
       const systems = new Set(
         ComparisonDesign.from(loaded.comparison.design).systems.filter(
@@ -600,11 +593,14 @@ class Root {
         judging: 'no-send',
         emit,
       });
-      for await (const event of pipeline.run({
-        targets: [stageNames.score(loaded.evaluation.name, loaded.split)],
-        signal,
-      }))
-        emit(event);
+      await runStages(
+        pipeline,
+        {
+          targets: [stageNames.score(loaded.evaluation.name, loaded.split)],
+          signal,
+        },
+        emit,
+      );
       for (const system of systems)
         await diffSystem(
           this.#config,
@@ -841,29 +837,75 @@ function declaredNamed<Loaded extends { readonly name: string }>(
 // The events of a body in the order it emits them, as it emits them, so a
 // long stage's events show while it runs; the stream ends with the body's
 // error after every event emitted before it (events.on reads the unread
-// events first). A host that stops early closes the stream, and the body's
-// later error is then dropped: emitted with no listener, it would end the
-// process.
+// events first). A host that stops early waits for the stage in flight, no
+// other stage starts, and an error of the engine's own work, such as a lock
+// that cannot be written, comes out of its break, as out of a break of the
+// engine's own stream: the next run starts that stage again, and pays again.
+// Every other later error is dropped: emitted with no listener, it would end
+// the process.
 async function* streamed<Event>(
-  body: (emit: Emit<Event>) => Promise<void>,
+  body: (emit: Emit<Event>, runStages: RunStages) => Promise<void>,
 ): AsyncGenerator<Event> {
   const channel = new EventEmitter();
   const events = on(channel, 'event', { close: ['end'] });
-  let reading = true;
+  const left = new AbortController();
+  // Rejects with an error of the engine's own work only.
+  let engine = Promise.resolve();
+  const runStages: RunStages = (pipeline, selection, each) => {
+    const run = async () => {
+      const stream = pipeline.run(selection);
+      const readable: Readable = stream;
+      addAbortSignal(left.signal, readable);
+      for await (const event of stream) each(event);
+    };
+    const running = run();
+    engine = running.catch((error: unknown) => {
+      const stopped =
+        error === selection.signal.reason ||
+        (left.signal.aborted &&
+          Error.isError(error) &&
+          error.cause === left.signal.reason);
+      if (!stopped && !(error instanceof StageFailedError)) throw error;
+    });
+    // The body has the error too; only a host that left reads it from here.
+    engine.catch(() => undefined);
+    return running;
+  };
   body((event) => {
     channel.emit('event', event);
-  }).then(
+  }, runStages).then(
     () => channel.emit('end'),
     (error: unknown) => {
-      if (reading) channel.emit('error', error);
+      if (!left.signal.aborted) channel.emit('error', error);
     },
   );
-  try {
-    for await (const [event] of events) yield event;
-  } finally {
-    reading = false;
+  for await (const [event] of events) {
+    let read = false;
+    try {
+      yield event;
+      read = true;
+    } finally {
+      if (!read) {
+        left.abort();
+        await engine;
+      }
+    }
   }
 }
+
+// Runs the selected stages, and gives each event of the engine.
+type RunStages = (
+  pipeline: Pipeline,
+  selection: Selection & { readonly signal: AbortSignal },
+  each: (event: RunEvent) => void,
+) => Promise<void>;
+
+// What each run of the engine in a reproduction shares.
+type Reproducing = {
+  readonly signal: AbortSignal;
+  readonly runStages: RunStages;
+  readonly emit: Emit<StagesEvent>;
+};
 
 // The verdict of plan --check, as `dvc status -q` and `terraform plan
 // -detailed-exitcode` give one: an automatic stage that would run or is
@@ -1096,13 +1138,12 @@ async function judgeWhatSendsNothing(
     selection,
     loadCollection,
     signal,
+    runStages,
     emit,
-  }: {
+  }: Reproducing & {
     readonly pipeline: Pipeline;
     readonly selection: Selection;
     readonly loadCollection: LoadCollection;
-    readonly signal: AbortSignal;
-    readonly emit: Emit<StagesEvent>;
   },
 ): Promise<void> {
   const { steps } = await pipeline.plan(selection);
@@ -1115,11 +1156,7 @@ async function judgeWhatSendsNothing(
       .flatMap(({ pooledRuns }) => pooledRuns),
   );
   if (firstRun !== undefined)
-    for await (const event of pipeline.run({
-      targets: [firstRun, ...runs],
-      signal,
-    }))
-      emit(event);
+    await runStages(pipeline, { targets: [firstRun, ...runs], signal }, emit);
   const free: string[] = [];
   for (const { stage, name } of stale)
     if (
@@ -1133,13 +1170,10 @@ async function judgeWhatSendsNothing(
       free.push(name);
   const [first, ...rest] = free;
   if (first === undefined) return;
-  for await (const event of pipeline.run({
-    targets: [first, ...rest],
-    signal,
-  }))
-    emit(event);
-  for await (const event of pipeline.run({ ...selection, signal }))
+  await runStages(pipeline, { targets: [first, ...rest], signal }, emit);
+  await runStages(pipeline, { ...selection, signal }, (event) => {
     if (event.type !== 'skip') emit(event);
+  });
 }
 
 // Each judge and judge-check stage, by its name.
