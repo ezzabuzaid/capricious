@@ -222,7 +222,7 @@ test('a third answer with failures is the failed outcome of that answer, with 2 
   );
   assert.throws(() => runner.assemble('flaky', [outcome], 0), {
     name: 'RunError',
-    message: 'flaky failed on 1 queries:\n- q1: dense: third',
+    message: 'flaky failed on 1 query:\n- q1: dense: third',
   });
 });
 
@@ -574,7 +574,7 @@ test("under ignoreIdenticalIds a system that answers with the query's own docume
   assert.throws(() => runner.assemble('unfiltered', [outcome], 0), {
     name: 'OwnDocumentError',
     message:
-      'unfiltered failed on 1 queries:\n- q1: the answer holds the query\'s own document "q1", which the filter of the retrieve options leaves out: give the filter to each retriever, or leave the document out before any cut, fusion or rerank',
+      'unfiltered failed on 1 query:\n- q1: the answer holds the query\'s own document "q1", which the filter of the retrieve options leaves out: give the filter to each retriever, or leave the document out before any cut, fusion or rerank',
   });
 });
 

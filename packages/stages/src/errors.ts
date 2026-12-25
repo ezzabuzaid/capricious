@@ -1,5 +1,6 @@
 import { ErrorScope } from '@zukhruf/errors';
 import type { Stage } from '@zukhruf/incremental';
+import plur from 'plur';
 
 const errors = new ErrorScope('@capricious/stages');
 
@@ -336,7 +337,7 @@ export class PendingRequestsError extends Error {
     },
   ) {
     super(
-      `${stage} would send ${requests} ${requests === 1 ? 'request' : 'requests'}, which repro never does; run capricious ${command} ${name}`,
+      `${stage} would send ${requests} ${plur('request', requests)}, which repro never does; run capricious ${command} ${name}`,
     );
     this.stage = stage;
     this.requests = requests;

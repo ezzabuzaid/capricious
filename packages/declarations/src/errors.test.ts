@@ -111,3 +111,46 @@ void test.each(cases, ({ name, build }) =>
     assert.equal(recognized, false);
   }),
 );
+
+void test.each(
+  [
+    {
+      problems: ['no default export'],
+      message: 'a.ts has 1 problem:\n- no default export',
+    },
+    {
+      problems: ['no default export', 'no name'],
+      message: 'a.ts has 2 problems:\n- no default export\n- no name',
+    },
+  ],
+  ({ problems, message }) =>
+    test(`the noun of a DeclarationError agrees with its count, ${problems.length}`, () => {
+      // Act
+      const error = new errors.DeclarationError('a.ts', problems);
+
+      // Assert
+      assert.equal(error.message, message);
+    }),
+);
+
+void test.each(
+  [
+    {
+      problems: ['no corpus'],
+      message: 'The test collection in data has 1 problem:\n- no corpus',
+    },
+    {
+      problems: ['no corpus', 'no queries'],
+      message:
+        'The test collection in data has 2 problems:\n- no corpus\n- no queries',
+    },
+  ],
+  ({ problems, message }) =>
+    test(`the noun of a TestCollectionError agrees with its count, ${problems.length}`, () => {
+      // Act
+      const error = new errors.TestCollectionError('data', problems);
+
+      // Assert
+      assert.equal(error.message, message);
+    }),
+);

@@ -20,12 +20,16 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Changed: the message of a missing sampling. The loader asks the declaration for one (`judge.sampling: is missing: declare …`); the file reader names a file written before judges declared their sampling and the fix (`judge.sampling: missing: … delete it and judge its pairs again`).
 - A fix to one copy is made in both, and the commit names both files. A third place that parses a sampling moves the schema into `@capricious/assessor` beside its `Sampling` type, designed from the leaders' sampling parameters (OpenAI's `sampling_params`, the AI SDK's call settings), not from these copies.
 
-**The count-and-noun line of an error that lists problems (source code).**
+**The form of a noun after its count (source code).**
+
+- Moved at strike 3 (2026-12-25, #8944): places in three packages (declarations, stages and cli) chose the noun's form by hand, and `@capricious/run` always wrote the plural. The npm package `plur` chooses it now, and each place writes `${n} ${plur('<noun>', n)}` with its own noun, so capricious has no helper for it.
+
+**The sentence of an error that lists problems (source code).**
 
 - Places: `DeclarationError` and `TestCollectionError` in `src/errors.ts` (#8789, 2026-12-17).
-- Same: `${n} ${n === 1 ? 'problem' : 'problems'}:` before the list of problems, one per line after `- `.
+- Same: `has <n> problems:` before the list of problems, one per line after `- `.
 - Changed: what has the problems (a declared file, or the test collection at its location).
-- A fix to one copy is made in both, and the commit names both. A third error that lists problems moves the line into one function, designed from the leaders' wording of a counted list (`Intl.PluralRules`), not from these copies (backlog #8944).
+- A fix to one copy is made in both, and the commit names both. A third error that lists problems moves the sentence into one function, designed from the leaders' wording of a list of problems, not from these copies.
 
 **A git command run through `@zukhruf/process` (source code).**
 

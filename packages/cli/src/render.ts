@@ -16,6 +16,7 @@ import {
 } from '@zukhruf/evals/ranking';
 import { Plan, type RunEvent } from '@zukhruf/incremental';
 import type { Experimental_BatchStatus } from 'ai';
+import plur from 'plur';
 
 import {
   type Agreement,
@@ -91,16 +92,20 @@ export function renderer(): (event: StagesEvent | SmokeEvent) => void {
         );
         return;
       case 'run-written':
-        console.log(`${shown(event.path)}: ${event.queries} queries`);
+        console.log(
+          `${shown(event.path)}: ${event.queries} ${plur('query', event.queries)}`,
+        );
         return;
       case 'speed-written':
-        console.log(`${shown(event.path)}: ${event.times} query times`);
+        console.log(
+          `${shown(event.path)}: ${event.times} query ${plur('time', event.times)}`,
+        );
         return;
       case 'sending':
         console.log(
           event.stage === 'judge'
-            ? `${event.pool.pairs} pairs: ${event.pool.judged} judged, ${event.pool.toGrade} to grade`
-            : `${event.pool.judged} graded pairs: ${event.pool.judged - event.toCheck} checked with the same request, ${event.toCheck} to check`,
+            ? `${event.pool.pairs} ${plur('pair', event.pool.pairs)}: ${event.pool.judged} judged, ${event.pool.toGrade} to grade`
+            : `${event.pool.judged} graded ${plur('pair', event.pool.judged)}: ${event.pool.judged - event.toCheck} checked with the same request, ${event.toCheck} to check`,
         );
         return;
       case 'judging-resumed':
@@ -147,7 +152,9 @@ export function renderer(): (event: StagesEvent | SmokeEvent) => void {
         printMeans(event.evaluations);
         return;
       case 'scores-written':
-        console.log(`${shown(event.path)}: ${event.measures} measures`);
+        console.log(
+          `${shown(event.path)}: ${event.measures} ${plur('measure', event.measures)}`,
+        );
         return;
       case 'coverage-written':
         console.log(`${shown(event.path)}: ${event.measure}`);
@@ -184,21 +191,23 @@ export function renderer(): (event: StagesEvent | SmokeEvent) => void {
         return;
       case 'smoke':
         console.log(
-          `smoke run of the first ${event.limit} queries of each split: its means are not a result, and it writes no file`,
+          `smoke run of the first ${event.limit} ${plur('query', event.limit)} of each split: its means are not a result, and it writes no file`,
         );
         return;
       case 'smoke-answered':
         console.log(
-          `${event.split}: ${event.run} answered ${event.queries} queries, ${event.depth} documents deep at most`,
+          `${event.split}: ${event.run} answered ${event.queries} ${plur('query', event.queries)}, ${event.depth} ${plur('document', event.depth)} deep at most`,
         );
         return;
       case 'smoke-ungraded':
         console.log(
-          `${event.split}: nothing is scored, as none of its first ${event.queries} queries is graded`,
+          `${event.split}: nothing is scored, as none of its first ${event.queries} ${plur('query', event.queries)} is graded`,
         );
         return;
       case 'smoke-means':
-        console.log(`${event.split}: means over ${event.judged} queries`);
+        console.log(
+          `${event.split}: means over ${event.judged} ${plur('query', event.judged)}`,
+        );
         printMeans([event.evaluated, event.unjudged]);
         return;
     }
@@ -237,7 +246,7 @@ function batchLines(): (
     const on = `batch ${progress.batch} on route ${routes.indexOf(route) + 1} (${route.model})`;
     switch (progress.kind) {
       case 'started':
-        return `${on} started: ${progress.requests} requests`;
+        return `${on} started: ${progress.requests} ${plur('request', progress.requests)}`;
       case 'status': {
         const polled = polls.getOrInsert(progress.batch, 0) + 1;
         polls.set(progress.batch, polled);
@@ -338,7 +347,7 @@ function judgmentsLines({
           `graded ${grade} or more: ${givenGrades.filter((given) => given >= grade).length}/${total}`,
       )
       .join('; '),
-    `${judgments.usage.calls} calls: ${judgments.usage.inputTokens} input tokens, ${judgments.usage.outputTokens} output tokens, $${judgments.usage.cost}`,
+    `${judgments.usage.calls} ${plur('call', judgments.usage.calls)}: ${judgments.usage.inputTokens} input ${plur('token', judgments.usage.inputTokens)}, ${judgments.usage.outputTokens} output ${plur('token', judgments.usage.outputTokens)}, $${judgments.usage.cost}`,
   ];
 }
 
@@ -356,8 +365,7 @@ function reasonLines(failed: Judgments<number>['failed']): string[] {
     .slice(0, reasonsShown)
     .map(([reason, pairs]) => `  ${pairs.length} failed: ${foreign(reason)}`);
   const more = reasons.length - reasonsShown;
-  if (more > 0)
-    lines.push(`  and ${more} more ${more === 1 ? 'reason' : 'reasons'}`);
+  if (more > 0) lines.push(`  and ${more} more ${plur('reason', more)}`);
   return lines;
 }
 
@@ -408,11 +416,11 @@ function markText({ mistake, wrong, of, atMost }: DecidedMark): string {
 function humanLine(agreement: HumanAgreement): string {
   switch (agreement.kind) {
     case 'graded':
-      return `${agreement.pairs} pairs: quadratic kappa ${fixed(agreement.kappa.quadratic)}, ordinal alpha ${fixed(agreement.alpha)}; ${kappas(agreement.atRelevanceLevel)}`;
+      return `${agreement.pairs} ${plur('pair', agreement.pairs)}: quadratic kappa ${fixed(agreement.kappa.quadratic)}, ordinal alpha ${fixed(agreement.alpha)}; ${kappas(agreement.atRelevanceLevel)}`;
     case 'binary':
-      return `${agreement.pairs} pairs, relevance level ${agreement.relevanceLevel}: ${kappas(agreement.atRelevanceLevel)}`;
+      return `${agreement.pairs} ${plur('pair', agreement.pairs)}, relevance level ${agreement.relevanceLevel}: ${kappas(agreement.atRelevanceLevel)}`;
     case 'one-class':
-      return `${agreement.pairs} pairs, people graded each ${agreement.humanGrade}: the judge graded ${Object.entries(
+      return `${agreement.pairs} ${plur('pair', agreement.pairs)}, people graded each ${agreement.humanGrade}: the judge graded ${Object.entries(
         agreement.judgeGrades,
       )
         .map(([grade, count]) => `${grade} ${count}`)
@@ -422,7 +430,7 @@ function humanLine(agreement: HumanAgreement): string {
 
 function rankingLine(ranking: RankingAgreement): string {
   if ('tooFew' in ranking)
-    return `ranking: ${ranking.systems.length} systems, fewer than ${rankingFloor}: no tau`;
+    return `ranking: ${ranking.systems.length} ${plur('system', ranking.systems.length)}, fewer than ${rankingFloor}: no tau`;
   return `ranking of ${ranking.systems.length} systems: ${ranking.measures
     .map((each) =>
       each.tau === null
@@ -488,20 +496,20 @@ function estimateLine(estimate: JudgeEstimate): string {
       return `pairs unknown: ${estimate.reason}`;
     case 'counted': {
       const { pairs, inputTokens, cost, attempts, budget } = estimate;
-      const line = `${pairs} pairs, ${inputTokens} input tokens, ${usd(cost.low)} to ${usd(cost.high)} ${attemptsLine(attempts)}`;
+      const line = `${pairs} ${plur('pair', pairs)}, ${inputTokens} input ${plur('token', inputTokens)}, ${usd(cost.low)} to ${usd(cost.high)} ${attemptsLine(attempts)}`;
       if (budget === undefined) return line;
       return cost.high > budget
         ? `${line}, above the budget of ${usd(budget)}`
         : `${line}, budget ${usd(budget)}`;
     }
     case 'resumed':
-      return `${estimate.pairs} pairs in a batch that runs already, nothing new to pay`;
+      return `${estimate.pairs} ${plur('pair', estimate.pairs)} in a batch that runs already, nothing new to pay`;
     case 'uncounted':
-      return `${estimate.pairs} pairs ${attemptsLine(estimate.attempts)}, cost unknown: a route of the judge has no counter`;
+      return `${estimate.pairs} ${plur('pair', estimate.pairs)} ${attemptsLine(estimate.attempts)}, cost unknown: a route of the judge has no counter`;
     case 'unknown-start':
-      return `${estimate.pairs} pairs, not counted: ${estimate.reason}`;
+      return `${estimate.pairs} ${plur('pair', estimate.pairs)}, not counted: ${estimate.reason}`;
     case 'not-counted':
-      return `${estimate.pairs} pairs, not counted: ${foreign(estimate.reason)}`;
+      return `${estimate.pairs} ${plur('pair', estimate.pairs)}, not counted: ${foreign(estimate.reason)}`;
   }
 }
 
@@ -613,7 +621,7 @@ function verdictLines(result: ComparisonResult): string[] {
   else {
     lines.push(coverage(result.design.systems));
     for (const { measure, pairs } of result.families) {
-      lines.push(`${measure}: ${pairs.length} pairs`);
+      lines.push(`${measure}: ${pairs.length} ${plur('pair', pairs.length)}`);
       for (const pair of pairs) {
         const outcome = `${pair.second} against ${pair.first}: ${pair.result}`;
         if ('adjusted' in pair)

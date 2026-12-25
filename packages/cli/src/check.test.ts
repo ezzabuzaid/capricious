@@ -332,7 +332,7 @@ void test('judge-check of a check whose second mark on its second part does not 
   assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `capricious: ${join(folder.path, 'src/checks/same-work.ts')} has 1 problem:\n- parts.1.pass.falseNegatives.of: is 2, and tiny@test holds 1 pairs that people graded 1\n`,
+    `capricious: ${join(folder.path, 'src/checks/same-work.ts')} has 1 problem:\n- parts.1.pass.falseNegatives.of: is 2, and tiny@test holds 1 pair that people graded 1\n`,
   );
   assert.equal(await startedBatches(folder.path), 0);
 });

@@ -187,3 +187,30 @@ void test.each(cases, ({ name, build }) =>
     assert.equal(recognized, false);
   }),
 );
+
+void test.each(
+  [
+    {
+      requests: 1,
+      message:
+        'judge:scifact would send 1 request, which repro never does; run capricious judge scifact',
+    },
+    {
+      requests: 2,
+      message:
+        'judge:scifact would send 2 requests, which repro never does; run capricious judge scifact',
+    },
+  ],
+  ({ requests, message }) =>
+    test(`the noun of a PendingRequestsError agrees with its count, ${requests}`, () => {
+      // Act
+      const error = new errors.PendingRequestsError(
+        'judge:scifact',
+        requests,
+        command,
+      );
+
+      // Assert
+      assert.equal(error.message, message);
+    }),
+);

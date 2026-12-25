@@ -4276,7 +4276,7 @@ void test('a query whose answer fails ends a run on workers as it ends a run on 
   const [one, two] = runs;
   assert.equal(one?.exitCode, 1, one?.stdout);
   assert.ok(
-    one.stderr.includes('words failed on 1 queries:\n- q2: words: no bananas'),
+    one.stderr.includes('words failed on 1 query:\n- q2: words: no bananas'),
     one.stderr,
   );
   assert.equal(two?.exitCode, one.exitCode);
@@ -4612,7 +4612,7 @@ void test('run --limit 2 on a collection of topics whose judge graded only its t
     '',
   ]);
   assert.equal(three.exitCode, 0, three.stderr);
-  assert.equal(three.lines[1], 'test: means over 1 queries');
+  assert.equal(three.lines[1], 'test: means over 1 query');
   assert.equal(
     await readFile(join(folder.path, 'built-words'), 'utf8'),
     'built\nbuilt\n',

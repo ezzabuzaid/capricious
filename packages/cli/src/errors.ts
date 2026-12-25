@@ -1,4 +1,5 @@
 import { ErrorScope } from '@zukhruf/errors';
+import plur from 'plur';
 
 import type { Blocked, Failing } from '@capricious/stages';
 
@@ -27,7 +28,7 @@ export class StaleStagesError extends Error {
     );
     if (stale.length > 0)
       lines.push(
-        `${stale.length} automatic ${stale.length === 1 ? 'stage is' : 'stages are'} stale: ${stale.join(', ')}; bring ${stale.length === 1 ? 'it' : 'them'} up to date with capricious repro --root ${root}`,
+        `${stale.length} stale automatic ${plur('stage', stale.length)}: ${stale.join(', ')}; run capricious repro --root ${root}`,
       );
     for (const each of failing)
       if (each.kind === 'blocked') lines.push(blockedLine(each.blocked));

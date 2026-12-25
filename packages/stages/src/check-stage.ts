@@ -1,6 +1,8 @@
 import { writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
+import plur from 'plur';
+
 import {
   type HumanAgreement,
   JudgeCheck,
@@ -155,7 +157,7 @@ async function misfits(
     return held === of
       ? []
       : [
-          `pass.${mistake}.of: is ${of}, and ${on} holds ${held} pairs that people graded ${grade}`,
+          `pass.${mistake}.of: is ${of}, and ${on} holds ${held} ${plur('pair', held)} that people graded ${grade}`,
         ];
   });
 }

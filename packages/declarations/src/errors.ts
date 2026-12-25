@@ -1,4 +1,5 @@
 import { ErrorScope } from '@zukhruf/errors';
+import plur from 'plur';
 
 const errors = new ErrorScope('@capricious/declarations');
 
@@ -16,7 +17,7 @@ export class DeclarationError extends Error {
     options?: { readonly cause: unknown },
   ) {
     super(
-      `${file} has ${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}:\n- ${problems.join('\n- ')}`,
+      `${file} has ${problems.length} ${plur('problem', problems.length)}:\n- ${problems.join('\n- ')}`,
       options,
     );
     this.file = file;
@@ -129,7 +130,7 @@ export class TestCollectionError extends Error {
     options?: ErrorOptions,
   ) {
     super(
-      `The test collection in ${location} has ${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}:\n- ${problems.join('\n- ')}`,
+      `The test collection in ${location} has ${problems.length} ${plur('problem', problems.length)}:\n- ${problems.join('\n- ')}`,
       options,
     );
     this.problems = problems;

@@ -6,6 +6,8 @@ Changed 2026-12-18 (#9220 step C5, Ezz approved the design on 2026-12-18): the e
 
 Changed 2026-12-24 (#10210, on zukhruf #10035): a blocked stage keeps its lock entry (Consequences, first point). Since `@zukhruf/incremental` 0.8.759 a run drops the entry of no stage; only a prune does, and the bin has no command that prunes.
 
+Changed 2026-12-25 (#8944, Ezz: "Yes, plur"): the stale part of the line that `plan --check` prints (point 5) is `<n> stale automatic stages: …; run capricious repro --root <root>`. The blocked lines and the exit code stand.
+
 Decision-makers: Ezz, on the design of section 3 of the C5 design ("C0: before and after", 2026-12-18), on the agreement that writes no pairs before the first check in place of being blocked, and on keeping exit 1 for a blocked automatic stage in `plan --check` and `repro` (point 1 of [ADR 0010](./0010-plan-check-fails-when-an-automatic-stage-is-stale.md)), through the coordinating session; the implementer session, on the rest from the evidence below.
 
 Until this change `Stages.from` (`packages/cli/src/stages.ts`) declared every stage of a root, also one that could not run in the root's state, and kept a map from such a stage to the error it would fail with. The stage's `run` threw that error, `plan` replaced the engine's step of it by `<stage>: blocked (<trigger>): <reason>`, and `plan --check` failed on it only when the lock held it stale. Four kinds were blocked:

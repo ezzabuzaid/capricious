@@ -1295,7 +1295,7 @@ void test("plan --check after an edit of one system's file exits 1, names each s
   assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `capricious: 4 automatic stages are stale: run:tiny@test/words, score:tiny-eval@test, compare:words-vs-reverse, report:words-vs-reverse; bring them up to date with capricious repro --root ${relative(process.cwd(), folder.path)}\n`,
+    `capricious: 4 stale automatic stages: run:tiny@test/words, score:tiny-eval@test, compare:words-vs-reverse, report:words-vs-reverse; run capricious repro --root ${relative(process.cwd(), folder.path)}\n`,
   );
 });
 

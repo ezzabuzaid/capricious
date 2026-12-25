@@ -1,3 +1,5 @@
+import plur from 'plur';
+
 // system → query → what went wrong
 export class RunError extends Error {
   readonly failures: ReadonlyMap<string, ReadonlyMap<string, string>>;
@@ -7,7 +9,7 @@ export class RunError extends Error {
       [...failures]
         .map(
           ([system, queries]) =>
-            `${system} failed on ${queries.size} queries:\n${[...queries].map(([query, reason]) => `- ${query}: ${reason}`).join('\n')}`,
+            `${system} failed on ${queries.size} ${plur('query', queries.size)}:\n${[...queries].map(([query, reason]) => `- ${query}: ${reason}`).join('\n')}`,
         )
         .join('\n'),
     );
