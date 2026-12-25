@@ -67,9 +67,9 @@ import {
 } from './score-stage.ts';
 import { stageNames } from './stage-names.ts';
 
-// Scores the baseline's and the change's runs of the split, decides with
-// evals' decideRuns, and writes the record. A refusal writes nothing, so a
-// failed run spends nothing.
+// Settles the journal of the split's judge, scores the baseline's and the
+// change's runs of the split, decides with evals' decideRuns, and writes the
+// record. A refusal writes no record, so a failed run spends nothing.
 export async function confirmSplit(
   root: string,
   { decision, loaded, split, change }: Confirming,
