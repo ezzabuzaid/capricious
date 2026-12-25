@@ -222,23 +222,37 @@ To score the system that the product runs, keep the product's window in the syst
 - **Pin the `topK`.** The system asks its fusion for the `topK` that the product asks for, whatever depth the run asks. Its run then holds at most that many documents for each query, so a measure with a deeper cutoff, such as `R@100`, reads no more than those.
 - **Set `rankWindowSize` on the fusion**, when the product sets it. The fusion then fuses the same lists at each depth up to that size. A `rankWindowSize` below the depth throws a `RangeError`, and the run fails: pin the `topK` too.
 
-A system of SciFact's root that fuses its two BM25 systems as a product that shows 10 would pin the `topK` so (SciFact does not declare it):
+A system of SciFact's root that fuses two BM25 retrievers, one for each tokenizer, as a product that shows 10 would pin the `topK` so (SciFact does not declare it):
 
 ```ts title="src/systems/bm25-fusion.ts"
 import type { Topics } from '@zukhruf/evals/ranking';
 import { FusionRetriever } from '@zukhruf/retrieval';
+import { OrMatch, SqliteBM25Retriever } from '@zukhruf/retrieval/sqlite';
 
-import unicode61 from './sqlite-bm25-unicode61.ts';
-import porter from './sqlite-bm25.ts';
+import { Fts5Indexer } from '../indexing/fts5-indexer.ts';
 
 export default async function bm25Fusion(
   collection: Topics,
   scope: AsyncDisposableStack,
 ) {
+  const porter = scope.use(
+    await new Fts5Indexer({ tokenize: 'porter unicode61' }).index(collection),
+  );
+  const unicode61 = scope.use(
+    await new Fts5Indexer({ tokenize: 'unicode61' }).index(collection),
+  );
   const fusion = new FusionRetriever({
     retrievers: {
-      porter: { retriever: await porter(collection, scope) },
-      unicode61: { retriever: await unicode61(collection, scope) },
+      porter: {
+        retriever: new SqliteBM25Retriever({
+          matching: new OrMatch(porter.keywordIndex),
+        }),
+      },
+      unicode61: {
+        retriever: new SqliteBM25Retriever({
+          matching: new OrMatch(unicode61.keywordIndex),
+        }),
+      },
     },
   });
   return {
