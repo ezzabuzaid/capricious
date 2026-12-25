@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-18 (backlog #9220, step C6).
 
+Changed 2026-12-25 (#9178, 06f4a2d): `prune` is an `opened` command too, and its body gets a signal although its kind gives none, which changes point 2: without `--dry-run` it makes its own `Shutdown` and passes the signal to `Root.prune` (`cli.ts`). As a `staged` command it would have to take `--concurrency` and `--workers`, which say how stages run, and a prune runs no stage; and `prune --dry-run`, which only reads, would get a `Shutdown` too.
+
 Changed 2026-12-25 (#8932, d03c0cb): `exit.dontShip` of points 2 and 6 is now `exit.no`, still 3. The code says that the command did its work and the answer is no, which `judge-check <check>` gives too, when the judge is over a pass mark ([ADR 0019](./0019-a-judge-is-checked-against-a-pass-mark-that-a-check-declares.md)).
 
 Decision-makers: Ezz, on the C6 design (2026-12-18, through the coordinating session): `parseArgs` of `node:util` and no new dependency, an "Exit codes:" block in the usage rendered from one `exit` list, and a test that checks the recipe's exit table and its list of user errors against the code; the implementer session, on the typing of the declarations from the evidence below.
