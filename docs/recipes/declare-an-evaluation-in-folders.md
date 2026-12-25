@@ -13,7 +13,8 @@
 5. Write the evaluation file in `evaluations/`. It imports the collection, the systems and the judge, if it has one.
 6. Write one file for each comparison in `comparisons/`. Each one imports its evaluation.
 7. To confirm a change on a held-out split, write a file in `decisions/` ([Confirm a decision](./confirm-a-decision.md)).
-8. Run `npx capricious list --root <root>`. It loads and checks every evaluation, comparison and decision.
+8. To test the judge against a pass mark, write a file in `checks/` ([Check a judge against a pass mark](./check-a-judge-against-a-pass-mark.md)).
+9. Run `npx capricious list --root <root>`. It loads and checks every evaluation, comparison, decision and check.
 
 ## The program
 
@@ -21,7 +22,7 @@ The program is SciFact's root. These are its files as they were in the retrieval
 
 ### The config
 
-The root's `capricious.config.ts` default-exports a `Config` (`packages/declarations/src/config.ts`). `srcDir` holds the five declared folders, and its default is `./src`. `outDir` holds the outputs, and its default is `./output`. Each one is absolute or relative to the root. The loader refuses an `outDir` outside the root, because the lock records each output by its path under the root (`loadConfig`, `packages/declarations/src/config.ts`). SciFact writes the two defaults:
+The root's `capricious.config.ts` default-exports a `Config` (`packages/declarations/src/config.ts`). `srcDir` holds the declared folders of the steps above, and its default is `./src`. `outDir` holds the outputs, and its default is `./output`. Each one is absolute or relative to the root. The loader refuses an `outDir` outside the root, because the lock records each output by its path under the root (`loadConfig`, `packages/declarations/src/config.ts`). SciFact writes the two defaults:
 
 ```ts title="apps/scifact/capricious.config.ts"
 import type { Config } from '@capricious/cli';
@@ -363,6 +364,7 @@ Since 2026-12-16 (#8777) the two `-vs-head` comparisons are gone, and `list` pri
 
 - One line for each evaluation: its name, its collection, its splits, its judge, or `no judge`, and its systems; `--json` gives the judge of an evaluation with no judge as `null`. The name of an evaluation is the name of its file in `evaluations/`. The name of the collection is the name of its file in `collections/`, and the name of the judge is the name of its file in `judges/`.
 - One line for each comparison: its name, its evaluation, its design and its systems by label. A past version shows as its label, such as `sqlite-bm25@v1`.
+- One line for each decision, then one for each check, when the root declares them.
 - `list` loads and checks each file, and runs no stage (`surveyRoot(folder)`, `packages/stages/src/root.ts`). When a file does not load, `list` prints the files that load, then fails with each problem. `--json` prints the same rows as JSON.
 
 ## What the loaders refuse
@@ -420,12 +422,12 @@ An evaluation (`packages/declarations/src/evaluation-loader.ts`). To find the ch
 
 A system does not have to be in `systems/`. The loader then records the evaluation's own file as its file (`EvaluationLoader.load`, `packages/declarations/src/evaluation-loader.ts`). A judge has to be in `judges/`, as a collection has to be in `collections/`: the name of its file names the folder of its grades, `judgments/<collection>/<split>/<judge>/` (`findOwner`, `packages/declarations/src/evaluation-loader.ts`, #7862).
 
-A comparison (`packages/declarations/src/comparison-loader.ts`). To find the check of a row, search that file for the message text of the row in the same way; the code also fills in `system` and `measure` before `of the evaluation`. The text of the two `split` rows is in `packages/declarations/src/errors.ts`. For the `ExitError`, search for `git rev-parse`. For a message of zod, search in the same way as for an evaluation:
+A comparison (`packages/declarations/src/comparison-loader.ts`). To find the check of a row, search that file for the message text of the row in the same way; the code also fills in `system` and `measure` before `of the evaluation`. The text of the two `split` rows is in `packages/declarations/src/errors.ts`, and that of the two rows of the file's name is in `nameProblems` of `packages/declarations/src/declared-files.ts`, which the loaders of a comparison, a decision and a check share. For the `ExitError`, search for `git rev-parse`. For a message of zod, search in the same way as for an evaluation:
 
 | What                                                                          | The problem in the message                                                                                                                                                                                     |
 | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A comparison with the name of an evaluation                                   | `the file's name: is the name of an evaluation too, <file>`                                                                                                                                                    |
-| A comparison with the name of a decision                                      | `the file's name: is the name of a decision too, <file>`                                                                                                                                                       |
+| A comparison with the name of a decision or a check                           | `the file's name: is the name of a decision too, <file>`, or `… of a check too, <file>`                                                                                                                        |
 | An `evaluation` that is not an object, or none                                | `evaluation: is not an evaluation`                                                                                                                                                                             |
 | An evaluation that no file of `evaluations/` default-exports                  | `evaluation: is not the default export of a file in <srcDir>/evaluations`                                                                                                                                      |
 | An evaluation that does not load                                              | each of its problems, after `evaluation (<name>): `                                                                                                                                                            |
@@ -472,12 +474,13 @@ Each output is under the outDir, in a folder of the declarations that it depends
 | Verdicts                 | a comparison                         | `verdicts/<comparison>.json`                                                                     |
 | Report page              | a comparison                         | `reports/<comparison>.html`                                                                      |
 | Decision record          | a held-out split of a decision       | `decisions/<decision>/<split>.json`                                                              |
+| Verdict of a check       | a check                              | `checks/<check>.json`                                                                            |
 
 So two evaluations of one collection and one judge read one folder of judgments for each split, and one judge stage of the split grades the pool of both: a grade belongs to a (query, document) pair, not to an evaluation (`CollectionJudgePaths.from`, `packages/stages/src/paths.ts`; [Run a declared evaluation](./run-a-declared-evaluation.md#the-stages-and-the-lock)). An evaluation with another judge of the same collection has its own folder. Each split has its own folder beside the others', since the engine refuses an output inside another stage's output ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)). The filled qrels are no output: the judge and score stages compute them in memory ([Export an evaluation's filled qrels](./export-filled-qrels.md)).
 
 ## Things to know
 
-- **The bin reads only the `*.ts` files directly in each folder.** It reads `evaluations/`, `comparisons/` and `decisions/` to find the declarations, and `collections/`, `systems/` and `judges/` to find the file that declares each piece, by identity (`declaredFiles` and `findOwners`, `packages/declarations/src/declared-files.ts`). Other folders of the srcDir, such as SciFact's `indexing/`, are plain modules.
+- **The bin reads only the `*.ts` files directly in each folder.** It reads `evaluations/`, `comparisons/`, `decisions/` and `checks/` to find the declarations, and `collections/`, `systems/` and `judges/` to find the file that declares each piece, by identity (`declaredFiles` and `findOwners`, `packages/declarations/src/declared-files.ts`). Other folders of the srcDir, such as SciFact's `indexing/`, are plain modules.
 - **A file holds data and instances only.** A system file holds one function. The behaviour stays in the public pieces, which a script can also call: `Runner`, `DepthPool`, `RelevanceEvaluator` and `compareRuns` of `@zukhruf/evals/ranking`, the judge, `HoleFilling`, `timedLog` and `ReportPage` ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
 - **One evaluation serves many comparisons.** A third system adds one run file. A new question about the scores is a new comparison file, with its own baseline.
-- **Run the stages with the bin.** `plan`, `run`, `score`, `compare`, `report` and `repro [<stage>]` are in [Run a declared evaluation](./run-a-declared-evaluation.md) and [Compare declared evaluations](./compare-declared-evaluations.md), and `confirm <decision>` is in [Confirm a decision](./confirm-a-decision.md). `judge` and `judge-check` send paid calls, and no other command runs them. `plan` shows each stale judge stage with its pairs and their estimated cost when the judge has a counter and the runs are up to date, and only counts: the count calls are free.
+- **Run the stages with the bin.** `plan`, `run`, `score`, `compare`, `report` and `repro [<stage>]` are in [Run a declared evaluation](./run-a-declared-evaluation.md) and [Compare declared evaluations](./compare-declared-evaluations.md), `confirm <decision>` is in [Confirm a decision](./confirm-a-decision.md), and `judge-check <check>` is in [Check a judge against a pass mark](./check-a-judge-against-a-pass-mark.md). `judge` and `judge-check` send paid calls, and no other command runs them. `plan` shows each stale judge stage with its pairs and their estimated cost when the judge has a counter and the runs are up to date, and only counts: the count calls are free.

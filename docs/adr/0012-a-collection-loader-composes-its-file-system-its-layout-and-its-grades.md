@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-17 (backlog #8252).
 
+Changed 2026-12-25 (#8932, d03c0cb): `judge-check` of an evaluation of a `NoGrades` collection is refused with a `NoHumanGradesError` of `@capricious/stages`, not with the `DeclarationError` that the next entry names. `peopleGraded()` has one more caller: the loader of a check refuses a part whose collection is `NoGrades` ([ADR 0019](./0019-a-judge-is-checked-against-a-pass-mark-that-a-check-declares.md)).
+
 Changed 2026-12-25 (#8932, 12aaa5c): two methods of the grades part (decision 3) have another use. `peopleGraded()` now also decides whether a judge-check stage exists: a `NoGrades` collection has none, and `judge-check` of its evaluation is refused with a `DeclarationError`. `topics(split)` now serves only the systems: a judge check pools nothing and does not call it. The check takes its pairs from the qrels of the `TestCollection` that `peopleGraded()`'s loader loads (`checking`, `packages/stages/src/judge-stage.ts`).
 
 Changed 2026-12-18 (#9220 step C5, Ezz approved the design on 2026-12-18): the engine left `@capricious/cli` for `@capricious/stages` ([ADR 0013](./0013-the-engine-is-capricious-stages-the-bin-parses-renders-and-exits.md)). The engine's code that this record names under `packages/cli/src/` is under `packages/stages/src/`, and `stages.ts` is split into modules: `stages.ts` declares the stages and is the code that every stage lists, and the stage bodies are `run-stage.ts`, `judge-stage.ts`, `agreement-stage.ts`, `score-stage.ts`, `operands.ts`, `compare-stage.ts` and `confirm-stage.ts`. The pointers below name the new paths; what the record tells of the code as it was stays as written.

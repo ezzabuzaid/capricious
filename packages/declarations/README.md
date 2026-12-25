@@ -12,7 +12,7 @@ The words in these documents have one meaning each. See the glossary in [GLOSSAR
 
 ## Use it
 
-A root imports these types and loaders from `@capricious/cli` and `@capricious/cli/collection`, which re-export them, as `jest` re-exports `@jest/types`. The bin of `@capricious/cli` loads a root's files with them. The recipes [Declare an evaluation in folders](../../docs/recipes/declare-an-evaluation-in-folders.md) and [Load declared evaluations](../../docs/recipes/load-declared-evaluations.md) give the files and the loaders.
+A root imports these types and loaders from `@capricious/cli` and `@capricious/cli/collection`, which re-export them, as `jest` re-exports `@jest/types`. The bin of `@capricious/cli` loads a root's files with them. The recipes [Declare an evaluation in folders](../../docs/recipes/declare-an-evaluation-in-folders.md) and [Load declared evaluations](../../docs/recipes/load-declared-evaluations.md) give the files and the loaders, and [Check a judge against a pass mark](../../docs/recipes/check-a-judge-against-a-pass-mark.md) gives the file of a check.
 
 ## Errors
 

@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-18 (backlog #9220, step C6).
 
+Changed 2026-12-25 (#8932, d03c0cb): `exit.dontShip` of points 2 and 6 is now `exit.no`, still 3. The code says that the command did its work and the answer is no, which `judge-check <check>` gives too, when the judge is over a pass mark ([ADR 0019](./0019-a-judge-is-checked-against-a-pass-mark-that-a-check-declares.md)).
+
 Decision-makers: Ezz, on the C6 design (2026-12-18, through the coordinating session): `parseArgs` of `node:util` and no new dependency, an "Exit codes:" block in the usage rendered from one `exit` list, and a test that checks the recipe's exit table and its list of user errors against the code; the implementer session, on the typing of the declarations from the evidence below.
 
 Until this change `main` in `packages/cli/src/cli.ts` held 11 case blocks for 13 command names. Each block ran its own strict `parseArgs` with `--root`, `--env-file` and `--help`, checked `--help`, read its name, loaded `--env-file`, and eight of them built a `Shutdown`, read `--concurrency` and `--workers`, and opened the root. The exit codes were literals in that code and in the docs. `capricious plan a b`, `dag a b` and `repro a b` printed a `ReferenceError` stack and exited 1, because the module ran `cli` before the constant of the optional names was initialized.

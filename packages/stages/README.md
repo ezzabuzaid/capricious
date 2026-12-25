@@ -113,6 +113,7 @@ export type Parallelism = { workers: number; concurrency: number };
 - [Score the runs of an evaluation](./docs/recipes/score-the-runs-of-an-evaluation.md)
 - [Compare the runs of a comparison](./docs/recipes/compare-the-runs-of-a-comparison.md)
 - [Run a declared evaluation](../../docs/recipes/run-a-declared-evaluation.md)
+- [Check a judge against a pass mark](../../docs/recipes/check-a-judge-against-a-pass-mark.md)
 
 **Decisions**
 
@@ -120,6 +121,7 @@ export type Parallelism = { workers: number; concurrency: number };
 - [ADR 0010](../../docs/adr/0010-plan-check-fails-when-an-automatic-stage-is-stale.md): `plan --check` fails when an automatic stage is stale.
 - [ADR 0013](../../docs/adr/0013-the-engine-is-capricious-stages-the-bin-parses-renders-and-exits.md): the engine is `@capricious/stages`; the bin parses, renders and exits.
 - [ADR 0014](../../docs/adr/0014-a-stage-that-cannot-run-now-is-left-out-and-named-in-the-plan.md): a stage that cannot run now is left out and named in the plan.
+- [ADR 0019](../../docs/adr/0019-a-judge-is-checked-against-a-pass-mark-that-a-check-declares.md): a judge is checked against a pass mark that a check declares.
 
 **Copied code**
 
