@@ -42,6 +42,6 @@
     "@eltjs/elt-sqlite": "^0.24.76",
     "@types/node": "26.6.11",
     "@zukhruf/async": "^0.8.786",
-    "@zukhruf/sqlite-open": "^0.8.786"
+    "@zukhruf/sqlite-open": "^0.8.787"
   }
 }
