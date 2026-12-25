@@ -208,10 +208,47 @@ export default {
 ```
 
 - The key of a system is its name. It names the run file and the TREC run (the `systems` of `ScoredSystems`, `packages/declarations/src/declarations.ts`). A renamed system file renames nothing.
-- `depth` is how many documents each system returns for each query. `pool.depth` is how many documents of each run go into the pool. Every evaluation of one collection and one judge shares one pool, at the deepest `pool.depth` among them.
+- `depth` is one number for all systems of the evaluation: how many passages the run asks each system for, for each query. It also sets the window of a fusion that has none of its own ([below](#the-depth-and-the-window-of-a-fusion)). `pool.depth` is how many documents of each run go into the pool. Every evaluation of one collection and one judge shares one pool, at the deepest `pool.depth` among them.
 - `judge` names one judge, whose file in `judges/` says how it grades; the evaluation says which judge's grades its scores read. To compare two judges, declare two evaluations of the same collection and systems, each with its judge: they share the runs, and each has its own judge stage, grades and scores.
 - Each measure names itself, as ir_measures prints it, from its options: `nDCG@10`, `RR`, `R@100` and `Unjudged@10` here (`Measure` of `@zukhruf/evals/ranking`, its ranking ADR 0020). That name keys its lines in the scores file and names it in the comparisons and the decisions. A measure of your own implements `Measure<'OffTopic@10'>`, a name with no white space.
 - `budget` is optional: the most, in US dollars, that one `judge` or `judge-check` batch may cost at the high bound of its estimate. Only a judge whose every route has a `counter` takes one (`CountedJudge`), because the cost of an uncounted batch is not known before it is paid; the type and the loader both refuse a budget beside a judge with a route with no counter. Before each send, the judge stage counts the pairs, and refuses a batch whose high bound is above the budget, in one line, with nothing sent. A judge stage pools every evaluation of its split and judge, so it keeps the lowest budget that one of them declares. SciFact declares none, since its judge's routes have no counter.
+
+### The depth and the window of a fusion
+
+`Runner` gives the evaluation's `depth` to each `retrieve` as its `topK` (`answer` in `packages/run/src/runner.ts`). A `FusionRetriever` of `@zukhruf/retrieval` with no `rankWindowSize` asks each of its retrievers for the `topK` of the call, so the depth is also its window: how many passages of each list it fuses. A product that asks the same fusion for 10 fuses 10 of each, and can show another top 10: a passage at place 15 of both lists is not in the product's answer, and can be the first of a run at depth 100.
+
+To score the system that the product runs, keep the product's window in the system file, in one of two ways:
+
+- **Pin the `topK`.** The system asks its fusion for the `topK` that the product asks for, whatever depth the run asks. Its run then holds at most that many documents for each query, so a measure with a deeper cutoff, such as `R@100`, reads no more than those.
+- **Set `rankWindowSize` on the fusion**, when the product sets it. The fusion then fuses the same lists at each depth up to that size. A `rankWindowSize` below the depth throws a `RangeError`, and the run fails: pin the `topK` too.
+
+A system of SciFact's root that fuses its two BM25 systems as a product that shows 10 would pin the `topK` so (SciFact does not declare it):
+
+```ts title="src/systems/bm25-fusion.ts"
+import type { Topics } from '@zukhruf/evals/ranking';
+import { FusionRetriever } from '@zukhruf/retrieval';
+
+import unicode61 from './sqlite-bm25-unicode61.ts';
+import porter from './sqlite-bm25.ts';
+
+export default async function bm25Fusion(
+  collection: Topics,
+  scope: AsyncDisposableStack,
+) {
+  const fusion = new FusionRetriever({
+    retrievers: {
+      porter: { retriever: await porter(collection, scope) },
+      unicode61: { retriever: await unicode61(collection, scope) },
+    },
+  });
+  return {
+    retrieve: (
+      query: string,
+      options?: Parameters<typeof fusion.retrieve>[1],
+    ) => fusion.retrieve(query, { ...options, topK: 10 }),
+  };
+}
+```
 
 ### An evaluation with no judge
 
@@ -388,8 +425,8 @@ A comparison (`packages/declarations/src/comparison-loader.ts`). To find the che
 | The baseline among the changes                                                | `design.changes: holds the baseline <label>: a change is compared with the baseline`                                                                                                                           |
 | The primary measure among the secondary measures                              | `design.secondaries: holds the primary measure <name>`                                                                                                                                                         |
 | A system or a measure named twice                                             | `design.changes: names <name> twice`, and the same for the other lists                                                                                                                                         |
-| A revision with white space, or empty                                         | `design.baseline.at: is a git revision: not empty, no space`                                                                                                                                                   |
-| A revision that moves with each commit: `HEAD`, `@`, a branch, a reflog entry | `design.baseline: <label> is at <what moves>, which moves with each commit: name a commit sha or a tag, or compare …`                                                                                          |
+| A revision with white space, or empty                                         | `design.baseline.at: is a git revision: not empty, no space`, and the same for `design.changes.<index>.at` and `design.systems.<index>.at`                                                                     |
+| A revision that moves with each commit: `HEAD`, `@`, a branch, a reflog entry | `design.baseline: <label> is at <what moves>, which moves with each commit: name a commit sha or a tag, or compare …`, and the same for `design.changes` and `design.systems`                                  |
 | A past version, in a root that is not in a git repository                     | no problem of the file: the load stops with an `ExitError`, `git rev-parse ended (exit code 128): fatal: not a git repository …`                                                                               |
 | Resamples that are not a whole number of 1 or more                            | `test.resamples: Too small: expected number to be >=1` for 0, `test.resamples: Invalid input: expected int, received number` for 1.5 (zod's messages)                                                          |
 | A seed that is not a whole number                                             | `test.seed: Invalid input: expected int, received number` (zod's message)                                                                                                                                      |
