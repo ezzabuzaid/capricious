@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { readdir } from 'node:fs/promises';
 import { setImmediate } from 'node:timers/promises';
+import { BroadcastChannel } from 'node:worker_threads';
 
 import type { ModelCall } from '@zukhruf/evals';
 import { MemoryCorpus, Topics } from '@zukhruf/evals/ranking';
+import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import type { QueryType, RetrieveOptions } from '@zukhruf/retrieval';
 
@@ -15,12 +18,17 @@ import {
   type Progress,
   Runner,
 } from './index.ts';
+import { failingSystemModule } from './testing/failing-system.ts';
 import {
   type Words,
   wordBuild,
   wordSystemModule,
   wordTopics,
 } from './testing/word-system.ts';
+import {
+  heldBuildSystemModule,
+  listeningSystemModule,
+} from './testing/worker-systems.ts';
 
 const words: Words = {
   documents: ['apple', 'pineapple', 'pear'],
@@ -232,6 +240,221 @@ void test('OnWorkers rejects with the error of a system module that exports no s
     },
   );
 });
+
+void test('OnWorkers names the system module and the exit code of a worker that exits in the middle of a query', async () => {
+  const failing = { documents: ['apple'], queries: ['fail'] };
+  const module = failingSystemModule({ ...failing, end: 'exit' });
+  const runner = new Runner({ depth: 10, concurrency: 1, clock: globalThis });
+
+  await assert.rejects(
+    new OnWorkers(module, { workers: 2, runner }).answer(wordTopics(failing)),
+    {
+      name: 'Error',
+      message: `a worker of ${module.url.href} exited with code 3 before its queries were answered`,
+    },
+  );
+});
+
+void test('OnWorkers rejects with the message and the code of an error that holds a function', async () => {
+  const failing = { documents: ['apple'], queries: ['fail'] };
+  const module = failingSystemModule({ ...failing, end: 'function field' });
+  const runner = new Runner({ depth: 10, concurrency: 1, clock: globalThis });
+
+  await assert.rejects(
+    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing)),
+    { name: 'Error', message: 'the index is closed', code: 'E_CLOSED' },
+  );
+});
+
+void test("OnWorkers rejects with the name, the code and the fields of a system's own error", async () => {
+  const failing = { documents: ['apple'], queries: ['fail'] };
+  const module = failingSystemModule({ ...failing, end: 'named error' });
+  const runner = new Runner({ depth: 10, concurrency: 1, clock: globalThis });
+
+  await assert.rejects(
+    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing)),
+    {
+      name: 'QuotaError',
+      message: 'the quota is spent',
+      code: 'E_QUOTA',
+      limit: 3,
+    },
+  );
+});
+
+void test('OnWorkers rejects with an AggregateError that holds the errors of the one a system throws', async () => {
+  const failing = { documents: ['apple'], queries: ['fail'] };
+  const module = failingSystemModule({ ...failing, end: 'aggregate error' });
+  const runner = new Runner({ depth: 10, concurrency: 1, clock: globalThis });
+
+  await assert.rejects(
+    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing)),
+    (error) => {
+      assert.ok(error instanceof AggregateError);
+      assert.equal(error.message, 'no host answered');
+      assert.deepEqual(error.errors, [
+        new Error('the first host refused'),
+        new Error('the second host refused'),
+      ]);
+      return true;
+    },
+  );
+});
+
+void test('OnWorkers rejects with a SuppressedError that holds both errors of the one a system throws', async () => {
+  const failing = { documents: ['apple'], queries: ['fail'] };
+  const module = failingSystemModule({ ...failing, end: 'suppressed error' });
+  const runner = new Runner({ depth: 10, concurrency: 1, clock: globalThis });
+
+  await assert.rejects(
+    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing)),
+    (error) => {
+      assert.ok(error instanceof SuppressedError);
+      assert.deepEqual(error.error, new Error('the index did not close'));
+      assert.deepEqual(error.suppressed, new Error('the query failed'));
+      return true;
+    },
+  );
+});
+
+void test('OnWorkers rejects with the error of a query while another query of the same worker answers only an abort', async () => {
+  const failing = { documents: ['apple'], queries: ['hang', 'fail'] };
+  const module = failingSystemModule({ ...failing, end: 'named error' });
+  const runner = new Runner({ depth: 10, concurrency: 2, clock: globalThis });
+
+  await assert.rejects(
+    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing)),
+    { name: 'QuotaError', message: 'the quota is spent' },
+  );
+});
+
+void test('OnWorkers rejects when a system throws an error whose message is an object', async () => {
+  const failing = { documents: ['apple'], queries: ['fail'] };
+  const module = failingSystemModule({ ...failing, end: 'object message' });
+  const runner = new Runner({ depth: 10, concurrency: 1, clock: globalThis });
+
+  await assert.rejects(
+    new OnWorkers(module, { workers: 1, runner }).answer(wordTopics(failing)),
+    { name: 'Error', code: 'E_REFUSED' },
+  );
+});
+
+void test('OnWorkers ends the thread of a system that listens on its port', async (t) => {
+  const outcomes = await new OnWorkers(listeningSystemModule(words), {
+    workers: 2,
+    runner: new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+  }).answer(wordTopics(words), { signal: t.signal });
+
+  assert.deepEqual(
+    outcomes.map(({ query }) => query),
+    words.queries,
+  );
+});
+
+void test('OnWorkers, on an abort in the same tick as the call, rejects with its reason once each worker has built its system and disposed of its scope', async () => {
+  await using disposed = await new TemporaryFiles().directory(
+    'capricious-run-',
+  );
+  const channel = new BroadcastChannel(disposed.path);
+  try {
+    const building: PromiseWithResolvers<void> = Promise.withResolvers();
+    let builds = 0;
+    channel.addEventListener('message', () => {
+      if (++builds === 2) building.resolve();
+    });
+    const controller = new AbortController();
+    const reason = new Error('stopped by the test');
+
+    const answered = new OnWorkers(
+      heldBuildSystemModule({
+        ...words,
+        channel: disposed.path,
+        disposed: disposed.path,
+      }),
+      {
+        workers: 2,
+        runner: new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+      },
+    ).answer(wordTopics(words), { signal: controller.signal });
+    controller.abort(reason);
+    const rejected = assert.rejects(answered, (error) => error === reason);
+    // Each worker was told to close before its build said that it runs.
+    await building.promise;
+    channel.postMessage('finish');
+
+    await rejected;
+    assert.equal((await readdir(disposed.path)).length, 2);
+  } finally {
+    channel.close();
+  }
+});
+
+void test.each(strategies, ({ kind, answering }) =>
+  test(`${kind} answers every query at a concurrency of Infinity`, async (t) => {
+    const outcomes = await answering(
+      words,
+      2,
+      new Runner({ depth: 10, concurrency: Infinity, clock: globalThis }),
+    ).answer(wordTopics(words), { signal: t.signal });
+
+    assert.deepEqual(
+      outcomes.map(({ query }) => query),
+      words.queries,
+    );
+  }),
+);
+
+void test.each(strategies, ({ kind, answering }) =>
+  test(`${kind} rejects with the error of a progress that rejects the first outcome, and leaves the later queries unasked`, async () => {
+    const full = new Error('the disk is full');
+    const told: string[] = [];
+
+    await assert.rejects(
+      answering(
+        words,
+        1,
+        new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+      ).answer(wordTopics(words), {
+        progress: {
+          began: async () => {},
+          answered: async ({ query }) => {
+            told.push(query);
+            if (query === 'apple') throw full;
+          },
+        },
+      }),
+      (error) => error === full,
+    );
+
+    // On a worker, the query after the first may be asked before the
+    // rejection is read.
+    assert.equal(told.includes('pine'), false);
+  }),
+);
+
+void test.each(strategies, ({ kind, answering }) =>
+  test(`${kind} waits for the progress of the last outcome, and rejects with the error it ends with`, async () => {
+    const last: Words = { documents: ['apple'], queries: ['apple'] };
+    const full = new Error('the disk is full');
+
+    await assert.rejects(
+      answering(
+        last,
+        1,
+        new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+      ).answer(wordTopics(last), {
+        progress: {
+          began: async () => {},
+          answered: async () => {
+            await setImmediate();
+            throw full;
+          },
+        },
+      }),
+      (error) => error === full,
+    );
+  }),
+);
 
 void test("InThread, on an abort while queries remain, starts no further retrieve, gives the retrieval in flight the abort, and rejects with the signal's reason once it settles", async () => {
   const topics = new Topics({

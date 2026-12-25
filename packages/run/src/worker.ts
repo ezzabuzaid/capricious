@@ -51,4 +51,4 @@ if (parentPort === null)
 const job: unknown = workerData;
 if (!isWorkerJob(job))
   throw new TypeError('the worker of OnWorkers got no worker job');
-await serve(parentPort, () => factory(job), job);
+serve(parentPort, () => factory(job), job);

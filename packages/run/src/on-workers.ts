@@ -1,11 +1,19 @@
+import { addAbortListener } from 'node:events';
 import { extname } from 'node:path';
 import { Worker } from 'node:worker_threads';
 
-import type { ModelCall } from '@zukhruf/evals';
+import { ErrGroup } from '@zukhruf/async';
 import type { Topics } from '@zukhruf/evals/ranking';
 import type { QueryType } from '@zukhruf/retrieval';
+import {
+  Client,
+  ConnectionSupervisor,
+  type RpcMessage,
+  WorkerConnection,
+} from '@zukhruf/rpc';
 
 import type { Answering, BuildSystem, Progress } from './answering.ts';
+import { type WorkerMethods, answers, errors, tag } from './protocol.ts';
 import type { Outcome, Runner } from './runner.ts';
 
 // A value that postMessage and workerData clone.
@@ -55,25 +63,6 @@ export type WorkerJob = {
   readonly data: StructuredCloneable;
   readonly depth: number;
 };
-
-// A query goes by its id: the worker reads the query from its own topics.
-export type ToWorker =
-  | { readonly kind: 'query'; readonly query: string }
-  | { readonly kind: 'close' }
-  | { readonly kind: 'abort' };
-
-export type FromWorker =
-  | {
-      readonly kind: 'ready';
-      readonly buildMs: number;
-      readonly buildCalls: readonly ModelCall[];
-    }
-  | {
-      readonly kind: 'outcome';
-      readonly outcome: Outcome;
-      readonly calls: readonly ModelCall[];
-    }
-  | { readonly kind: 'failed'; readonly error: unknown };
 
 // The modules beside this one: .ts from the sources, .js from dist.
 const extension = extname(import.meta.filename);
@@ -125,157 +114,116 @@ export class OnWorkers implements Answering<QueryType> {
     } = {},
   ): Promise<readonly Outcome[]> {
     signal?.throwIfAborted();
-    const queries = [...topics.queries.keys()];
-    const workers = this.#workers;
     const { concurrency } = this.#runner;
-    const job: WorkerJob = {
-      module: this.#system.url.href,
-      factory: this.#system.factory,
-      data: this.#system.data,
-      depth: this.#runner.depth,
-    };
-    const threads = Array.from(
-      { length: workers },
-      () => new Worker(workerEntry, { workerData: job }),
+    // Aborted by the loss of a worker and by a rejection of the progress.
+    const stop = new AbortController();
+    const threads = Array.from({ length: this.#workers }, () =>
+      this.#start(stop),
     );
-    const exits = threads.map(
-      (thread) =>
-        new Promise<void>((resolve) => {
-          thread.once('exit', () => resolve());
-        }),
-    );
-    const send = (thread: Worker, message: ToWorker) =>
-      thread.postMessage(message);
-    const {
-      promise: done,
-      resolve,
-      reject,
-    }: PromiseWithResolvers<void> = Promise.withResolvers();
-    let settled = false;
-    const stop = (error: unknown) => {
-      if (settled) return;
-      settled = true;
-      for (const thread of threads) send(thread, { kind: 'abort' });
-      reject(error);
+    const options = {
+      limit: Infinity,
+      signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal,
     };
-    const onAbort = () => stop(signal?.reason);
-    signal?.addEventListener('abort', onAbort, { once: true });
-    // The progress's promises, awaited before the outcomes are given.
+    // The progress's promises: no query waits for them, and the run settles
+    // only once they have.
     const handed: Promise<void>[] = [];
     const hand = (promise: Promise<void> | undefined) => {
       if (promise === undefined) return;
       handed.push(promise);
-      promise.catch(stop);
+      promise.catch((error: unknown) => stop.abort(error));
     };
-
-    const builds: number[] = [];
-    const buildCalls: ModelCall[] = [];
-    const outcomes = new Map<string, Outcome>();
-    const inFlight = new Map(threads.map((thread) => [thread, 0]));
-    let next = 0;
-    let started = 0;
-    const finish = () => {
-      settled = true;
-      resolve();
-    };
-    // A worker with a free slot takes the next query, so one slow query holds
-    // back no share of the others.
-    const dispatch = (thread: Worker) => {
-      for (
-        let held = inFlight.get(thread) ?? 0;
-        held < concurrency && next < queries.length;
-        held++
-      ) {
-        const query = queries[next++];
-        if (query === undefined) return;
-        inFlight.set(thread, held + 1);
-        send(thread, { kind: 'query', query });
-      }
-    };
-    for (const thread of threads) {
-      thread.on('message', (message: FromWorker) => {
-        // An outcome that a worker posts after another's failure, of a query
-        // that was in flight, is still handed, so a journal keeps it; it
-        // takes no next query.
-        if (settled && message.kind !== 'outcome') return;
-        switch (message.kind) {
-          case 'ready':
-            builds.push(message.buildMs);
-            buildCalls.push(...message.buildCalls);
-            if (builds.length < workers) return;
-            hand(
-              progress?.began({
-                build: {
-                  replayed: false,
-                  latencyMs: Math.max(...builds),
-                  calls: buildCalls,
-                },
-                workers,
-                concurrency,
-              }),
-            );
-            started = performance.now();
-            if (queries.length === 0) {
-              finish();
-              return;
-            }
-            for (const each of threads) dispatch(each);
-            return;
-          case 'outcome':
-            outcomes.set(message.outcome.query, message.outcome);
-            hand(
-              progress?.answered(
-                message.outcome,
-                message.calls,
-                performance.now() - started,
-              ),
-            );
-            inFlight.set(thread, (inFlight.get(thread) ?? 1) - 1);
-            if (settled) return;
-            if (outcomes.size === queries.length) {
-              finish();
-              return;
-            }
-            dispatch(thread);
-            return;
-          case 'failed':
-            stop(message.error);
-            return;
-        }
-      });
-      thread.on('error', stop);
-      thread.on('exit', (code) =>
-        stop(
-          new Error(
-            `a worker of ${this.#system.url.href} exited with code ${code} before its queries were answered`,
-          ),
+    try {
+      const builds = await ErrGroup.map(
+        threads,
+        options,
+        async ({ client, notify }, signal) => {
+          using _abort = addAbortListener(signal, () => notify('abort'));
+          return await client.call('build', []);
+        },
+      );
+      hand(
+        progress?.began({
+          build: {
+            replayed: false,
+            latencyMs: Math.max(...builds.map(({ buildMs }) => buildMs)),
+            calls: builds.flatMap(({ buildCalls }) => buildCalls),
+          },
+          workers: this.#workers,
+          concurrency,
+        }),
+      );
+      const started = performance.now();
+      const outcomes = new Map<string, Outcome>();
+      // Each slot of a worker takes its next query from this one iterator, so
+      // one slow query holds back no share of the others. A slot more than the
+      // queries would ask nothing, and the concurrency may be Infinity.
+      const queries = topics.queries.keys();
+      const slots = threads.flatMap((thread) =>
+        Array.from(
+          { length: Math.min(concurrency, topics.queries.size) },
+          () => thread,
         ),
       );
-    }
-
-    try {
-      await done;
+      await ErrGroup.map(slots, options, async ({ client, notify }, signal) => {
+        using _abort = addAbortListener(signal, () => notify('abort'));
+        for (const query of queries) {
+          // The call gets no signal: an answer that comes after the abort
+          // still goes to the progress, so a journal keeps it (ADR 0009).
+          const { outcome, calls } = await client.call('answer', [query]);
+          outcomes.set(query, outcome);
+          hand(progress?.answered(outcome, calls, performance.now() - started));
+          if (signal.aborted) return;
+        }
+      });
       await Promise.all(handed);
-    } catch (error) {
-      // The progress can reject after the last outcome, when no worker is
-      // told to stop yet. A worker exits once each query it had in flight
-      // has posted its outcome or ended with the abort, so once every worker
-      // has exited, each outcome that came is handed; the failure is given
-      // once they are written (ADR 0009).
-      for (const thread of threads) send(thread, { kind: 'abort' });
-      await Promise.all(exits);
-      await Promise.allSettled(handed);
-      throw error;
+      return Array.from(topics.queries.keys(), (query) => {
+        const outcome = outcomes.get(query);
+        if (outcome === undefined)
+          throw new Error(`no worker gave the outcome of query ${query}`);
+        return outcome;
+      });
     } finally {
-      signal?.removeEventListener('abort', onAbort);
+      for (const { notify } of threads) notify('close');
+      await Promise.all(threads.map(({ exited }) => exited));
+      await Promise.allSettled(handed);
     }
-    for (const thread of threads) send(thread, { kind: 'close' });
-    await Promise.all(exits);
-    return queries.map((query) => {
-      const outcome = outcomes.get(query);
-      if (outcome === undefined)
-        throw new Error(`no worker gave the outcome of query ${query}`);
-      return outcome;
+  }
+
+  // Starts a worker thread and the link to it. The loss of the thread aborts
+  // stop with the error that ended it, or with one that names its exit code.
+  #start(stop: AbortController) {
+    const { url, factory, data } = this.#system;
+    const workerData: WorkerJob = {
+      module: url.href,
+      factory,
+      data,
+      depth: this.#runner.depth,
+    };
+    const worker = new Worker(workerEntry, { workerData });
+    const { promise: exited, resolve }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
+    // The connection hears the loss too, and rejects each call in flight with
+    // an error that names no system module. The group reads that rejection only
+    // after this event, which has aborted stop by then.
+    worker.on('error', (error) => stop.abort(error));
+    worker.once('exit', (code) => {
+      stop.abort(
+        new Error(
+          `a worker of ${url.href} exited with code ${code} before its queries were answered`,
+        ),
+      );
+      resolve();
     });
+    const link = new ConnectionSupervisor(
+      new WorkerConnection<RpcMessage>(worker, { tag }),
+    );
+    const client = new Client<WorkerMethods>(link, { errors, answers });
+    // Tells nothing to a thread that has exited: its link refuses a
+    // notification.
+    const notify = (method: 'abort' | 'close') => {
+      if (link.status === 'unavailable' || link.status === 'closed') return;
+      client.notify(method, []);
+    };
+    return { client, notify, exited };
   }
 }
