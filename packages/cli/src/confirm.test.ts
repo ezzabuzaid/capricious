@@ -4,6 +4,7 @@ import {
   chmod,
   copyFile,
   cp,
+  lstat,
   mkdir,
   open,
   readFile,
@@ -990,6 +991,39 @@ void test('confirm writes a committed record back over its cut file, byte for by
   ]);
   assert.equal(await readFile(path, 'utf8'), whole);
 });
+
+void test(
+  'confirm ends in one line and writes nothing over the file of a committed record that the user has no permission to read',
+  { skip: process.platform === 'win32' || process.getuid?.() === 0 },
+  async (t) => {
+    // Arrange
+    await using folder = await confirmedRoot(t.signal, ignoresPackages);
+    const { record } = folder;
+    const commit = (await commitAll(folder.path)).slice(0, 12);
+    const path = join(folder.path, record);
+    const whole = await readFile(path, 'utf8');
+    await chmod(path, 0);
+    const before = await lstat(path);
+
+    // Act
+    const result = await capricious('confirm', 'pick', '--root', folder.path);
+
+    // Assert
+    assert.equal(result.exitCode, 1, result.stdout);
+    assert.equal(
+      result.stderr,
+      `capricious: ${record}: this split's record cannot be read, as you have no permission to read it: give yourself the permission, or move it away\n`,
+    );
+    assert.equal(
+      result.stdout,
+      `confirm:pick@test: confirmed at ${commit} (${record})\n`,
+    );
+    const after = await lstat(path);
+    assert.deepEqual([after.ino, after.mode], [before.ino, before.mode]);
+    await chmod(path, 0o600);
+    assert.equal(await readFile(path, 'utf8'), whole);
+  },
+);
 
 void test('a record that was committed cut short and is repaired on disk is the confirmation of its split', async (t) => {
   // Arrange

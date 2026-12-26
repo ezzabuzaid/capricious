@@ -215,19 +215,26 @@ export class ConfirmationLedger {
   // Writes the text of a whole record over the file at the path of its key when
   // that file is cut. A file that is not there stays away, and so does one in a
   // folder that the user has no permission to write in: the record stands where
-  // it was found. What cannot be read for another cause than the permission or a
-  // link that leads to nothing can be a whole record of other data, so nothing
-  // is written over it.
+  // it was found. What cannot be read for another cause than a link that leads to
+  // nothing can be a whole record of other data, or a file that the user closed
+  // on purpose, so nothing is written over it.
   async repair(path: string, text: string): Promise<boolean> {
     const there = await this.#entry(path).read();
     if (there.kind === 'absent') return false;
     if (there.kind === 'done' && wholeRecord(there.got) !== undefined)
       return false;
-    if (
-      there.kind === 'blocked' &&
-      there.why !== 'no-permission' &&
-      there.why !== 'link-to-nothing'
-    )
+    if (there.kind === 'blocked' && there.why === 'no-permission') {
+      // The read fails alike for a closed file and for one in a closed folder;
+      // only the entry of the first can be looked at.
+      const entry = await this.#entry(path).itself();
+      if (entry.kind !== 'done') return false;
+      throw this.#refusal(
+        path,
+        "this split's record cannot be read, as you have no permission to read it: give yourself the permission, or move it away",
+        there.error,
+      );
+    }
+    if (there.kind === 'blocked' && there.why !== 'link-to-nothing')
       throw this.#unwritten(path, there.error);
     try {
       await durableWrite(path, text, { clock: globalThis });

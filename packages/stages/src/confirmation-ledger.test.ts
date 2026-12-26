@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, rm, symlink } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, rm, symlink } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -143,4 +143,71 @@ void test.each(
         );
       },
     ),
+);
+
+void test(
+  'a confirm whose committed record is a file that the user has no permission to read rejects with a FileContentError that names the file, and leaves the file as it is',
+  { skip: process.platform === 'win32' || process.getuid?.() === 0 },
+  async () => {
+    // Arrange
+    await using folder = await new TemporaryFiles().directory('ledger-', {
+      files,
+    });
+    await symlink(nodeModules, join(folder.path, 'node_modules'), 'junction');
+    await run('git', 'init', '--quiet', folder.path);
+    const confirming = await openRoot(folder.path);
+    const events = await Array.fromAsync(
+      confirming.confirm(
+        'pick',
+        { workers: 1, concurrency: 1 },
+        new AbortController().signal,
+      ),
+    );
+    const written = events.find(({ type }) => type === 'record-written');
+    assert.equal(written?.type, 'record-written');
+    const { path } = written;
+    await run('git', '-C', folder.path, 'add', '--', path);
+    await run(
+      'git',
+      '-C',
+      folder.path,
+      '-c',
+      'user.name=test',
+      '-c',
+      'user.email=test@example.com',
+      'commit',
+      '--quiet',
+      '--message',
+      'record',
+    );
+    const text = await readFile(path, 'utf8');
+    await chmod(path, 0);
+    const before = await lstat(path);
+    const root = await openRoot(folder.path);
+
+    // Act
+    const confirmed = Array.fromAsync(
+      root.confirm(
+        'pick',
+        { workers: 1, concurrency: 1 },
+        new AbortController().signal,
+      ),
+    );
+
+    // Assert
+    const record = `output/decisions/pick/${basename(path)}`;
+    await assert.rejects(confirmed, (error) => {
+      assert.ok(error instanceof FileContentError);
+      assert.equal(error.file, record);
+      assert.equal(
+        error.message,
+        `${record}: this split's record cannot be read, as you have no permission to read it: give yourself the permission, or move it away`,
+      );
+      return true;
+    });
+    const after = await lstat(path);
+    assert.deepEqual([after.ino, after.mode], [before.ino, before.mode]);
+    await chmod(path, 0o600);
+    assert.equal(await readFile(path, 'utf8'), text);
+  },
 );
