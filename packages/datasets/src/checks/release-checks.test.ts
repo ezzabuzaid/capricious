@@ -717,7 +717,7 @@ test('a release with no query in any split is refused, since a folder with no da
   await assert.rejects(builder.build(pathsIn(scratch.path)), {
     name: 'Error',
     message:
-      /^The release \S+ is not a Hugging Face dataset: \[ \{ kind: 'no-data-files', config: 'default' \} \]$/,
+      /^The release \S+ is not a Hugging Face dataset: The config "default" names no data_files, and the search of datasets finds no data file$/,
   });
 
   assert.deepEqual(await readdir(join(scratch.path, 'output')), []);

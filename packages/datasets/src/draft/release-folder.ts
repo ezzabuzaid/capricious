@@ -1,7 +1,6 @@
 import { hash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { inspect } from 'node:util';
 
 import {
   HfDatasetLayout,
@@ -111,12 +110,15 @@ export async function writeRelease(
     new DirFileSystem(folder),
   ).resolve();
   const problems = [
-    ...dataset.problems,
-    ...dataset.undeclared.map((path) => ({ kind: 'undeclared-file', path })),
+    ...dataset.problems.map(({ message }) => message),
+    ...dataset.undeclared.map(
+      (path) =>
+        `${path}: no split of any config in README.md names this data file`,
+    ),
   ];
   if (problems.length > 0)
     throw new Error(
-      `The release ${name} is not a Hugging Face dataset: ${inspect(problems)}`,
+      `The release ${name} is not a Hugging Face dataset: ${problems.join('; ')}`,
     );
 
   const tables: Record<string, { rows: number; sha256: string }> = {};

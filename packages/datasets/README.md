@@ -296,7 +296,7 @@ export class ReleaseLock {
 }
 ```
 
-A split takes the queries of its role from `all` releases, from the frozen ones (`closed`), from the draft alone (`newest`), or from the releases it names. A split with no query is not in the folder, and the lock counts 0 for it. When no split of any subset has a query, `build` writes no draft and throws `The release <name> is not a Hugging Face dataset: [ { kind: 'no-data-files', config: 'default' } ]`. A kept query that no split takes is in the funnel, as `no_split`.
+A split takes the queries of its role from `all` releases, from the frozen ones (`closed`), from the draft alone (`newest`), or from the releases it names. A split with no query is not in the folder, and the lock counts 0 for it. When no split of any subset has a query, `build` writes no draft and throws `The release <name> is not a Hugging Face dataset: The config "default" names no data_files, and the search of datasets finds no data file`. A kept query that no split takes is in the funnel, as `no_split`.
 
 ## Documentation
 
