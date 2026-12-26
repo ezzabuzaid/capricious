@@ -5,7 +5,7 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 **A git command run through `@zukhruf/process` (source code).**
 
 - Places: `git` in `src/git.ts` and its copy in `packages/declarations/src/git.ts` (#9220 step C1). The entry is in [the ledger of `@capricious/declarations`](../../declarations/docs/copied-code.md).
-- A fix to one copy is made in both, and the commit names both files.
+- A fix to one copy is made in both, and the commit names both files. The match that means outside git is in `src/confirmation-ledger.ts` too, so a change of it is made in all three places (#11115).
 
 **The test that an error of another copy of the package is one of this copy (test code).**
 

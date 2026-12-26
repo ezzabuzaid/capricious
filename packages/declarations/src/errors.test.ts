@@ -53,6 +53,15 @@ const cases = [
     build: (m: Errors) => new m.UnknownSplitError('dev', ['test']),
   },
   {
+    name: 'OtherRepositoryError',
+    build: (m: Errors) =>
+      new m.OtherRepositoryError('/root/.git', '/records.git'),
+  },
+  {
+    name: 'MissingRepositoryError',
+    build: (m: Errors) => new m.MissingRepositoryError('.git', '/root/src'),
+  },
+  {
     name: 'TestCollectionError',
     build: (m: Errors) => new m.TestCollectionError('data', ['no corpus']),
   },

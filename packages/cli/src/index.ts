@@ -64,6 +64,8 @@ export type {
 } from '@capricious/assessor';
 export {
   DeclarationError,
+  MissingRepositoryError,
+  OtherRepositoryError,
   UnknownCheckError,
   UnknownComparisonError,
   UnknownDecisionError,

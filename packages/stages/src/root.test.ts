@@ -395,10 +395,11 @@ export default {
   );
 });
 
-void test('plan gives no step of a held-out split while a decision record is cut short, and one Blocked whose reason is a FileContentError that names the record', async () => {
-  // Arrange
-  await using folder = await root();
-  const record = 'output/decisions/pick/test.0123456789abcdef.json';
+// The root with the decision pick between two names of one system, whose
+// held-out split is test.
+async function heldOutRoot(more: Readonly<Record<string, string>> = {}) {
+  await using resources = new AsyncDisposableStack();
+  const folder = resources.use(await root());
   const written = {
     'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
 import { BeirLayout } from '@zukhruf/evals/ranking';
@@ -425,26 +426,42 @@ export default {
   measures: [new NormalizedDcg({ k: 10 })],
 };
 `,
-    'src/decisions/pick.ts': `import evaluation from '../evaluations/tiny-eval.ts';
+    'src/decisions/pick.ts': holdsOut('words', 'other'),
+    ...more,
+  };
+  for (const [path, text] of Object.entries(written)) {
+    await mkdir(dirname(join(folder.path, path)), { recursive: true });
+    await writeFile(join(folder.path, path), text);
+  }
+  resources.move();
+  return folder;
+}
+
+const holdsOut = (baseline: string, change: string) =>
+  `import evaluation from '../evaluations/tiny-eval.ts';
 
 export default {
   evaluation,
   selection: 'dev',
   confirm: {
     splits: ['test'],
-    baseline: 'words',
-    change: 'other',
+    baseline: '${baseline}',
+    change: '${change}',
     rule: { success: ['nDCG@10'], guardrails: [], secondaries: [] },
   },
   test: { resamples: 100, seed: 1 },
 };
-`,
-    [record]: '{\n  "name": "pick",\n  "confirmation": {\n    "coll',
-  };
-  for (const [path, text] of Object.entries(written)) {
-    await mkdir(dirname(join(folder.path, path)), { recursive: true });
-    await writeFile(join(folder.path, path), text);
-  }
+`;
+
+void test('plan gives no step of a held-out split while a decision record is cut short, and one Blocked whose reason is a FileContentError that names the record', async () => {
+  // Arrange
+  await using folder = await heldOutRoot();
+  const record = 'output/decisions/pick/test.0123456789abcdef.json';
+  await mkdir(join(folder.path, dirname(record)), { recursive: true });
+  await writeFile(
+    join(folder.path, record),
+    '{\n  "name": "pick",\n  "confirmation": {\n    "coll',
+  );
   const loaded = await openRoot(folder.path);
 
   // Act
@@ -499,52 +516,7 @@ void test.each(
       async () => {
         // Arrange
         await using resources = new AsyncDisposableStack();
-        const folder = resources.use(await root());
-        const written = {
-          'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
-import { BeirLayout } from '@zukhruf/evals/ranking';
-import { DirFileSystem } from '@zukhruf/fs';
-import { CollectionLoader, HumanGrades } from '@capricious/declarations/collection';
-
-export default new CollectionLoader(
-  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
-  (split) => new BeirLayout({ split }),
-  new HumanGrades({ relevance: 'graded' }),
-  { ignoreIdenticalIds: false, splits: ['dev', 'test'] },
-);
-`,
-          'data/qrels/dev.tsv': 'query-id\tcorpus-id\tscore\nq1\td1\t2\n',
-          'data/qrels/test.tsv': 'query-id\tcorpus-id\tscore\nq2\td2\t2\n',
-          'src/evaluations/tiny-eval.ts': `import { NormalizedDcg } from '@zukhruf/evals/ranking';
-import tiny from '../collections/tiny.ts';
-import words from '../systems/words.ts';
-
-export default {
-  collection: tiny,
-  systems: { words, other: words },
-  depth: 2,
-  measures: [new NormalizedDcg({ k: 10 })],
-};
-`,
-          'src/decisions/pick.ts': `import evaluation from '../evaluations/tiny-eval.ts';
-
-export default {
-  evaluation,
-  selection: 'dev',
-  confirm: {
-    splits: ['test'],
-    baseline: 'words',
-    change: 'other',
-    rule: { success: ['nDCG@10'], guardrails: [], secondaries: [] },
-  },
-  test: { resamples: 100, seed: 1 },
-};
-`,
-        };
-        for (const [path, text] of Object.entries(written)) {
-          await mkdir(dirname(join(folder.path, path)), { recursive: true });
-          await writeFile(join(folder.path, path), text);
-        }
+        const folder = resources.use(await heldOutRoot());
         const decision = 'output/decisions/pick';
         await mkdir(join(folder.path, dirname(decision)), { recursive: true });
         await make(join(folder.path, decision), resources);
@@ -566,6 +538,52 @@ export default {
       },
     ),
 );
+
+void test('a second decision on a held-out split is refused as spent with GIT_LITERAL_PATHSPECS=1 in the environment, when only git holds the record', async () => {
+  // Arrange
+  await using folder = await heldOutRoot({
+    '.gitignore': '/node_modules\n',
+    'src/decisions/twin.ts': holdsOut('other', 'words'),
+  });
+  await git(folder.path, 'init', '--quiet');
+  await Array.fromAsync(
+    (await openRoot(folder.path)).confirm(
+      'pick',
+      parallelism,
+      new AbortController().signal,
+    ),
+  );
+  await git(folder.path, 'add', '--all');
+  await git(folder.path, 'commit', '--quiet', '--message', 'confirm pick');
+  await rm(join(folder.path, 'output/decisions'), { recursive: true });
+  // A host of its own, as the environment is that of the whole process.
+  const host = `const { openRoot } = await import(${JSON.stringify(import.meta.resolve('./root.ts'))});
+const root = await openRoot(${JSON.stringify(folder.path)});
+try {
+  await Array.fromAsync(root.confirm('twin', ${JSON.stringify(parallelism)}, new AbortController().signal));
+} catch ({ cause }) {
+  console.log(cause.name + ': ' + cause.message);
+}
+`;
+
+  // Act
+  const second = await new Command(
+    process.execPath,
+    ['--input-type=module', '--eval', host],
+    {
+      env: { ...process.env, GIT_LITERAL_PATHSPECS: '1' },
+      clock: globalThis,
+    },
+  ).run();
+
+  // Assert
+  assert.ok(
+    second.stdout.startsWith(
+      "SpentSplitError: split 'test' of tiny is spent: decision pick confirmed tiny@test at ",
+    ),
+    second.output,
+  );
+});
 
 void test('an abort ends the event stream of a run with the reason of the signal', async () => {
   // Arrange

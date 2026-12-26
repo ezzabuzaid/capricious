@@ -57,6 +57,8 @@ import { LoadedMark } from '@capricious/declarations/loaders';
 import { LoadedSplit } from '@capricious/declarations';
 import { ManyToOne } from '@capricious/declarations';
 import { MeasureNameOf } from '@capricious/declarations';
+import { MissingRepositoryError } from '@capricious/declarations';
+import { OtherRepositoryError } from '@capricious/declarations';
 import { OutsidePair } from '@capricious/assessor';
 import { PassMark } from '@capricious/declarations';
 import { Prompt } from '@capricious/assessor';
@@ -188,6 +190,10 @@ export { LoadedSplit }
 export { ManyToOne }
 
 export { MeasureNameOf }
+
+export { MissingRepositoryError }
+
+export { OtherRepositoryError }
 
 export { OutsidePair }
 

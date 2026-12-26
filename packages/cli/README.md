@@ -44,6 +44,8 @@ The recipe [Load a test collection](./docs/recipes/load-a-test-collection.md) gi
 | `UnknownCheckError`                 | No file of `checks/` has the name. `known` lists the names that the folder has.                                                                                                     |
 | `TestCollectionError`               | The parts of a collection do not agree, or a file of its layout is missing. It lists each problem, and names the file system.                                                       |
 | `UnknownSplitError`                 | A loader's `load(split)`, or `qrels --split`, names a split that the collection does not declare, or `qrels` names none of a collection of more than one. `known` lists the splits. |
+| `OtherRepositoryError`              | A comparison names a revision, and `GIT_DIR` names another repository than the root's folder is in, or that folder is in none.                                                      |
+| `MissingRepositoryError`            | A comparison names a revision, and `GIT_DIR` leads to no repository from the folder of the process.                                                                                 |
 | `FileNotFoundError` (`@zukhruf/fs`) | The srcDir of a loader does not exist or is a file, or a declared folder is a file or a link whose target is gone. `root` is that folder.                                           |
 
 The errors of the engine, such as `ChangeNotSetError` (a decision whose `confirm.change` is not set) and `SpentSplitError` (a held-out split that another declaration confirmed), are `@capricious/stages`'s ([its errors](../stages/README.md#errors)). The bin exits 1 with one `capricious: <message>` line for an error that a person can fix (also a stale or blocked automatic stage under `plan --check`, and a blocked automatic stage under `repro`), 2 for a wrong command line, 3 when `confirm` decides that a held-out split does not ship or `judge-check <check>` finds the judge over a pass mark, and it dies by SIGINT after Ctrl-C: the codes are `exit` in `src/exit.ts`, which `capricious --help` lists ([Exit codes](../../docs/recipes/run-a-declared-evaluation.md#exit-codes)).
@@ -97,6 +99,8 @@ export class UnknownEvaluationError extends Error {}
 export class UnknownComparisonError extends Error {}
 export class UnknownDecisionError extends Error {}
 export class UnknownCheckError extends Error {}
+export class OtherRepositoryError extends Error {}
+export class MissingRepositoryError extends Error {}
 
 // @capricious/cli/collection
 export type Splits = readonly [string, ...string[]];

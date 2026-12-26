@@ -212,6 +212,13 @@ export type Means = {
 };
 
 // @public (undocumented)
+export class MissingRepositoryError extends Error {
+    constructor(gitDir: string, folder: string);
+    // (undocumented)
+    readonly name = "MissingRepositoryError";
+}
+
+// @public (undocumented)
 export class MissingSpeedRecordError extends Error {
     constructor(missing: readonly [string, ...string[]], evaluation: string);
     // (undocumented)
@@ -258,6 +265,13 @@ export class NoVerdictError extends Error {
 
 // @public (undocumented)
 export function openRoot(folder: string): Promise<Root>;
+
+// @public (undocumented)
+export class OtherRepositoryError extends Error {
+    constructor(found: string | undefined, named: string);
+    // (undocumented)
+    readonly name = "OtherRepositoryError";
+}
 
 // @public (undocumented)
 export class OverBudgetError extends Error {

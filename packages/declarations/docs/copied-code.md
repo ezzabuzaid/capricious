@@ -34,9 +34,11 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 **A git command run through `@zukhruf/process` (source code).**
 
 - Places: `git` in `packages/stages/src/git.ts`, which the stages call, and its copy `git` in `src/git.ts` of this package, which `movingRef` of `src/comparison-loader.ts` calls (#9220 step C1, 2026-12-18, when the loaders left `@capricious/cli`; the first copy moved from `packages/cli/src/git.ts` with the engine in #9220 step C5).
-- Same: `new Command('git', args, { env: { ...process.env, ...environment }, clock: globalThis, cwd }).run()`, giving the `Completed` for the caller to check.
-- Changed: nothing. This package is a leaf and imports no module of `@capricious/stages`, and the helper is no part of either package's API.
-- A fix to one copy is made in both, and the commit names both files. A third place that runs git moves the helper into one module, designed from `@zukhruf/process`' `Command`, not from these copies.
+- Same: the whole file, and the classes `OtherRepositoryError` and `MissingRepositoryError` of `src/errors.ts` that it throws. Git runs through `Command` with no `GIT_` variable of the caller but its git config and its way to a remote, with no replace ref and no graft file, and with `GIT_DISCOVERY_ACROSS_FILESYSTEM=1`, and gives the `Completed` for the caller to check. A `GIT_DIR` that names another repository than the folder is in, or that leads to none, is refused (#11094, 2026-12-26, ADR 0007).
+- Changed: the `ErrorScope` of the classes, which is that of their package, and their comments, which say what each package reads from git. This package is a leaf and imports no module of `@capricious/stages`. Each package exports its two classes, and the helper is no part of either package's API.
+- Why both: the loader decides with git whether a revision moves, and the engine reads that revision. When only one of them follows the caller's environment, the two read different repositories, and a comparison with a branch passes the loader.
+- A third place holds one part, the match that an exit code of 128 with `not a git repository` means outside git: the `rev-parse` of `packages/stages/src/confirmation-ledger.ts` (about line 311), beside `repository` in both copies. A change of the match is made in all three, until the helper moves into one module (#11115).
+- A fix to one copy is made in both, and the commit names both files. The one module is designed from `@zukhruf/process`' `Command`, not from these copies.
 
 **The test that an error of another copy of the package is one of this copy (test code).**
 

@@ -258,7 +258,21 @@ export type ManyToOne<E extends ComparedEvaluation = Evaluation<QueryType>> = Om
 export type MeasureNameOf<E extends ComparedEvaluation> = E['measures'][number]['name'];
 
 // @public (undocumented)
+export class MissingRepositoryError extends Error {
+    constructor(gitDir: string, folder: string);
+    // (undocumented)
+    readonly name = "MissingRepositoryError";
+}
+
+// @public (undocumented)
 export function operandLabel(ref: SystemRef): string;
+
+// @public (undocumented)
+export class OtherRepositoryError extends Error {
+    constructor(found: string | undefined, named: string);
+    // (undocumented)
+    readonly name = "OtherRepositoryError";
+}
 
 // @public (undocumented)
 export type PassMark = {

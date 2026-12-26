@@ -56,6 +56,8 @@ The errors that a person can fix, each with one line of message, under `ErrorSco
 | `ChangeNotSetError`        | Why a decision whose `confirm.change` is not set has no confirm stage.                                                                                        |
 | `SpentSplitError`          | A held-out split some of whose queries a record of another declaration confirmed.                                                                             |
 | `ShallowRepositoryError`   | Why an open confirm stage cannot run in a shallow clone, whose history can lack the record of a spent split.                                                  |
+| `OtherRepositoryError`     | `GIT_DIR` names another repository than the root's folder is in, or that folder is in none.                                                                   |
+| `MissingRepositoryError`   | `GIT_DIR` leads to no repository from the folder of the process.                                                                                              |
 | `UnresolvedOperandError`   | A comparison's past operand names a revision that lacks its run file.                                                                                         |
 | `MissingSpeedRecordError`  | A report of a past revision that lacks the speed record.                                                                                                      |
 | `NothingToDiffError`       | `diff` of a comparison whose every operand is a past run file: no system runs now to compare.                                                                 |

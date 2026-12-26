@@ -306,6 +306,37 @@ export class ShallowRepositoryError extends Error {
 }
 
 // A judge or judge-check stage that `repro` gets: it sends a paid batch, so
+// A GIT_DIR that names another repository than the root's folder is in: the
+// records that its user means can be there, where the engine does not look.
+export class OtherRepositoryError extends Error {
+  override readonly name = 'OtherRepositoryError';
+  static {
+    errors.brandOperational(this, 'OtherRepositoryError');
+  }
+
+  constructor(found: string | undefined, named: string) {
+    super(
+      `capricious reads the repository that the root's folder is in, which is ${found ?? 'none'}, and GIT_DIR names the repository ${named}: unset GIT_DIR, or keep the root in the repository that holds its records`,
+    );
+  }
+}
+
+// A GIT_DIR that leads to no repository, as on a disk that is not mounted: the
+// records that its user means can be there. A relative one counts from the
+// folder of the process, not from the root.
+export class MissingRepositoryError extends Error {
+  override readonly name = 'MissingRepositoryError';
+  static {
+    errors.brandOperational(this, 'MissingRepositoryError');
+  }
+
+  constructor(gitDir: string, folder: string) {
+    super(
+      `GIT_DIR is "${gitDir}", which leads to no repository from the folder ${folder}: unset GIT_DIR, or set it to the repository that the root's folder is in`,
+    );
+  }
+}
+
 // only its own command runs it.
 export class PaidStageError extends Error {
   override readonly name = 'PaidStageError';

@@ -9,6 +9,8 @@ export type { PickedSplit } from './splits.ts';
 export { operandLabel } from './system-ref.ts';
 export {
   DeclarationError,
+  MissingRepositoryError,
+  OtherRepositoryError,
   UnknownCheckError,
   UnknownComparisonError,
   UnknownDecisionError,

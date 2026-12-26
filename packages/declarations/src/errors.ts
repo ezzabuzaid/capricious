@@ -114,6 +114,37 @@ export class UnknownSplitError extends Error {
   }
 }
 
+// A GIT_DIR that names another repository than the root's folder is in: the
+// revisions that its user means can be there, where the loader does not look.
+export class OtherRepositoryError extends Error {
+  override readonly name = 'OtherRepositoryError';
+  static {
+    errors.brandOperational(this, 'OtherRepositoryError');
+  }
+
+  constructor(found: string | undefined, named: string) {
+    super(
+      `capricious reads the repository that the root's folder is in, which is ${found ?? 'none'}, and GIT_DIR names the repository ${named}: unset GIT_DIR, or keep the root in the repository that holds its records`,
+    );
+  }
+}
+
+// A GIT_DIR that leads to no repository, as on a disk that is not mounted: the
+// revisions that its user means can be there. A relative one counts from the
+// folder of the process, not from the root.
+export class MissingRepositoryError extends Error {
+  override readonly name = 'MissingRepositoryError';
+  static {
+    errors.brandOperational(this, 'MissingRepositoryError');
+  }
+
+  constructor(gitDir: string, folder: string) {
+    super(
+      `GIT_DIR is "${gitDir}", which leads to no repository from the folder ${folder}: unset GIT_DIR, or set it to the repository that the root's folder is in`,
+    );
+  }
+}
+
 // A test collection that CollectionLoader refuses, with each problem it
 // found: a missing file, a refusal of a file or of the collection by
 // @zukhruf/evals, a grade off the scale of its HumanGrades.

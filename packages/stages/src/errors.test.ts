@@ -113,6 +113,15 @@ const cases = [
       }),
   },
   {
+    name: 'OtherRepositoryError',
+    build: (m: Errors) =>
+      new m.OtherRepositoryError('/root/.git', '/records.git'),
+  },
+  {
+    name: 'MissingRepositoryError',
+    build: (m: Errors) => new m.MissingRepositoryError('.git', '/root/src'),
+  },
+  {
     name: 'PaidStageError',
     build: (m: Errors) => new m.PaidStageError('judge:scifact', command),
   },
