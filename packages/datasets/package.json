@@ -39,8 +39,8 @@
     "@eltjs/elt-sqlite": "^0.24.72"
   },
   "devDependencies": {
-    "@eltjs/elt": "^0.24.82",
-    "@eltjs/elt-sqlite": "^0.24.82",
+    "@eltjs/elt": "^0.24.83",
+    "@eltjs/elt-sqlite": "^0.24.83",
     "@types/node": "26.6.11",
     "@zukhruf/async": "^0.8.797",
     "@zukhruf/sqlite-open": "^0.8.797"
