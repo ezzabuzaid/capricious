@@ -2,8 +2,18 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { JsonQrelsLayout, NormalizedDcg } from '@zukhruf/evals/ranking';
-import { DirFileSystem, FileNotFoundError, TemporaryFiles } from '@zukhruf/fs';
+import {
+  JsonQrelsLayout,
+  MemoryCorpus,
+  NormalizedDcg,
+  RefusedDataError,
+} from '@zukhruf/evals/ranking';
+import {
+  DirFileSystem,
+  FileNotFoundError,
+  type FileSystem,
+  TemporaryFiles,
+} from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 
 import { CollectionLoader } from './collection-loader.ts';
@@ -27,6 +37,20 @@ const valid = {
   ]),
   'qrels.json': JSON.stringify({ q1: { d1: 2, d2: 0 }, q2: { d2: 1 } }),
 };
+
+// A layout of a host whose read fails with the error.
+class FailingLayout extends JsonQrelsLayout {
+  readonly #error: Error;
+
+  constructor(error: Error) {
+    super();
+    this.#error = error;
+  }
+
+  override read(): Promise<never> {
+    return Promise.reject(this.#error);
+  }
+}
 
 void test.each(
   [
@@ -52,6 +76,35 @@ void test.each(
       },
       problems: [
         'The qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks',
+      ],
+    },
+    {
+      name: 'a row that is no JSON',
+      files: { 'corpus.jsonl': '{"_id":"d1"\n' },
+      problems: ['Line 1 of corpus.jsonl is not JSON: "{\\"_id\\":\\"d1\\""'],
+    },
+    {
+      name: 'a text of the wrong kind',
+      files: { 'corpus.jsonl': jsonl([{ _id: 'd1', title: '', text: 7 }]) },
+      problems: ['Line 1 of corpus.jsonl: text is a string, not 7'],
+    },
+    {
+      name: 'a qrels.json that is cut short',
+      files: { 'qrels.json': '{"q1":{"d1":2' },
+      problems: [
+        "qrels.json is not JSON: Expected ',' or '}' after property value in JSON at position 13 (line 1 column 14)",
+      ],
+    },
+    {
+      name: 'a grade that is not a whole number',
+      files: { 'qrels.json': '{"q1":{"d1":1.5}}' },
+      problems: ['The grade of "d1" is a whole number, not 1.5'],
+    },
+    {
+      name: 'a corpus of no document',
+      files: { 'corpus.jsonl': '' },
+      problems: [
+        'The corpus of a test collection holds one document or more, not none',
       ],
     },
   ] satisfies readonly {
@@ -111,8 +164,98 @@ test('load gives the refusal of a file that @zukhruf/evals reads as the problem,
   // Assert
   await assert.rejects(opened, (error) => {
     assert.ok(error instanceof TestCollectionError);
-    assert.ok(error.cause instanceof RangeError);
+    assert.ok(error.cause instanceof RefusedDataError);
     assert.deepEqual(error.problems, [error.cause.message]);
+    return true;
+  });
+});
+
+test('load gives the RefusedDataError of a host layout as the problem, with that error as its cause', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('collection-', {
+    files: valid,
+  });
+  const refusal = new RefusedDataError('Row 3 has no text');
+
+  // Act
+  const opened = new CollectionLoader(
+    new DirFileSystem(folder.path),
+    () => new FailingLayout(refusal),
+    new HumanGrades({ relevance: 'graded' }),
+    { ignoreIdenticalIds: false, splits: ['test'] },
+  ).load('test');
+
+  // Assert
+  await assert.rejects(opened, (error) => {
+    assert.ok(error instanceof TestCollectionError);
+    assert.deepEqual(error.problems, ['Row 3 has no text']);
+    assert.equal(error.cause, refusal);
+    return true;
+  });
+});
+
+void test.each<{ readonly error: Error }>(
+  [
+    { error: new TypeError('a bug of the layout') },
+    { error: new RangeError('a bug of the layout') },
+    { error: new SyntaxError('a bug of the layout') },
+  ],
+  ({ error }) =>
+    test(`load rejects with the ${error.name} of a mistake in a host layout as it is, not as a problem of the collection`, async () => {
+      // Arrange
+      await using folder = await new TemporaryFiles().directory('collection-', {
+        files: valid,
+      });
+
+      // Act
+      const opened = new CollectionLoader(
+        new DirFileSystem(folder.path),
+        () => new FailingLayout(error),
+        new HumanGrades({ relevance: 'graded' }),
+        { ignoreIdenticalIds: false, splits: ['test'] },
+      ).load('test');
+
+      // Assert
+      await assert.rejects(opened, (thrown) => {
+        assert.equal(thrown, error);
+        return true;
+      });
+    }),
+);
+
+test('load rejects with the RangeError of a mistake in a host corpus as it is, thrown while the collection is built', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('collection-', {
+    files: valid,
+  });
+  const mistake = new RangeError('a bug of the corpus');
+  class FailingCorpus extends MemoryCorpus {
+    override has(): never {
+      throw mistake;
+    }
+  }
+  class FailingCorpusLayout extends JsonQrelsLayout {
+    override async read(fileSystem: FileSystem) {
+      return {
+        ...(await super.read(fileSystem)),
+        corpus: new FailingCorpus(
+          new Map([['d1', { title: undefined, text: 'one' }]]),
+        ),
+      };
+    }
+  }
+
+  // Act
+  const opened = new CollectionLoader(
+    new DirFileSystem(folder.path),
+    () => new FailingCorpusLayout(),
+    new HumanGrades({ relevance: 'graded' }),
+    { ignoreIdenticalIds: false, splits: ['test'] },
+  ).load('test');
+
+  // Assert
+  await assert.rejects(opened, (error) => {
+    assert.equal(error, mistake);
     return true;
   });
 });

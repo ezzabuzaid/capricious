@@ -137,7 +137,7 @@ The two grades parts are two declarations, not one loader that guesses: a collec
 
 ## A collection whose queries are records
 
-A query is the `text` of its row of `queries.jsonl` unless the layout takes a `QueryFormat` of `@zukhruf/evals/ranking`, which reads each row into a record of yours and writes it back (`parse` and `stringify`, and the `features` of the columns it writes, which a Hugging Face card declares; ranking ADR 0019, `/evals` 0.8.589). `HfDatasetLayout`, `BeirLayout` and `JsonQrelsLayout` take it as `queries`, and the loader is a `CollectionLoader<YourRecord>`, whose `collection` (of `HumanGrades`) or `topics` (of `NoGrades`) hold each record by its query id. A record that is a `QueryBundle` of `@zukhruf/retrieval` reaches each system's retriever unchanged, and the judge reads its `query` ([ADR 0005](../../../../docs/adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md)):
+A query is the `text` of its row of `queries.jsonl` unless the layout takes a `QueryFormat` of `@zukhruf/evals/ranking`, which reads each row into a record of yours and writes it back (`parse` and `stringify`, and `fields`, the parquet schema of each field it writes, which `HfDatasetLayout` writes with; ranking ADR 0019, `/evals` 0.8.589). `HfDatasetLayout`, `BeirLayout` and `JsonQrelsLayout` take it as `queries`, and the loader is a `CollectionLoader<YourRecord>`, whose `collection` (of `HumanGrades`) or `topics` (of `NoGrades`) hold each record by its query id. A record that is a `QueryBundle` of `@zukhruf/retrieval` reaches each system's retriever unchanged, and the judge reads its `query` ([ADR 0005](../../../../docs/adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md)):
 
 ```ts
 import { fileURLToPath } from 'node:url';
@@ -156,10 +156,31 @@ const evidenceQuery: QueryFormat<QueryBundle> = {
     keywords: z.tuple([z.string()], z.string()).parse(keywords),
   }),
   stringify: ({ query, keywords }) => ({ text: query, keywords }),
-  features: new Map([
-    ['text', { dtype: 'string' }],
-    ['keywords', { list: { dtype: 'string' } }],
-  ]),
+  fields: [
+    [
+      {
+        name: 'text',
+        type: 'BYTE_ARRAY',
+        converted_type: 'UTF8',
+        repetition_type: 'REQUIRED',
+      },
+    ],
+    [
+      {
+        name: 'keywords',
+        repetition_type: 'REQUIRED',
+        converted_type: 'LIST',
+        num_children: 1,
+      },
+      { name: 'list', repetition_type: 'REPEATED', num_children: 1 },
+      {
+        name: 'element',
+        type: 'BYTE_ARRAY',
+        converted_type: 'UTF8',
+        repetition_type: 'REQUIRED',
+      },
+    ],
+  ],
 };
 
 export default new CollectionLoader(
@@ -185,7 +206,7 @@ const read = new JsonQrels().parse(await readFile(path, 'utf8'));
 
 ## When the parts do not agree
 
-`load(split)` of either loader throws one `TestCollectionError` of `@capricious/cli/collection`, whose message names the root of the file system. A file of the layout that the file system lacks is a problem: the layout stops at the first one, a `FileNotFoundError` of `@zukhruf/fs`, which is the error's `cause`. A text that the layout refuses is one problem, its first, with the `RangeError`, `TypeError` or `SyntaxError` of `@zukhruf/evals` as the error's `cause`: an id twice in one file, a row without a field of BEIR's shape, a line that is not JSON, a grade that is not a whole number. Each names its file, such as `Line 2 of corpus.jsonl`. Then `TestCollection` refuses parts that disagree, at its first disagreement, with a `RangeError` that is the error's `cause`: a judged document that the corpus lacks, a query of the qrels that the queries lack. `problems` lists that refusal and every grade off the scale, so one round of fixes finds each grade.
+`load(split)` of either loader throws one `TestCollectionError` of `@capricious/cli/collection`, whose message names the root of the file system. A file of the layout that the file system lacks is a problem: the layout stops at the first one, a `FileNotFoundError` of `@zukhruf/fs`, which is the error's `cause`. A text that the layout refuses is one problem, its first, with the `RefusedDataError` of `@zukhruf/evals` as the error's `cause`: an id twice in one file, a row without a field of BEIR's shape, a line that is not JSON, a grade that is not a whole number, a query of the qrels that the queries lack. The refusal of a row of the corpus or the queries names its file, such as `Line 2 of corpus.jsonl`; that of a grade names its document. Then `TestCollection` refuses parts that disagree, at its first disagreement, with a `RefusedDataError` that is the error's `cause`: a judged document that the corpus lacks. `problems` lists that refusal and every grade off the scale, so one round of fixes finds each grade. A layout of your own throws a `RefusedDataError` (`@zukhruf/evals/ranking`) for data that it refuses. Any other error of a read passes as it is, such as a `TypeError` of a mistake in its code or of a fetch that failed, and the bin prints its stack. One exception: whatever the `parse` of a `QueryFormat` throws refuses its row, a mistake in its code too; the thrown error is the `cause` of the `RefusedDataError`.
 
 A folder whose qrels judge `d9` and `d8`, which its corpus lacks, and give the grades -2 and -1 on a graded scale has these `problems` (a run of `load()` on it, 2026-12-14):
 

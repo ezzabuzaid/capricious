@@ -128,7 +128,11 @@ export async function writeScores(
 
 export async function readScores(path: string): Promise<RunScores> {
   const text = await readFile(path, 'utf8');
-  return fromFile(shown(path), () => new TrecRes().parse(text), RangeError);
+  return fromFile(
+    shown(path),
+    () => new TrecRes().parse(text),
+    RefusedDataError,
+  );
 }
 ```
 

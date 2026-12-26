@@ -1,4 +1,4 @@
-import type { Layout } from '@zukhruf/evals/ranking';
+import { type Layout, RefusedDataError } from '@zukhruf/evals/ranking';
 import { FileNotFoundError, type FileSystem } from '@zukhruf/fs';
 
 import { TestCollectionError } from './errors.ts';
@@ -96,11 +96,7 @@ export class CollectionLoader<
             throw new TestCollectionError(root, [`${error.path} is missing`], {
               cause: error,
             });
-          if (
-            error instanceof RangeError ||
-            error instanceof TypeError ||
-            error instanceof SyntaxError
-          )
+          if (error instanceof RefusedDataError)
             throw new TestCollectionError(root, [error.message], {
               cause: error,
             });
@@ -112,7 +108,7 @@ export class CollectionLoader<
         try {
           built = build(ignoreIdenticalIds);
         } catch (error) {
-          if (!(error instanceof RangeError)) throw error;
+          if (!(error instanceof RefusedDataError)) throw error;
           throw new TestCollectionError(root, [error.message, ...problems], {
             cause: error,
           });

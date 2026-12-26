@@ -146,8 +146,8 @@ export class MissingRepositoryError extends Error {
 }
 
 // A test collection that CollectionLoader refuses, with each problem it
-// found: a missing file, a refusal of a file or of the collection by
-// @zukhruf/evals, a grade off the scale of its HumanGrades.
+// found: a missing file, a RefusedDataError of a file or of the collection, a
+// grade off the scale of its HumanGrades.
 export class TestCollectionError extends Error {
   override readonly name = 'TestCollectionError';
   static {

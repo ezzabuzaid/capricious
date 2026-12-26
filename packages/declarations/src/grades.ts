@@ -53,11 +53,12 @@ export type LoadedTopics<Q = string> = LoadedSplit<Q, 'NoGrades'>;
 // queries are documents of the corpus.
 export type SplitFiles<Q> = {
   // A layout stops at the first missing file, or at the first problem of a
-  // text with a RangeError, a TypeError or a SyntaxError.
+  // text with a RefusedDataError. Any other error of the read is no refusal,
+  // such as a mistake in the layout's code, and passes as it is.
   read<D>(
     read: (layout: Layout<Q>, fileSystem: FileSystem) => Promise<D>,
   ): Promise<D>;
-  // evals stops at its first problem with a RangeError, refused with the
+  // evals stops at its first problem with a RefusedDataError, refused with the
   // part's own problems of the data; problems alone are refused too.
   build<C>(
     build: (ignoreIdenticalIds: boolean) => C,

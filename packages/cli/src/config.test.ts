@@ -2516,6 +2516,64 @@ void test('a collection whose qrels judge a document its corpus lacks is refused
   );
 });
 
+void test('a collection with a row that its layout refuses prints one line that names the folder, the file and the row, with no stack', async () => {
+  // Arrange
+  await using folder = await temporaryRoot({
+    ...declarations('src'),
+    'data/corpus.jsonl': '{"_id":"d1","title":"","text":7}\n',
+  });
+
+  // Act
+  const result = await capricious('qrels', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    `capricious: The test collection in ${join(folder.path, 'data')} has 1 problem:\n- Line 1 of corpus.jsonl: text is a string, not 7\n`,
+  );
+});
+
+// A layout of the root's own, whose code calls a method of undefined.
+const mistakenTiny = `import { fileURLToPath } from 'node:url';
+import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
+
+class MistakenLayout extends JsonQrelsLayout {
+  async read() {
+    const { rows } = {};
+    return rows.map((row) => row);
+  }
+}
+
+export default new CollectionLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  () => new MistakenLayout(),
+  new HumanGrades({ relevance: 'graded' }),
+  { ignoreIdenticalIds: false, splits: ['test'] },
+);
+`;
+
+void test('a mistake in the code of a collection layout prints its TypeError and the stack that names the line of the collection file, not a problem of the collection', async () => {
+  // Arrange
+  await using folder = await temporaryRoot({
+    ...declarations('src'),
+    'src/collections/tiny.ts': mistakenTiny,
+  });
+
+  // Act
+  const result = await capricious('qrels', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.match(
+    result.stderr,
+    /^TypeError: Cannot read properties of undefined \(reading 'map'\)\n\s+at MistakenLayout\.read \(\S*src\/collections\/tiny\.ts:9:17\)\n/,
+  );
+  assert.doesNotMatch(result.stderr, /The test collection/);
+});
+
 void test('run on 2 workers writes each split a run file of its own queries', async () => {
   await using folder = await temporaryRoot({
     ...declarations('src'),

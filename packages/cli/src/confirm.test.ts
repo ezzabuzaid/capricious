@@ -1731,27 +1731,29 @@ void test('files of other tools in decisions folders, with no permission to read
   assert.equal(ran.exitCode, 0, ran.stderr);
   assert.equal(confirmed.exitCode, 3, confirmed.stderr);
 });
-// Its split test does not load while a file offline is in the root, as one on
-// the Hugging Face Hub with no network. The marker is no file of a stage.
-const offlineTest = tinyCollection(['dev', 'test'])
-  .replace(
-    "import { fileURLToPath } from 'node:url';",
-    "import { existsSync } from 'node:fs';\nimport { fileURLToPath } from 'node:url';",
-  )
-  .replace(
-    '(split) => new BeirLayout({ split }),',
-    `(split) => {
+// The read of its split test throws the error while a file unread is in the
+// root. The marker is no file of a stage.
+const unreadTest = (error: string) =>
+  tinyCollection(['dev', 'test'])
+    .replace(
+      "import { fileURLToPath } from 'node:url';",
+      "import { existsSync } from 'node:fs';\nimport { fileURLToPath } from 'node:url';",
+    )
+    .replace('{ BeirLayout }', '{ BeirLayout, RefusedDataError }')
+    .replace(
+      '(split) => new BeirLayout({ split }),',
+      `(split) => {
     const layout = new BeirLayout({ split });
-    if (split === 'test' && existsSync(new URL('../../offline', import.meta.url)))
+    if (split === 'test' && existsSync(new URL('../../unread', import.meta.url)))
       layout.read = async () => {
-        throw new TypeError('fetch failed');
+        throw ${error};
       };
     return layout;
   },`,
-  );
+    );
 const otherTestQrels = lateQrels;
 const notLoaded = (record: string) =>
-  `${record}: confirmed other data for this declaration, and whether that data shares a query with split 'test' of tiny is unknown, as the split does not load: fetch failed`;
+  `${record}: confirmed other data for this declaration, and whether that data shares a query with split 'test' of tiny is unknown, as the split does not load: a bad row`;
 
 void test.each(
   [
@@ -1780,14 +1782,16 @@ void test.each(
       // Arrange
       await using folder = await confirmedRoot(t.signal, {
         ...ignoresPackages,
-        'src/collections/tiny.ts': offlineTest,
+        'src/collections/tiny.ts': unreadTest(
+          "new RefusedDataError('a bad row')",
+        ),
       });
       const at = await commitAll(folder.path);
       const { record } = folder;
       const opened = await open(folder.path);
       const fresh = await capricious('repro', '--root', opened);
       assert.equal(fresh.exitCode, 0, fresh.stderr);
-      await writeFile(join(opened, 'offline'), '');
+      await writeFile(join(opened, 'unread'), '');
 
       // Act
       const checked = await capricious('plan', '--check', '--root', opened);
@@ -1826,6 +1830,34 @@ void test.each(
       assert.equal(refused.stderr, `capricious: ${line}\n`);
     }),
 );
+
+void test('a held-out split whose data changed after its confirmation and whose read fails with no network stops plan and confirm with the error and its stack, writes no record, and plan --check does not read it', async (t) => {
+  // Arrange
+  await using folder = await confirmedRoot(t.signal, {
+    'src/collections/tiny.ts': unreadTest("new TypeError('fetch failed')"),
+  });
+  const qrels = join(folder.path, 'data/qrels/test.tsv');
+  await writeFile(qrels, `${await readFile(qrels, 'utf8')}q3\td3\t1\n`);
+  const fresh = await capricious('repro', '--root', folder.path);
+  assert.equal(fresh.exitCode, 0, fresh.stderr);
+  await writeFile(join(folder.path, 'unread'), '');
+
+  // Act
+  const checked = await capricious('plan', '--check', '--root', folder.path);
+  const planned = await capricious('plan', 'pick', '--root', folder.path);
+  const refused = await capricious('confirm', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(checked.exitCode, 0, checked.stderr);
+  for (const { exitCode, stderr } of [planned, refused]) {
+    assert.equal(exitCode, 1, stderr);
+    assert.match(stderr, /^TypeError: fetch failed\n\s+at /);
+  }
+  assert.equal(
+    await new DecisionRecords(folder.path).only('pick'),
+    folder.record,
+  );
+});
 
 void test('plan --check says nothing of the batch of a held-out judge whose split it does not load, and plan, which loads it, gives the batch to its stage', async () => {
   // Arrange

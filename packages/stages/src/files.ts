@@ -15,6 +15,7 @@ import {
   type DecisionResult,
   JsonDecision,
   JsonVerdicts,
+  RefusedDataError,
   type Run,
   type RunScores,
   TrecRes,
@@ -378,13 +379,14 @@ export async function readRun(path: string, system: string): Promise<Run> {
 }
 
 // The run stage tags each line with the system's key, so TrecRun refuses a
-// line of another tag, as it refuses a bad line.
+// line of another tag, as it refuses a bad line. A key that is no run name is
+// an argument that Run refuses, with a RangeError.
 export function parseRun(file: string, trec: string, system: string): Run {
   return fromFile(
     file,
     () => new TrecRun().parse(trec, { name: system }),
+    RefusedDataError,
     RangeError,
-    SyntaxError,
   );
 }
 
@@ -408,7 +410,11 @@ export async function writeScores(
 
 export async function readScores(path: string): Promise<RunScores> {
   const text = await readText(path, 'scores');
-  return fromFile(shown(path), () => new TrecRes().parse(text), RangeError);
+  return fromFile(
+    shown(path),
+    () => new TrecRes().parse(text),
+    RefusedDataError,
+  );
 }
 
 export async function readVerdicts(path: string): Promise<ComparisonResult> {
@@ -416,7 +422,7 @@ export async function readVerdicts(path: string): Promise<ComparisonResult> {
   return fromFile(
     shown(path),
     () => new JsonVerdicts().parse(text),
-    SyntaxError,
+    RefusedDataError,
   );
 }
 
@@ -498,8 +504,8 @@ export async function readConfirmation(
   return parseConfirmation(await readFile(path, 'utf8'), shown(path));
 }
 
-// evals' JsonDecision reads its own keys and leaves capricious's out, which
-// zod reads; its refusal is a SyntaxError, as JsonDecision's is.
+// evals' JsonDecision reads its own keys, refused with a RefusedDataError, and
+// leaves capricious's out, which zod reads, refused with a SyntaxError.
 export function parseConfirmation(
   text: string,
   source: string,
@@ -517,6 +523,7 @@ export function parseConfirmation(
         });
       return { ...result, confirmation: fields.data.confirmation };
     },
+    RefusedDataError,
     SyntaxError,
   );
 }

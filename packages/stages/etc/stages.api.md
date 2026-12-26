@@ -703,7 +703,7 @@ export type Warning = {
 
 // Warnings were encountered during analysis:
 //
-// src/files.ts:492:3 - (ae-forgotten-export) The symbol "confirmation" needs to be exported by the entry point index.d.ts
+// src/files.ts:498:3 - (ae-forgotten-export) The symbol "confirmation" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 
