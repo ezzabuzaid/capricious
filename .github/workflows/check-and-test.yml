@@ -26,7 +26,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
-  # affected-range reads this workflow's runs to find the last green commit.
+  # affected-range reads this workflow's runs to find the last green commit, and
+  # test-plan the reports of its last completed runs.
   actions: read
   contents: read
 
@@ -41,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     # On a push to main, the read-write token of the shared Nx cache, which only
     # main may use. deployment: false reads its secret without a deployment record.
-    environment:
+    environment: &nx-cache-environment
       name: ${{ github.event_name == 'push' && 'nx-cache' || '' }}
       deployment: false
     steps:
@@ -53,7 +54,7 @@ jobs:
 
       - name: Set up the workspace
         uses: JanuaryLabs/zukhruf/.github/actions/setup-workspace@main
-        with:
+        with: &nx-cache-inputs
           nx-cache-server: ${{ vars.NX_SELF_HOSTED_REMOTE_CACHE_SERVER }}
           nx-cache-token: ${{ secrets.NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN }}
 
@@ -87,8 +88,16 @@ jobs:
       - name: Install the Hugging Face CLI
         run: pipx install 'huggingface_hub>=2.7.0'
 
-      - name: Lint, type check, test and build what changed
-        run: npx nx "$SELECTION" -t lint typecheck test build
+      - name: Lint, type check and build what changed
+        id: checks
+        run: npx nx "$SELECTION" -t lint typecheck build
+
+      # The test job runs the tests of cli. nx --exclude leaves a project out of
+      # every target of its command, so the tests have a command of their own,
+      # which also runs after a red lint, as one command would.
+      - name: Test what changed, without cli
+        if: ${{ success() || steps.checks.outcome == 'failure' }}
+        run: npx nx "$SELECTION" -t test --exclude=cli
 
       # SciFact commits its lock, and a commit that changes the code or the
       # packages a stage reaches without refreshing it must turn CI red (#8549).
@@ -112,3 +121,66 @@ jobs:
 
       - name: Wait for the checks of the whole tree
         wait-all:
+
+  # Deals the test files of packages/cli to machines by the time that each file
+  # took in earlier runs (zukhruf's root ADR 0018), and to none when cli is not
+  # affected. On one machine they took 34 to 44 minutes (#11280). With no
+  # earlier time, the files are dealt evenly by count over max-machines.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      machines: ${{ steps.plan.outputs.machines }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up the workspace
+        uses: JanuaryLabs/zukhruf/.github/actions/setup-workspace@main
+
+      - name: Find what changed
+        if: env.SELECTION == 'affected'
+        uses: JanuaryLabs/zukhruf/.github/actions/affected-range@main
+
+      # A file is never cut, and confirm.test.ts alone is a fifth of the time,
+      # so a fifth machine gains little until that file is split.
+      - name: Plan the test machines
+        id: plan
+        uses: JanuaryLabs/zukhruf/.github/actions/test-plan@main
+        with:
+          selection: ${{ env.SELECTION }}
+          target-minutes: '12'
+          max-machines: '4'
+          exclude: '*,!cli'
+
+  # One machine for each entry of the plan. A failed machine leaves the others
+  # running, so each reports its tests. The file names are part of the key of
+  # the Nx cache, so no machine gets the result of another. The tests of cli
+  # never run the hf CLI, so it is not installed here.
+  test:
+    name: test cli ${{ matrix.machine }}
+    needs: plan
+    if: needs.plan.outputs.machines != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: *nx-cache-environment
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up the workspace
+        uses: JanuaryLabs/zukhruf/.github/actions/setup-workspace@main
+        with: *nx-cache-inputs
+
+      - name: Test this machine's files
+        uses: JanuaryLabs/zukhruf/.github/actions/run-planned-tests@main
+        with:
+          entry: ${{ toJSON(matrix) }}
