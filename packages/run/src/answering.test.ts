@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { glob, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { inspect } from 'node:util';
-import { BroadcastChannel } from 'node:worker_threads';
+import { BroadcastChannel, type Worker } from 'node:worker_threads';
 
 import { untilAborted } from '@zukhruf/async';
 import type { ModelCall } from '@zukhruf/evals';
@@ -489,6 +490,53 @@ void test.each(heldStrategies, ({ kind, answering }) =>
   }),
 );
 
+void test('OnWorkers ends the thread of a build that never settles, after an abort', async (t) => {
+  await using folder = await new TemporaryFiles().directory('capricious-run-');
+  using builds = new Builds(folder.path, t.signal);
+  using listening = new DisposableStack();
+  const controller = new AbortController();
+  const reason = new Error('stopped by the test');
+  // The tests of this file run at the same time: a worker is told in the async
+  // context that started it, so only this test's worker is kept.
+  const own = new AsyncLocalStorage<true>();
+  const workers: Worker[] = [];
+  const keep = (worker: Worker) => {
+    if (own.getStore()) workers.push(worker);
+  };
+  process.on('worker', keep);
+  listening.defer(() => {
+    process.off('worker', keep);
+  });
+  const answering = new OnWorkers(
+    heldBuildSystemModule({
+      ...words,
+      folder: folder.path,
+      first: 'never',
+      others: 'never',
+    }),
+    {
+      workers: 1,
+      runner: new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+    },
+  );
+
+  const answered = own.run(true, () =>
+    answering.answer(wordTopics(words), { signal: controller.signal }),
+  );
+  await builds.said('building', 1);
+  assert.equal(workers.length, 1);
+  const exited = Promise.all(
+    workers.map((worker) => once(worker, 'exit', { signal: t.signal })),
+  );
+  controller.abort(reason);
+
+  await assert.rejects(
+    untilAborted(answered, t.signal),
+    (error) => error === reason,
+  );
+  await exited;
+});
+
 void test.each(heldStrategies, ({ kind, answering }) =>
   test(`${kind} gives the build its abort, and disposes of the scope of a build that ends on it`, async (t) => {
     await using folder = await new TemporaryFiles().directory(
@@ -712,10 +760,24 @@ void test('InThread prints a warning when the scope of a build that an abort lef
 void test('OnWorkers, on an abort while one of two workers still builds, rejects once the built one has disposed of its scope', async (t) => {
   await using folder = await new TemporaryFiles().directory('capricious-run-');
   using builds = new Builds(folder.path, t.signal);
+  using listening = new DisposableStack();
   const controller = new AbortController();
   const reason = new Error('stopped by the test');
-
-  const answered = new OnWorkers(
+  // The tests of this file run at the same time: a worker is told in the async
+  // context that started it, so only this test's workers are counted.
+  const own = new AsyncLocalStorage<true>();
+  let exits = 0;
+  const countExit = (worker: Worker) => {
+    if (own.getStore())
+      worker.once('exit', () => {
+        exits++;
+      });
+  };
+  process.on('worker', countExit);
+  listening.defer(() => {
+    process.off('worker', countExit);
+  });
+  const answering = new OnWorkers(
     heldBuildSystemModule({
       ...words,
       folder: folder.path,
@@ -726,7 +788,11 @@ void test('OnWorkers, on an abort while one of two workers still builds, rejects
       workers: 2,
       runner: new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
     },
-  ).answer(wordTopics(words), { signal: controller.signal });
+  );
+
+  const answered = own.run(true, () =>
+    answering.answer(wordTopics(words), { signal: controller.signal }),
+  );
   await builds.said('building', 2);
   await builds.said('built', 1);
   // The build that the worker sent is read in the turns after its word.
@@ -738,6 +804,8 @@ void test('OnWorkers, on an abort while one of two workers still builds, rejects
     untilAborted(answered, t.signal),
     (error) => error === reason,
   );
+  // Before the folder is read: the worker could end in that time.
+  assert.equal(exits, 1);
   assert.deepEqual(await disposals(folder.path), ['after an abort']);
   builds.finish();
   await builds.said('disposed', 2);
