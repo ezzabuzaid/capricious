@@ -91,6 +91,8 @@ export class OwnDocumentError extends Error {
     readonly failures: ReadonlyMap<string, ReadonlyMap<string, string>>;
     // (undocumented)
     readonly name = "OwnDocumentError";
+    // (undocumented)
+    readonly unlisted: number;
 }
 
 // @public (undocumented)
@@ -115,6 +117,8 @@ export class RunError extends Error {
     readonly failures: ReadonlyMap<string, ReadonlyMap<string, string>>;
     // (undocumented)
     readonly name = "RunError";
+    // (undocumented)
+    readonly unlisted: number;
 }
 
 // @public (undocumented)

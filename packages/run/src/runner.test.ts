@@ -636,6 +636,89 @@ void test.each<{
     }),
 );
 
+void test.each<{
+  readonly failed: number;
+  readonly unlisted: number;
+  readonly last: string;
+}>(
+  [
+    { failed: 20, unlisted: 0, last: '- q20: dense: down' },
+    { failed: 21, unlisted: 1, last: '... and 1 more' },
+    { failed: 300, unlisted: 280, last: '... and 280 more' },
+  ],
+  ({ failed, unlisted, last }) =>
+    test(`a run with ${failed} failed queries lists the first 20, ends its message with "${last}" and keeps all ${failed} in failures`, () => {
+      // Arrange
+      const runner = new Runner({
+        depth: 10,
+        concurrency: 1,
+        clock: instantClock(),
+      });
+      const reasons = new Map(
+        Array.from({ length: failed }, (_, at) => [
+          `q${at + 1}`,
+          'dense: down',
+        ]),
+      );
+      const outcomes = [...reasons].map(([query, failure]) => ({
+        query,
+        latencyMs: 0,
+        retries: 0,
+        failure,
+      }));
+      const first = outcomes
+        .slice(0, 20)
+        .map(({ query }) => `- ${query}: dense: down`);
+
+      // Act
+      const assemble = () => runner.assemble('sys', outcomes, 0);
+
+      // Assert
+      assert.throws(assemble, (error) => {
+        assert.ok(error instanceof RunError);
+        const lines = error.message.split('\n');
+        assert.equal(lines[0], `sys failed on ${failed} queries:`);
+        assert.deepEqual(lines.slice(1, 21), first);
+        assert.equal(lines.length, unlisted === 0 ? 21 : 22);
+        assert.equal(lines.at(-1), last);
+        assert.deepEqual(error.failures, new Map([['sys', reasons]]));
+        assert.equal(error.unlisted, unlisted);
+        return true;
+      });
+    }),
+);
+
+test('an OwnDocumentError of 21 queries lists the first 20 and counts the rest, and keeps all 21 in failures', () => {
+  // Arrange
+  const runner = new Runner({
+    depth: 10,
+    concurrency: 1,
+    clock: instantClock(),
+  });
+  const outcomes = Array.from({ length: 21 }, (_, at) => ({
+    query: `q${at + 1}`,
+    latencyMs: 0,
+    retries: 0,
+    failure: 'its own document',
+    ownDocument: true as const,
+  }));
+
+  // Act
+  const assemble = () => runner.assemble('sys', outcomes, 0);
+
+  // Assert
+  assert.throws(assemble, (error) => {
+    assert.ok(error instanceof OwnDocumentError);
+    assert.ok(
+      error.message.endsWith('\n- q20: its own document\n... and 1 more'),
+      error.message,
+    );
+    assert.equal(error.failures.get('sys')?.size, 21);
+    assert.equal(error.unlisted, 1);
+    return true;
+  });
+});
+
 test("without ignoreIdenticalIds a system gets no filter, and the document of the query's id keeps its place", async () => {
   // Arrange
   const asked: RetrieveOptions[] = [];

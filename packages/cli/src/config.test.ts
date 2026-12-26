@@ -27,7 +27,10 @@ import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { z } from 'zod';
 
+import { blocksAsCut } from './testing/blocked-lines.ts';
 import { capricious, cli } from './testing/capricious.ts';
+import { git } from './testing/git.ts';
+import { fakeJudge } from './testing/judged-root.ts';
 import { writeJudgments } from './testing/judgments.ts';
 import { lockedStages } from './testing/lock.ts';
 import { temporaryRoot } from './testing/temporary-root.ts';
@@ -985,6 +988,292 @@ void test("a system that answers with the query's own document prints one capric
   assert.equal(
     result.stderr,
     'capricious: The stage "run:tiny@test/words" failed: words failed on 1 query:\n- d1: the answer holds the query\'s own document "d1", which the filter of the retrieve options leaves out: give the filter to each retriever, or leave the document out before any cut, fusion or rerank\n',
+  );
+});
+
+// words answers each of n queries with a document that the corpus does not
+// hold, a failure that no retry follows.
+function failingRoot(n: number) {
+  const ids = Array.from({ length: n }, (_, at) => `q${at + 1}`);
+  return temporaryRoot({
+    ...declarations('src'),
+    'data/queries.jsonl': ids
+      .map((id) => `{"_id":"${id}","text":"apple"}\n`)
+      .join(''),
+    // The layout leaves out a query with no grade.
+    'data/qrels.json': JSON.stringify(
+      Object.fromEntries(ids.map((id) => [id, { d1: 2 }])),
+    ),
+    'src/systems/words.ts': failingSystem(
+      `return { passages: [{ passage: { id: 'x', source: '${foreignSource}', content: '' }, score: 1 }], failures: new Map() };`,
+    ),
+  });
+}
+
+// Long enough that the reasons of 300 queries are more than the 64 KiB that a
+// pipe holds.
+const foreignSource = 'x'.repeat(200);
+
+const foreignReason = `1 of 1 passages come from documents the corpus does not hold, the first "${foreignSource}": a run ranks documents of the corpus, so give each passage the id of its document as its source`;
+
+function foreignReasons(n: number): Record<string, string> {
+  return Object.fromEntries(
+    Array.from({ length: n }, (_, at) => [`q${at + 1}`, foreignReason]),
+  );
+}
+
+function reasonLines(n: number): string {
+  return Object.entries(foreignReasons(n))
+    .map(([query, reason]) => `- ${query}: ${reason}\n`)
+    .join('');
+}
+
+void test.each<{
+  readonly failed: number;
+  readonly before: string;
+  readonly after: string;
+}>(
+  [
+    { failed: 20, before: '', after: '' },
+    {
+      failed: 21,
+      before:
+        'run:tiny@test/words: capricious repro run:tiny@test/words --json asks the failed queries again and gives each reason\n',
+      after: '... and 1 more\n',
+    },
+  ],
+  ({ failed, before, after }) =>
+    test(`run with ${failed} failed queries prints 20 reasons${after === '' ? ' and names no other command' : ', the count of the rest and the command that gives them all'}`, async () => {
+      // Arrange
+      await using folder = await failingRoot(failed);
+
+      // Act
+      const result = await capricious(
+        'run',
+        'tiny-eval',
+        '--root',
+        folder.path,
+      );
+
+      // Assert
+      assert.equal(result.exitCode, 1, result.stderr);
+      assert.equal(
+        result.stderr,
+        `${before}capricious: The stage "run:tiny@test/words" failed: words failed on ${failed} queries:\n${reasonLines(20)}${after}`,
+      );
+    }),
+);
+
+void test.each<{ readonly args: readonly string[] }>(
+  [
+    { args: ['run', 'tiny-eval'] },
+    { args: ['repro', 'run:tiny@test/words'] },
+    { args: ['repro'] },
+  ],
+  ({ args }) =>
+    test(`${args.join(' ')} --json with 300 failed queries prints one JSON document with every reason, the error on stderr, and exits 1`, async () => {
+      // Arrange
+      await using folder = await failingRoot(300);
+
+      // Act
+      const result = await capricious(...args, '--json', '--root', folder.path);
+
+      // Assert
+      assert.equal(result.exitCode, 1, result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout), {
+        failed: [
+          { stage: 'run:tiny@test/words', queries: foreignReasons(300) },
+        ],
+      });
+      assert.ok(
+        result.stderr.startsWith(
+          'capricious: The stage "run:tiny@test/words" failed: words failed on 300 queries:\n',
+        ),
+        result.stderr,
+      );
+    }),
+);
+
+void test.each<{ readonly args: readonly string[] }>(
+  [
+    { args: ['run', 'tiny-eval'] },
+    { args: ['repro', 'run:tiny@test/words'] },
+    { args: ['repro'] },
+    { args: ['run', 'tiny-eval', '--limit', '2'] },
+  ],
+  ({ args }) =>
+    test(`${args.join(' ')} --json with no failed query prints an empty list and no progress, and exits 0`, async () => {
+      // Arrange
+      await using folder = await temporaryRoot(declarations('src'));
+
+      // Act
+      const result = await capricious(...args, '--json', '--root', folder.path);
+
+      // Assert
+      assert.equal(result.exitCode, 0, result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout), { failed: [] });
+    }),
+);
+
+void test('run --json prints an empty list when the run ends in an error that is of no query', async () => {
+  // Arrange
+  await using folder = await temporaryRoot({
+    ...declarations('src'),
+    'src/systems/words.ts': failingSystem("throw new Error('broken');"),
+  });
+
+  // Act
+  const result = await capricious(
+    'run',
+    'tiny-eval',
+    '--json',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { failed: [] });
+  assert.match(result.stderr, /Error: broken/);
+});
+
+void test('run --limit with 20 failed queries prints every reason and names no other command', async () => {
+  // Arrange
+  await using folder = await failingRoot(30);
+
+  // Act
+  const result = await capricious(
+    'run',
+    'tiny-eval',
+    '--limit',
+    '20',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stderr);
+  assert.equal(
+    result.stderr,
+    `capricious: words failed on 20 queries:\n${reasonLines(20)}`,
+  );
+});
+
+void test('run --limit with 25 failed queries prints 20 reasons, the count of the rest and a command that gives all 25 as JSON', async () => {
+  // Arrange
+  await using folder = await failingRoot(30);
+
+  // Act
+  const cut = await capricious(
+    'run',
+    'tiny-eval',
+    '--limit',
+    '25',
+    '--root',
+    folder.path,
+  );
+  const named = cut.stderr.slice(
+    'run:tiny@test/words: capricious '.length,
+    cut.stderr.indexOf(' asks'),
+  );
+  const whole = await capricious(...named.split(' '), '--root', folder.path);
+
+  // Assert
+  assert.equal(cut.exitCode, 1, cut.stderr);
+  assert.equal(named, 'run tiny-eval --limit 25 --json');
+  assert.equal(
+    cut.stderr,
+    `run:tiny@test/words: capricious ${named} asks the first 25 queries again and gives each reason\ncapricious: words failed on 25 queries:\n${reasonLines(20)}... and 5 more\n`,
+  );
+  assert.equal(whole.exitCode, 1, whole.stderr);
+  assert.deepEqual(JSON.parse(whole.stdout), {
+    failed: [{ stage: 'run:tiny@test/words', queries: foreignReasons(25) }],
+  });
+  assert.equal(
+    whole.stderr,
+    `capricious: words failed on 25 queries:\n${reasonLines(20)}... and 5 more\n`,
+  );
+});
+
+void test('repro --json of a root whose judge would send a batch warns of the unjudged pairs and names the held stages on stderr, and starts no batch', async () => {
+  // Arrange
+  await using folder = await temporaryRoot({
+    ...declarations('src'),
+    'fake-batches.ts': await readFile(
+      new URL('./testing/fake-batches.ts', import.meta.url),
+      'utf8',
+    ),
+    'src/judges/judge.ts': fakeJudge({ batches: [[2]] }),
+  });
+
+  // Act
+  const result = await capricious('repro', '--json', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { failed: [] });
+  assert.equal(
+    result.stderr,
+    [
+      'words: Unjudged@2 0.5 > 0: the top holds pairs no one graded; run capricious judge tiny-eval',
+      'reverse: Unjudged@2 1 > 0: the top holds pairs no one graded; run capricious judge tiny-eval',
+      'manual stages held: judge:tiny@test/judge, judge-check:tiny@test/judge',
+      '',
+    ].join('\n'),
+  );
+  assert.ok(!(await readdir(folder.path)).includes('provider'));
+});
+
+void test('repro --json of a root with a blocked manual stage names the stage and the reason on stderr', async () => {
+  // Arrange
+  const record = 'output/decisions/pick/test.0123456789abcdef.json';
+  await using folder = await temporaryRoot({
+    ...decidedDeclarations(),
+    [record]: '{ "name": "pick", "confirmation": { "coll',
+  });
+
+  // Act
+  const result = await capricious('repro', '--json', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { failed: [] });
+  assert.ok(
+    result.stderr.endsWith(
+      `\nconfirm:pick@test: blocked (manual): ${blocksAsCut(record)}\n`,
+    ),
+    result.stderr,
+  );
+});
+
+void test('repro --json of a root with a blocked automatic stage names the stage and the reason once, in the error', async () => {
+  // Arrange
+  const files = unjudgedDeclarations();
+  const comparison = files['src/comparisons/words-vs-reverse.ts'];
+  if (comparison === undefined)
+    throw new Error('The files hold no src/comparisons/words-vs-reverse.ts');
+  await using folder = await temporaryRoot({
+    ...files,
+    'src/comparisons/words-vs-reverse.ts': comparison.replace(
+      "baseline: 'words'",
+      "baseline: { system: 'words', at: 'v1' }",
+    ),
+  });
+  await git(folder.path, 'init', '--quiet');
+  await git(folder.path, 'commit', '--quiet', '--allow-empty', '-m', 'empty');
+  await git(folder.path, 'tag', 'v1');
+
+  // Act
+  const result = await capricious('repro', '--json', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { failed: [] });
+  assert.equal(
+    result.stderr.split('compare:words-vs-reverse: blocked (automatic): ')
+      .length,
+    2,
+    result.stderr,
   );
 });
 
@@ -3267,7 +3556,7 @@ void test.each<{ readonly args: readonly string[]; readonly option: string }>(
     { args: ['report', 'words-vs-reverse', '--split', 'x'], option: '--split' },
     { args: ['diff', 'words-vs-reverse', '--limit', '1'], option: '--limit' },
     { args: ['confirm', 'held-out', '--at', 'HEAD'], option: '--at' },
-    { args: ['repro', '--json'], option: '--json' },
+    { args: ['repro', '--limit', '1'], option: '--limit' },
   ],
   ({ args, option }) =>
     test(`${args.join(' ')} is a usage error: only another command takes ${option}`, async () => {

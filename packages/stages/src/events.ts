@@ -40,6 +40,14 @@ export type StagesEvent =
       readonly path: string;
       readonly times: number;
     }
+  // Before a run stage fails on them: the reason of each failed query, by query
+  // id, and how many of them the message of the stage's error leaves out.
+  | {
+      readonly type: 'queries-failed';
+      readonly stage: string;
+      readonly queries: ReadonlyMap<string, string>;
+      readonly unlisted: number;
+    }
   | { readonly type: 'sending'; readonly stage: 'judge'; readonly pool: Pool }
   | {
       readonly type: 'sending';
@@ -167,6 +175,16 @@ export type Remedy = {
 
 export type SmokeEvent =
   | { readonly type: 'smoke'; readonly limit: number }
+  // Before a smoke run fails on them, as queries-failed of a run stage. The
+  // stage is the run stage that the smoke run samples.
+  | {
+      readonly type: 'smoke-queries-failed';
+      readonly evaluation: string;
+      readonly limit: number;
+      readonly stage: string;
+      readonly queries: ReadonlyMap<string, string>;
+      readonly unlisted: number;
+    }
   | {
       readonly type: 'smoke-answered';
       readonly split: string;

@@ -19,19 +19,23 @@ import {
   InThread,
   OnWorkers,
   type Outcome,
+  OwnDocumentError,
   type Process,
   type Progress,
+  RunError,
   type RunJournal,
   RunJournals,
   type RunSpeed,
   Runner,
   type Segment,
   SpeedRecord,
+  type TimedRun,
 } from '@capricious/run';
 
 import type { Emit, StagesEvent } from './events.ts';
 import { OutputPlace, firstRefusal, runFolders, shown } from './files.ts';
 import { type JournalPaths, Paths } from './paths.ts';
+import { stageNames } from './stage-names.ts';
 import { declaredSystemModule } from './system-module.ts';
 
 export async function runSystem(
@@ -151,11 +155,26 @@ export async function runSystem(
     throw new Error(
       `no process answered a query of system ${name}: split ${split} holds none`,
     );
-  const { run, latencyMs } = runner.assemble(
-    name,
-    answers.map(({ outcome }) => outcome),
-    first.wallMs,
-  );
+  let timed: TimedRun;
+  try {
+    timed = runner.assemble(
+      name,
+      answers.map(({ outcome }) => outcome),
+      first.wallMs,
+    );
+  } catch (error) {
+    if (error instanceof RunError || error instanceof OwnDocumentError)
+      emit({
+        type: 'queries-failed',
+        stage: stageNames.run(loaded.collection.name, split, name),
+        queries: new Map(
+          error.failures.values().flatMap((queries) => queries.entries()),
+        ),
+        unlisted: error.unlisted,
+      });
+    throw error;
+  }
+  const { run, latencyMs } = timed;
   // A second Ctrl-C takes Node's default exit during this write, so one
   // rename puts the whole run file at the path, or nothing. This file and the
   // speed record are durable, as the journal is deleted next and is the only

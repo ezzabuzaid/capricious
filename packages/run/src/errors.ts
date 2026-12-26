@@ -3,6 +3,10 @@ import plur from 'plur';
 
 const errors = new ErrorScope('@capricious/run');
 
+// The most failed queries of one system that a message lists, as Biome, the Go
+// compiler and clang print 20 errors and stop.
+const listed = 20;
+
 // A run with failed queries, none of them answered with its own document.
 export class RunError extends Error {
   override readonly name = 'RunError';
@@ -11,10 +15,14 @@ export class RunError extends Error {
   }
   // system → query → what went wrong
   readonly failures: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  // How many of the failed queries the message leaves out.
+  readonly unlisted: number;
 
   constructor(failures: ReadonlyMap<string, ReadonlyMap<string, string>>) {
-    super(failuresMessage(failures));
+    const failed = new FailedQueries(failures);
+    super(failed.toString());
     this.failures = failures;
+    this.unlisted = failed.unlisted;
   }
 }
 
@@ -28,20 +36,43 @@ export class OwnDocumentError extends Error {
   }
   // system → query → what went wrong
   readonly failures: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  // As of a RunError.
+  readonly unlisted: number;
 
   constructor(failures: ReadonlyMap<string, ReadonlyMap<string, string>>) {
-    super(failuresMessage(failures));
+    const failed = new FailedQueries(failures);
+    super(failed.toString());
     this.failures = failures;
+    this.unlisted = failed.unlisted;
   }
 }
 
-function failuresMessage(
-  failures: ReadonlyMap<string, ReadonlyMap<string, string>>,
-): string {
-  return [...failures]
-    .map(
-      ([system, queries]) =>
-        `${system} failed on ${queries.size} ${plur('query', queries.size)}:\n${[...queries].map(([query, reason]) => `- ${query}: ${reason}`).join('\n')}`,
-    )
-    .join('\n');
+// The failed queries of a run, as the message of its error tells them.
+class FailedQueries {
+  readonly #failures: ReadonlyMap<string, ReadonlyMap<string, string>>;
+
+  constructor(failures: ReadonlyMap<string, ReadonlyMap<string, string>>) {
+    this.#failures = failures;
+  }
+
+  get unlisted(): number {
+    return this.#failures
+      .values()
+      .reduce((sum, { size }) => sum + Math.max(0, size - listed), 0);
+  }
+
+  toString(): string {
+    return [...this.#failures]
+      .flatMap(([system, queries]) => [
+        `${system} failed on ${queries.size} ${plur('query', queries.size)}:`,
+        ...queries
+          .entries()
+          .take(listed)
+          .map(([query, reason]) => `- ${query}: ${reason}`),
+        ...(queries.size > listed
+          ? [`... and ${queries.size - listed} more`]
+          : []),
+      ])
+      .join('\n');
+  }
 }

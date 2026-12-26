@@ -51,7 +51,7 @@ Before retry `n` (from 0) the runner waits a random time from 0 to `min(60 s, 10
 
 ## Errors
 
-`RunError` and `OwnDocumentError` are errors that a person can fix, under `ErrorScope('@capricious/run')`, so an error of another copy of the package is one of this copy. `report` of `@zukhruf/errors` gives their message and no stack, without the middle of a message of more than 10,000 characters. Neither is a kind of the other: a `catch` that handles both names both.
+`RunError` and `OwnDocumentError` are errors that a person can fix, under `ErrorScope('@capricious/run')`, so an error of another copy of the package is one of this copy. `report` of `@zukhruf/errors` gives their message and no stack, without the middle of a message of more than 10,000 characters. The message lists the first 20 failed queries of a system, then `... and <n> more`; `failures` holds every one, and `unlisted` is how many the message leaves out. Neither is a kind of the other: a `catch` that handles both names both.
 
 | Error              | When                                                                                                                                                                                                                                                           |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -109,10 +109,12 @@ export type TimedRun = {
 
 export class RunError extends Error {
   readonly failures: ReadonlyMap<string, ReadonlyMap<string, string>>; // system → query → reason
+  readonly unlisted: number; // how many of them the message leaves out
 }
 
 export class OwnDocumentError extends Error {
   readonly failures: ReadonlyMap<string, ReadonlyMap<string, string>>; // system → query → reason
+  readonly unlisted: number; // how many of them the message leaves out
 }
 
 export interface Answering<Q extends QueryType> {

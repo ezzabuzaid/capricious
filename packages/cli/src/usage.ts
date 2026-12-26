@@ -104,7 +104,9 @@ Options:
                        a sha (default: HEAD)
   --split <split>      the split of the collection: qrels, needed when the
                        collection has more than one
-  --json               print JSON: list, plan
+  --json               print JSON: list, plan; run, repro: each failed query
+                       with its reason, in place of the progress and of
+                       the means of a smoke run
   --check              plan: exit ${exit.failed} when an automatic stage is stale or
                        cannot run now;
                        a stale manual stage is only named, with no

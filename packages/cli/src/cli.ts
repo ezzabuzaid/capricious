@@ -66,6 +66,9 @@ import {
 import { StaleStagesError } from './errors.ts';
 import { type Ended, type Refused, exit } from './exit.ts';
 import {
+  type QueriesFailed,
+  failedText,
+  notRunLine,
   nothingToPrune,
   planText,
   pruneLine,
@@ -143,15 +146,18 @@ const qrels = opened(options({ split: { type: 'string' } }), {
     },
 });
 
-const run = staged(options({ ...parallel, limit: { type: 'string' } }), {
+const run = staged(options({ ...parallel, json, limit: { type: 'string' } }), {
   operand: new OneName('evaluation'),
-  parse: ({ limit }, evaluation) => {
+  parse: ({ json, limit }, evaluation) => {
+    const print = json ? showFailed : show;
     if (limit === undefined)
       return async ({ root, parallelism, signal }) =>
-        await show(root.run({ stage: 'run', evaluation }, parallelism, signal));
+        await print(
+          root.run({ stage: 'run', evaluation }, parallelism, signal),
+        );
     const queries = count('--limit', limit);
     return async ({ root, parallelism, signal }) =>
-      await show(root.smoke(evaluation, queries, parallelism, signal));
+      await print(root.smoke(evaluation, queries, parallelism, signal));
   },
 });
 
@@ -225,18 +231,19 @@ const confirm = staged(options(parallel), {
     },
 });
 
-const repro = staged(options(parallel), {
+const repro = staged(options({ ...parallel, json }), {
   operand: new OptionalName('stage'),
-  parse:
-    (_, stage) =>
-    async ({ root, parallelism, signal }) =>
-      await show(
+  parse: ({ json }, stage) => {
+    const print = json ? showFailed : show;
+    return async ({ root, parallelism, signal }) =>
+      await print(
         root.reproduce(
           stage === undefined ? { kind: 'every' } : { kind: 'stage', stage },
           parallelism,
           signal,
         ),
-      ),
+      );
+  },
 });
 
 const prune = opened(
@@ -314,6 +321,38 @@ async function show(
 ): Promise<typeof exit.done> {
   const render = renderer();
   for await (const event of events) render(event);
+  return exit.done;
+}
+
+// One JSON document on stdout in place of the progress, also when the run ends
+// in an error, which goes to stderr as without --json. The run itself is the
+// same: only what is printed of its events differs.
+async function showFailed(
+  events: AsyncIterable<StagesEvent | SmokeEvent>,
+): Promise<typeof exit.done> {
+  const failed: QueriesFailed[] = [];
+  try {
+    for await (const event of events)
+      if (
+        event.type === 'queries-failed' ||
+        event.type === 'smoke-queries-failed'
+      )
+        failed.push(event);
+      else if (
+        event.type === 'unjudged' ||
+        event.type === 'pairs-outside' ||
+        event.type === 'holes-again'
+      )
+        console.warn(warningLine(event));
+      // The error at the end names each blocked automatic stage.
+      else if (
+        event.type === 'held' ||
+        (event.type === 'blocked' && event.blocked.trigger === 'manual')
+      )
+        console.warn(notRunLine(event));
+  } finally {
+    console.log(failedText(failed));
+  }
   return exit.done;
 }
 

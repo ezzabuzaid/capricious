@@ -131,6 +131,13 @@ export function renderer(): (event: StagesEvent | SmokeEvent) => void {
           `${shown(event.path)}: ${event.times} query ${plur('time', event.times)}`,
         );
         return;
+      case 'queries-failed':
+        // Beside the stage's error, on stderr.
+        if (event.unlisted > 0)
+          console.warn(
+            `${event.stage}: capricious repro ${event.stage} --json asks the failed queries again and gives each reason`,
+          );
+        return;
       case 'sending':
         console.log(
           event.stage === 'judge'
@@ -214,15 +221,21 @@ export function renderer(): (event: StagesEvent | SmokeEvent) => void {
         for (const line of confirmationLines(event.record)) console.log(line);
         return;
       case 'held':
-        console.log(`manual stages held: ${event.stages.join(', ')}`);
-        return;
       case 'blocked':
-        console.log(blockedLine(event.blocked));
+        console.log(notRunLine(event));
         return;
       case 'smoke':
         console.log(
           `smoke run of the first ${event.limit} ${plur('query', event.limit)} of each split: its means are not a result, and it writes no file`,
         );
+        return;
+      case 'smoke-queries-failed':
+        // Beside the error, on stderr. A smoke run keeps no journal, so it asks
+        // the answered queries again too.
+        if (event.unlisted > 0)
+          console.warn(
+            `${event.stage}: capricious run ${event.evaluation} --limit ${event.limit} --json asks the first ${event.limit} queries again and gives each reason`,
+          );
         return;
       case 'smoke-answered':
         console.log(
@@ -572,6 +585,18 @@ function printMeans(evaluations: readonly (readonly RunEvaluation[])[]): void {
         ),
       });
   console.table(Object.fromEntries(rows));
+}
+
+// The stages that a repro of the root did not run.
+export function notRunLine(
+  event: Extract<StagesEvent, { readonly type: 'held' | 'blocked' }>,
+): string {
+  switch (event.type) {
+    case 'held':
+      return `manual stages held: ${event.stages.join(', ')}`;
+    case 'blocked':
+      return blockedLine(event.blocked);
+  }
 }
 
 export function warningLine(warning: Warning): string {
@@ -938,6 +963,26 @@ export function planText(
       ? []
       : [`manual stages not checked: ${check.manual.join(', ')}`]),
   ].join('\n');
+}
+
+export type QueriesFailed = Extract<
+  StagesEvent | SmokeEvent,
+  { readonly type: 'queries-failed' | 'smoke-queries-failed' }
+>;
+
+// The failed queries of each run stage, or of each that a smoke run samples, as
+// run and repro print them with --json.
+export function failedText(failed: readonly QueriesFailed[]): string {
+  return JSON.stringify(
+    {
+      failed: failed.map(({ stage, queries }) => ({
+        stage,
+        queries: Object.fromEntries(queries),
+      })),
+    },
+    null,
+    2,
+  );
 }
 
 export const nothingToPrune = 'nothing to prune';

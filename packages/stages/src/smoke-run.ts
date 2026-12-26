@@ -8,7 +8,14 @@ import type { QueryType } from '@zukhruf/retrieval';
 
 import { type LoadCollection, systemTopics } from '@capricious/declarations';
 import type { LoadedEvaluation } from '@capricious/declarations/loaders';
-import { InThread, OnWorkers, Runner, type TimedRun } from '@capricious/run';
+import {
+  InThread,
+  OnWorkers,
+  OwnDocumentError,
+  RunError,
+  Runner,
+  type TimedRun,
+} from '@capricious/run';
 
 import { UngradedTopicsError } from './errors.ts';
 import type { Emit, SmokeEvent, Warning } from './events.ts';
@@ -18,6 +25,7 @@ import {
   scoredRemedy,
   unjudgedWarnings,
 } from './score-stage.ts';
+import { stageNames } from './stage-names.ts';
 import { declaredSystemModule } from './system-module.ts';
 
 // A smoke run, as lm-eval's and inspect's --limit, HELM's
@@ -91,7 +99,24 @@ export async function smokeRun(
             );
       const started = performance.now();
       const outcomes = await answering.answer(first, { signal });
-      runs.push(runner.assemble(name, outcomes, performance.now() - started));
+      const wallMs = performance.now() - started;
+      // A copy of the catch in run-stage.ts: mirror every fix in both files.
+      try {
+        runs.push(runner.assemble(name, outcomes, wallMs));
+      } catch (error) {
+        if (error instanceof RunError || error instanceof OwnDocumentError)
+          emit({
+            type: 'smoke-queries-failed',
+            evaluation: loaded.name,
+            limit,
+            stage: stageNames.run(loaded.collection.name, split, name),
+            queries: new Map(
+              error.failures.values().flatMap((queries) => queries.entries()),
+            ),
+            unlisted: error.unlisted,
+          });
+        throw error;
+      }
     }
     const collection = await gradedSoFar(
       loaded,

@@ -457,6 +457,13 @@ export type SmokeEvent = {
     readonly type: 'smoke';
     readonly limit: number;
 } | {
+    readonly type: 'smoke-queries-failed';
+    readonly evaluation: string;
+    readonly limit: number;
+    readonly stage: string;
+    readonly queries: ReadonlyMap<string, string>;
+    readonly unlisted: number;
+} | {
     readonly type: 'smoke-answered';
     readonly split: string;
     readonly run: string;
@@ -511,6 +518,11 @@ export type StagesEvent = RunEvent | {
     readonly type: 'speed-written';
     readonly path: string;
     readonly times: number;
+} | {
+    readonly type: 'queries-failed';
+    readonly stage: string;
+    readonly queries: ReadonlyMap<string, string>;
+    readonly unlisted: number;
 } | {
     readonly type: 'sending';
     readonly stage: 'judge';

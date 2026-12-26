@@ -24,8 +24,8 @@ import {
   FileContentError,
   UnresolvedOperandError,
 } from './errors.ts';
-import type { StagesEvent } from './events.ts';
-import { openRoot, surveyRoot } from './root.ts';
+import type { SmokeEvent, StagesEvent } from './events.ts';
+import { type Root, openRoot, surveyRoot } from './root.ts';
 
 // The bin's tests see every line the engine's events print; these see what
 // only a host of Root sees.
@@ -626,6 +626,139 @@ void test('each path that an event of a run names is absolute', async () => {
   );
   for (const { path } of paths) assert.ok(isAbsolute(path), path);
 });
+
+void test('a run stage whose queries fail gives them all in its last event, with how many its error leaves out, and then the run rejects', async () => {
+  // Arrange
+  await using folder = await root();
+  const ids = Array.from({ length: 21 }, (_, at) => `q${at + 1}`);
+  await writeFile(
+    join(folder.path, 'data/queries.jsonl'),
+    ids.map((_id) => `${JSON.stringify({ _id, text: 'apple' })}\n`).join(''),
+  );
+  // The layout leaves out a query with no grade.
+  await writeFile(
+    join(folder.path, 'data/qrels.json'),
+    JSON.stringify(Object.fromEntries(ids.map((id) => [id, { d1: 2 }]))),
+  );
+  await writeFile(
+    join(folder.path, 'src/systems/words.ts'),
+    `export default async function words() {
+  return {
+    retrieve: async () => ({
+      passages: [{ passage: { id: 'x', source: 'x', content: '' }, score: 1 }],
+      failures: new Map(),
+    }),
+  };
+}
+`,
+  );
+  const loaded = await openRoot(folder.path);
+  let last: StagesEvent | undefined;
+
+  // Act
+  const reading = (async () => {
+    for await (const event of loaded.run(
+      { stage: 'run', evaluation: 'tiny-eval' },
+      parallelism,
+      new AbortController().signal,
+    ))
+      last = event;
+  })();
+
+  // Assert
+  await assert.rejects(reading, {
+    message: 'The stage "run:tiny@test/words" failed',
+  });
+  assert.deepEqual(last, {
+    type: 'queries-failed',
+    stage: 'run:tiny@test/words',
+    queries: new Map(
+      ids.map((id) => [
+        id,
+        '1 of 1 passages come from documents the corpus does not hold, the first "x": a run ranks documents of the corpus, so give each passage the id of its document as its source',
+      ]),
+    ),
+    unlisted: 1,
+  });
+});
+
+void test.each<{
+  readonly of: string;
+  readonly events: (
+    loaded: Root,
+    signal: AbortSignal,
+  ) => AsyncIterable<StagesEvent | SmokeEvent>;
+  readonly expected: object;
+  readonly error: { readonly message: string } | { readonly name: string };
+}>(
+  [
+    {
+      of: 'run stage',
+      events: (loaded, signal) =>
+        loaded.run(
+          { stage: 'run', evaluation: 'tiny-eval' },
+          parallelism,
+          signal,
+        ),
+      expected: { type: 'queries-failed' },
+      error: { message: 'The stage "run:tiny@test/words" failed' },
+    },
+    {
+      of: 'smoke run',
+      events: (loaded, signal) =>
+        loaded.smoke('tiny-eval', 1, parallelism, signal),
+      expected: {
+        type: 'smoke-queries-failed',
+        evaluation: 'tiny-eval',
+        limit: 1,
+      },
+      error: { name: 'OwnDocumentError' },
+    },
+  ],
+  ({ of, events, expected, error }) =>
+    test(`a ${of} whose system answers with the query's own document gives the failed query in its last event`, async () => {
+      // Arrange
+      await using folder = await root();
+      const collection = join(folder.path, 'src/collections/tiny.ts');
+      await writeFile(
+        collection,
+        (await readFile(collection, 'utf8')).replace(
+          'ignoreIdenticalIds: false',
+          'ignoreIdenticalIds: true',
+        ),
+      );
+      await writeFile(
+        join(folder.path, 'data/queries.jsonl'),
+        '{"_id":"d1","text":"apple"}\n',
+      );
+      await writeFile(
+        join(folder.path, 'data/qrels.json'),
+        '{"d1":{"d2":2}}\n',
+      );
+      const loaded = await openRoot(folder.path);
+      let last: StagesEvent | SmokeEvent | undefined;
+
+      // Act
+      const reading = (async () => {
+        for await (const event of events(loaded, new AbortController().signal))
+          last = event;
+      })();
+
+      // Assert
+      await assert.rejects(reading, error);
+      assert.deepEqual(last, {
+        ...expected,
+        stage: 'run:tiny@test/words',
+        queries: new Map([
+          [
+            'd1',
+            'the answer holds the query\'s own document "d1", which the filter of the retrieve options leaves out: give the filter to each retriever, or leave the document out before any cut, fusion or rerank',
+          ],
+        ]),
+        unlisted: 0,
+      });
+    }),
+);
 
 void test('a host that stops reading a run early is not crashed when the run then fails', async (t) => {
   // Arrange
