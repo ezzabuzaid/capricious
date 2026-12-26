@@ -18,6 +18,7 @@ import { test } from '@zukhruf/parameterized-test';
 import { Command, ExitError } from '@zukhruf/process';
 
 import { capricious, cli } from './testing/capricious.ts';
+import { DecisionRecords } from './testing/decision-records.ts';
 import { decisionRoot, withinLimit } from './testing/decision-root.ts';
 import { fakeJudge } from './testing/judged-root.ts';
 
@@ -598,10 +599,9 @@ void test.each(
         assert.match(judged.stdout, /^judge:tiny@test\/judge: done$/m);
         assert.equal(blocked.exitCode, 1);
         assert.deepEqual([decided.exitCode, decided.stderr], [3, '']);
-        const records = join(root.path, 'output/decisions/pick');
-        const [record = ''] = await readdir(records);
+        const record = await new DecisionRecords(root.path).only('pick');
         assert.match(
-          await readFile(join(records, record), 'utf8'),
+          await readFile(join(root.path, record), 'utf8'),
           /"ties": ?1\b/,
         );
       },

@@ -1,10 +1,7 @@
-import assert from 'node:assert/strict';
-import { readdir } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import { Command } from '@zukhruf/process';
 
 import { cli } from './capricious.ts';
+import { DecisionRecords } from './decision-records.ts';
 import { git } from './git.ts';
 import { judgedRoot } from './judged-root.ts';
 
@@ -85,13 +82,9 @@ export default {
 export async function confirmedRoot(signal: AbortSignal) {
   await using resources = new AsyncDisposableStack();
   const folder = resources.use(await decisionRoot());
-  const confirmed = await runDecision(signal, 'confirm', 'pick', folder.path);
-  assert.equal(confirmed.exitCode, 3, confirmed.stderr);
-  const decision = 'output/decisions/pick';
-  const names = await readdir(join(folder.path, decision));
-  assert.equal(names.length, 1, names.join(' '));
+  const record = await new DecisionRecords(folder.path).confirm('pick', signal);
   resources.move();
-  return Object.assign(folder, { record: `${decision}/${names.join('')}` });
+  return Object.assign(folder, { record });
 }
 
 // Ends at the time limit of the test, so a bin that opens a pipe and waits for

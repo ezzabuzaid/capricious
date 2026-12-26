@@ -15,13 +15,6 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Places: `git` in `src/testing/git.ts`, which the tests of the cli import, and its copy `git` in `packages/stages/src/root.test.ts`, the one of `@capricious/stages`, which cannot import from the cli. What is the same and what differs is in [the ledger of `@capricious/stages`](../../stages/docs/copied-code.md).
 - A fix to one copy is made in both, and the commit names both files. A third package that needs it moves it into one test module (#10248).
 
-**The path of the one record that a decision has (test code).**
-
-- Places: `onlyRecord` in `src/confirm.test.ts`, the source, and its copies: `onlyRecord` in `src/past-version.test.ts` (#10975, 2026-12-25) and the end of `confirmedRoot` in `src/testing/decision-root.ts` (#11065, 2026-12-25), which `src/decision-record-entries.test.ts` and `src/decision-record-races.test.ts` import.
-- Same: it reads the decision's folder under `<outDir>/decisions`, asserts that one record is there, and gives its path from the root, as a test cannot know the key in the name.
-- Changed: the source also reads the folders below and counts the `.json` files only; the copies count every entry of the folder; the third reads the folder of `pick` in `output` only.
-- With three places, its move into `src/testing` is due. Until then a fix to one copy is made in all, and the commit names the files.
-
 **A root that declares a decision between two systems (test code).**
 
 - Places: `root`, with its `finds`, in `src/confirm.test.ts`, the source; `decisionRoot`, with its `finds`, in `src/testing/decision-root.ts` (#11065, 2026-12-25); and `root`, with its `finds`, in `src/evaluation-loaded-once.test.ts`.

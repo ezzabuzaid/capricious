@@ -22,6 +22,7 @@ import { Command, ExitError } from '@zukhruf/process';
 import { z } from 'zod';
 
 import { capricious } from './testing/capricious.ts';
+import { DecisionRecords } from './testing/decision-records.ts';
 import { git } from './testing/git.ts';
 import { fakeJudge, judgedRoot } from './testing/judged-root.ts';
 
@@ -118,25 +119,11 @@ const recorded = z.object({
   measures: z.tuple([z.object({ baseline: z.number(), change: z.number() })]),
 });
 
-// The path from the root of the one record that a decision has.
-async function onlyRecord(
-  folder: string,
-  decision = 'pick',
-  outDir = 'output',
-): Promise<string> {
-  const names = (
-    await readdir(join(folder, outDir, 'decisions', decision), {
-      recursive: true,
-    })
-  ).filter((name) => name.endsWith('.json'));
-  assert.equal(names.length, 1, names.join(' '));
-  return `${outDir}/decisions/${decision}/${names.join('')}`;
-}
-
 // What the record of pick on test holds.
 async function decided(folder: string) {
+  const record = await new DecisionRecords(folder).only('pick');
   const { decision, measures } = recorded.parse(
-    JSON.parse(await readFile(join(folder, await onlyRecord(folder)), 'utf8')),
+    JSON.parse(await readFile(join(folder, record), 'utf8')),
   );
   const [{ baseline, change }] = measures;
   return {
@@ -555,8 +542,12 @@ const blocked = (stage: string, reason: string) =>
 const spentIn = (path: string, stage: string, split = "'test' of tiny") =>
   `The stage "${stage}" failed: split ${split} is spent: decision pick confirmed tiny@test in ${path}; add a new held-out split`;
 
-// The root after pick confirmed test, which sends nothing.
-async function confirmedRoot(files: Readonly<Record<string, string>> = {}) {
+// The root after pick confirmed test, which sends nothing, and the path of its
+// record.
+async function confirmedRoot(
+  signal: AbortSignal,
+  files: Readonly<Record<string, string>> = {},
+) {
   await using resources = new AsyncDisposableStack();
   const folder = resources.use(
     await root({
@@ -564,10 +555,9 @@ async function confirmedRoot(files: Readonly<Record<string, string>> = {}) {
       ...files,
     }),
   );
-  const first = await capricious('confirm', 'pick', '--root', folder.path);
-  assert.equal(first.exitCode, 3, first.stderr);
+  const record = await new DecisionRecords(folder.path).confirm('pick', signal);
   resources.move();
-  return folder;
+  return Object.assign(folder, { record });
 }
 
 const withoutOneQuery = (text: string) =>
@@ -608,10 +598,10 @@ void test.each(
     },
   ],
   ({ state, damage }) =>
-    test(`confirm refuses while the record of its split, which only the disk holds, is ${state}, in one line, also under a changed declaration; the record stays and nothing is sent`, async () => {
+    test(`confirm refuses while the record of its split, which only the disk holds, is ${state}, in one line, also under a changed declaration; the record stays and nothing is sent`, async (t) => {
       // Arrange
-      await using folder = await confirmedRoot();
-      const record = await onlyRecord(folder.path);
+      await using folder = await confirmedRoot(t.signal);
+      const { record } = folder;
       const path = join(folder.path, record);
       const whole = await readFile(path, 'utf8');
       const damaged = damage(whole);
@@ -646,10 +636,10 @@ void test.each(
     }),
 );
 
-void test('a record that the user has no permission to read blocks its split and no other stage', async () => {
+void test('a record that the user has no permission to read blocks its split and no other stage', async (t) => {
   // Arrange
-  await using folder = await confirmedRoot();
-  const record = await onlyRecord(folder.path);
+  await using folder = await confirmedRoot(t.signal);
+  const { record } = folder;
   await chmod(join(folder.path, record), 0);
 
   // Act
@@ -665,10 +655,10 @@ void test('a record that the user has no permission to read blocks its split and
   );
 });
 
-void test('a reflow of the bytes of a record keeps it whole', async () => {
+void test('a reflow of the bytes of a record keeps it whole', async (t) => {
   // Arrange
-  await using folder = await confirmedRoot();
-  const record = await onlyRecord(folder.path);
+  await using folder = await confirmedRoot(t.signal);
+  const { record } = folder;
   const path = join(folder.path, record);
   await writeFile(
     path,
@@ -683,11 +673,11 @@ void test('a reflow of the bytes of a record keeps it whole', async () => {
   assert.equal(result.lines[0], `confirm:pick@test: confirmed in ${record}`);
 });
 
-void test('plan names the confirm stage of a damaged record as blocked where it named the confirmation, and every other line stays', async () => {
+void test('plan names the confirm stage of a damaged record as blocked where it named the confirmation, and every other line stays', async (t) => {
   // Arrange
-  await using folder = await confirmedRoot();
+  await using folder = await confirmedRoot(t.signal);
   const before = await capricious('plan', '--root', folder.path);
-  const record = await onlyRecord(folder.path);
+  const { record } = folder;
   const path = join(folder.path, record);
   await writeFile(path, cut(await readFile(path, 'utf8')));
 
@@ -726,13 +716,13 @@ export default {
 };
 `;
 
-void test('run, score and repro of the evaluation and confirm of a decision on another split work while a record is damaged', async () => {
+void test('run, score and repro of the evaluation and confirm of a decision on another split work while a record is damaged', async (t) => {
   // Arrange
-  await using folder = await confirmedRoot({
+  await using folder = await confirmedRoot(t.signal, {
     ...lateSplit,
     'src/decisions/other-pick.ts': latePick,
   });
-  const record = await onlyRecord(folder.path);
+  const { record } = folder;
   const path = join(folder.path, record);
   await writeFile(path, '');
 
@@ -802,10 +792,10 @@ export default { ...pick, test: { resamples: 200, seed: 7 } };
     },
   ],
   ({ twin, stage, split, collection, files }) =>
-    test(`a second decision ${twin} is blocked while the first one's record is damaged, runs nothing on the split and writes no record, and is refused as spent once that record is restored`, async () => {
+    test(`a second decision ${twin} is blocked while the first one's record is damaged, runs nothing on the split and writes no record, and is refused as spent once that record is restored`, async (t) => {
       // Arrange
-      await using folder = await confirmedRoot(files);
-      const record = await onlyRecord(folder.path);
+      await using folder = await confirmedRoot(t.signal, files);
+      const { record } = folder;
       const path = join(folder.path, record);
       const whole = await readFile(path, 'utf8');
       await writeFile(path, '');
@@ -851,13 +841,13 @@ export default {
 };
 `;
 
-void test('a decision whose damaged record nothing can restore is confirmed on a new held-out split, and the split that it gave up stays blocked for a decision that held it then and for one declared later', async () => {
+void test('a decision whose damaged record nothing can restore is confirmed on a new held-out split, and the split that it gave up stays blocked for a decision that held it then and for one declared later', async (t) => {
   // Arrange
-  await using folder = await confirmedRoot({
+  await using folder = await confirmedRoot(t.signal, {
     ...lateSplit,
     'src/decisions/twin.ts': onTest(7),
   });
-  const record = await onlyRecord(folder.path);
+  const { record } = folder;
   const path = join(folder.path, record);
   await writeFile(path, '');
   await writeFile(join(folder.path, 'src/decisions/pick.ts'), latePick);
@@ -901,12 +891,12 @@ void test.each(
     },
   ],
   ({ damaged, at }) =>
-    test(`a decision whose own record reads stays confirmed while ${damaged} is damaged, and the other decision on the split is refused by the whole record`, async () => {
+    test(`a decision whose own record reads stays confirmed while ${damaged} is damaged, and the other decision on the split is refused by the whole record`, async (t) => {
       // Arrange
-      await using folder = await confirmedRoot({
+      await using folder = await confirmedRoot(t.signal, {
         'src/decisions/twin.ts': onTest(7),
       });
-      const record = await onlyRecord(folder.path);
+      const { record } = folder;
       const before = await capricious('confirm', 'pick', '--root', folder.path);
       await mkdir(join(folder.path, at), { recursive: true });
       const other = join(folder.path, at, `test.${recordKey(record)}.json`);
@@ -931,15 +921,12 @@ void test.each(
     }),
 );
 
-void test("confirm writes no record when another decision's record on the split is damaged while the systems run", async () => {
+void test("confirm writes no record when another decision's record on the split is damaged while the systems run", async (t) => {
   // Arrange
-  await using folder = await confirmedRoot({
+  await using folder = await confirmedRoot(t.signal, {
     'src/decisions/twin.ts': onTest(7),
   });
-  const twinRecord = (await onlyRecord(folder.path)).replace(
-    '/pick/',
-    '/twin/',
-  );
+  const twinRecord = folder.record.replace('/pick/', '/twin/');
   await rm(join(folder.path, 'output'), { recursive: true });
   await writeFile(
     join(folder.path, 'src/systems/second.ts'),
@@ -975,10 +962,10 @@ export default async function damages() {
   ]);
 });
 
-void test('confirm writes a committed record back over its cut file, byte for byte, and prints the record', async () => {
+void test('confirm writes a committed record back over its cut file, byte for byte, and prints the record', async (t) => {
   // Arrange
-  await using folder = await confirmedRoot();
-  const record = await onlyRecord(folder.path);
+  await using folder = await confirmedRoot(t.signal);
+  const { record } = folder;
   const path = join(folder.path, record);
   const whole = await readFile(path, 'utf8');
   await git(folder.path, 'add', record);
@@ -1004,10 +991,10 @@ void test('confirm writes a committed record back over its cut file, byte for by
   assert.equal(await readFile(path, 'utf8'), whole);
 });
 
-void test('a record that was committed cut short and is repaired on disk is the confirmation of its split', async () => {
+void test('a record that was committed cut short and is repaired on disk is the confirmation of its split', async (t) => {
   // Arrange
-  await using folder = await confirmedRoot();
-  const record = await onlyRecord(folder.path);
+  await using folder = await confirmedRoot(t.signal);
+  const { record } = folder;
   const path = join(folder.path, record);
   const whole = await readFile(path, 'utf8');
   await writeFile(path, cut(whole));
@@ -1042,10 +1029,10 @@ void test("confirm decides beside files of other tools whose paths read as a rec
 
 // The root after pick confirmed test, the record was cut, and test and pick
 // were taken out of the declarations. Two decisions hold out late.
-async function unknownRoot() {
+async function unknownRoot(signal: AbortSignal) {
   await using resources = new AsyncDisposableStack();
-  const folder = resources.use(await confirmedRoot(lateSplit));
-  const record = await onlyRecord(folder.path);
+  const folder = resources.use(await confirmedRoot(signal, lateSplit));
+  const { record } = folder;
   const whole = await readFile(join(folder.path, record), 'utf8');
   await writeFile(join(folder.path, record), '');
   await rm(join(folder.path, 'src/decisions/pick.ts'));
@@ -1072,9 +1059,9 @@ function accepting(...lost: readonly string[]): string {
   );
 }
 
-void test('a cut record of data that no declared split has blocks each open confirm, and plan, run and score go on', async () => {
+void test('a cut record of data that no declared split has blocks each open confirm, and plan, run and score go on', async (t) => {
   // Arrange
-  const { folder: opened, record } = await unknownRoot();
+  const { folder: opened, record } = await unknownRoot(t.signal);
   await using folder = opened;
 
   // Act
@@ -1122,9 +1109,9 @@ void test.each(
     },
   ],
   ({ way, lift }) =>
-    test(`a confirm that a cut record of unknown data blocked decides once ${way}`, async () => {
+    test(`a confirm that a cut record of unknown data blocked decides once ${way}`, async (t) => {
       // Arrange
-      const { folder: opened, record, whole } = await unknownRoot();
+      const { folder: opened, record, whole } = await unknownRoot(t.signal);
       await using folder = opened;
       const before = await capricious(
         'confirm',
@@ -1147,9 +1134,9 @@ void test.each(
     }),
 );
 
-void test('the record of a decision that names a key in lost keeps the list, confirm prints it, the confirmation stands without it, and the other decision stays blocked', async () => {
+void test('the record of a decision that names a key in lost keeps the list, confirm prints it, the confirmation stands without it, and the other decision stays blocked', async (t) => {
   // Arrange
-  const { folder: opened, record } = await unknownRoot();
+  const { folder: opened, record } = await unknownRoot(t.signal);
   await using folder = opened;
   const later = join(folder.path, 'src/decisions/later.ts');
   const key = recordKey(record);
@@ -1165,7 +1152,7 @@ void test('the record of a decision that names a key in lost keeps the list, con
   assert.equal(confirmed.exitCode, 3, confirmed.stderr);
   const line = `  accepted as lost: ${key}`;
   assert.ok(confirmed.lines.includes(line), confirmed.stdout);
-  const written = await onlyRecord(folder.path, 'later');
+  const written = await new DecisionRecords(folder.path).only('later');
   assert.deepEqual(
     z
       .object({ confirmation: z.object({ lost: z.array(z.string()) }) })
@@ -1183,9 +1170,9 @@ void test('the record of a decision that names a key in lost keeps the list, con
   );
 });
 
-void test('a key in lost lifts the block of its own record only: another cut record still blocks, and a key that no record has lifts nothing', async () => {
+void test('a key in lost lifts the block of its own record only: another cut record still blocks, and a key that no record has lifts nothing', async (t) => {
   // Arrange
-  const { folder: opened, record } = await unknownRoot();
+  const { folder: opened, record } = await unknownRoot(t.signal);
   await using folder = opened;
   const second = 'output/decisions/pick/old.0123456789abcdef.json';
   await writeFile(join(folder.path, second), '');
@@ -1213,10 +1200,10 @@ void test('a key in lost lifts the block of its own record only: another cut rec
   assert.equal(both.exitCode, 3, both.stderr);
 });
 
-void test('lost unspends no split that is known to be spent, by a cut record of declared data or by a whole one', async () => {
+void test('lost unspends no split that is known to be spent, by a cut record of declared data or by a whole one', async (t) => {
   // Arrange
-  await using folder = await confirmedRoot();
-  const record = await onlyRecord(folder.path);
+  await using folder = await confirmedRoot(t.signal);
+  const { record } = folder;
   const path = join(folder.path, record);
   const whole = await readFile(path, 'utf8');
   await declareOnTest(folder.path, 'pick', [recordKey(record)]);
@@ -1264,10 +1251,10 @@ void test('a decision whose lost names a string that is no key does not load, an
   );
 });
 
-void test('the limit of one copy: when a record is cut and its data is declared nowhere, other data that shares its queries is blocked, and lost lets it confirm them a second time', async () => {
+void test('the limit of one copy: when a record is cut and its data is declared nowhere, other data that shares its queries is blocked, and lost lets it confirm them a second time', async (t) => {
   // Arrange
-  await using folder = await confirmedRoot();
-  const record = await onlyRecord(folder.path);
+  await using folder = await confirmedRoot(t.signal);
+  const { record } = folder;
   await writeFile(join(folder.path, record), '');
   // A new document makes other data of the same queries.
   const corpus = join(folder.path, 'data/corpus.jsonl');
@@ -1292,10 +1279,10 @@ void test('the limit of one copy: when a record is cut and its data is declared 
   assert.equal(second.exitCode, 3, second.stderr);
 });
 
-void test('a shallow clone blocks an open confirm, names git fetch --unshallow, and goes on with plan and run; with its history it refuses the spent split', async () => {
+void test('a shallow clone blocks an open confirm, names git fetch --unshallow, and goes on with plan and run; with its history it refuses the spent split', async (t) => {
   // Arrange
-  await using folder = await confirmedRoot(ignoresPackages);
-  const record = await onlyRecord(folder.path);
+  await using folder = await confirmedRoot(t.signal, ignoresPackages);
+  const { record } = folder;
   const confirmedAt = await commitAll(folder.path);
   await rm(join(folder.path, 'output/decisions'), { recursive: true });
   await declareOnTest(folder.path, 'twin');
@@ -1335,9 +1322,9 @@ void test('a shallow clone blocks an open confirm, names git fetch --unshallow, 
   assert.equal(recordKey(record).length, 16);
 });
 
-void test('a shallow clone that has the record of a confirmed split prints it', async () => {
+void test('a shallow clone that has the record of a confirmed split prints it', async (t) => {
   // Arrange
-  await using folder = await confirmedRoot(ignoresPackages);
+  await using folder = await confirmedRoot(t.signal, ignoresPackages);
   await commitAll(folder.path);
   await writeFile(join(folder.path, 'note'), 'later\n');
   await commitAll(folder.path);
@@ -1404,9 +1391,13 @@ async function freshClone(folder: string): Promise<string> {
 type SpentScene = {
   readonly scene: string;
   readonly files?: Readonly<Record<string, string>>;
-  // Changes the root that confirmed pick; gives the stage of the second
-  // confirmation and why it is refused.
-  readonly change: (folder: string) => Promise<{
+  // Changes the root that confirmed pick, whose record is at the path; gives
+  // the stage of the second confirmation and why it is refused.
+  readonly change: (
+    folder: string,
+    path: string,
+    signal: AbortSignal,
+  ) => Promise<{
     readonly decision: string;
     readonly refusal: string;
   }>;
@@ -1416,8 +1407,7 @@ const spentScenes: readonly SpentScene[] = [
   {
     scene:
       'a merge commit itself added its whole record and a later one deleted it',
-    change: async (folder) => {
-      const path = await onlyRecord(folder);
+    change: async (folder, path) => {
       const file = join(folder, path);
       const whole = await readFile(file, 'utf8');
       await rm(join(folder, 'output'), { recursive: true });
@@ -1467,8 +1457,7 @@ import pick from './pick.ts';
 export default { ...pick, evaluation };
 `,
     },
-    change: async (folder) => {
-      const path = await onlyRecord(folder);
+    change: async (folder, path) => {
       await writeFile(join(folder, path), '');
       return {
         decision: 'wide-pick',
@@ -1478,8 +1467,7 @@ export default { ...pick, evaluation };
   },
   {
     scene: 'its record is cut and its decision is renamed (#10928)',
-    change: async (folder) => {
-      const path = await onlyRecord(folder);
+    change: async (folder, path) => {
       await writeFile(join(folder, path), '');
       await rm(join(folder, 'src/decisions/pick.ts'));
       await declareOnTest(folder, 'chosen');
@@ -1491,8 +1479,7 @@ export default { ...pick, evaluation };
   },
   {
     scene: 'its record is cut and the split has another name (#10928)',
-    change: async (folder) => {
-      const path = await onlyRecord(folder);
+    change: async (folder, path) => {
       await writeFile(join(folder, path), '');
       await writeFile(
         join(folder, 'src/collections/tiny.ts'),
@@ -1511,8 +1498,7 @@ export default { ...pick, evaluation };
   },
   {
     scene: 'only a commit holds its record, which was cut before it (#10843)',
-    change: async (folder) => {
-      const path = await onlyRecord(folder);
+    change: async (folder, path) => {
       const file = join(folder, path);
       await writeFile(file, cut(await readFile(file, 'utf8')));
       const commit = await commitAll(folder);
@@ -1526,12 +1512,15 @@ export default { ...pick, evaluation };
   },
   {
     scene: 'its record is cut in an outDir under node_modules (#10951)',
-    files: {
-      'capricious.config.ts':
-        "export default { outDir: 'sub/node_modules/out' };\n",
-    },
-    change: async (folder) => {
-      const path = await onlyRecord(folder, 'pick', 'sub/node_modules/out');
+    change: async (folder, _, signal) => {
+      const outDir = 'sub/node_modules/out';
+      await rm(join(folder, 'output'), { recursive: true });
+      await writeFile(
+        join(folder, 'capricious.config.ts'),
+        `export default { outDir: '${outDir}' };\n`,
+      );
+      const records = new DecisionRecords(folder, outDir);
+      const path = await records.confirm('pick', signal);
       await writeFile(join(folder, path), '');
       await declareOnTest(folder, 'twin');
       return {
@@ -1542,8 +1531,7 @@ export default { ...pick, evaluation };
   },
   {
     scene: 'a merge left its whole record out (#10952)',
-    change: async (folder) => {
-      const path = await onlyRecord(folder);
+    change: async (folder, path) => {
       const file = join(folder, path);
       const whole = await readFile(file, 'utf8');
       await rm(join(folder, 'output'), { recursive: true });
@@ -1576,13 +1564,17 @@ void test.each(
     { ...scene, clone: 'a fresh clone', open: freshClone },
   ]),
   ({ scene, files = {}, change, clone, open }) =>
-    test(`a held-out split is not confirmed a second time in ${clone} when ${scene}`, async () => {
+    test(`a held-out split is not confirmed a second time in ${clone} when ${scene}`, async (t) => {
       // Arrange
-      await using folder = await confirmedRoot({
+      await using folder = await confirmedRoot(t.signal, {
         ...ignoresPackages,
         ...files,
       });
-      const { decision, refusal } = await change(folder.path);
+      const { decision, refusal } = await change(
+        folder.path,
+        folder.record,
+        t.signal,
+      );
       if (open !== undefined) await commitAll(folder.path);
       const opened = (await open?.(folder.path)) ?? folder.path;
 
@@ -1613,7 +1605,7 @@ void test.each(
     { ...each, clone: 'a fresh clone', open: freshClone },
   ]),
   ({ state, damage, refusal, clone, open }) =>
-    test(`a second decision is refused in ${clone} when the outDir links out of the repository and the record there is ${state} (#10951)`, async () => {
+    test(`a second decision is refused in ${clone} when the outDir links out of the repository and the record there is ${state} (#10951)`, async (t) => {
       // Arrange
       await using store = await new TemporaryFiles().directory(
         'capricious-store-',
@@ -1623,9 +1615,8 @@ void test.each(
         'src/judges/judge.ts': fakeJudge({ batches: [[0, 3]] }),
       });
       await symlink(store.path, join(folder.path, 'output'));
-      const first = await capricious('confirm', 'pick', '--root', folder.path);
-      assert.equal(first.exitCode, 3, first.stderr);
-      const path = await onlyRecord(folder.path);
+      const records = new DecisionRecords(folder.path);
+      const path = await records.confirm('pick', t.signal);
       const file = join(folder.path, path);
       await writeFile(file, damage(await readFile(file, 'utf8')));
       await declareOnTest(folder.path, 'twin');
@@ -1641,10 +1632,10 @@ void test.each(
     }),
 );
 
-void test('a cut record that no commit holds, under another outDir of the repository, blocks the split that has its key', async () => {
+void test('a cut record that no commit holds, under another outDir of the repository, blocks the split that has its key', async (t) => {
   // Arrange
-  await using folder = await confirmedRoot();
-  const record = await onlyRecord(folder.path);
+  await using folder = await confirmedRoot(t.signal);
+  const { record } = folder;
   const path = join(folder.path, record);
   await writeFile(path, cut(await readFile(path, 'utf8')));
   await writeFile(
@@ -1685,13 +1676,13 @@ void test.each(
     },
   ],
   ({ place, hide }) =>
-    test(`a record that no commit holds, under another root of the repository, refuses the split, and ${place} there it is not seen: the split is confirmed a second time (#10951)`, async () => {
+    test(`a record that no commit holds, under another root of the repository, refuses the split, and ${place} there it is not seen: the split is confirmed a second time (#10951)`, async (t) => {
       // Arrange
       await using store = await new TemporaryFiles().directory(
         'capricious-store-',
       );
-      await using folder = await confirmedRoot();
-      const record = await onlyRecord(folder.path);
+      await using folder = await confirmedRoot(t.signal);
+      const { record } = folder;
       await mkdir(join(folder.path, 'other/output'), { recursive: true });
       await rename(
         join(folder.path, 'output/decisions'),
@@ -1785,14 +1776,14 @@ void test.each(
     },
   ],
   ({ state, open }) =>
-    test(`a held-out split ${state} and that does not load blocks its confirm stage only, and plan --check does not load it and names the stage as not checked`, async () => {
+    test(`a held-out split ${state} and that does not load blocks its confirm stage only, and plan --check does not load it and names the stage as not checked`, async (t) => {
       // Arrange
-      await using folder = await confirmedRoot({
+      await using folder = await confirmedRoot(t.signal, {
         ...ignoresPackages,
         'src/collections/tiny.ts': offlineTest,
       });
       const at = await commitAll(folder.path);
-      const record = await onlyRecord(folder.path);
+      const { record } = folder;
       const opened = await open(folder.path);
       const fresh = await capricious('repro', '--root', opened);
       assert.equal(fresh.exitCode, 0, fresh.stderr);
@@ -1869,11 +1860,11 @@ void test.each(
   [
     {
       name: 'the key of another declared split',
-      keyOf: async (folder: string) => {
+      keyOf: async (folder: string, signal: AbortSignal) => {
         await writeFile(join(folder, 'src/decisions/later.ts'), latePick);
-        const later = await capricious('confirm', 'later', '--root', folder);
-        assert.equal(later.exitCode, 3, later.stderr);
-        const key = recordKey(await onlyRecord(folder, 'later'));
+        const key = recordKey(
+          await new DecisionRecords(folder).confirm('later', signal),
+        );
         await rm(join(folder, 'output/decisions/later'), { recursive: true });
         return key;
       },
@@ -1884,16 +1875,16 @@ void test.each(
     },
   ],
   ({ name, keyOf }) =>
-    test(`a whole record renamed to ${name} is still the confirmation of the data it holds: plan prints it, and a second decision is refused as spent`, async () => {
+    test(`a whole record renamed to ${name} is still the confirmation of the data it holds: plan prints it, and a second decision is refused as spent`, async (t) => {
       // Arrange
-      await using folder = await confirmedRoot({
+      await using folder = await confirmedRoot(t.signal, {
         ...lateSplit,
         'src/decisions/twin.ts': onTest(7),
       });
-      const record = await onlyRecord(folder.path);
+      const { record } = folder;
       const renamed = record.replace(
         splitKeyInName,
-        `.${await keyOf(folder.path)}.json`,
+        `.${await keyOf(folder.path, t.signal)}.json`,
       );
       await rename(join(folder.path, record), join(folder.path, renamed));
 
@@ -1915,16 +1906,17 @@ void test.each(
     }),
 );
 
-void test('confirm writes over no whole record: one of other data at the path of its own record stops it, and the file stays', async () => {
+void test('confirm writes over no whole record: one of other data at the path of its own record stops it, and the file stays', async (t) => {
   // Arrange
-  await using folder = await confirmedRoot();
-  const earlier = await onlyRecord(folder.path);
+  await using folder = await confirmedRoot(t.signal);
+  const { record: earlier } = folder;
   await writeFile(join(folder.path, 'data/qrels/test.tsv'), otherTestQrels);
   const kept = join(folder.path, 'kept.json');
   await rename(join(folder.path, earlier), kept);
-  const second = await capricious('confirm', 'pick', '--root', folder.path);
-  assert.equal(second.exitCode, 3, second.stderr);
-  const record = await onlyRecord(folder.path);
+  const record = await new DecisionRecords(folder.path).confirm(
+    'pick',
+    t.signal,
+  );
   await rename(kept, join(folder.path, record));
   const whole = await readFile(join(folder.path, record), 'utf8');
 
@@ -1940,10 +1932,10 @@ void test('confirm writes over no whole record: one of other data at the path of
   assert.equal(await readFile(join(folder.path, record), 'utf8'), whole);
 });
 
-void test("confirm refuses in one line while a folder is at the path of its split's record, writes nothing, and works after the folder is moved away", async () => {
+void test("confirm refuses in one line while a folder is at the path of its split's record, writes nothing, and works after the folder is moved away", async (t) => {
   // Arrange
-  await using folder = await confirmedRoot();
-  const record = await onlyRecord(folder.path);
+  await using folder = await confirmedRoot(t.signal);
+  const { record } = folder;
   await rm(join(folder.path, record));
   await mkdir(join(folder.path, record));
 
@@ -1966,7 +1958,7 @@ void test("confirm refuses in one line while a folder is at the path of its spli
     relative('output/decisions', record),
   ]);
   assert.equal(confirmed.exitCode, 3, confirmed.stderr);
-  assert.equal(await onlyRecord(folder.path), record);
+  assert.equal(await new DecisionRecords(folder.path).only('pick'), record);
 });
 
 void test('prune keeps the scores of a held-out split whose data changed after its confirmation, so a later record names the split as scored before', async () => {
@@ -2180,13 +2172,13 @@ void test('the blocked line names each folder that the user has no permission to
   assert.equal(planned.exitCode, 0, planned.stderr);
   assert.equal(
     planned.stdout,
-    `confirm:pick@test: confirmed at ${commit.slice(0, 12)} (${await onlyRecord(worktree)})\n`,
+    `confirm:pick@test: confirmed at ${commit.slice(0, 12)} (${await new DecisionRecords(worktree).only('pick')})\n`,
   );
 });
 
-void test('confirm prints a committed record while the user has no permission to read the folder that holds its file', async () => {
+void test('confirm prints a committed record while the user has no permission to read the folder that holds its file', async (t) => {
   // Arrange
-  await using folder = await confirmedRoot(ignoresPackages);
+  await using folder = await confirmedRoot(t.signal, ignoresPackages);
   await commitAll(folder.path);
   const decisions = join(folder.path, 'output/decisions/pick');
   await chmod(decisions, 0);

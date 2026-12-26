@@ -34,6 +34,7 @@ import { type Judgments, JudgmentsFile } from '@capricious/assessor';
 import { SpeedRecord } from '@capricious/run';
 
 import { capricious, cli } from './testing/capricious.ts';
+import { DecisionRecords } from './testing/decision-records.ts';
 import type { FakeBatchesOptions } from './testing/fake-batches.ts';
 import { git } from './testing/git.ts';
 import { writeJudgments } from './testing/judgments.ts';
@@ -5030,18 +5031,6 @@ void test('a scores file that the trec_eval reader refuses fails the command in 
   );
 });
 
-// The path of the one record that a decision has under an outDir, from the
-// folder of the root.
-async function onlyRecord(
-  root: string,
-  decision = 'pick',
-  outDir = 'output',
-): Promise<string> {
-  const names = await readdir(join(root, outDir, 'decisions', decision));
-  assert.equal(names.length, 1, names.join(' '));
-  return `${outDir}/decisions/${decision}/${names.join('')}`;
-}
-
 void test.each<{
   readonly name: string;
   readonly baseline: string;
@@ -5083,7 +5072,7 @@ void test.each<{
         result.stdout,
       );
       const record = await readFile(
-        join(folder.path, await onlyRecord(folder.path)),
+        join(folder.path, await new DecisionRecords(folder.path).only('pick')),
         'utf8',
       );
       assert.equal(new JsonDecision().parse(record).decision, decided);
@@ -5165,7 +5154,10 @@ void test.each<{ readonly name: string; readonly source: string }>(
       // Arrange
       await using folder = await root();
       const pick = await committedPick(folder.path);
-      const path = join(folder.path, await onlyRecord(folder.path));
+      const path = join(
+        folder.path,
+        await new DecisionRecords(folder.path).only('pick'),
+      );
       const committed = await readFile(path, 'utf8');
       await writeFile(pick, source);
 
@@ -5217,7 +5209,10 @@ export default {
       // Arrange
       await using folder = await root();
       const pick = await committedPick(folder.path);
-      const path = join(folder.path, await onlyRecord(folder.path));
+      const path = join(
+        folder.path,
+        await new DecisionRecords(folder.path).only('pick'),
+      );
       const committed = await readFile(path, 'utf8');
       await writeFile(pick, source);
 
@@ -5318,15 +5313,14 @@ void test.each<{
     },
   ],
   ({ name, edit, ran }) =>
-    test(`confirm after ${name} prints the committed record, writes nothing, and exits as the record decided`, async () => {
+    test(`confirm after ${name} prints the committed record, writes nothing, and exits as the record decided`, async (t) => {
       // Arrange
       await using folder = await root();
       await declareDecision(folder.path, confirmSource('words', 'reverse'));
-      const first = await capricious('confirm', 'pick', '--root', folder.path);
-      assert.equal(first.exitCode, 3, first.stderr);
+      const records = new DecisionRecords(folder.path);
+      const path = join(folder.path, await records.confirm('pick', t.signal));
       await git(folder.path, 'add', '.');
       await git(folder.path, 'commit', '--quiet', '--message', 'confirm pick');
-      const path = join(folder.path, await onlyRecord(folder.path));
       const recorded = await readFile(path, 'utf8');
       await edit(folder.path);
 
@@ -5443,7 +5437,10 @@ void test('a held-out split added with new documents to a committed decision con
   // Arrange
   await using folder = await root();
   const pick = await committedPick(folder.path);
-  const record = join(folder.path, await onlyRecord(folder.path));
+  const record = join(
+    folder.path,
+    await new DecisionRecords(folder.path).only('pick'),
+  );
   const recorded = await readFile(record, 'utf8');
   const append = async (path: string, text: string) =>
     writeFile(
@@ -5622,7 +5619,10 @@ void test('confirm of a second root of the same repository over other data with 
   assert.ok(result.lines.includes('confirm:pick@test: done'), result.stdout);
   assert.equal(
     new JsonDecision().parse(
-      await readFile(join(second, await onlyRecord(second)), 'utf8'),
+      await readFile(
+        join(second, await new DecisionRecords(second).only('pick')),
+        'utf8',
+      ),
     ).decision,
     'ship',
   );
@@ -5645,7 +5645,7 @@ void test('plan of a decision whose record is under a dot outDir prints the spli
   // Assert
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.lines.filter(Boolean), [
-    `confirm:pick@test: confirmed in ${await onlyRecord(folder.path, 'pick', '.out')}`,
+    `confirm:pick@test: confirmed in ${await new DecisionRecords(folder.path, '.out').only('pick')}`,
   ]);
 });
 
@@ -5685,7 +5685,7 @@ async function committedPickWithExtraKey(folder: string): Promise<void> {
   await declareDecision(folder, committedConfirm);
   const first = await capricious('confirm', 'pick', '--root', folder);
   assert.equal(first.exitCode, 0, first.stderr);
-  const path = join(folder, await onlyRecord(folder));
+  const path = join(folder, await new DecisionRecords(folder).only('pick'));
   const record = z
     .looseObject({ confirmation: z.looseObject({ digest: z.string() }) })
     .parse(JSON.parse(await readFile(path, 'utf8')));
@@ -5856,7 +5856,7 @@ void test('plan --json of a decision whose split is confirmed gives the place of
       place: z.strictObject({
         kind: z.literal('commit'),
         commit: z.string().regex(/^[\da-f]{40}$/),
-        path: z.literal(await onlyRecord(folder.path)),
+        path: z.literal(await new DecisionRecords(folder.path).only('pick')),
       }),
     })
     .safeParse(steps[0]);
@@ -6251,7 +6251,7 @@ void test('prune after a decision confirmed its held-out split deletes no file',
   assert.equal(judged.exitCode, 0, judged.stderr);
   const confirmed = await capricious('confirm', 'pick', '--root', folder.path);
   assert.equal(confirmed.exitCode, 0, confirmed.stderr);
-  const record = await onlyRecord(folder.path);
+  const record = await new DecisionRecords(folder.path).only('pick');
   const before = await readOutputs(folder.path);
 
   // Act
@@ -6477,7 +6477,10 @@ void test('prune retains the scores and the agreement of a split that a decision
   );
   assert.equal(confirmed.exitCode, 0, confirmed.stderr);
   const record: unknown = JSON.parse(
-    await readFile(join(folder.path, await onlyRecord(folder.path)), 'utf8'),
+    await readFile(
+      join(folder.path, await new DecisionRecords(folder.path).only('pick')),
+      'utf8',
+    ),
   );
   assert.deepEqual(
     z
@@ -6509,7 +6512,7 @@ void test('prune after the confirm of a split that was scored before deletes its
     );
     assert.ok(!(path in left), path);
   }
-  assert.ok((await onlyRecord(folder.path)) in left);
+  assert.ok((await new DecisionRecords(folder.path).only('pick')) in left);
 });
 
 void test.each<{ readonly name: string; readonly args: readonly string[] }>(
