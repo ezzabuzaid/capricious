@@ -6,6 +6,7 @@ const meanings = {
   [exit.done]: ['the command did its work'],
   [exit.failed]: [
     'capricious: <message>, for an error a person can fix; also',
+    'judge and judge-check when a pair that they sent got no grade, and',
     'plan --check and repro when an automatic stage is stale or cannot run now',
   ],
   [exit.usage]: ['a wrong command line: the message, then this help'],

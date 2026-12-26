@@ -180,6 +180,20 @@ export type FilledQrels = {
 export type HoldingDecision = Pick<LoadedDecision, 'name' | 'file'>;
 
 // @public (undocumented)
+export class IncompleteJudgingError extends Error {
+    constructor(input: {
+        readonly sent: number;
+        readonly failed: number;
+    });
+    // (undocumented)
+    readonly failed: number;
+    // (undocumented)
+    readonly name = "IncompleteJudgingError";
+    // (undocumented)
+    readonly sent: number;
+}
+
+// @public (undocumented)
 export type JudgeEstimate = {
     readonly status: 'runs-stale';
 } | {

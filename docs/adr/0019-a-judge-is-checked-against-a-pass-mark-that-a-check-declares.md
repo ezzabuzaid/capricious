@@ -20,7 +20,7 @@ The leading tools test a judge on labelled items that stand by themselves, and g
 2. **A pass mark counts wrong answers**: `pass: { falsePositives: { atMost, of }, falseNegatives: { atMost, of } }`, one of them or both. A false positive is a pair that people graded 0 and the judge graded the collection's relevance level or more. A false negative is a pair that people graded 1 and the judge graded below that level. The judge passes when no part is over a mark.
 3. **`of` must be the number of such pairs that the data holds.** Another number is refused before anything is sent. So a mark that was chosen for 100 pairs is not applied to 300, and a person chooses it again.
 4. **A part with no mark is reported and decides nothing.** A check in which no part has a mark does not load, because it could never fail; `judge-check <evaluation>` is that report already.
-5. **`capricious judge-check <check>` gives the verdict as an exit code**, with the codes of a decision: 0 for a pass, 3 for a fail. While a pair has no grade of the judge there is no verdict, and the code is 1: a missing answer is neither right nor wrong.
+5. **`capricious judge-check <check>` gives the verdict as an exit code**, with the codes of a decision: 0 for a pass, 3 for a fail. While a pair has no grade of the judge there is no verdict, and the code is 1: a missing answer is neither right nor wrong. A pair that the judge failed fails the judge-check stage, so the next `judge-check` sends it again (#10181).
 6. **The paid stage is shared, and the verdict is a free stage of its own.** `judge-check:<collection>@<split>/<judge>` is one stage for all the evaluations and checks that ask for it, so no pair is paid for twice, and the lowest budget that one of them declares holds. `check:<check>` is automatic and sends nothing. The marks are in its definition only, so a new mark decides again on the grades that are paid already.
 7. **No command but `judge-check` sends the pairs of a check.** `plan` counts them. `repro` brings the verdict up to date from the grades on disk, holds the paid stage, and exits 0 whatever the verdict is, as it does for a comparison.
 8. **A part on a split that a decision holds out does not load** ([ADR 0007](./0007-a-decision-confirms-one-change-once-on-a-held-out-split.md)). A judge that was tuned on those answers would then grade the holes that the confirmation scores.
@@ -53,7 +53,6 @@ The leading tools test a judge on labelled items that stand by themselves, and g
 
 Left open:
 
-- **A failed pair is not sent again (#10181).** The judge-check stage is up to date after a batch in which a pair failed, so the check stays at "no verdict". Until #10181 is built, do not start a paid check that must end with a verdict.
 - **The marks are counts, with no confidence bound.** 0 wrong of 5 passes a mark of 0, and proves little.
 
 ## Confirmation

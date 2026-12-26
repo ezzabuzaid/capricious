@@ -411,6 +411,33 @@ export class PendingRequestsError extends Error {
   }
 }
 
+// A judge or judge-check stage that got no grade for a pair that it sent, such
+// as one whose reply failed. It fails although its files are written: the lock
+// would hold a stage that succeeds as up to date, and no command would send the
+// pair again.
+export class IncompleteJudgingError extends Error {
+  override readonly name = 'IncompleteJudgingError';
+  static {
+    errors.brandOperational(this, 'IncompleteJudgingError');
+  }
+  readonly sent: number;
+  readonly failed: number;
+
+  constructor({
+    sent,
+    failed,
+  }: {
+    readonly sent: number;
+    readonly failed: number;
+  }) {
+    super(
+      `${failed} of the ${sent} ${plur('pair', sent)} sent got no grade; run the same command again: it sends only the pairs with no grade`,
+    );
+    this.sent = sent;
+    this.failed = failed;
+  }
+}
+
 // A damaged line in the journal of a judging. A run starts again without its
 // journal, but the replies here were paid for, so the line names the remedy
 // that keeps them. The replies below a judging's first line are read as those

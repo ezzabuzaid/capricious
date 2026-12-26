@@ -224,7 +224,7 @@ void test('judge-check of a check exits 3 when one part is over its mark and a l
   assert.deepEqual([started, await startedBatches(folder.path)], [2, 2]);
 });
 
-void test('judge-check of a check one of whose pairs failed has no verdict, says how many pairs hold a grade and exits 1', async () => {
+void test('judge-check of a check one of whose pairs failed has no verdict, says how many pairs hold a grade and that the same command sends the pair again, and exits 1', async () => {
   // Arrange
   await using folder = await root({
     'src/checks/same-work.ts': check(devPart(2, 1)),
@@ -241,9 +241,10 @@ void test('judge-check of a check one of whose pairs failed has no verdict, says
 
   // Assert
   assert.equal(result.exitCode, 1, result.stdout);
+  assertLines(result, ['same-work: no verdict: 4 of 5 pairs hold a grade']);
   assert.equal(
     result.stderr,
-    'capricious: same-work has no verdict: 4 of its 5 pairs hold a grade of the judge\n',
+    'capricious: The stage "judge-check:tiny@dev/judge" failed: 1 of the 5 pairs sent got no grade; run the same command again: it sends only the pairs with no grade\n',
   );
   assert.doesNotMatch(result.stdout, /^same-work: (pass|fail)$/m);
 });
@@ -272,9 +273,10 @@ void test('judge-check of a check one of whose pairs failed in a part before the
 
   // Assert
   assert.equal(result.exitCode, 1, result.stdout);
+  assertLines(result, ['same-work: no verdict: 6 of 7 pairs hold a grade']);
   assert.equal(
     result.stderr,
-    'capricious: same-work has no verdict: 6 of its 7 pairs hold a grade of the judge\n',
+    'capricious: The stage "judge-check:tiny@dev/judge" failed: 1 of the 5 pairs sent got no grade; run the same command again: it sends only the pairs with no grade\n',
   );
   assert.doesNotMatch(result.stdout, /^same-work: (pass|fail)$/m);
 });

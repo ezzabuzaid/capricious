@@ -1819,7 +1819,7 @@ export default {
       );
 
       // Assert
-      assert.equal(result.exitCode, 0, result.stderr);
+      assert.equal(result.exitCode, 1, result.stdout);
       assert.ok(
         result.lines.includes(
           `batch fake-batch on route 1 (claude-haiku-5-5) ended ${ended}`,
@@ -1980,7 +1980,7 @@ void test("judge keeps each grade's rationale, trimmed, and fails a reply whose 
   const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(result.exitCode, 1, result.stdout);
   const [path] = await Array.fromAsync(
     glob(join(folder.path, 'output/judgments/tiny/test/judge/*.json')),
   );
@@ -3081,11 +3081,143 @@ void test.each(formerRecords, ({ command, record, former }) =>
   ),
 );
 
+void test.each(formerRecords, ({ command, judgments, pairs }) =>
+  test(`${command} exits 1 in one line while a pair that it sent has no grade, plan counts only such pairs, and each later one sends only them`, async () => {
+    // Arrange
+    await using folder = await root();
+    await declareBatches(folder.path, {
+      ...oneRoute,
+      batches: [[2, 2, 'failed'], ['failed'], [1]],
+    });
+    const at = (...args: string[]) =>
+      capricious(...args, '--root', folder.path);
+    const failed = pairs.length / 3;
+
+    // Act
+    const first = await at(command, 'tiny-eval');
+    const planned = await at('plan');
+    const second = await at(command, 'tiny-eval');
+    const third = await at(command, 'tiny-eval');
+    const fourth = await at(command, 'tiny-eval');
+
+    // Assert
+    const stage = `${command}:tiny@test/judge`;
+    assert.equal(first.exitCode, 1, first.stdout);
+    assert.equal(
+      first.stderr,
+      `capricious: The stage "${stage}" failed: ${failed} of the ${pairs.length} pairs sent got no grade; run the same command again: it sends only the pairs with no grade\n`,
+    );
+    const line = planned.lines.find((each) =>
+      each.startsWith(`${stage}: hold (manual): stale: `),
+    );
+    assert.match(line ?? '', new RegExp(`; ${failed} pairs? in 1 attempt, `));
+    assert.equal(second.exitCode, 1, second.stdout);
+    assert.equal(third.exitCode, 0, third.stderr);
+    assert.equal(fourth.exitCode, 0, fourth.stderr);
+    assert.ok(fourth.lines.includes(`${stage}: up to date`), fourth.stdout);
+    assert.equal(await startedBatches(folder.path), 3);
+    // Two files that hold one pair are refused, so a pair sent again although it
+    // has a grade fails here too.
+    assert.deepEqual(
+      (await readJudgings(folder.path, judgments))
+        .flatMap(gradedPairs)
+        .map((pair) => pair.slice(0, -2))
+        .toSorted(),
+      [...pairs],
+    );
+  }),
+);
+
+void test('judge that fails over exits 1 for a pair that its first route failed, although its second route graded every pair that it was sent, and the next judge sends the failed pair alone', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareBatches(folder.path, {
+    prompt: 'new UmbrelaJudge()',
+    models: ['claude-haiku-5-5', 'claude-sonnet-5'],
+    batches: [[2, 2, 2, 2, 'failed', 'expired'], [3], [1]],
+  });
+  const judge = () => capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Act
+  const first = await judge();
+  const second = await judge();
+
+  // Assert
+  assert.equal(first.exitCode, 1, first.stdout);
+  assert.equal(
+    first.stderr,
+    'capricious: The stage "judge:tiny@test/judge" failed: 1 of the 6 pairs sent got no grade; run the same command again: it sends only the pairs with no grade\n',
+  );
+  assert.equal(second.exitCode, 0, second.stderr);
+  assert.ok(
+    second.lines.includes('9 pairs: 8 judged, 1 to grade'),
+    second.stdout,
+  );
+  assert.equal(await startedBatches(folder.path), 3);
+  const judgings = await readJudgings(folder.path, judging.judgments);
+  // The last batch alone gives a 1.
+  const sentAgain = judgings.flatMap(({ failed }) =>
+    failed.map(({ query, document }) => `${query} ${document} 1`),
+  );
+  assert.equal(sentAgain.length, 1);
+  const graded = judgings.flatMap(gradedPairs);
+  assert.deepEqual(
+    graded.filter((pair) => pair.endsWith(' 1')),
+    sentAgain,
+  );
+  assert.deepEqual(
+    graded.map((pair) => pair.slice(0, -2)).toSorted(),
+    sixHoles,
+  );
+});
+
+void test('judge that attaches to the batch of a killed judge exits 1 for a pair that the batch failed, starts no batch, and the next judge sends the failed pair alone', async () => {
+  // Arrange
+  await using folder = await root();
+  const batches = [[2, 'failed', 2, 2, 2, 2], [1]] as const;
+  const judge = () => capricious('judge', 'tiny-eval', '--root', folder.path);
+  await declareBatches(folder.path, { ...oneRoute, batches, killedAfter: 6 });
+  const killed = await judge();
+  assert.equal(killed.signal, 'SIGKILL', killed.stderr);
+  await declareBatches(folder.path, { ...oneRoute, batches });
+
+  // Act
+  const attached = await judge();
+  const startedByAttach = await startedBatches(folder.path);
+  const next = await judge();
+
+  // Assert
+  assert.equal(attached.exitCode, 1, attached.stdout);
+  assert.equal(
+    attached.stderr,
+    'capricious: The stage "judge:tiny@test/judge" failed: 1 of the 6 pairs sent got no grade; run the same command again: it sends only the pairs with no grade\n',
+  );
+  assert.equal(startedByAttach, 1);
+  assert.equal(next.exitCode, 0, next.stderr);
+  assert.ok(next.lines.includes('9 pairs: 8 judged, 1 to grade'), next.stdout);
+  assert.equal(await startedBatches(folder.path), 2);
+  const judgings = await readJudgings(folder.path, judging.judgments);
+  // The last batch alone gives a 1.
+  const sentAgain = judgings.flatMap(({ failed }) =>
+    failed.map(({ query, document }) => `${query} ${document} 1`),
+  );
+  assert.equal(sentAgain.length, 1);
+  const graded = judgings.flatMap(gradedPairs);
+  assert.deepEqual(
+    graded.filter((pair) => pair.endsWith(' 1')),
+    sentAgain,
+  );
+  assert.deepEqual(
+    graded.map((pair) => pair.slice(0, -2)).toSorted(),
+    sixHoles,
+  );
+});
+
 void test.each(formerRecords, ({ command, judgments, record, pairs }) =>
   test(`plan and ${command} name the batch that is recorded for a stage that is up to date, and the next change of its judge reads that batch`, async () => {
     // Arrange
     await using folder = await root();
-    const batches = [[2, 2, 'failed'], [1]] as const;
+    const batches = [[2], [1]] as const;
     const at = (...args: string[]) =>
       capricious(...args, '--root', folder.path);
     const stage = `${command}:tiny@test/judge`;
@@ -3093,9 +3225,9 @@ void test.each(formerRecords, ({ command, judgments, record, pairs }) =>
     const ended = await at(command, 'tiny-eval');
     assert.equal(ended.exitCode, 0, ended.stderr);
     const endedPlan = await at('plan');
-    // The change sends the failed pairs, and the process dies.
+    // The other rubric sends every pair again, and the process dies.
     await declareBatches(folder.path, {
-      ...oneRoute,
+      ...otherRubric,
       batches,
       killedAfter: 0,
     });
@@ -3108,10 +3240,7 @@ void test.each(formerRecords, ({ command, judgments, record, pairs }) =>
     const checked = await at('plan', '--check');
     const skipped = await at(command, 'tiny-eval');
     const reproduced = await at('repro', stage);
-    await declareBatches(folder.path, {
-      ...oneRoute,
-      batches: [...batches, [3]],
-    });
+    await declareBatches(folder.path, { ...otherRubric, batches });
     const changed = await at(command, 'tiny-eval');
 
     // Assert
@@ -3131,9 +3260,10 @@ void test.each(formerRecords, ({ command, judgments, record, pairs }) =>
     const graded = (await readJudgings(folder.path, judgments)).flatMap(
       gradedPairs,
     );
-    assert.deepEqual(graded.map((pair) => pair.slice(0, -2)).toSorted(), [
-      ...pairs,
-    ]);
+    assert.deepEqual(
+      graded.toSorted(),
+      pairs.flatMap((pair) => [`${pair} 1`, `${pair} 2`]),
+    );
   }),
 );
 
@@ -3257,7 +3387,7 @@ void test("judge with a RubricJudge on 0 to 2 counts each of its grades, fails a
   const judged = await capricious('judge', 'tiny-eval', '--root', folder.path);
 
   // Assert
-  assert.equal(judged.exitCode, 0, judged.stderr);
+  assert.equal(judged.exitCode, 1, judged.stdout);
   // People graded one document of each query: six holes, answered 0, 1, 2,
   // 3, 0 and 1 in the order of their requests.
   assert.ok(

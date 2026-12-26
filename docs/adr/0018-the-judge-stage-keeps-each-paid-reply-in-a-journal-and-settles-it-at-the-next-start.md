@@ -10,6 +10,8 @@ Changed 2026-12-25 (#10556): the record of the batch, which the text below calls
 
 Changed 2026-12-26 (#10155), decision 7: `CorruptJudgingError` is no longer a `CorruptJournalError`. It is an error of `@capricious/stages` with the journal's error as its cause, because the bin prints by the mark of an error's class, and a class with the mark has no subclass. Its message is the same. A line that is damaged after the judge read the journal gives the same refusal, at the read just before the send, and nothing is sent.
 
+Changed 2026-12-26 (#10181): a failed pair after a resume that attached is no longer left open. The batch gives the same failure again, so the stage writes its files and fails with an `IncompleteJudgingError`, as it does for each pair that it sent and that has no grade. The next start finds no recorded batch and sends that pair alone.
+
 Decision-makers: Ezz, on the design (2026-12-25); the main session, on the skip rule by request and on the rest from the evidence below.
 
 A run keeps each answer in a journal ([ADR 0009](./0009-a-run-resumes-from-a-journal-keyed-by-its-stage-fingerprint.md)), but a judge stage held every reply in memory and wrote its judgments files at the end. The batch's record, `pending.batch.json`, covered a crash while the batch ran: the next `judge` attached to it. But `ProviderBatch` of `@zukhruf/batch` deletes the record when it is asked for the result after the last one, so a process that died between that and the files lost every reply that was paid for. A judge that sends one call for each request (#8127) will have no record at all, so a crash would lose all its replies.
@@ -48,7 +50,6 @@ Of five evaluation tools, three keep results during the run and can skip them in
 Left open:
 
 - **A power loss right after the last result.** An append does not call fsync (`@zukhruf/journal` ADR 0003), so when the record is gone and the files are not yet written, the last lines can be lost, and their pairs are paid again.
-- **A failed pair after a resume that attached.** The batch gives the same failure again, so the pair stays a hole, and no `judge` sends it until something makes the stage stale (#10181). With no recorded batch, the same start sends it.
 - **The stage asks whether `pending.batch.json` exists**, because `ProviderBatch` cannot say whether it holds a send to resume (zukhruf #10435). A record that a person emptied by hand to `{"attempts":[]}` counts as one here and as none there, so the journal's pairs would be sent again.
 
 ## Confirmation

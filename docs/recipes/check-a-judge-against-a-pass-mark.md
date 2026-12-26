@@ -116,7 +116,7 @@ export default {
 } satisfies Check;
 ```
 
-The outputs below are of the built bin, run in the root on 2026-12-25. The ids of the judgings change from run to run.
+The outputs below are of the built bin, run in the root on 2026-12-25, and on 2026-12-26 for the failed pair. The ids of the judgings change from run to run.
 
 ```text
 $ npx capricious list --root .
@@ -239,7 +239,7 @@ So a mark is always about the pairs that you counted. When people grade more pai
 
 ## A failed pair leaves no verdict
 
-A provider can fail a pair. In another fresh copy, the last grade of the first batch in the judge file is `'failed'` in place of `1`:
+A provider can fail a pair. In another fresh copy, the last grade of the first batch in the judge file is `'failed'` in place of `1`. The last line before the exit code is on stderr:
 
 ```text
 $ npx capricious judge-check umbrela-on-help --root .; echo "exit $?"
@@ -247,25 +247,33 @@ $ npx capricious judge-check umbrela-on-help --root .; echo "exit $?"
 grades: 0 2, 1 1, 2 1, 3 2, failed 1
   1 failed: overloaded
 …
+judge-check:help@dev/umbrela: failed
 check:umbrela-on-help: running
 umbrela-on-help: no verdict: 6 of 7 pairs hold a grade
 output/checks/umbrela-on-help.json
 check:umbrela-on-help: done
-capricious: umbrela-on-help has no verdict: 6 of its 7 pairs hold a grade of the judge
+capricious: The stage "judge-check:help@dev/umbrela" failed: 1 of the 7 pairs sent got no grade; run the same command again: it sends only the pairs with no grade
 exit 1
 
 $ npx capricious judge-check umbrela-on-help --root .; echo "exit $?"
-judge-check:help@dev/umbrela: up to date
-check:umbrela-on-help: up to date
-umbrela-on-help: no verdict: 6 of 7 pairs hold a grade
+judge-check:help@dev/umbrela: running
+7 graded pairs: 6 checked with the same request, 1 to check
+batch batch-2 on route 1 (claude-haiku-5-5) started: 1 request
+…
+judge-check:help@dev/umbrela: done
+check:umbrela-on-help: running
+help@dev: pass, false positives 1 of 4, at most 1; false negatives 1 of 3, at most 1
+  7 pairs, relevance level 2: kappa at relevance level 1 0.7200, 2 0.4167, 3 0.6957
+  true positive rate at relevance level 1 100.0%, 2 66.7%, 3 66.7%; false positive rate at relevance level 1 25.0%, 2 25.0%, 3 0.0%
+umbrela-on-help: pass
 output/checks/umbrela-on-help.json
-capricious: umbrela-on-help has no verdict: 6 of its 7 pairs hold a grade of the judge
-exit 1
+check:umbrela-on-help: done
+exit 0
 ```
 
-A missing answer is neither right nor wrong, so the check says neither pass nor fail.
+A missing answer is neither right nor wrong, so the first run says neither pass nor fail.
 
-**Today the second run does not send the failed pair again** (#10181). The paid stage is up to date after its batch, so the check stays at "no verdict" until something makes that stage stale, such as an edit of the judge's file. Then `judge-check` sends the failed pair alone. So one failed pair is enough to leave a paid check with no verdict: wait for #10181 before you pay for a check that must end with one.
+**The second run is paid, for the failed pair alone.** The six grades of the first run are on disk and are not sent again. While a pair still gets no grade, the command exits 1, and the next one sends that pair again.
 
 ## Things to know
 

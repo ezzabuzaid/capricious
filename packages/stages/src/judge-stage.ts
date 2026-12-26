@@ -41,6 +41,7 @@ import type {
 import {
   BatchRecordNotMovedError,
   CorruptJudgingError,
+  IncompleteJudgingError,
   OverBudgetError,
   PendingRequestsError,
   StartOutcomeUnknownError,
@@ -501,14 +502,18 @@ async function grade(
     }
     throw error;
   }
-  await settle(splitJudge, files, emit);
+  const failed = await settle(splitJudge, files, emit);
+  if (failed > 0)
+    throw new IncompleteJudgingError({ sent: prompts.length, failed });
 }
 
+// Gives how many pairs of the journal have no grade.
 async function settle(
   { declared: { prompt } }: SplitJudge,
   files: JudgingFiles,
   emit: Emit<StagesEvent>,
-): Promise<void> {
+): Promise<number> {
+  let failed = 0;
   for (const { path, judgments } of await files.settle()) {
     // An earlier process may have graded with grades that the judge no longer
     // declares.
@@ -519,7 +524,9 @@ async function settle(
       (one, other) => one - other,
     );
     emit({ type: 'judgments-written', path, judgments, grades });
+    failed += judgments.failed.length;
   }
+  return failed;
 }
 
 // How many requests a judge stage would send, from the root as it is: read

@@ -136,6 +136,10 @@ const cases = [
       ),
   },
   {
+    name: 'IncompleteJudgingError',
+    build: (m: Errors) => new m.IncompleteJudgingError({ sent: 5, failed: 2 }),
+  },
+  {
     name: 'CorruptJudgingError',
     build: (m: Errors) =>
       new m.CorruptJudgingError(

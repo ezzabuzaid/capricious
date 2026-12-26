@@ -41,6 +41,7 @@ export {
   ChangeNotSetError,
   CorruptJudgingError,
   FileContentError,
+  IncompleteJudgingError,
   MissingRepositoryError,
   MissingSpeedRecordError,
   NoHumanGradesError,
