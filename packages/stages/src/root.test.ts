@@ -1240,6 +1240,24 @@ void test(
   },
 );
 
+void test('a host that leaves a run twice during a stage has left it, by its second leave alone, only once that stage is recorded', async () => {
+  // Arrange
+  await using host = await leavingRoot('ends well');
+  const events = host.events()[Symbol.asyncIterator]();
+  await events.next();
+
+  // Act
+  void events.return?.();
+  const second = events.return?.();
+  await host.leaving();
+  await second;
+
+  // Assert: a stage still in flight holds the file lock, and refuses this run.
+  assert.deepEqual(started(await Array.fromAsync(host.events())), [
+    'score:tiny-eval@test',
+  ]);
+});
+
 void test(
   'a host that read the error of a lock that cannot be written does not get it again when it then leaves',
   unwritable,
