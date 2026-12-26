@@ -1078,7 +1078,7 @@ void test('judge prints a line when the outcome of a start is unknown, starts no
   assert.equal(result.exitCode, 1, result.stdout);
   assert.ok(
     result.lines.includes(
-      'batch on route 1 (claude-haiku-5-5, anthropic.batch): the outcome of its start is unknown: The model call failed with HTTP 500: Internal Server Error; the send stops, and no other route starts',
+      'batch on route 1 (claude-haiku-5-5, anthropic.batch): the outcome of its start is unknown: The model call failed with HTTP 500: Internal Server Error; the send stops, and no other route starts: run capricious plan for the way out',
     ),
     result.stdout,
   );
@@ -1125,7 +1125,7 @@ export default {
   );
 }
 
-void test('judge prints the stack of a bug that its provider throws at a start, and no way out', async () => {
+void test('judge prints the stack of a bug that its provider throws at a start, and the error on stderr has no way out', async () => {
   // Arrange
   await using folder = await root();
   await declareStart(
@@ -1232,7 +1232,7 @@ void test.each(
     },
   ],
   ({ name, answer }) =>
-    test(`SIGINT during a start ends judge by SIGINT, and prints no way out: ${name}`, async () => {
+    test(`SIGINT during a start ends judge by SIGINT, and stderr has no way out: ${name}`, async () => {
       // Arrange
       await using folder = await root();
       // The timer keeps the process alive until the abort, as a socket would.
@@ -1323,7 +1323,7 @@ void test.each<{
       assert.equal(result.exitCode, 1, result.stdout);
       assert.ok(
         result.lines.includes(
-          `batch on route 1 (claude-haiku-5-5, anthropic.batch): the outcome of its start is unknown: ${answer}; the send stops, and no other route starts`,
+          `batch on route 1 (claude-haiku-5-5, anthropic.batch): the outcome of its start is unknown: ${answer}; the send stops, and no other route starts: run capricious plan for the way out`,
         ),
         result.stdout,
       );
