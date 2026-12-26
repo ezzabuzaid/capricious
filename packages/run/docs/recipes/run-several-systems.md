@@ -215,6 +215,9 @@ class OwnDocumentError extends Error {
   readonly failures: ReadonlyMap<string, ReadonlyMap<string, string>>; // as of a RunError
   readonly unlisted: number; // as of a RunError
 }
+// A system that cannot run for a reason that a person can fix, which is its
+// message: answer() rejects with it. It keeps no cause.
+class SystemFailedError extends Error {}
 ```
 
 `Systems` is not exported: it stands here for the type of `run()`'s parameter.

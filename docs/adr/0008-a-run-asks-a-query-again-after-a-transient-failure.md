@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-15 (backlog #8429, plan step 3).
 
+Changed 2026-12-26 (#10156, effb40b), decision 6: `Runner.answer` still rejects with the last error, but the run rejects with a `SystemFailedError` that holds the reason when a person can fix it, such as a 429 that outlasts the retries ([ADR 0004](./0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md), decision 7). Any other thrown error rejects the run as before.
+
 Changed 2026-12-25 (#10168): decision 2 judges a `RetryError` by its `lastError`, whatever its `reason`. The reason `maxRetriesExceeded` does not say that the last failure was retryable: `retryWithExponentialBackoff` of `@ai-sdk/provider-utils` counts the attempts before it asks whether to retry, so two 429s and then a `TypeError` end with that reason, and the runner asked a bug again. A `GatewayError` of `@ai-sdk/gateway` whose `isRetryable` is true, such as a 429, is transient too: it is no `APICallError`, so a bare one ended the run. A `GatewayResponseError` is judged by its `cause`, because the gateway makes one with the status 500 of a `TypeError` in `fetch`. The other decisions hold.
 
 Changed 2026-12-18 (#9220 step C2): on workers, `serve` of `@capricious/run` (`packages/run/src/serve.ts`) calls `answer` in place of `serve-queries.ts`, and `CallScopedRunner` is gone: `InThread` and `OnWorkers` run each whole `answer` in the query's call scope. Decision 1 and its consequences hold.

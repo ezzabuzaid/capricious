@@ -6,6 +6,8 @@ Changed 2026-12-25 (#10155): the `OwnDocumentError` of decision 2 is no longer a
 
 Changed 2026-12-26 (#10801, 1911393), the change of #10155 above: the message of a `RunError` or an `OwnDocumentError` lists the first 20 failed queries of each system and the count of the rest, so 50 failed queries no longer make it longer than 10,000 characters. The bin still prints the whole message. `failures` holds every failed query, and `run --json` and `repro --json` give every one with its reason.
 
+Changed 2026-12-26 (#10155, fc273b1), the two changes above: the bin has no list of classes any more. It prints a `RunError` and an `OwnDocumentError` by `report` of `@zukhruf/errors`, which cuts the middle out of a message of more than 10,000 characters.
+
 Decision-makers: Ezz, on failing the query when its own document comes back (2026-12-24); the main session, on the rest from the evidence below.
 
 In a collection whose queries are documents of its corpus, such as a duplicate-question collection, the best match of a query is the query itself. The collection says so with `ignoreIdenticalIds`, and the score stage and the judge's pool drop the query's own document ([ADR 0002](./0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md), #7845). `Runner.answer` held the flag and the query's id, but asked the system with `topK` and the signal alone, so the system retrieved the document and scoring dropped it later. In agent-backlog's `duplicate` collection it was in the answer of 23 of 23 dev queries, at rank 1 in nearly all. It cost three things:
