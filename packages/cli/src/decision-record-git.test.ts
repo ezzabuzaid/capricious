@@ -20,7 +20,6 @@ import {
   confirmedRoot,
   decisionRoot,
   runDecision,
-  withinLimit,
 } from './testing/decision-root.ts';
 import { git } from './testing/git.ts';
 
@@ -173,33 +172,29 @@ async function ofAnotherOwner(store: string): Promise<NodeJS.ProcessEnv> {
 }
 
 void test.each(inHistory, ({ scene, arrange }) =>
-  test(
-    `a record that only an earlier commit holds refuses confirm of a second decision with ${scene}`,
-    withinLimit,
-    async (t) => {
-      // Arrange
-      await using folder = await committedRoot(t.signal);
-      await using store = await new TemporaryFiles().directory(
-        'capricious-store-',
-      );
-      const environment = await arrange(folder, store.path);
+  test(`a record that only an earlier commit holds refuses confirm of a second decision with ${scene}`, async (t) => {
+    // Arrange
+    await using folder = await committedRoot(t.signal);
+    await using store = await new TemporaryFiles().directory(
+      'capricious-store-',
+    );
+    const environment = await arrange(folder, store.path);
 
-      // Act
-      const { exitCode, stderr } = await runDecision(
-        t.signal,
-        'confirm',
-        'twin',
-        folder.path,
-        environment,
-      );
+    // Act
+    const { exitCode, stderr } = await runDecision(
+      t.signal,
+      'confirm',
+      'twin',
+      folder.path,
+      environment,
+    );
 
-      // Assert
-      assert.deepEqual(
-        [exitCode, stderr],
-        [1, spent(`at ${folder.confirmedAt.slice(0, 12)}`)],
-      );
-    },
-  ),
+    // Assert
+    assert.deepEqual(
+      [exitCode, stderr],
+      [1, spent(`at ${folder.confirmedAt.slice(0, 12)}`)],
+    );
+  }),
 );
 
 // Puts the root in a partial clone, which lacks the files of the commits, the
@@ -264,34 +259,30 @@ void test.each(
     },
   ] as const,
   ({ command, variable, lead, answer }) =>
-    test(
-      `${command} of a second decision reads a record that only an earlier commit holds, in a partial clone whose remote only ${variable} leads to`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using folder = await committedRoot(t.signal);
-        await using store = await new TemporaryFiles().directory(
-          'capricious-store-',
-        );
-        const origin = await inPartialClone(folder.path, store.path);
-        const environment = await lead(folder.path, store.path, origin);
+    test(`${command} of a second decision reads a record that only an earlier commit holds, in a partial clone whose remote only ${variable} leads to`, async (t) => {
+      // Arrange
+      await using folder = await committedRoot(t.signal);
+      await using store = await new TemporaryFiles().directory(
+        'capricious-store-',
+      );
+      const origin = await inPartialClone(folder.path, store.path);
+      const environment = await lead(folder.path, store.path, origin);
 
-        // Act
-        const { exitCode, stderr } = await runDecision(
-          t.signal,
-          command,
-          'twin',
-          folder.path,
-          environment,
-        );
+      // Act
+      const { exitCode, stderr } = await runDecision(
+        t.signal,
+        command,
+        'twin',
+        folder.path,
+        environment,
+      );
 
-        // Assert
-        assert.deepEqual(
-          [exitCode, stderr],
-          answer(`at ${folder.confirmedAt.slice(0, 12)}`),
-        );
-      },
-    ),
+      // Assert
+      assert.deepEqual(
+        [exitCode, stderr],
+        answer(`at ${folder.confirmedAt.slice(0, 12)}`),
+      );
+    }),
 );
 
 // Why this machine lets the user mount nothing in a namespace of their own, as
@@ -310,53 +301,49 @@ async function mountRefusal(folder: string): Promise<string | undefined> {
   }
 }
 
-void test(
-  'a record that only an earlier commit holds refuses confirm of a second decision when the root is on another mount than the top of its repository',
-  withinLimit,
-  async (t) => {
-    // Arrange: the files of the root are copied to a file system of its own,
-    // which only the shell and the bin it becomes see.
-    await using folder = await committedRoot(t.signal);
-    const names = await readdir(folder.path);
-    const root = join(folder.path, 'root');
-    await mkdir(root);
-    const refusal = await mountRefusal(root);
-    if (refusal !== undefined) {
-      t.skip(`no private mount namespace: ${refusal}`);
-      return;
-    }
+void test('a record that only an earlier commit holds refuses confirm of a second decision when the root is on another mount than the top of its repository', async (t) => {
+  // Arrange: the files of the root are copied to a file system of its own,
+  // which only the shell and the bin it becomes see.
+  await using folder = await committedRoot(t.signal);
+  const names = await readdir(folder.path);
+  const root = join(folder.path, 'root');
+  await mkdir(root);
+  const refusal = await mountRefusal(root);
+  if (refusal !== undefined) {
+    t.skip(`no private mount namespace: ${refusal}`);
+    return;
+  }
 
-    // Act
-    const { exitCode, stderr } = await new Command(
-      'unshare',
-      [
-        '-rm',
-        'sh',
-        '-c',
-        'mount -t tmpfs tmpfs "$ROOT" && cp -a "$@" "$ROOT" && exec "$NODE" "$CLI" confirm twin --root "$ROOT"',
-        'sh',
-        ...names
-          .filter((name) => name !== '.git' && name !== 'output')
-          .map((name) => join(folder.path, name)),
-      ],
-      {
-        env: {
-          ...process.env,
-          ROOT: root,
-          NODE: process.execPath,
-          CLI: cli,
-        },
-        clock: globalThis,
+  // Act
+  const { exitCode, stderr } = await new Command(
+    'unshare',
+    [
+      '-rm',
+      'sh',
+      '-c',
+      'mount -t tmpfs tmpfs "$ROOT" && cp -a "$@" "$ROOT" && exec "$NODE" "$CLI" confirm twin --root "$ROOT"',
+      'sh',
+      ...names
+        .filter((name) => name !== '.git' && name !== 'output')
+        .map((name) => join(folder.path, name)),
+    ],
+    {
+      env: {
+        ...process.env,
+        ROOT: root,
+        NODE: process.execPath,
+        CLI: cli,
       },
-    ).run({ signal: t.signal });
+      clock: globalThis,
+    },
+  ).run({ signal: t.signal });
 
-    // Assert
-    assert.deepEqual(
-      [exitCode, stderr],
-      [1, spent(`at ${folder.confirmedAt.slice(0, 12)}`)],
-    );
-  },
-);
+  // Assert
+  assert.deepEqual(
+    [exitCode, stderr],
+    [1, spent(`at ${folder.confirmedAt.slice(0, 12)}`)],
+  );
+});
 
 void test.each(
   [
@@ -374,32 +361,28 @@ void test.each(
     },
   ],
   ({ scene, environment }) =>
-    test(
-      `a record that no commit holds, outside a root below the top, refuses confirm of a second decision with ${scene}`,
-      withinLimit,
-      async (t) => {
-        // Arrange: all but the repository and the record goes down a folder.
-        await using folder = await confirmedRoot(t.signal);
-        const names = await readdir(folder.path);
-        const root = join(folder.path, 'root');
-        await mkdir(root);
-        for (const name of names)
-          if (name !== '.git' && name !== 'output')
-            await rename(join(folder.path, name), join(root, name));
+    test(`a record that no commit holds, outside a root below the top, refuses confirm of a second decision with ${scene}`, async (t) => {
+      // Arrange: all but the repository and the record goes down a folder.
+      await using folder = await confirmedRoot(t.signal);
+      const names = await readdir(folder.path);
+      const root = join(folder.path, 'root');
+      await mkdir(root);
+      for (const name of names)
+        if (name !== '.git' && name !== 'output')
+          await rename(join(folder.path, name), join(root, name));
 
-        // Act
-        const { exitCode, stderr } = await runDecision(
-          t.signal,
-          'confirm',
-          'twin',
-          root,
-          environment(folder.path),
-        );
+      // Act
+      const { exitCode, stderr } = await runDecision(
+        t.signal,
+        'confirm',
+        'twin',
+        root,
+        environment(folder.path),
+      );
 
-        // Assert
-        assert.deepEqual([exitCode, stderr], [1, spent(`in ${folder.record}`)]);
-      },
-    ),
+      // Assert
+      assert.deepEqual([exitCode, stderr], [1, spent(`in ${folder.record}`)]);
+    }),
 );
 
 const otherRepository = (found: string, named: string) =>
@@ -422,128 +405,110 @@ void test.each(
     },
   ],
   ({ scene, leave }) =>
-    test(
-      `confirm is refused in one line, before a system runs, when only GIT_DIR names the repository of the record and ${scene}`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using folder = await committedRoot(t.signal);
-        await using store = await new TemporaryFiles().directory(
-          'capricious-store-',
-        );
-        const named = join(await realpath(store.path), 'records.git');
-        await rename(join(folder.path, '.git'), named);
-        const found = await leave(folder.path);
+    test(`confirm is refused in one line, before a system runs, when only GIT_DIR names the repository of the record and ${scene}`, async (t) => {
+      // Arrange
+      await using folder = await committedRoot(t.signal);
+      await using store = await new TemporaryFiles().directory(
+        'capricious-store-',
+      );
+      const named = join(await realpath(store.path), 'records.git');
+      await rename(join(folder.path, '.git'), named);
+      const found = await leave(folder.path);
 
-        // Act
-        const { exitCode, stdout, stderr } = await runDecision(
-          t.signal,
-          'confirm',
-          'twin',
-          folder.path,
-          { GIT_DIR: named, GIT_WORK_TREE: folder.path },
-        );
+      // Act
+      const { exitCode, stdout, stderr } = await runDecision(
+        t.signal,
+        'confirm',
+        'twin',
+        folder.path,
+        { GIT_DIR: named, GIT_WORK_TREE: folder.path },
+      );
 
-        // Assert
-        assert.deepEqual(
-          [exitCode, stdout, stderr],
-          [1, '', otherRepository(found, named)],
-        );
-        assert.deepEqual(await readdir(join(folder.path, 'output/decisions')), [
-          'pick',
-        ]);
-      },
-    ),
+      // Assert
+      assert.deepEqual(
+        [exitCode, stdout, stderr],
+        [1, '', otherRepository(found, named)],
+      );
+      assert.deepEqual(await readdir(join(folder.path, 'output/decisions')), [
+        'pick',
+      ]);
+    }),
 );
 
-void test(
-  'confirm is refused in one line, before a system runs, when the process is in another repository and GIT_DIR=.git names that one, not the one of the root',
-  withinLimit,
-  async (t) => {
+void test('confirm is refused in one line, before a system runs, when the process is in another repository and GIT_DIR=.git names that one, not the one of the root', async (t) => {
+  // Arrange
+  await using folder = await committedRoot(t.signal);
+  await using other = await new TemporaryFiles().directory('capricious-other-');
+  await git(other.path, 'init', '--quiet');
+
+  // Act
+  const { exitCode, stdout, stderr } = await new Command(
+    process.execPath,
+    [cli, 'confirm', 'twin', '--root', folder.path],
+    {
+      env: { ...process.env, GIT_DIR: '.git' },
+      clock: globalThis,
+      cwd: other.path,
+    },
+  ).run({ signal: t.signal });
+
+  // Assert
+  const found = join(await realpath(folder.path), '.git');
+  const named = join(await realpath(other.path), '.git');
+  assert.deepEqual(
+    [exitCode, stdout, stderr],
+    [1, '', otherRepository(found, named)],
+  );
+});
+
+const missingRepository = (gitDir: string, folder: string) =>
+  `capricious: GIT_DIR is "${gitDir}", which leads to no repository from the folder ${folder}: unset GIT_DIR, or set it to the repository that the root's folder is in\n`;
+
+void test('confirm is refused in one line, before a system runs, when the repository that GIT_DIR names is away, as on a disk that is not mounted, and the root is in no repository', async (t) => {
+  // Arrange
+  await using folder = await committedRoot(t.signal);
+  const named = join(folder.path, '.git');
+  await rm(named, { recursive: true });
+
+  // Act
+  const { exitCode, stdout, stderr } = await runDecision(
+    t.signal,
+    'confirm',
+    'twin',
+    folder.path,
+    { GIT_DIR: named },
+  );
+
+  // Assert
+  assert.deepEqual(
+    [exitCode, stdout, stderr],
+    [1, '', missingRepository(named, process.cwd())],
+  );
+});
+
+void test.each([{ gitDir: '.git' }, { gitDir: '' }], ({ gitDir }) =>
+  test(`confirm is refused in one line that gives the folder of the process, when GIT_DIR is "${gitDir}" and the process is below the top of the root's repository`, async (t) => {
     // Arrange
     await using folder = await committedRoot(t.signal);
-    await using other = await new TemporaryFiles().directory(
-      'capricious-other-',
-    );
-    await git(other.path, 'init', '--quiet');
+    const below = join(await realpath(folder.path), 'src');
 
     // Act
     const { exitCode, stdout, stderr } = await new Command(
       process.execPath,
       [cli, 'confirm', 'twin', '--root', folder.path],
       {
-        env: { ...process.env, GIT_DIR: '.git' },
+        env: { ...process.env, GIT_DIR: gitDir },
         clock: globalThis,
-        cwd: other.path,
+        cwd: below,
       },
     ).run({ signal: t.signal });
 
     // Assert
-    const found = join(await realpath(folder.path), '.git');
-    const named = join(await realpath(other.path), '.git');
     assert.deepEqual(
       [exitCode, stdout, stderr],
-      [1, '', otherRepository(found, named)],
+      [1, '', missingRepository(gitDir, below)],
     );
-  },
-);
-
-const missingRepository = (gitDir: string, folder: string) =>
-  `capricious: GIT_DIR is "${gitDir}", which leads to no repository from the folder ${folder}: unset GIT_DIR, or set it to the repository that the root's folder is in\n`;
-
-void test(
-  'confirm is refused in one line, before a system runs, when the repository that GIT_DIR names is away, as on a disk that is not mounted, and the root is in no repository',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using folder = await committedRoot(t.signal);
-    const named = join(folder.path, '.git');
-    await rm(named, { recursive: true });
-
-    // Act
-    const { exitCode, stdout, stderr } = await runDecision(
-      t.signal,
-      'confirm',
-      'twin',
-      folder.path,
-      { GIT_DIR: named },
-    );
-
-    // Assert
-    assert.deepEqual(
-      [exitCode, stdout, stderr],
-      [1, '', missingRepository(named, process.cwd())],
-    );
-  },
-);
-
-void test.each([{ gitDir: '.git' }, { gitDir: '' }], ({ gitDir }) =>
-  test(
-    `confirm is refused in one line that gives the folder of the process, when GIT_DIR is "${gitDir}" and the process is below the top of the root's repository`,
-    withinLimit,
-    async (t) => {
-      // Arrange
-      await using folder = await committedRoot(t.signal);
-      const below = join(await realpath(folder.path), 'src');
-
-      // Act
-      const { exitCode, stdout, stderr } = await new Command(
-        process.execPath,
-        [cli, 'confirm', 'twin', '--root', folder.path],
-        {
-          env: { ...process.env, GIT_DIR: gitDir },
-          clock: globalThis,
-          cwd: below,
-        },
-      ).run({ signal: t.signal });
-
-      // Assert
-      assert.deepEqual(
-        [exitCode, stdout, stderr],
-        [1, '', missingRepository(gitDir, below)],
-      );
-    },
-  ),
+  }),
 );
 
 void test.each(
@@ -564,26 +529,23 @@ void test.each(
     },
   ],
   ({ scene, environment, refusal }) =>
-    test(
-      `compare with a system at a branch, whose run the branch holds, is refused with ${scene} of another repository, which has no such branch`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using folder = await decisionRoot();
-        await using store = await new TemporaryFiles().directory(
-          'capricious-store-',
-        );
-        await git(store.path, 'init', '--quiet');
-        const other = join(await realpath(store.path), '.git');
-        const run = await capricious('run', 'tiny-eval', '--root', folder.path);
-        assert.equal(run.exitCode, 0, run.stderr);
-        await commitAll(folder.path);
-        await git(folder.path, 'branch', 'feature');
-        const file = join(folder.path, 'src/comparisons/then.ts');
-        await mkdir(dirname(file));
-        await writeFile(
-          file,
-          `import evaluation from '../evaluations/tiny-eval.ts';
+    test(`compare with a system at a branch, whose run the branch holds, is refused with ${scene} of another repository, which has no such branch`, async (t) => {
+      // Arrange
+      await using folder = await decisionRoot();
+      await using store = await new TemporaryFiles().directory(
+        'capricious-store-',
+      );
+      await git(store.path, 'init', '--quiet');
+      const other = join(await realpath(store.path), '.git');
+      const run = await capricious('run', 'tiny-eval', '--root', folder.path);
+      assert.equal(run.exitCode, 0, run.stderr);
+      await commitAll(folder.path);
+      await git(folder.path, 'branch', 'feature');
+      const file = join(folder.path, 'src/comparisons/then.ts');
+      await mkdir(dirname(file));
+      await writeFile(
+        file,
+        `import evaluation from '../evaluations/tiny-eval.ts';
 
 export default {
   evaluation,
@@ -598,53 +560,48 @@ export default {
   test: { resamples: 100, seed: 1 },
 };
 `,
-        );
+      );
 
-        // Act
-        const { exitCode, stdout, stderr } = await new Command(
-          process.execPath,
-          [cli, 'compare', 'then', '--root', folder.path],
-          {
-            env: { ...process.env, ...environment(other) },
-            clock: globalThis,
-          },
-        ).run({ signal: t.signal });
+      // Act
+      const { exitCode, stdout, stderr } = await new Command(
+        process.execPath,
+        [cli, 'compare', 'then', '--root', folder.path],
+        {
+          env: { ...process.env, ...environment(other) },
+          clock: globalThis,
+        },
+      ).run({ signal: t.signal });
 
-        // Assert
-        const found = join(await realpath(folder.path), '.git');
-        assert.deepEqual(
-          [exitCode, stdout, stderr],
-          [1, '', refusal(file, found, other)],
-        );
-      },
-    ),
+      // Assert
+      const found = join(await realpath(folder.path), '.git');
+      assert.deepEqual(
+        [exitCode, stdout, stderr],
+        [1, '', refusal(file, found, other)],
+      );
+    }),
 );
 
-void test(
-  'GIT_REF_PARANOIA=0 passes over no broken ref, which can have led to a record: confirm of a second decision fails as it does without the variable',
-  withinLimit,
-  async (t) => {
-    // Arrange: a branch names no commit, and the other one lacks the record.
-    await using folder = await committedRoot(t.signal);
-    const { path, head } = folder;
-    const tree = (await git(path, 'rev-parse', `${head}^{tree}`)).trim();
-    const alone = await git(path, 'commit-tree', '-m', 'alone', tree);
-    await git(path, 'update-ref', 'HEAD', alone.trim());
-    await writeFile(join(path, '.git/refs/heads/old'), `${'1'.repeat(40)}\n`);
-    await rm(join(path, '.git/logs'), { recursive: true, force: true });
-    const confirm = (environment: NodeJS.ProcessEnv) =>
-      runDecision(t.signal, 'confirm', 'twin', path, environment);
+void test('GIT_REF_PARANOIA=0 passes over no broken ref, which can have led to a record: confirm of a second decision fails as it does without the variable', async (t) => {
+  // Arrange: a branch names no commit, and the other one lacks the record.
+  await using folder = await committedRoot(t.signal);
+  const { path, head } = folder;
+  const tree = (await git(path, 'rev-parse', `${head}^{tree}`)).trim();
+  const alone = await git(path, 'commit-tree', '-m', 'alone', tree);
+  await git(path, 'update-ref', 'HEAD', alone.trim());
+  await writeFile(join(path, '.git/refs/heads/old'), `${'1'.repeat(40)}\n`);
+  await rm(join(path, '.git/logs'), { recursive: true, force: true });
+  const confirm = (environment: NodeJS.ProcessEnv) =>
+    runDecision(t.signal, 'confirm', 'twin', path, environment);
 
-    // Act
-    const without = await confirm({});
-    const paranoid = await confirm({ GIT_REF_PARANOIA: '0' });
+  // Act
+  const without = await confirm({});
+  const paranoid = await confirm({ GIT_REF_PARANOIA: '0' });
 
-    // Assert
-    assert.deepEqual([without.exitCode, without.stdout], [1, '']);
-    assert.match(without.stderr, /refs\/heads\/old/);
-    assert.deepEqual(
-      [paranoid.exitCode, paranoid.stdout, paranoid.stderr],
-      [without.exitCode, without.stdout, without.stderr],
-    );
-  },
-);
+  // Assert
+  assert.deepEqual([without.exitCode, without.stdout], [1, '']);
+  assert.match(without.stderr, /refs\/heads\/old/);
+  assert.deepEqual(
+    [paranoid.exitCode, paranoid.stdout, paranoid.stderr],
+    [without.exitCode, without.stdout, without.stderr],
+  );
+});

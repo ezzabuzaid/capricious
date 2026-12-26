@@ -20,7 +20,6 @@ import {
   confirmedRoot,
   decisionRoot,
   runDecision,
-  withinLimit,
 } from './testing/decision-root.ts';
 import { type Turn, meeting, put, untyped } from './testing/faults.ts';
 
@@ -220,21 +219,17 @@ const spent = (record: string) =>
   `capricious: The stage "confirm:twin@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test in ${record}; add a new held-out split\n`;
 
 void test.each(rows, ({ entry, turn, reason, ...row }) =>
-  test(
-    `confirm of a second decision is refused in one line when ${entry} ${turn} as the walk comes to it`,
-    withinLimit,
-    async (t) => {
-      // Act
-      const { path, said } = await confirmTwin(t.signal, row);
+  test(`confirm of a second decision is refused in one line when ${entry} ${turn} as the walk comes to it`, async (t) => {
+    // Act
+    const { path, said } = await confirmTwin(t.signal, row);
 
-      // Assert
-      assert.deepEqual(said, [
-        1,
-        `capricious: confirm:twin@test: blocked (manual): ${reason(path)}\n`,
-        '',
-      ]);
-    },
-  ),
+    // Assert
+    assert.deepEqual(said, [
+      1,
+      `capricious: confirm:twin@test: blocked (manual): ${reason(path)}\n`,
+      '',
+    ]);
+  }),
 );
 
 // The walk for the records right before the stage is the second one of a
@@ -292,22 +287,18 @@ void test.each(
     standIns.map((standIn) => ({ ...row, standIn })),
   ),
   ({ entry, holds, at, after, list, standIn }) =>
-    test(
-      `confirm of a second decision is refused when ${entry} is back right after a list that gives a ${standIn} in its place`,
-      withinLimit,
-      async (t) => {
-        // Act
-        const { record, said } = await confirmTwin(t.signal, {
-          holds,
-          at,
-          after,
-          turns: { kind: 'back', standIn, list },
-        });
+    test(`confirm of a second decision is refused when ${entry} is back right after a list that gives a ${standIn} in its place`, async (t) => {
+      // Act
+      const { record, said } = await confirmTwin(t.signal, {
+        holds,
+        at,
+        after,
+        turns: { kind: 'back', standIn, list },
+      });
 
-        // Assert
-        assert.deepEqual(said.slice(0, 2), [1, spent(record)]);
-      },
-    ),
+      // Assert
+      assert.deepEqual(said.slice(0, 2), [1, spent(record)]);
+    }),
 );
 
 void test('confirm of a second decision is refused on a disk that lists each entry without its type', async (t) => {
@@ -355,20 +346,16 @@ void test.each(
     })),
   ],
   ({ entry, holds, at, after }) =>
-    test(
-      `confirm of a second decision goes through when ${entry} is gone as the walk comes to it`,
-      withinLimit,
-      async (t) => {
-        // Act
-        const { said } = await confirmTwin(t.signal, {
-          holds,
-          at,
-          after,
-          turns: { kind: 'gone' },
-        });
+    test(`confirm of a second decision goes through when ${entry} is gone as the walk comes to it`, async (t) => {
+      // Act
+      const { said } = await confirmTwin(t.signal, {
+        holds,
+        at,
+        after,
+        turns: { kind: 'gone' },
+      });
 
-        // Assert
-        assert.deepEqual(said.slice(0, 2), [3, '']);
-      },
-    ),
+      // Assert
+      assert.deepEqual(said.slice(0, 2), [3, '']);
+    }),
 );

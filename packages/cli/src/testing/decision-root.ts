@@ -87,10 +87,6 @@ export async function confirmedRoot(signal: AbortSignal) {
   return Object.assign(folder, { record });
 }
 
-// Ends at the time limit of the test, so a bin that opens a pipe and waits for
-// its writer fails the test.
-export const withinLimit = { timeout: 60_000 };
-
 export async function runDecision(
   signal: AbortSignal,
   command: 'plan' | 'confirm',

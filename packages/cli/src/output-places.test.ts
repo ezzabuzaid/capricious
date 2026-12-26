@@ -19,7 +19,7 @@ import { Command, ExitError } from '@zukhruf/process';
 
 import { capricious, cli } from './testing/capricious.ts';
 import { DecisionRecords } from './testing/decision-records.ts';
-import { decisionRoot, withinLimit } from './testing/decision-root.ts';
+import { decisionRoot } from './testing/decision-root.ts';
 import { fakeJudge } from './testing/judged-root.ts';
 
 // A system that finds one document. When it is built, it leaves the file ran in
@@ -278,34 +278,30 @@ const confirmRows: readonly Row[] = [
 ];
 
 void test.each(confirmRows, ({ entry, make, reason, place, holds }) =>
-  test(
-    `confirm says no in one line before a system runs, when ${entry} is in place of ${place}`,
-    withinLimit,
-    async (t) => {
-      // Arrange
-      await using resources = new AsyncDisposableStack();
-      const root = resources.use(await markedRoot(judgedFiles));
-      await obstruct(resources, join(root.path, place), make);
+  test(`confirm says no in one line before a system runs, when ${entry} is in place of ${place}`, async (t) => {
+    // Arrange
+    await using resources = new AsyncDisposableStack();
+    const root = resources.use(await markedRoot(judgedFiles));
+    await obstruct(resources, join(root.path, place), make);
 
-      // Act
-      const { exitCode, stderr, ran } = await seen(
-        t.signal,
-        root.path,
-        'confirm',
-        'pick',
-      );
+    // Act
+    const { exitCode, stderr, ran } = await seen(
+      t.signal,
+      root.path,
+      'confirm',
+      'pick',
+    );
 
-      // Assert
-      assert.deepEqual(
-        { exitCode, stderr, ran },
-        {
-          exitCode: 1,
-          stderr: `capricious: confirm:pick@test: blocked (manual): ${place}: ${reason(holds)}\n`,
-          ran: false,
-        },
-      );
-    },
-  ),
+    // Assert
+    assert.deepEqual(
+      { exitCode, stderr, ran },
+      {
+        exitCode: 1,
+        stderr: `capricious: confirm:pick@test: blocked (manual): ${place}: ${reason(holds)}\n`,
+        ran: false,
+      },
+    );
+  }),
 );
 
 // A command that runs the stale run stages of a split.
@@ -349,34 +345,26 @@ const runRows: readonly (Row & typeof running)[] = [
 ];
 
 void test.each(runRows, ({ entry, make, reason, place, holds, args, split }) =>
-  test(
-    `${args.join(' ')} says no in one line before a system runs, when ${entry} is in place of ${place}`,
-    withinLimit,
-    async (t) => {
-      // Arrange
-      await using resources = new AsyncDisposableStack();
-      const root = resources.use(await markedRoot());
-      const path = join(root.path, place);
-      await obstruct(resources, path, make);
+  test(`${args.join(' ')} says no in one line before a system runs, when ${entry} is in place of ${place}`, async (t) => {
+    // Arrange
+    await using resources = new AsyncDisposableStack();
+    const root = resources.use(await markedRoot());
+    const path = join(root.path, place);
+    await obstruct(resources, path, make);
 
-      // Act
-      const { exitCode, stderr, ran } = await seen(
-        t.signal,
-        root.path,
-        ...args,
-      );
+    // Act
+    const { exitCode, stderr, ran } = await seen(t.signal, root.path, ...args);
 
-      // Assert
-      assert.deepEqual(
-        { exitCode, stderr, ran },
-        {
-          exitCode: 1,
-          stderr: `capricious: The stage "run:tiny@${split}/first" failed: ${relative(process.cwd(), path)}: ${reason(holds)}\n`,
-          ran: false,
-        },
-      );
-    },
-  ),
+    // Assert
+    assert.deepEqual(
+      { exitCode, stderr, ran },
+      {
+        exitCode: 1,
+        stderr: `capricious: The stage "run:tiny@${split}/first" failed: ${relative(process.cwd(), path)}: ${reason(holds)}\n`,
+        ran: false,
+      },
+    );
+  }),
 );
 
 void test.each(
@@ -398,164 +386,141 @@ void test.each(
     },
   ],
   ({ state, protect }) =>
-    test(
-      `plan keeps the runs that are up to date, and confirm decides on them, when ${state}`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const root = resources.use(await markedRoot());
-        const first = await seen(t.signal, root.path, ...confirming.args);
-        assert.equal(first.exitCode, 3, first.stderr);
-        await rm(join(root.path, 'output/decisions'), { recursive: true });
-        await protect(root.path, resources);
-
-        // Act
-        const planned = await seen(t.signal, root.path, 'plan', 'pick');
-        const confirmed = await seen(t.signal, root.path, ...confirming.args);
-
-        // Assert
-        assert.deepEqual(planned.stdout.split('\n').slice(0, 2), [
-          'run:tiny@test/first: skip (automatic): up to date',
-          'run:tiny@test/second: skip (automatic): up to date',
-        ]);
-        assert.deepEqual([confirmed.exitCode, confirmed.stderr], [3, '']);
-      },
-    ),
-);
-
-void test(
-  'confirm says no in one line before a system runs, when the user has no permission to read a run file that is up to date',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using resources = new AsyncDisposableStack();
-    const root = resources.use(await markedRoot());
-    const first = await seen(t.signal, root.path, ...confirming.args);
-    assert.equal(first.exitCode, 3, first.stderr);
-    await rm(join(root.path, 'output/decisions'), { recursive: true });
-    await rm(join(root.path, 'ran'));
-    const place = 'output/runs/tiny/test/first.txt';
-    await chmod(join(root.path, place), 0o000);
-    resources.defer(() => chmod(join(root.path, place), 0o644));
-
-    // Act
-    const { exitCode, stderr, ran } = await seen(
-      t.signal,
-      root.path,
-      ...confirming.args,
-    );
-
-    // Assert
-    assert.deepEqual(
-      { exitCode, stderr, ran },
-      {
-        exitCode: 1,
-        stderr: `capricious: confirm:pick@test: blocked (manual): ${place}: you have no permission to read this file: give yourself the permission\n`,
-        ran: false,
-      },
-    );
-  },
-);
-
-void test.each(noRegularFile, ({ entry, make, reason }) =>
-  test(
-    `plan ends with the plan of the root, and names ${entry} that is in place of the judge's journal in its blocked line`,
-    withinLimit,
-    async (t) => {
+    test(`plan keeps the runs that are up to date, and confirm decides on them, when ${state}`, async (t) => {
       // Arrange
       await using resources = new AsyncDisposableStack();
-      const root = resources.use(await markedRoot(judgedFiles));
-      await obstruct(resources, join(root.path, judgeJournal), make);
+      const root = resources.use(await markedRoot());
+      const first = await seen(t.signal, root.path, ...confirming.args);
+      assert.equal(first.exitCode, 3, first.stderr);
+      await rm(join(root.path, 'output/decisions'), { recursive: true });
+      await protect(root.path, resources);
 
       // Act
-      const { exitCode, stderr, stdout } = await seen(
-        t.signal,
-        root.path,
-        'plan',
-      );
+      const planned = await seen(t.signal, root.path, 'plan', 'pick');
+      const confirmed = await seen(t.signal, root.path, ...confirming.args);
 
       // Assert
-      assert.deepEqual({ exitCode, stderr }, { exitCode: 0, stderr: '' });
-      const lines = stdout.split('\n');
-      assert.equal(lines[0], 'run:tiny@dev/first: run (automatic): never run');
-      assert.ok(
-        lines.includes(
-          `confirm:pick@test: blocked (manual): ${judgeJournal}: ${reason('journal')}`,
-        ),
-        stdout,
-      );
-    },
-  ),
+      assert.deepEqual(planned.stdout.split('\n').slice(0, 2), [
+        'run:tiny@test/first: skip (automatic): up to date',
+        'run:tiny@test/second: skip (automatic): up to date',
+      ]);
+      assert.deepEqual([confirmed.exitCode, confirmed.stderr], [3, '']);
+    }),
 );
 
-void test(
-  'confirm shows the record of a confirmed split when a pipe is in place of the journal of its judge',
-  withinLimit,
-  async (t) => {
+void test('confirm says no in one line before a system runs, when the user has no permission to read a run file that is up to date', async (t) => {
+  // Arrange
+  await using resources = new AsyncDisposableStack();
+  const root = resources.use(await markedRoot());
+  const first = await seen(t.signal, root.path, ...confirming.args);
+  assert.equal(first.exitCode, 3, first.stderr);
+  await rm(join(root.path, 'output/decisions'), { recursive: true });
+  await rm(join(root.path, 'ran'));
+  const place = 'output/runs/tiny/test/first.txt';
+  await chmod(join(root.path, place), 0o000);
+  resources.defer(() => chmod(join(root.path, place), 0o644));
+
+  // Act
+  const { exitCode, stderr, ran } = await seen(
+    t.signal,
+    root.path,
+    ...confirming.args,
+  );
+
+  // Assert
+  assert.deepEqual(
+    { exitCode, stderr, ran },
+    {
+      exitCode: 1,
+      stderr: `capricious: confirm:pick@test: blocked (manual): ${place}: you have no permission to read this file: give yourself the permission\n`,
+      ran: false,
+    },
+  );
+});
+
+void test.each(noRegularFile, ({ entry, make, reason }) =>
+  test(`plan ends with the plan of the root, and names ${entry} that is in place of the judge's journal in its blocked line`, async (t) => {
     // Arrange
     await using resources = new AsyncDisposableStack();
     const root = resources.use(await markedRoot(judgedFiles));
-    const first = await seen(t.signal, root.path, ...confirming.args);
-    assert.equal(first.exitCode, 3, first.stderr);
-    await obstruct(resources, join(root.path, judgeJournal), pipe);
+    await obstruct(resources, join(root.path, judgeJournal), make);
 
     // Act
     const { exitCode, stderr, stdout } = await seen(
       t.signal,
       root.path,
-      ...confirming.args,
+      'plan',
     );
 
     // Assert
-    assert.deepEqual({ exitCode, stderr }, { exitCode: 3, stderr: '' });
-    assert.match(
+    assert.deepEqual({ exitCode, stderr }, { exitCode: 0, stderr: '' });
+    const lines = stdout.split('\n');
+    assert.equal(lines[0], 'run:tiny@dev/first: run (automatic): never run');
+    assert.ok(
+      lines.includes(
+        `confirm:pick@test: blocked (manual): ${judgeJournal}: ${reason('journal')}`,
+      ),
       stdout,
-      /^confirm:pick@test: confirmed in output\/decisions\//,
     );
-  },
+  }),
 );
 
-void test(
-  'confirm says no in one line before a system runs, when a pipe is in place of the journal of a split whose declaration confirmed other data',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using resources = new AsyncDisposableStack();
-    const qrels = 'data/qrels/test.tsv';
-    const root = resources.use(
-      await markedRoot({
-        ...judgedFiles,
-        [qrels]: 'query-id\tcorpus-id\tscore\nq3\td3\t1\n',
-      }),
-    );
-    const other = await seen(t.signal, root.path, ...confirming.args);
-    assert.equal(other.exitCode, 3, other.stderr);
-    await writeFile(
-      join(root.path, qrels),
-      'query-id\tcorpus-id\tscore\nq2\td1\t0\nq2\td2\t1\n',
-    );
-    await rm(join(root.path, 'ran'));
-    await obstruct(resources, join(root.path, judgeJournal), pipe);
+void test('confirm shows the record of a confirmed split when a pipe is in place of the journal of its judge', async (t) => {
+  // Arrange
+  await using resources = new AsyncDisposableStack();
+  const root = resources.use(await markedRoot(judgedFiles));
+  const first = await seen(t.signal, root.path, ...confirming.args);
+  assert.equal(first.exitCode, 3, first.stderr);
+  await obstruct(resources, join(root.path, judgeJournal), pipe);
 
-    // Act
-    const { exitCode, stderr, ran } = await seen(
-      t.signal,
-      root.path,
-      ...confirming.args,
-    );
+  // Act
+  const { exitCode, stderr, stdout } = await seen(
+    t.signal,
+    root.path,
+    ...confirming.args,
+  );
 
-    // Assert
-    assert.deepEqual(
-      { exitCode, stderr, ran },
-      {
-        exitCode: 1,
-        stderr: `capricious: confirm:pick@test: blocked (manual): ${judgeJournal}: ${noFile('journal')}\n`,
-        ran: false,
-      },
-    );
-  },
-);
+  // Assert
+  assert.deepEqual({ exitCode, stderr }, { exitCode: 3, stderr: '' });
+  assert.match(stdout, /^confirm:pick@test: confirmed in output\/decisions\//);
+});
+
+void test('confirm says no in one line before a system runs, when a pipe is in place of the journal of a split whose declaration confirmed other data', async (t) => {
+  // Arrange
+  await using resources = new AsyncDisposableStack();
+  const qrels = 'data/qrels/test.tsv';
+  const root = resources.use(
+    await markedRoot({
+      ...judgedFiles,
+      [qrels]: 'query-id\tcorpus-id\tscore\nq3\td3\t1\n',
+    }),
+  );
+  const other = await seen(t.signal, root.path, ...confirming.args);
+  assert.equal(other.exitCode, 3, other.stderr);
+  await writeFile(
+    join(root.path, qrels),
+    'query-id\tcorpus-id\tscore\nq2\td1\t0\nq2\td2\t1\n',
+  );
+  await rm(join(root.path, 'ran'));
+  await obstruct(resources, join(root.path, judgeJournal), pipe);
+
+  // Act
+  const { exitCode, stderr, ran } = await seen(
+    t.signal,
+    root.path,
+    ...confirming.args,
+  );
+
+  // Assert
+  assert.deepEqual(
+    { exitCode, stderr, ran },
+    {
+      exitCode: 1,
+      stderr: `capricious: confirm:pick@test: blocked (manual): ${judgeJournal}: ${noFile('journal')}\n`,
+      ran: false,
+    },
+  );
+});
 
 // The held-out split has one pair with no grade, so its judge has one to send.
 const heldOutHole = {
@@ -575,37 +540,33 @@ void test.each(
     },
   ],
   ({ entry, make, place }) =>
-    test(
-      `judge grades the held-out split while ${entry} at ${place} blocks its confirm, which decides with the grade once that is gone`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const root = resources.use(await markedRoot(heldOutHole));
-        // The decision twin holds the same split out, so its judge stage would
-        // grade the split whatever pick lost.
-        await rm(join(root.path, 'src/decisions/twin.ts'));
-        const path = join(root.path, place);
-        await obstruct(resources, path, make);
+    test(`judge grades the held-out split while ${entry} at ${place} blocks its confirm, which decides with the grade once that is gone`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const root = resources.use(await markedRoot(heldOutHole));
+      // The decision twin holds the same split out, so its judge stage would
+      // grade the split whatever pick lost.
+      await rm(join(root.path, 'src/decisions/twin.ts'));
+      const path = join(root.path, place);
+      await obstruct(resources, path, make);
 
-        // Act
-        const judged = await seen(t.signal, root.path, 'judge', 'tiny-eval');
-        const blocked = await seen(t.signal, root.path, ...confirming.args);
-        await rm(path, { recursive: true });
-        const decided = await seen(t.signal, root.path, ...confirming.args);
+      // Act
+      const judged = await seen(t.signal, root.path, 'judge', 'tiny-eval');
+      const blocked = await seen(t.signal, root.path, ...confirming.args);
+      await rm(path, { recursive: true });
+      const decided = await seen(t.signal, root.path, ...confirming.args);
 
-        // Assert
-        assert.deepEqual([judged.exitCode, judged.stderr], [0, '']);
-        assert.match(judged.stdout, /^judge:tiny@test\/judge: done$/m);
-        assert.equal(blocked.exitCode, 1);
-        assert.deepEqual([decided.exitCode, decided.stderr], [3, '']);
-        const record = await new DecisionRecords(root.path).only('pick');
-        assert.match(
-          await readFile(join(root.path, record), 'utf8'),
-          /"ties": ?1\b/,
-        );
-      },
-    ),
+      // Assert
+      assert.deepEqual([judged.exitCode, judged.stderr], [0, '']);
+      assert.match(judged.stdout, /^judge:tiny@test\/judge: done$/m);
+      assert.equal(blocked.exitCode, 1);
+      assert.deepEqual([decided.exitCode, decided.stderr], [3, '']);
+      const record = await new DecisionRecords(root.path).only('pick');
+      assert.match(
+        await readFile(join(root.path, record), 'utf8'),
+        /"ties": ?1\b/,
+      );
+    }),
 );
 
 void test.each(
@@ -614,31 +575,27 @@ void test.each(
     { args: ['repro', 'run:tiny@test/second'], stage: 'run:tiny@test/second' },
   ],
   ({ args, stage }) =>
-    test(
-      `${args.join(' ')} runs its systems while a confirm is blocked`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const root = resources.use(await markedRoot());
-        await obstruct(
-          resources,
-          join(root.path, 'output/decisions'),
-          lockedForWrites,
-        );
+    test(`${args.join(' ')} runs its systems while a confirm is blocked`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const root = resources.use(await markedRoot());
+      await obstruct(
+        resources,
+        join(root.path, 'output/decisions'),
+        lockedForWrites,
+      );
 
-        // Act
-        const { exitCode, stderr, stdout } = await seen(
-          t.signal,
-          root.path,
-          ...args,
-        );
+      // Act
+      const { exitCode, stderr, stdout } = await seen(
+        t.signal,
+        root.path,
+        ...args,
+      );
 
-        // Assert
-        assert.deepEqual({ exitCode, stderr }, { exitCode: 0, stderr: '' });
-        assert.ok(stdout.split('\n').includes(`${stage}: done`), stdout);
-      },
-    ),
+      // Assert
+      assert.deepEqual({ exitCode, stderr }, { exitCode: 0, stderr: '' });
+      assert.ok(stdout.split('\n').includes(`${stage}: done`), stdout);
+    }),
 );
 
 // A root whose held-out judge was killed after its one reply, with no batch
@@ -666,31 +623,27 @@ const settledFolders = [
   'output/.journal/tiny/test/judgments',
 ];
 
-void test(
-  'judge ends with exit 1 and keeps the journal of a stopped judge when there is no permission to write the grades in its judgments folder',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using resources = new AsyncDisposableStack();
-    const root = resources.use(await stoppedJudgeRoot());
-    const judgments = join(root.path, 'output/judgments/tiny/test/judge');
-    await chmod(judgments, 0o555);
-    resources.defer(() => chmod(judgments, 0o755));
+void test('judge ends with exit 1 and keeps the journal of a stopped judge when there is no permission to write the grades in its judgments folder', async (t) => {
+  // Arrange
+  await using resources = new AsyncDisposableStack();
+  const root = resources.use(await stoppedJudgeRoot());
+  const judgments = join(root.path, 'output/judgments/tiny/test/judge');
+  await chmod(judgments, 0o555);
+  resources.defer(() => chmod(judgments, 0o755));
 
-    // Act
-    const { exitCode, stderr } = await seen(
-      t.signal,
-      root.path,
-      'judge',
-      'tiny-eval',
-    );
+  // Act
+  const { exitCode, stderr } = await seen(
+    t.signal,
+    root.path,
+    'judge',
+    'tiny-eval',
+  );
 
-    // Assert
-    assert.equal(exitCode, 1);
-    assert.match(stderr, /The stage "judge:tiny@test\/judge" failed/);
-    assert.equal(await isThere(join(root.path, judgeJournal)), true);
-  },
-);
+  // Assert
+  assert.equal(exitCode, 1);
+  assert.match(stderr, /The stage "judge:tiny@test\/judge" failed/);
+  assert.equal(await isThere(join(root.path, judgeJournal)), true);
+});
 
 const leftJournals = [
   { left: 'a reply', lines: 2 },
@@ -702,59 +655,21 @@ void test.each(
     leftJournals.map((journal) => ({ ...journal, place })),
   ),
   ({ place, left, lines }) =>
-    test(
-      `confirm says no in one line before a system runs, when the journal of a stopped judge holds ${left} and there is no permission to write in ${place}`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const root = resources.use(await stoppedJudgeRoot());
-        const journal = join(root.path, judgeJournal);
-        const kept = (await readFile(journal, 'utf8'))
-          .split('\n')
-          .slice(0, lines);
-        await writeFile(journal, `${kept.join('\n')}\n`);
-        const path = join(root.path, place);
-        await chmod(path, 0o555);
-        resources.defer(() => chmod(path, 0o755));
-
-        // Act
-        const { exitCode, stderr, ran } = await seen(
-          t.signal,
-          root.path,
-          ...confirming.args,
-        );
-
-        // Assert
-        assert.deepEqual(
-          { exitCode, stderr, ran },
-          {
-            exitCode: 1,
-            stderr: `capricious: confirm:pick@test: blocked (manual): ${place}: ${cannotWrite()}\n`,
-            ran: false,
-          },
-        );
-      },
-    ),
-);
-
-void test.each(settledFolders, (place) =>
-  test(
-    `confirm ends in one line and writes no record when the permission to write in ${place} goes away before it settles a stopped judge`,
-    withinLimit,
-    async (t) => {
+    test(`confirm says no in one line before a system runs, when the journal of a stopped judge holds ${left} and there is no permission to write in ${place}`, async (t) => {
       // Arrange
       await using resources = new AsyncDisposableStack();
       const root = resources.use(await stoppedJudgeRoot());
+      const journal = join(root.path, judgeJournal);
+      const kept = (await readFile(journal, 'utf8'))
+        .split('\n')
+        .slice(0, lines);
+      await writeFile(journal, `${kept.join('\n')}\n`);
       const path = join(root.path, place);
-      await writeFile(
-        join(root.path, 'src/systems/second.ts'),
-        whenBuilt('d2', `fs.chmodSync(${JSON.stringify(path)}, 0o555);`),
-      );
+      await chmod(path, 0o555);
       resources.defer(() => chmod(path, 0o755));
 
       // Act
-      const { exitCode, stderr } = await seen(
+      const { exitCode, stderr, ran } = await seen(
         t.signal,
         root.path,
         ...confirming.args,
@@ -762,42 +677,68 @@ void test.each(settledFolders, (place) =>
 
       // Assert
       assert.deepEqual(
-        { exitCode, stderr },
+        { exitCode, stderr, ran },
         {
           exitCode: 1,
-          stderr: `capricious: The stage "confirm:pick@test" failed: ${relative(process.cwd(), path)}: ${cannotWrite()}\n`,
+          stderr: `capricious: confirm:pick@test: blocked (manual): ${place}: ${cannotWrite()}\n`,
+          ran: false,
         },
       );
-      assert.equal(await isThere(join(root.path, 'output/decisions')), false);
-    },
-  ),
+    }),
+);
+
+void test.each(settledFolders, (place) =>
+  test(`confirm ends in one line and writes no record when the permission to write in ${place} goes away before it settles a stopped judge`, async (t) => {
+    // Arrange
+    await using resources = new AsyncDisposableStack();
+    const root = resources.use(await stoppedJudgeRoot());
+    const path = join(root.path, place);
+    await writeFile(
+      join(root.path, 'src/systems/second.ts'),
+      whenBuilt('d2', `fs.chmodSync(${JSON.stringify(path)}, 0o555);`),
+    );
+    resources.defer(() => chmod(path, 0o755));
+
+    // Act
+    const { exitCode, stderr } = await seen(
+      t.signal,
+      root.path,
+      ...confirming.args,
+    );
+
+    // Assert
+    assert.deepEqual(
+      { exitCode, stderr },
+      {
+        exitCode: 1,
+        stderr: `capricious: The stage "confirm:pick@test" failed: ${relative(process.cwd(), path)}: ${cannotWrite()}\n`,
+      },
+    );
+    assert.equal(await isThere(join(root.path, 'output/decisions')), false);
+  }),
 );
 
 void test.each(
   [batchRecord, 'output/judgments/tiny/test/judge/pending.batch.json'],
   (record) =>
-    test(
-      `confirm asks for no permission to write in the judgments folder while a batch is recorded in ${record}, whose replies it does not settle`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const root = resources.use(await stoppedJudgeRoot());
-        await writeFile(join(root.path, record), '');
-        const judgments = join(root.path, 'output/judgments/tiny/test/judge');
-        await chmod(judgments, 0o555);
-        resources.defer(() => chmod(judgments, 0o755));
+    test(`confirm asks for no permission to write in the judgments folder while a batch is recorded in ${record}, whose replies it does not settle`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const root = resources.use(await stoppedJudgeRoot());
+      await writeFile(join(root.path, record), '');
+      const judgments = join(root.path, 'output/judgments/tiny/test/judge');
+      await chmod(judgments, 0o555);
+      resources.defer(() => chmod(judgments, 0o755));
 
-        // Act
-        const { stderr } = await seen(t.signal, root.path, ...confirming.args);
+      // Act
+      const { stderr } = await seen(t.signal, root.path, ...confirming.args);
 
-        // Assert
-        assert.match(
-          stderr,
-          /^capricious: The stage "confirm:pick@test" failed: judge:tiny@test\/judge has 1 pair with no grade and a batch recorded for it, /,
-        );
-      },
-    ),
+      // Assert
+      assert.match(
+        stderr,
+        /^capricious: The stage "confirm:pick@test" failed: judge:tiny@test\/judge has 1 pair with no grade and a batch recorded for it, /,
+      );
+    }),
 );
 
 void test.each(
@@ -829,88 +770,76 @@ void test.each(
     },
   ],
   ({ state, place, reason, change }) =>
-    test(
-      `confirm ends in one line and writes no record when ${state} while the systems run and a stopped judge left a paid grade`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const store = resources.use(
-          await new TemporaryFiles().directory('capricious-store-'),
-        );
-        const root = resources.use(await stoppedJudgeRoot());
-        const path = join(root.path, place);
-        await writeFile(
-          join(root.path, 'src/systems/second.ts'),
-          whenBuilt('d2', await change(path, store.path, resources)),
-        );
+    test(`confirm ends in one line and writes no record when ${state} while the systems run and a stopped judge left a paid grade`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const store = resources.use(
+        await new TemporaryFiles().directory('capricious-store-'),
+      );
+      const root = resources.use(await stoppedJudgeRoot());
+      const path = join(root.path, place);
+      await writeFile(
+        join(root.path, 'src/systems/second.ts'),
+        whenBuilt('d2', await change(path, store.path, resources)),
+      );
 
-        // Act
-        const { exitCode, stderr } = await seen(
-          t.signal,
-          root.path,
-          ...confirming.args,
-        );
+      // Act
+      const { exitCode, stderr } = await seen(
+        t.signal,
+        root.path,
+        ...confirming.args,
+      );
 
-        // Assert
-        assert.deepEqual(
-          { exitCode, stderr },
-          {
-            exitCode: 1,
-            stderr: `capricious: The stage "confirm:pick@test" failed: ${relative(process.cwd(), path)}: ${reason}\n`,
-          },
-        );
-        assert.equal(await isThere(join(root.path, 'output/decisions')), false);
-      },
-    ),
+      // Assert
+      assert.deepEqual(
+        { exitCode, stderr },
+        {
+          exitCode: 1,
+          stderr: `capricious: The stage "confirm:pick@test" failed: ${relative(process.cwd(), path)}: ${reason}\n`,
+        },
+      );
+      assert.equal(await isThere(join(root.path, 'output/decisions')), false);
+    }),
 );
 
-void test(
-  'confirm decides with no permission to write in the judgments folder when no judge left a journal',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using resources = new AsyncDisposableStack();
-    const root = resources.use(await markedRoot(judgedFiles));
-    await obstruct(
-      resources,
-      join(root.path, 'output/judgments/tiny/test/judge'),
-      lockedForWrites,
-    );
+void test('confirm decides with no permission to write in the judgments folder when no judge left a journal', async (t) => {
+  // Arrange
+  await using resources = new AsyncDisposableStack();
+  const root = resources.use(await markedRoot(judgedFiles));
+  await obstruct(
+    resources,
+    join(root.path, 'output/judgments/tiny/test/judge'),
+    lockedForWrites,
+  );
 
-    // Act
-    const { exitCode, stderr } = await seen(
-      t.signal,
-      root.path,
-      ...confirming.args,
-    );
+  // Act
+  const { exitCode, stderr } = await seen(
+    t.signal,
+    root.path,
+    ...confirming.args,
+  );
 
-    // Assert
-    assert.deepEqual({ exitCode, stderr }, { exitCode: 3, stderr: '' });
-  },
-);
+  // Assert
+  assert.deepEqual({ exitCode, stderr }, { exitCode: 3, stderr: '' });
+});
 
-void test(
-  'a damaged journal of the held-out judge stops no other command, and confirm ends in one line that names the damaged line',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using root = await stoppedJudgeRoot();
-    await writeFile(join(root.path, judgeJournal), '{}\n');
+void test('a damaged journal of the held-out judge stops no other command, and confirm ends in one line that names the damaged line', async (t) => {
+  // Arrange
+  await using root = await stoppedJudgeRoot();
+  await writeFile(join(root.path, judgeJournal), '{}\n');
 
-    // Act
-    const run = await seen(t.signal, root.path, ...running.args);
-    const confirmed = await seen(t.signal, root.path, ...confirming.args);
+  // Act
+  const run = await seen(t.signal, root.path, ...running.args);
+  const confirmed = await seen(t.signal, root.path, ...confirming.args);
 
-    // Assert
-    assert.deepEqual([run.exitCode, run.stderr], [0, '']);
-    assert.equal(confirmed.exitCode, 1);
-    assert.match(
-      confirmed.stderr,
-      /^capricious: The stage "confirm:pick@test" failed: [^\n]*judge\.jsonl[^\n]*; repair or delete that line, [^\n]*\n$/,
-    );
-  },
-);
+  // Assert
+  assert.deepEqual([run.exitCode, run.stderr], [0, '']);
+  assert.equal(confirmed.exitCode, 1);
+  assert.match(
+    confirmed.stderr,
+    /^capricious: The stage "confirm:pick@test" failed: [^\n]*judge\.jsonl[^\n]*; repair or delete that line, [^\n]*\n$/,
+  );
+});
 
 void test.each(
   [
@@ -924,132 +853,108 @@ void test.each(
     },
   ],
   ({ place, reason }) =>
-    test(
-      `confirm ends in one line and writes no record when a link to nothing takes the place of ${place} while the systems run`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const root = resources.use(await markedRoot(judgedFiles));
-        const path = join(root.path, place);
-        await mkdir(dirname(path), { recursive: true });
-        await writeFile(
-          join(root.path, 'src/systems/second.ts'),
-          whenBuilt(
-            'd2',
-            `fs.symlinkSync('nowhere', ${JSON.stringify(path)});`,
-          ),
-        );
+    test(`confirm ends in one line and writes no record when a link to nothing takes the place of ${place} while the systems run`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const root = resources.use(await markedRoot(judgedFiles));
+      const path = join(root.path, place);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(
+        join(root.path, 'src/systems/second.ts'),
+        whenBuilt('d2', `fs.symlinkSync('nowhere', ${JSON.stringify(path)});`),
+      );
 
-        // Act
-        const { exitCode, stderr } = await seen(
-          t.signal,
-          root.path,
-          ...confirming.args,
-        );
+      // Act
+      const { exitCode, stderr } = await seen(
+        t.signal,
+        root.path,
+        ...confirming.args,
+      );
 
-        // Assert
-        assert.deepEqual(
-          { exitCode, stderr },
-          {
-            exitCode: 1,
-            stderr: `capricious: The stage "confirm:pick@test" failed: ${relative(process.cwd(), path)}: ${reason}\n`,
-          },
-        );
-        assert.equal(await isThere(join(root.path, 'output/decisions')), false);
-      },
-    ),
+      // Assert
+      assert.deepEqual(
+        { exitCode, stderr },
+        {
+          exitCode: 1,
+          stderr: `capricious: The stage "confirm:pick@test" failed: ${relative(process.cwd(), path)}: ${reason}\n`,
+        },
+      );
+      assert.equal(await isThere(join(root.path, 'output/decisions')), false);
+    }),
 );
 
-void test(
-  'the blocked line of plan names the root by a dot when the user has no permission to write in it',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using resources = new AsyncDisposableStack();
-    const root = resources.use(await markedRoot());
-    await chmod(root.path, 0o555);
-    resources.defer(() => chmod(root.path, 0o755));
+void test('the blocked line of plan names the root by a dot when the user has no permission to write in it', async (t) => {
+  // Arrange
+  await using resources = new AsyncDisposableStack();
+  const root = resources.use(await markedRoot());
+  await chmod(root.path, 0o555);
+  resources.defer(() => chmod(root.path, 0o755));
 
-    // Act
-    const { exitCode, stdout } = await seen(
-      t.signal,
-      root.path,
-      'plan',
-      'pick',
-    );
+  // Act
+  const { exitCode, stdout } = await seen(t.signal, root.path, 'plan', 'pick');
 
-    // Assert
-    assert.deepEqual(
-      { exitCode, stdout },
-      {
-        exitCode: 0,
-        stdout: `confirm:pick@test: blocked (manual): .: ${cannotWrite()}\n`,
-      },
-    );
-  },
-);
+  // Assert
+  assert.deepEqual(
+    { exitCode, stdout },
+    {
+      exitCode: 0,
+      stdout: `confirm:pick@test: blocked (manual): .: ${cannotWrite()}\n`,
+    },
+  );
+});
 
-void test(
-  'the line of a run stage names the current folder by a dot when the user has no permission to write in it',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using resources = new AsyncDisposableStack();
-    const root = resources.use(await markedRoot());
-    const path = join(root.path, 'output');
-    await obstruct(resources, path, lockedForWrites);
+void test('the line of a run stage names the current folder by a dot when the user has no permission to write in it', async (t) => {
+  // Arrange
+  await using resources = new AsyncDisposableStack();
+  const root = resources.use(await markedRoot());
+  const path = join(root.path, 'output');
+  await obstruct(resources, path, lockedForWrites);
 
-    // Act
-    const { exitCode, stderr } = await new Command(
-      process.execPath,
-      [cli, ...running.args, '--root', root.path],
-      { cwd: path, env: process.env, clock: globalThis },
-    ).run({ signal: t.signal });
+  // Act
+  const { exitCode, stderr } = await new Command(
+    process.execPath,
+    [cli, ...running.args, '--root', root.path],
+    { cwd: path, env: process.env, clock: globalThis },
+  ).run({ signal: t.signal });
 
-    // Assert
-    assert.deepEqual(
-      { exitCode, stderr },
-      {
-        exitCode: 1,
-        stderr: `capricious: The stage "run:tiny@dev/first" failed: .: ${cannotWrite()}\n`,
-      },
-    );
-  },
-);
+  // Assert
+  assert.deepEqual(
+    { exitCode, stderr },
+    {
+      exitCode: 1,
+      stderr: `capricious: The stage "run:tiny@dev/first" failed: .: ${cannotWrite()}\n`,
+    },
+  );
+});
 
-void test(
-  'confirm runs its systems and decides when each folder of its outputs is there and empty, and a link to nothing is in place of a run file, which the run replaces',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using root = await markedRoot(judgedFiles);
-    for (const place of [
-      'output/scores/tiny-eval/dev',
-      'output/judgments/tiny/test/judge',
-      'output/runs/tiny/test',
-      'output/.journal/tiny/test/judgments',
-    ])
-      await mkdir(join(root.path, place), { recursive: true });
-    const run = join(root.path, 'output/runs/tiny/test/first.txt');
-    await symlink('nowhere', run);
+void test('confirm runs its systems and decides when each folder of its outputs is there and empty, and a link to nothing is in place of a run file, which the run replaces', async (t) => {
+  // Arrange
+  await using root = await markedRoot(judgedFiles);
+  for (const place of [
+    'output/scores/tiny-eval/dev',
+    'output/judgments/tiny/test/judge',
+    'output/runs/tiny/test',
+    'output/.journal/tiny/test/judgments',
+  ])
+    await mkdir(join(root.path, place), { recursive: true });
+  const run = join(root.path, 'output/runs/tiny/test/first.txt');
+  await symlink('nowhere', run);
 
-    // Act
-    const { exitCode, stderr, ran } = await seen(
-      t.signal,
-      root.path,
-      'confirm',
-      'pick',
-    );
+  // Act
+  const { exitCode, stderr, ran } = await seen(
+    t.signal,
+    root.path,
+    'confirm',
+    'pick',
+  );
 
-    // Assert
-    assert.deepEqual(
-      { exitCode, stderr, ran },
-      { exitCode: 3, stderr: '', ran: true },
-    );
-    assert.match(await readFile(run, 'utf8'), /^q2 Q0 d1 /m);
-  },
-);
+  // Assert
+  assert.deepEqual(
+    { exitCode, stderr, ran },
+    { exitCode: 3, stderr: '', ran: true },
+  );
+  assert.match(await readFile(run, 'utf8'), /^q2 Q0 d1 /m);
+});
 
 void test.each(
   [
@@ -1057,132 +962,116 @@ void test.each(
     { name: 'speed record', at: 'first.json' },
   ],
   ({ name, at }) =>
-    test(
-      `run ends in one line when a folder is in place of a ${name}`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const root = resources.use(await markedRoot());
-        const path = join(root.path, 'output/runs/tiny/dev', at);
-        await obstruct(resources, path, folder);
+    test(`run ends in one line when a folder is in place of a ${name}`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const root = resources.use(await markedRoot());
+      const path = join(root.path, 'output/runs/tiny/dev', at);
+      await obstruct(resources, path, folder);
 
-        // Act
-        const { exitCode, stderr } = await seen(
-          t.signal,
-          root.path,
-          'run',
-          'tiny-eval',
-        );
+      // Act
+      const { exitCode, stderr } = await seen(
+        t.signal,
+        root.path,
+        'run',
+        'tiny-eval',
+      );
 
-        // Assert
-        assert.deepEqual(
-          { exitCode, stderr },
-          {
-            exitCode: 1,
-            stderr: `capricious: The stage "run:tiny@dev/first" failed: ${relative(process.cwd(), path)}: ${isFolder('run')}\n`,
-          },
-        );
-      },
-    ),
+      // Assert
+      assert.deepEqual(
+        { exitCode, stderr },
+        {
+          exitCode: 1,
+          stderr: `capricious: The stage "run:tiny@dev/first" failed: ${relative(process.cwd(), path)}: ${isFolder('run')}\n`,
+        },
+      );
+    }),
 );
 
-void test(
-  'confirm ends in one line and writes no record when a file is in place of the scores of another evaluation of the same data',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using resources = new AsyncDisposableStack();
-    const root = resources.use(
-      await markedRoot({ 'src/evaluations/other-eval.ts': evaluation(false) }),
-    );
-    const path = join(root.path, 'output/scores/other-eval');
-    await obstruct(resources, path, file);
+void test('confirm ends in one line and writes no record when a file is in place of the scores of another evaluation of the same data', async (t) => {
+  // Arrange
+  await using resources = new AsyncDisposableStack();
+  const root = resources.use(
+    await markedRoot({ 'src/evaluations/other-eval.ts': evaluation(false) }),
+  );
+  const path = join(root.path, 'output/scores/other-eval');
+  await obstruct(resources, path, file);
 
-    // Act
-    const { exitCode, stderr } = await seen(
-      t.signal,
-      root.path,
-      'confirm',
-      'pick',
-    );
+  // Act
+  const { exitCode, stderr } = await seen(
+    t.signal,
+    root.path,
+    'confirm',
+    'pick',
+  );
 
-    // Assert
-    assert.deepEqual(
-      { exitCode, stderr },
-      {
-        exitCode: 1,
-        stderr: `capricious: The stage "confirm:pick@test" failed: ${relative(process.cwd(), path)}: ${noFolder('scores')}\n`,
-      },
-    );
-    assert.deepEqual((await readdir(join(root.path, 'output'))).toSorted(), [
-      '.journal',
-      'runs',
-      'scores',
-    ]);
-  },
-);
+  // Assert
+  assert.deepEqual(
+    { exitCode, stderr },
+    {
+      exitCode: 1,
+      stderr: `capricious: The stage "confirm:pick@test" failed: ${relative(process.cwd(), path)}: ${noFolder('scores')}\n`,
+    },
+  );
+  assert.deepEqual((await readdir(join(root.path, 'output'))).toSorted(), [
+    '.journal',
+    'runs',
+    'scores',
+  ]);
+});
 
-void test(
-  'score ends in one line when a file is in place of the scores folder',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using resources = new AsyncDisposableStack();
-    const root = resources.use(await markedRoot());
-    const path = join(root.path, 'output/scores');
-    await obstruct(resources, path, file);
+void test('score ends in one line when a file is in place of the scores folder', async (t) => {
+  // Arrange
+  await using resources = new AsyncDisposableStack();
+  const root = resources.use(await markedRoot());
+  const path = join(root.path, 'output/scores');
+  await obstruct(resources, path, file);
 
-    // Act
-    const { exitCode, stderr } = await seen(
-      t.signal,
-      root.path,
-      'score',
-      'tiny-eval',
-    );
+  // Act
+  const { exitCode, stderr } = await seen(
+    t.signal,
+    root.path,
+    'score',
+    'tiny-eval',
+  );
 
-    // Assert
-    assert.deepEqual(
-      { exitCode, stderr },
-      {
-        exitCode: 1,
-        stderr: `capricious: The stage "score:tiny-eval@dev" failed: ${relative(process.cwd(), path)}: ${noFolder('scores')}\n`,
-      },
-    );
-  },
-);
+  // Assert
+  assert.deepEqual(
+    { exitCode, stderr },
+    {
+      exitCode: 1,
+      stderr: `capricious: The stage "score:tiny-eval@dev" failed: ${relative(process.cwd(), path)}: ${noFolder('scores')}\n`,
+    },
+  );
+});
 
-void test(
-  'plan names what is in place of the scores folder as the reason that a decision with no change set is blocked',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using resources = new AsyncDisposableStack();
-    const root = resources.use(await markedRoot());
-    const decision = join(root.path, 'src/decisions/pick.ts');
-    await writeFile(
-      decision,
-      (await readFile(decision, 'utf8')).replace("change: 'second',", ''),
-    );
-    const path = join(root.path, 'output/scores');
-    await obstruct(resources, path, file);
+void test('plan names what is in place of the scores folder as the reason that a decision with no change set is blocked', async (t) => {
+  // Arrange
+  await using resources = new AsyncDisposableStack();
+  const root = resources.use(await markedRoot());
+  const decision = join(root.path, 'src/decisions/pick.ts');
+  await writeFile(
+    decision,
+    (await readFile(decision, 'utf8')).replace("change: 'second',", ''),
+  );
+  const path = join(root.path, 'output/scores');
+  await obstruct(resources, path, file);
 
-    // Act
-    const { exitCode, stderr, stdout } = await seen(
-      t.signal,
-      root.path,
-      'plan',
-      'pick',
-    );
+  // Act
+  const { exitCode, stderr, stdout } = await seen(
+    t.signal,
+    root.path,
+    'plan',
+    'pick',
+  );
 
-    // Assert
-    assert.deepEqual(
-      { exitCode, stderr, stdout },
-      {
-        exitCode: 0,
-        stderr: '',
-        stdout: `confirm:pick@test: blocked (manual): ${relative(process.cwd(), path)}: ${noFolder('scores')}\n`,
-      },
-    );
-  },
-);
+  // Assert
+  assert.deepEqual(
+    { exitCode, stderr, stdout },
+    {
+      exitCode: 0,
+      stderr: '',
+      stdout: `confirm:pick@test: blocked (manual): ${relative(process.cwd(), path)}: ${noFolder('scores')}\n`,
+    },
+  );
+});

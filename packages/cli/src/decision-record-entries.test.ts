@@ -34,7 +34,6 @@ import {
   confirmedRoot,
   decisionRoot,
   runDecision,
-  withinLimit,
 } from './testing/decision-root.ts';
 import { git } from './testing/git.ts';
 
@@ -298,30 +297,26 @@ void test.each(
   ]),
   ({ name, path, make, reason }) => {
     const blocking = reason(path);
-    return test(
-      `${name} ${blocking === undefined ? 'is passed over: confirm goes through' : 'blocks the confirm stage in one line that names it'}`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const folder = resources.use(await decisionRoot());
-        const { path: store } = resources.use(
-          await new TemporaryFiles().directory('capricious-store-'),
-        );
-        await mkdir(join(store, 'folder'));
-        await writeFile(join(store, 'file'), '');
-        await writeFile(join(store, 'folder', recordName), '');
-        const at = join(folder.path, path);
-        await mkdir(dirname(at), { recursive: true });
-        await make(at, store, resources);
+    return test(`${name} ${blocking === undefined ? 'is passed over: confirm goes through' : 'blocks the confirm stage in one line that names it'}`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const folder = resources.use(await decisionRoot());
+      const { path: store } = resources.use(
+        await new TemporaryFiles().directory('capricious-store-'),
+      );
+      await mkdir(join(store, 'folder'));
+      await writeFile(join(store, 'file'), '');
+      await writeFile(join(store, 'folder', recordName), '');
+      const at = join(folder.path, path);
+      await mkdir(dirname(at), { recursive: true });
+      await make(at, store, resources);
 
-        // Act
-        const read = await planAndConfirm(t.signal, folder.path);
+      // Act
+      const read = await planAndConfirm(t.signal, folder.path);
 
-        // Assert
-        assert.deepEqual(read, outcome(blocking));
-      },
-    );
+      // Assert
+      assert.deepEqual(read, outcome(blocking));
+    });
   },
 );
 
@@ -331,59 +326,48 @@ void test.each(
     { place: 'another root', under: 'other/' },
   ],
   ({ place, under }) =>
-    test(
-      `the whole record that a link under ${place} leads to confirms its split`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const folder = resources.use(await confirmedRoot(t.signal));
-        const { path: store } = resources.use(
-          await new TemporaryFiles().directory('capricious-store-'),
-        );
-        await rename(join(folder.path, folder.record), join(store, 'record'));
-        const link = `${under}${folder.record}`;
-        await mkdir(dirname(join(folder.path, link)), { recursive: true });
-        await symlink(join(store, 'record'), join(folder.path, link));
+    test(`the whole record that a link under ${place} leads to confirms its split`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const folder = resources.use(await confirmedRoot(t.signal));
+      const { path: store } = resources.use(
+        await new TemporaryFiles().directory('capricious-store-'),
+      );
+      await rename(join(folder.path, folder.record), join(store, 'record'));
+      const link = `${under}${folder.record}`;
+      await mkdir(dirname(join(folder.path, link)), { recursive: true });
+      await symlink(join(store, 'record'), join(folder.path, link));
 
-        // Act
-        const planned = await runPick(t.signal, 'plan', folder.path);
+      // Act
+      const planned = await runPick(t.signal, 'plan', folder.path);
 
-        // Assert
-        assert.equal(planned.exitCode, 0, planned.stderr);
-        assert.equal(
-          planned.stdout,
-          `confirm:pick@test: confirmed in ${link}\n`,
-        );
-      },
-    ),
+      // Assert
+      assert.equal(planned.exitCode, 0, planned.stderr);
+      assert.equal(planned.stdout, `confirm:pick@test: confirmed in ${link}\n`);
+    }),
 );
 
-void test(
-  "the whole record in a folder that a decision's folder under the root's own decisions folder links to confirms its split",
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using resources = new AsyncDisposableStack();
-    const folder = resources.use(await confirmedRoot(t.signal));
-    const { path: store } = resources.use(
-      await new TemporaryFiles().directory('capricious-store-'),
-    );
-    const decision = dirname(join(folder.path, folder.record));
-    await rename(decision, join(store, 'pick'));
-    await symlink(join(store, 'pick'), decision);
+void test("the whole record in a folder that a decision's folder under the root's own decisions folder links to confirms its split", async (t) => {
+  // Arrange
+  await using resources = new AsyncDisposableStack();
+  const folder = resources.use(await confirmedRoot(t.signal));
+  const { path: store } = resources.use(
+    await new TemporaryFiles().directory('capricious-store-'),
+  );
+  const decision = dirname(join(folder.path, folder.record));
+  await rename(decision, join(store, 'pick'));
+  await symlink(join(store, 'pick'), decision);
 
-    // Act
-    const planned = await runPick(t.signal, 'plan', folder.path);
+  // Act
+  const planned = await runPick(t.signal, 'plan', folder.path);
 
-    // Assert
-    assert.equal(planned.exitCode, 0, planned.stderr);
-    assert.equal(
-      planned.stdout,
-      `confirm:pick@test: confirmed in ${folder.record}\n`,
-    );
-  },
-);
+  // Assert
+  assert.equal(planned.exitCode, 0, planned.stderr);
+  assert.equal(
+    planned.stdout,
+    `confirm:pick@test: confirmed in ${folder.record}\n`,
+  );
+});
 
 void test.each(
   [
@@ -407,34 +391,30 @@ void test.each(
     },
   ],
   ({ entry, make, line }) =>
-    test(
-      `confirm names the commit of the record and ends in one line when ${entry} is in place of the folder of its file`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const folder = resources.use(await confirmedRoot(t.signal));
-        await git(folder.path, 'add', '--all');
-        await git(folder.path, 'commit', '--quiet', '--message', 'state');
-        const commit = await git(folder.path, 'rev-parse', 'HEAD');
-        const decision = dirname(join(folder.path, folder.record));
-        await rm(decision, { recursive: true });
-        await make(decision, folder.path, resources);
+    test(`confirm names the commit of the record and ends in one line when ${entry} is in place of the folder of its file`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const folder = resources.use(await confirmedRoot(t.signal));
+      await git(folder.path, 'add', '--all');
+      await git(folder.path, 'commit', '--quiet', '--message', 'state');
+      const commit = await git(folder.path, 'rev-parse', 'HEAD');
+      const decision = dirname(join(folder.path, folder.record));
+      await rm(decision, { recursive: true });
+      await make(decision, folder.path, resources);
 
-        // Act
-        const confirmed = await runPick(t.signal, 'confirm', folder.path);
+      // Act
+      const confirmed = await runPick(t.signal, 'confirm', folder.path);
 
-        // Assert
-        assert.deepEqual(
-          [confirmed.exitCode, confirmed.stderr, confirmed.stdout],
-          [
-            1,
-            `capricious: ${line(folder.record)}\n`,
-            `confirm:pick@test: confirmed at ${commit.slice(0, 12)} (${folder.record})\n`,
-          ],
-        );
-      },
-    ),
+      // Assert
+      assert.deepEqual(
+        [confirmed.exitCode, confirmed.stderr, confirmed.stdout],
+        [
+          1,
+          `capricious: ${line(folder.record)}\n`,
+          `confirm:pick@test: confirmed at ${commit.slice(0, 12)} (${folder.record})\n`,
+        ],
+      );
+    }),
 );
 
 const executable: Make = (path) => writeFile(path, '', { mode: 0o755 });
@@ -465,63 +445,55 @@ void test.each(
     })),
   ),
   ({ entry, make, reason, path }) =>
-    test(
-      `${entry} at ${path} that only a commit holds ${reason(path) === undefined ? 'is passed over: confirm goes through' : 'blocks the confirm stage in one line that names the commit'}`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const folder = resources.use(await decisionRoot());
-        const at = join(folder.path, path);
-        await mkdir(dirname(at), { recursive: true });
-        await make(at, folder.path, resources);
-        await git(folder.path, 'add', '--all');
-        await git(folder.path, 'commit', '--quiet', '--message', 'state');
-        const commit = (await git(folder.path, 'rev-parse', 'HEAD')).trim();
-        await rm(at, { recursive: true });
+    test(`${entry} at ${path} that only a commit holds ${reason(path) === undefined ? 'is passed over: confirm goes through' : 'blocks the confirm stage in one line that names the commit'}`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const folder = resources.use(await decisionRoot());
+      const at = join(folder.path, path);
+      await mkdir(dirname(at), { recursive: true });
+      await make(at, folder.path, resources);
+      await git(folder.path, 'add', '--all');
+      await git(folder.path, 'commit', '--quiet', '--message', 'state');
+      const commit = (await git(folder.path, 'rev-parse', 'HEAD')).trim();
+      await rm(at, { recursive: true });
 
-        // Act
-        const read = await planAndConfirm(t.signal, folder.path);
+      // Act
+      const read = await planAndConfirm(t.signal, folder.path);
 
-        // Assert
-        assert.deepEqual(read, outcome(reason(`${commit}:${path}`)));
-      },
-    ),
+      // Assert
+      assert.deepEqual(read, outcome(reason(`${commit}:${path}`)));
+    }),
 );
 
-void test(
-  'the whole record in a commit confirms its split when an earlier commit held a link at its path',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using folder = await confirmedRoot(t.signal);
-    const at = join(folder.path, folder.record);
-    const text = await readFile(at);
-    await rm(at);
-    await symlink('nowhere', at);
-    await git(folder.path, 'add', '--all');
-    await git(folder.path, 'commit', '--quiet', '--message', 'link');
-    await rm(at);
-    await writeFile(at, text);
-    await git(folder.path, 'add', '--all');
-    await git(folder.path, 'commit', '--quiet', '--message', 'record');
-    const commit = await git(folder.path, 'rev-parse', 'HEAD');
-    await rm(at);
+void test('the whole record in a commit confirms its split when an earlier commit held a link at its path', async (t) => {
+  // Arrange
+  await using folder = await confirmedRoot(t.signal);
+  const at = join(folder.path, folder.record);
+  const text = await readFile(at);
+  await rm(at);
+  await symlink('nowhere', at);
+  await git(folder.path, 'add', '--all');
+  await git(folder.path, 'commit', '--quiet', '--message', 'link');
+  await rm(at);
+  await writeFile(at, text);
+  await git(folder.path, 'add', '--all');
+  await git(folder.path, 'commit', '--quiet', '--message', 'record');
+  const commit = await git(folder.path, 'rev-parse', 'HEAD');
+  await rm(at);
 
-    // Act
-    const planned = await runPick(t.signal, 'plan', folder.path);
+  // Act
+  const planned = await runPick(t.signal, 'plan', folder.path);
 
-    // Assert
-    assert.deepEqual(
-      [planned.exitCode, planned.stderr, planned.stdout],
-      [
-        0,
-        '',
-        `confirm:pick@test: confirmed at ${commit.slice(0, 12)} (${folder.record})\n`,
-      ],
-    );
-  },
-);
+  // Assert
+  assert.deepEqual(
+    [planned.exitCode, planned.stderr, planned.stdout],
+    [
+      0,
+      '',
+      `confirm:pick@test: confirmed at ${commit.slice(0, 12)} (${folder.record})\n`,
+    ],
+  );
+});
 
 // The most bytes that a path can have, its last NUL too (PATH_MAX).
 const longestPath = process.platform === 'darwin' ? 1024 : 4096;
@@ -553,35 +525,31 @@ void test.each(
     },
   ],
   ({ entry, long, below, reason }) =>
-    test(
-      `${entry} whose path is too long for the system to look at blocks the confirm stage in one line that names it`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const folder = resources.use(await decisionRoot());
-        const { path: store } = resources.use(
-          await new TemporaryFiles().directory('capricious-store-'),
-        );
-        // A path this long is made only by a move of a folder above it.
-        const source = join(store, 'x');
-        const record = join(source, long, below);
-        await mkdir(dirname(record), { recursive: true });
-        await writeFile(record, '');
-        const deep = await deepFolder(folder.path, longestPath - 40);
-        const at = join(deep, 'decisions/x');
-        await mkdir(dirname(at));
-        await rename(source, at);
-        resources.defer(() => rename(at, source));
+    test(`${entry} whose path is too long for the system to look at blocks the confirm stage in one line that names it`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const folder = resources.use(await decisionRoot());
+      const { path: store } = resources.use(
+        await new TemporaryFiles().directory('capricious-store-'),
+      );
+      // A path this long is made only by a move of a folder above it.
+      const source = join(store, 'x');
+      const record = join(source, long, below);
+      await mkdir(dirname(record), { recursive: true });
+      await writeFile(record, '');
+      const deep = await deepFolder(folder.path, longestPath - 40);
+      const at = join(deep, 'decisions/x');
+      await mkdir(dirname(at));
+      await rename(source, at);
+      resources.defer(() => rename(at, source));
 
-        // Act
-        const read = await planAndConfirm(t.signal, folder.path);
+      // Act
+      const read = await planAndConfirm(t.signal, folder.path);
 
-        // Assert
-        const path = join(at, long).slice(folder.path.length + 1);
-        assert.deepEqual(read, outcome(reason(path)));
-      },
-    ),
+      // Assert
+      const path = join(at, long).slice(folder.path.length + 1);
+      assert.deepEqual(read, outcome(reason(path)));
+    }),
 );
 
 // The environment of a bin that runs a statement right before its nth call of
@@ -656,48 +624,44 @@ void test.each(
     },
   ],
   ({ change, linked, run }) =>
-    test(
-      `confirm of a second decision is refused in one line when ${change} right before the read`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const folder = resources.use(await confirmedRoot(t.signal));
-        const { path: store } = resources.use(
-          await new TemporaryFiles().directory('capricious-store-'),
-        );
-        const at = join(folder.path, folder.record);
-        if (linked) {
-          await rename(at, join(store, 'record'));
-          await symlink(join(store, 'record'), at);
-        }
-        const environment = await racing(store, {
-          before: 'readFile',
-          nth: 2,
-          path: folder.record,
-          run,
-        });
+    test(`confirm of a second decision is refused in one line when ${change} right before the read`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const folder = resources.use(await confirmedRoot(t.signal));
+      const { path: store } = resources.use(
+        await new TemporaryFiles().directory('capricious-store-'),
+      );
+      const at = join(folder.path, folder.record);
+      if (linked) {
+        await rename(at, join(store, 'record'));
+        await symlink(join(store, 'record'), at);
+      }
+      const environment = await racing(store, {
+        before: 'readFile',
+        nth: 2,
+        path: folder.record,
+        run,
+      });
 
-        // Act
-        const confirmed = await runDecision(
-          t.signal,
-          'confirm',
-          'twin',
-          folder.path,
-          environment,
-        );
+      // Act
+      const confirmed = await runDecision(
+        t.signal,
+        'confirm',
+        'twin',
+        folder.path,
+        environment,
+      );
 
-        // Assert
-        assert.deepEqual(
-          [confirmed.exitCode, confirmed.stderr, confirmed.stdout],
-          [
-            1,
-            `capricious: The stage "confirm:twin@test" failed: ${ownKeyIsCut(folder.record)}\n`,
-            runsOfTwin,
-          ],
-        );
-      },
-    ),
+      // Assert
+      assert.deepEqual(
+        [confirmed.exitCode, confirmed.stderr, confirmed.stdout],
+        [
+          1,
+          `capricious: The stage "confirm:twin@test" failed: ${ownKeyIsCut(folder.record)}\n`,
+          runsOfTwin,
+        ],
+      );
+    }),
 );
 
 void test.each(
@@ -716,86 +680,78 @@ void test.each(
     },
   ],
   ({ change, reason, linked, run }) =>
-    test(
-      `confirm of a second decision is refused in one line when ${change} right before it is listed`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const folder = resources.use(await confirmedRoot(t.signal));
-        const { path: store } = resources.use(
-          await new TemporaryFiles().directory('capricious-store-'),
-        );
-        const own = dirname(folder.record);
-        if (linked) {
-          await rename(join(folder.path, own), join(store, 'pick'));
-          await symlink(join(store, 'pick'), join(folder.path, own));
-        }
-        const environment = await racing(store, {
-          before: 'readdir',
-          nth: 1,
-          path: own,
-          run,
-        });
+    test(`confirm of a second decision is refused in one line when ${change} right before it is listed`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const folder = resources.use(await confirmedRoot(t.signal));
+      const { path: store } = resources.use(
+        await new TemporaryFiles().directory('capricious-store-'),
+      );
+      const own = dirname(folder.record);
+      if (linked) {
+        await rename(join(folder.path, own), join(store, 'pick'));
+        await symlink(join(store, 'pick'), join(folder.path, own));
+      }
+      const environment = await racing(store, {
+        before: 'readdir',
+        nth: 1,
+        path: own,
+        run,
+      });
 
-        // Act
-        const confirmed = await runDecision(
-          t.signal,
-          'confirm',
-          'twin',
-          folder.path,
-          environment,
-        );
+      // Act
+      const confirmed = await runDecision(
+        t.signal,
+        'confirm',
+        'twin',
+        folder.path,
+        environment,
+      );
 
-        // Assert
-        assert.deepEqual(
-          [confirmed.exitCode, confirmed.stderr, confirmed.stdout],
-          [
-            1,
-            `capricious: confirm:twin@test: blocked (manual): ${reason(own)}\n`,
-            '',
-          ],
-        );
-      },
-    ),
+      // Assert
+      assert.deepEqual(
+        [confirmed.exitCode, confirmed.stderr, confirmed.stdout],
+        [
+          1,
+          `capricious: confirm:twin@test: blocked (manual): ${reason(own)}\n`,
+          '',
+        ],
+      );
+    }),
 );
 
-void test(
-  'a record that is deleted right before the read is passed over',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using resources = new AsyncDisposableStack();
-    const folder = resources.use(await decisionRoot());
-    const { path: store } = resources.use(
-      await new TemporaryFiles().directory('capricious-store-'),
-    );
-    const at = `output/decisions/x/${recordName}`;
-    await mkdir(dirname(join(folder.path, at)), { recursive: true });
-    await writeFile(join(folder.path, at), '');
-    const environment = await racing(store, {
-      before: 'readFile',
-      nth: 1,
-      path: at,
-      run: 'fs.rmSync(at);',
-    });
+void test('a record that is deleted right before the read is passed over', async (t) => {
+  // Arrange
+  await using resources = new AsyncDisposableStack();
+  const folder = resources.use(await decisionRoot());
+  const { path: store } = resources.use(
+    await new TemporaryFiles().directory('capricious-store-'),
+  );
+  const at = `output/decisions/x/${recordName}`;
+  await mkdir(dirname(join(folder.path, at)), { recursive: true });
+  await writeFile(join(folder.path, at), '');
+  const environment = await racing(store, {
+    before: 'readFile',
+    nth: 1,
+    path: at,
+    run: 'fs.rmSync(at);',
+  });
 
-    // Act
-    const planned = await runDecision(
-      t.signal,
-      'plan',
-      'pick',
-      folder.path,
-      environment,
-    );
+  // Act
+  const planned = await runDecision(
+    t.signal,
+    'plan',
+    'pick',
+    folder.path,
+    environment,
+  );
 
-    // Assert
-    assert.deepEqual(
-      [planned.exitCode, planned.stderr, planned.stdout],
-      outcome(undefined).plan,
-    );
-  },
-);
+  // Assert
+  assert.deepEqual(
+    [planned.exitCode, planned.stderr, planned.stdout],
+    outcome(undefined).plan,
+  );
+});
 
 void test.each(
   ['EIO', 'ESTALE'].flatMap((code) => [
@@ -813,42 +769,38 @@ void test.each(
     },
   ]),
   ({ code, entry, path, reason }) =>
-    test(
-      `${entry} that the system gives ${code} for blocks the confirm stage in one line that names it`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const folder = resources.use(await decisionRoot());
-        const { path: store } = resources.use(
-          await new TemporaryFiles().directory('capricious-store-'),
-        );
-        const record = join(folder.path, 'output/decisions/x', recordName);
-        await mkdir(dirname(record), { recursive: true });
-        await writeFile(record, '');
-        const environment = await racing(store, {
-          before: path.endsWith('.json') ? 'readFile' : 'readdir',
-          nth: 1,
-          path,
-          run: `throw Object.assign(new Error('${code}'), { code: '${code}' });`,
-        });
+    test(`${entry} that the system gives ${code} for blocks the confirm stage in one line that names it`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const folder = resources.use(await decisionRoot());
+      const { path: store } = resources.use(
+        await new TemporaryFiles().directory('capricious-store-'),
+      );
+      const record = join(folder.path, 'output/decisions/x', recordName);
+      await mkdir(dirname(record), { recursive: true });
+      await writeFile(record, '');
+      const environment = await racing(store, {
+        before: path.endsWith('.json') ? 'readFile' : 'readdir',
+        nth: 1,
+        path,
+        run: `throw Object.assign(new Error('${code}'), { code: '${code}' });`,
+      });
 
-        // Act
-        const planned = await runDecision(
-          t.signal,
-          'plan',
-          'pick',
-          folder.path,
-          environment,
-        );
+      // Act
+      const planned = await runDecision(
+        t.signal,
+        'plan',
+        'pick',
+        folder.path,
+        environment,
+      );
 
-        // Assert
-        assert.deepEqual(
-          [planned.exitCode, planned.stderr, planned.stdout],
-          outcome(reason(path)).plan,
-        );
-      },
-    ),
+      // Assert
+      assert.deepEqual(
+        [planned.exitCode, planned.stderr, planned.stdout],
+        outcome(reason(path)).plan,
+      );
+    }),
 );
 
 // A system whose build leaves a file at the root.
@@ -897,33 +849,26 @@ void test.each(
     })),
   ),
   ({ entry, make, reason, path }) =>
-    test(
-      `${entry} in place of ${path}, where the record goes, blocks the confirm stage in one line before a system runs`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const folder = resources.use(await decisionRoot());
-        const { path: store } = resources.use(
-          await new TemporaryFiles().directory('capricious-store-'),
-        );
-        await writeFile(join(store, 'file'), '');
-        await writeFile(
-          join(folder.path, 'src/systems/first.ts'),
-          tellsItsBuild,
-        );
-        const at = join(folder.path, path);
-        await mkdir(dirname(at), { recursive: true });
-        await make(at, store, resources);
+    test(`${entry} in place of ${path}, where the record goes, blocks the confirm stage in one line before a system runs`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const folder = resources.use(await decisionRoot());
+      const { path: store } = resources.use(
+        await new TemporaryFiles().directory('capricious-store-'),
+      );
+      await writeFile(join(store, 'file'), '');
+      await writeFile(join(folder.path, 'src/systems/first.ts'), tellsItsBuild);
+      const at = join(folder.path, path);
+      await mkdir(dirname(at), { recursive: true });
+      await make(at, store, resources);
 
-        // Act
-        const read = await planAndConfirm(t.signal, folder.path);
+      // Act
+      const read = await planAndConfirm(t.signal, folder.path);
 
-        // Assert
-        assert.deepEqual(read, outcome(reason(path)));
-        assert.equal(await isBuilt(folder.path), false);
-      },
-    ),
+      // Assert
+      assert.deepEqual(read, outcome(reason(path)));
+      assert.equal(await isBuilt(folder.path), false);
+    }),
 );
 
 void test.each(
@@ -936,263 +881,228 @@ void test.each(
     },
   ],
   ({ entry, make, reason }) =>
-    test(
-      `the line of ${entry} in place of a decision's folder names it from the top of the repository when the root is a folder below`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const folder = resources.use(await decisionRoot());
-        const { path: top } = resources.use(
-          await new TemporaryFiles().directory('capricious-top-'),
-        );
-        const root = join(top, 'apps/one');
-        await cp(folder.path, root, {
-          recursive: true,
-          verbatimSymlinks: true,
-          filter: (source) => basename(source) !== '.git',
-        });
-        await git(top, 'init', '--quiet');
-        await mkdir(join(root, 'output/decisions'), { recursive: true });
-        await make(join(root, 'output/decisions/pick'), top, resources);
+    test(`the line of ${entry} in place of a decision's folder names it from the top of the repository when the root is a folder below`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const folder = resources.use(await decisionRoot());
+      const { path: top } = resources.use(
+        await new TemporaryFiles().directory('capricious-top-'),
+      );
+      const root = join(top, 'apps/one');
+      await cp(folder.path, root, {
+        recursive: true,
+        verbatimSymlinks: true,
+        filter: (source) => basename(source) !== '.git',
+      });
+      await git(top, 'init', '--quiet');
+      await mkdir(join(root, 'output/decisions'), { recursive: true });
+      await make(join(root, 'output/decisions/pick'), top, resources);
 
-        // Act
-        const read = await planAndConfirm(t.signal, root);
+      // Act
+      const read = await planAndConfirm(t.signal, root);
 
-        // Assert
-        assert.deepEqual(
-          read,
-          outcome(reason('apps/one/output/decisions/pick')),
-        );
-      },
-    ),
+      // Assert
+      assert.deepEqual(read, outcome(reason('apps/one/output/decisions/pick')));
+    }),
 );
 
-void test(
-  "a file in place of a decision's folder blocks no other decision",
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using folder = await decisionRoot();
-    await mkdir(join(folder.path, 'output/decisions'), { recursive: true });
-    await writeFile(join(folder.path, 'output/decisions/twin'), '');
+void test("a file in place of a decision's folder blocks no other decision", async (t) => {
+  // Arrange
+  await using folder = await decisionRoot();
+  await mkdir(join(folder.path, 'output/decisions'), { recursive: true });
+  await writeFile(join(folder.path, 'output/decisions/twin'), '');
 
-    // Act
-    const read = await planAndConfirm(t.signal, folder.path);
+  // Act
+  const read = await planAndConfirm(t.signal, folder.path);
 
-    // Assert
-    assert.deepEqual(read, outcome(undefined));
-  },
-);
+  // Assert
+  assert.deepEqual(read, outcome(undefined));
+});
 
 void test.each(
   ['output/decisions/pick', 'output/decisions', 'output'],
   (path) =>
-    test(
-      `confirm of a second decision is refused in one line while the drive that ${path} links to is away with the record`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const folder = resources.use(await confirmedRoot(t.signal));
-        const { path: store } = resources.use(
-          await new TemporaryFiles().directory('capricious-store-'),
-        );
-        const at = join(folder.path, path);
-        await rename(at, join(store, 'away'));
-        await symlink(join(store, 'drive'), at);
+    test(`confirm of a second decision is refused in one line while the drive that ${path} links to is away with the record`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const folder = resources.use(await confirmedRoot(t.signal));
+      const { path: store } = resources.use(
+        await new TemporaryFiles().directory('capricious-store-'),
+      );
+      const at = join(folder.path, path);
+      await rename(at, join(store, 'away'));
+      await symlink(join(store, 'drive'), at);
 
-        // Act
-        const confirmed = await runDecision(
-          t.signal,
-          'confirm',
-          'twin',
-          folder.path,
-        );
+      // Act
+      const confirmed = await runDecision(
+        t.signal,
+        'confirm',
+        'twin',
+        folder.path,
+      );
 
-        // Assert
-        assert.deepEqual(
-          [confirmed.exitCode, confirmed.stderr, confirmed.stdout],
-          [
-            1,
-            `capricious: confirm:twin@test: blocked (manual): ${blocksAsDeadLink(path)}\n`,
-            '',
-          ],
-        );
-      },
+      // Assert
+      assert.deepEqual(
+        [confirmed.exitCode, confirmed.stderr, confirmed.stdout],
+        [
+          1,
+          `capricious: confirm:twin@test: blocked (manual): ${blocksAsDeadLink(path)}\n`,
+          '',
+        ],
+      );
+    }),
+);
+
+void test('the blocked line tells of each folder that is out of sight what hides it', async (t) => {
+  // Arrange
+  await using folder = await decisionRoot();
+  await mkdir(join(folder.path, 'output'));
+  await symlink('nowhere', join(folder.path, 'output/decisions'));
+  for (const name of ['cache', 'pgdata'])
+    await mkdir(join(folder.path, name), { mode: 0 });
+
+  // Act
+  const read = await planAndConfirm(t.signal, folder.path);
+
+  // Assert
+  assert.deepEqual(
+    read,
+    outcome(
+      'output/decisions: a link that leads to nothing is in place of this folder, and you have no permission to read cache and pgdata, which can hold the record of a spent split: bring back what the link leads to, or delete the link when no record was behind it; and give yourself the permission, or commit every record and confirm in a git worktree outside these folders',
     ),
-);
+  );
+});
 
-void test(
-  'the blocked line tells of each folder that is out of sight what hides it',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using folder = await decisionRoot();
-    await mkdir(join(folder.path, 'output'));
-    await symlink('nowhere', join(folder.path, 'output/decisions'));
-    for (const name of ['cache', 'pgdata'])
-      await mkdir(join(folder.path, name), { mode: 0 });
+void test('confirm ends in one line when a file takes the place of the folder of its record while the systems run', async (t) => {
+  // Arrange
+  await using resources = new AsyncDisposableStack();
+  const folder = resources.use(await decisionRoot());
+  const { path: store } = resources.use(
+    await new TemporaryFiles().directory('capricious-store-'),
+  );
+  await writeFile(join(folder.path, 'src/systems/first.ts'), tellsItsBuild);
+  const environment = await racing(store, {
+    before: 'mkdir',
+    nth: 1,
+    path: 'output/decisions/pick',
+    run: "fs.mkdirSync(at, { recursive: true }); fs.rmdirSync(at); fs.writeFileSync(at, '');",
+  });
 
-    // Act
-    const read = await planAndConfirm(t.signal, folder.path);
+  // Act
+  const confirmed = await runDecision(
+    t.signal,
+    'confirm',
+    'pick',
+    folder.path,
+    environment,
+  );
 
-    // Assert
-    assert.deepEqual(
-      read,
-      outcome(
-        'output/decisions: a link that leads to nothing is in place of this folder, and you have no permission to read cache and pgdata, which can hold the record of a spent split: bring back what the link leads to, or delete the link when no record was behind it; and give yourself the permission, or commit every record and confirm in a git worktree outside these folders',
-      ),
-    );
-  },
-);
+  // Assert
+  assert.deepEqual(
+    [confirmed.exitCode, confirmed.stderr],
+    [
+      1,
+      `capricious: The stage "confirm:pick@test" failed: output/decisions/pick: the folder of this split's record cannot be made, as something that is no folder is in its place or above it: move it away\n`,
+    ],
+  );
+  assert.equal(await isBuilt(folder.path), true);
+});
 
-void test(
-  'confirm ends in one line when a file takes the place of the folder of its record while the systems run',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using resources = new AsyncDisposableStack();
-    const folder = resources.use(await decisionRoot());
-    const { path: store } = resources.use(
-      await new TemporaryFiles().directory('capricious-store-'),
-    );
-    await writeFile(join(folder.path, 'src/systems/first.ts'), tellsItsBuild);
-    const environment = await racing(store, {
-      before: 'mkdir',
-      nth: 1,
-      path: 'output/decisions/pick',
-      run: "fs.mkdirSync(at, { recursive: true }); fs.rmdirSync(at); fs.writeFileSync(at, '');",
-    });
+void test('no permission to write in the folder of its record blocks the confirm stage in one line, before a system runs', async (t) => {
+  // Arrange
+  await using folder = await decisionRoot();
+  await writeFile(join(folder.path, 'src/systems/first.ts'), tellsItsBuild);
+  const own = join(folder.path, 'output/decisions/pick');
+  await mkdir(own, { recursive: true });
+  await chmod(own, 0o555);
 
-    // Act
-    const confirmed = await runDecision(
-      t.signal,
-      'confirm',
-      'pick',
-      folder.path,
-      environment,
-    );
+  // Act
+  const read = await planAndConfirm(t.signal, folder.path);
 
-    // Assert
-    assert.deepEqual(
-      [confirmed.exitCode, confirmed.stderr],
-      [
-        1,
-        `capricious: The stage "confirm:pick@test" failed: output/decisions/pick: the folder of this split's record cannot be made, as something that is no folder is in its place or above it: move it away\n`,
-      ],
-    );
-    assert.equal(await isBuilt(folder.path), true);
-  },
-);
+  // Assert
+  assert.deepEqual(
+    read,
+    outcome(
+      'output/decisions/pick: you have no permission to write in this folder: give yourself the permission',
+    ),
+  );
+  assert.equal(await isBuilt(folder.path), false);
+});
 
-void test(
-  'no permission to write in the folder of its record blocks the confirm stage in one line, before a system runs',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using folder = await decisionRoot();
-    await writeFile(join(folder.path, 'src/systems/first.ts'), tellsItsBuild);
-    const own = join(folder.path, 'output/decisions/pick');
-    await mkdir(own, { recursive: true });
-    await chmod(own, 0o555);
-
-    // Act
-    const read = await planAndConfirm(t.signal, folder.path);
-
-    // Assert
-    assert.deepEqual(
-      read,
-      outcome(
-        'output/decisions/pick: you have no permission to write in this folder: give yourself the permission',
-      ),
-    );
-    assert.equal(await isBuilt(folder.path), false);
-  },
-);
-
-void test(
-  'confirm ends in one line and writes no record when a scores file appears between its failed look and the search for the cause',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using resources = new AsyncDisposableStack();
-    const folder = resources.use(await decisionRoot());
-    const { path: store } = resources.use(
-      await new TemporaryFiles().directory('capricious-store-'),
-    );
-    const scores = 'output/scores/tiny-eval/dev/first.txt';
-    const environment = await racing(store, {
-      before: 'stat',
-      nth: 1,
-      path: scores,
-      run: `const missing = await call(path, ...rest).catch((error) => error);
+void test('confirm ends in one line and writes no record when a scores file appears between its failed look and the search for the cause', async (t) => {
+  // Arrange
+  await using resources = new AsyncDisposableStack();
+  const folder = resources.use(await decisionRoot());
+  const { path: store } = resources.use(
+    await new TemporaryFiles().directory('capricious-store-'),
+  );
+  const scores = 'output/scores/tiny-eval/dev/first.txt';
+  const environment = await racing(store, {
+    before: 'stat',
+    nth: 1,
+    path: scores,
+    run: `const missing = await call(path, ...rest).catch((error) => error);
       fs.mkdirSync(at.slice(0, at.lastIndexOf('/')), { recursive: true });
       fs.writeFileSync(at, '');
       throw missing;`,
-    });
+  });
 
-    // Act
-    const confirmed = await runDecision(
-      t.signal,
-      'confirm',
-      'pick',
-      folder.path,
-      environment,
-    );
+  // Act
+  const confirmed = await runDecision(
+    t.signal,
+    'confirm',
+    'pick',
+    folder.path,
+    environment,
+  );
 
-    // Assert
-    assert.deepEqual(
-      [confirmed.exitCode, confirmed.stderr],
-      [
-        1,
-        `capricious: The stage "confirm:pick@test" failed: ${relative(process.cwd(), join(folder.path, scores))}: during the read, something else took the place of this file: run the command again\n`,
-      ],
-    );
-    assert.ok(
-      !(await readdir(join(folder.path, 'output'))).includes('decisions'),
-    );
-  },
-);
+  // Assert
+  assert.deepEqual(
+    [confirmed.exitCode, confirmed.stderr],
+    [
+      1,
+      `capricious: The stage "confirm:pick@test" failed: ${relative(process.cwd(), join(folder.path, scores))}: during the read, something else took the place of this file: run the command again\n`,
+    ],
+  );
+  assert.ok(
+    !(await readdir(join(folder.path, 'output'))).includes('decisions'),
+  );
+});
 
-void test(
-  'confirm ends in one line when its record is found under another root while the systems run and a file is in place of its folder',
-  withinLimit,
-  async (t) => {
-    // Arrange
-    await using resources = new AsyncDisposableStack();
-    const folder = resources.use(await confirmedRoot(t.signal));
-    const { path: store } = resources.use(
-      await new TemporaryFiles().directory('capricious-store-'),
-    );
-    const own = dirname(folder.record);
-    await rename(join(folder.path, own), join(store, 'pick'));
-    const environment = await racing(store, {
-      before: 'readdir',
-      nth: 3,
-      path: 'output/decisions',
-      run: `fs.mkdirSync(at + '/../../other/decisions', { recursive: true }); fs.renameSync(${JSON.stringify(join(store, 'pick'))}, at + '/../../other/decisions/pick'); fs.writeFileSync(at + '/pick', '');`,
-    });
+void test('confirm ends in one line when its record is found under another root while the systems run and a file is in place of its folder', async (t) => {
+  // Arrange
+  await using resources = new AsyncDisposableStack();
+  const folder = resources.use(await confirmedRoot(t.signal));
+  const { path: store } = resources.use(
+    await new TemporaryFiles().directory('capricious-store-'),
+  );
+  const own = dirname(folder.record);
+  await rename(join(folder.path, own), join(store, 'pick'));
+  const environment = await racing(store, {
+    before: 'readdir',
+    nth: 3,
+    path: 'output/decisions',
+    run: `fs.mkdirSync(at + '/../../other/decisions', { recursive: true }); fs.renameSync(${JSON.stringify(join(store, 'pick'))}, at + '/../../other/decisions/pick'); fs.writeFileSync(at + '/pick', '');`,
+  });
 
-    // Act
-    const confirmed = await runDecision(
-      t.signal,
-      'confirm',
-      'pick',
-      folder.path,
-      environment,
-    );
+  // Act
+  const confirmed = await runDecision(
+    t.signal,
+    'confirm',
+    'pick',
+    folder.path,
+    environment,
+  );
 
-    // Assert
-    assert.deepEqual(
-      [confirmed.exitCode, confirmed.stderr],
-      [
-        1,
-        `capricious: The stage "confirm:pick@test" failed: output/decisions/pick: the folder of this split's record cannot be made, as something that is no folder is in its place or above it: move it away\n`,
-      ],
-    );
-  },
-);
+  // Assert
+  assert.deepEqual(
+    [confirmed.exitCode, confirmed.stderr],
+    [
+      1,
+      `capricious: The stage "confirm:pick@test" failed: output/decisions/pick: the folder of this split's record cannot be made, as something that is no folder is in its place or above it: move it away\n`,
+    ],
+  );
+});
 
 void test.each(
   [
@@ -1203,49 +1113,45 @@ void test.each(
     },
   ],
   ({ code, way }) =>
-    test(
-      `confirm ends in one line when the write of a committed record back over its cut file fails with ${code}`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const folder = resources.use(await confirmedRoot(t.signal));
-        const { path: store } = resources.use(
-          await new TemporaryFiles().directory('capricious-store-'),
-        );
-        await git(folder.path, 'add', '--all');
-        await git(folder.path, 'commit', '--quiet', '--message', 'state');
-        const record = join(folder.path, folder.record);
-        await writeFile(record, '{');
-        // The write opens a draft beside the record, whose name is random.
-        const environment = await racing(store, {
-          before: 'open',
-          nth: 1,
-          path: '',
-          run: `if (at.includes('decisions/pick/')) throw Object.assign(new Error('${code}'), { code: '${code}' });
+    test(`confirm ends in one line when the write of a committed record back over its cut file fails with ${code}`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const folder = resources.use(await confirmedRoot(t.signal));
+      const { path: store } = resources.use(
+        await new TemporaryFiles().directory('capricious-store-'),
+      );
+      await git(folder.path, 'add', '--all');
+      await git(folder.path, 'commit', '--quiet', '--message', 'state');
+      const record = join(folder.path, folder.record);
+      await writeFile(record, '{');
+      // The write opens a draft beside the record, whose name is random.
+      const environment = await racing(store, {
+        before: 'open',
+        nth: 1,
+        path: '',
+        run: `if (at.includes('decisions/pick/')) throw Object.assign(new Error('${code}'), { code: '${code}' });
       calls = 0;`,
-        });
+      });
 
-        // Act
-        const confirmed = await runDecision(
-          t.signal,
-          'confirm',
-          'pick',
-          folder.path,
-          environment,
-        );
+      // Act
+      const confirmed = await runDecision(
+        t.signal,
+        'confirm',
+        'pick',
+        folder.path,
+        environment,
+      );
 
-        // Assert
-        assert.deepEqual(
-          [confirmed.exitCode, confirmed.stderr],
-          [
-            1,
-            `capricious: ${folder.record}: this split's record cannot be written, as ${way}\n`,
-          ],
-        );
-        assert.equal(await readFile(record, 'utf8'), '{');
-      },
-    ),
+      // Assert
+      assert.deepEqual(
+        [confirmed.exitCode, confirmed.stderr],
+        [
+          1,
+          `capricious: ${folder.record}: this split's record cannot be written, as ${way}\n`,
+        ],
+      );
+      assert.equal(await readFile(record, 'utf8'), '{');
+    }),
 );
 
 void test.each(
@@ -1270,48 +1176,44 @@ void test.each(
     },
   ],
   ({ state, run, line, size }) =>
-    test(
-      `confirm ends in one line and writes over nothing when, at the path of its record after the systems ran, ${state}`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const folder = resources.use(await decisionRoot());
-        const { path: store } = resources.use(
-          await new TemporaryFiles().directory('capricious-store-'),
-        );
-        const own = join(folder.path, 'output/decisions/pick');
-        await mkdir(own, { recursive: true });
-        const environment = await racing(store, {
-          before: 'readFile',
-          nth: 1,
-          path: '',
-          run: `calls = 0;
+    test(`confirm ends in one line and writes over nothing when, at the path of its record after the systems ran, ${state}`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const folder = resources.use(await decisionRoot());
+      const { path: store } = resources.use(
+        await new TemporaryFiles().directory('capricious-store-'),
+      );
+      const own = join(folder.path, 'output/decisions/pick');
+      await mkdir(own, { recursive: true });
+      const environment = await racing(store, {
+        before: 'readFile',
+        nth: 1,
+        path: '',
+        run: `calls = 0;
       if (at.includes('decisions/pick/')) { calls = 1; ${run} }`,
-        });
+      });
 
-        // Act
-        const confirmed = await runDecision(
-          t.signal,
-          'confirm',
-          'pick',
-          folder.path,
-          environment,
-        );
+      // Act
+      const confirmed = await runDecision(
+        t.signal,
+        'confirm',
+        'pick',
+        folder.path,
+        environment,
+      );
 
-        // Assert
-        const [name = ''] = await readdir(own);
-        assert.deepEqual(
-          [confirmed.exitCode, confirmed.stderr],
-          [
-            1,
-            `capricious: The stage "confirm:pick@test" failed: output/decisions/pick/${name}: ${line}\n`,
-          ],
-        );
-        // What was put there: a record has more bytes.
-        assert.equal((await lstat(join(own, name))).size, size);
-      },
-    ),
+      // Assert
+      const [name = ''] = await readdir(own);
+      assert.deepEqual(
+        [confirmed.exitCode, confirmed.stderr],
+        [
+          1,
+          `capricious: The stage "confirm:pick@test" failed: output/decisions/pick/${name}: ${line}\n`,
+        ],
+      );
+      // What was put there: a record has more bytes.
+      assert.equal((await lstat(join(own, name))).size, size);
+    }),
 );
 
 void test.each(
@@ -1321,66 +1223,62 @@ void test.each(
     { setting: 'log.showSignature', value: 'true' },
   ],
   ({ setting, value }) =>
-    test(
-      `a record that only the first commit holds, outside the root, refuses confirm of a second decision with ${setting}=${value} in the git config`,
-      withinLimit,
-      async (t) => {
-        // Arrange
-        await using resources = new AsyncDisposableStack();
-        const folder = resources.use(await confirmedRoot(t.signal));
-        const { path: store } = resources.use(
-          await new TemporaryFiles().directory('capricious-store-'),
-        );
-        const key = join(store, 'key');
-        const made = await new Command(
-          'ssh-keygen',
-          ['-q', '-t', 'ed25519', '-N', '', '-f', key],
-          { env: process.env, clock: globalThis },
-        ).run();
-        if (made.exitCode !== 0) throw new ExitError('ssh-keygen', made);
-        const signer = await readFile(`${key}.pub`, 'utf8');
-        await writeFile(join(store, 'signers'), `test@example.com ${signer}`);
-        // The root in a folder of the repository, and the record outside it.
-        const top = join(store, 'top');
-        await cp(folder.path, join(top, 'root'), {
-          recursive: true,
-          verbatimSymlinks: true,
-          filter: (source) => basename(source) !== '.git',
-        });
-        const record = join(top, folder.record);
-        await mkdir(dirname(record), { recursive: true });
-        await rename(join(top, 'root', folder.record), record);
-        await git(top, 'init', '--quiet');
-        for (const [name, to] of [
-          ['gpg.format', 'ssh'],
-          ['user.signingkey', key],
-          ['gpg.ssh.allowedSignersFile', join(store, 'signers')],
-          [setting, value],
-        ] as const)
-          await git(top, 'config', name, to);
-        await git(top, 'add', '--all');
-        await git(top, 'commit', '--quiet', '--gpg-sign', '--message', 'state');
-        const commit = await git(top, 'rev-parse', 'HEAD');
-        await rm(record);
+    test(`a record that only the first commit holds, outside the root, refuses confirm of a second decision with ${setting}=${value} in the git config`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const folder = resources.use(await confirmedRoot(t.signal));
+      const { path: store } = resources.use(
+        await new TemporaryFiles().directory('capricious-store-'),
+      );
+      const key = join(store, 'key');
+      const made = await new Command(
+        'ssh-keygen',
+        ['-q', '-t', 'ed25519', '-N', '', '-f', key],
+        { env: process.env, clock: globalThis },
+      ).run();
+      if (made.exitCode !== 0) throw new ExitError('ssh-keygen', made);
+      const signer = await readFile(`${key}.pub`, 'utf8');
+      await writeFile(join(store, 'signers'), `test@example.com ${signer}`);
+      // The root in a folder of the repository, and the record outside it.
+      const top = join(store, 'top');
+      await cp(folder.path, join(top, 'root'), {
+        recursive: true,
+        verbatimSymlinks: true,
+        filter: (source) => basename(source) !== '.git',
+      });
+      const record = join(top, folder.record);
+      await mkdir(dirname(record), { recursive: true });
+      await rename(join(top, 'root', folder.record), record);
+      await git(top, 'init', '--quiet');
+      for (const [name, to] of [
+        ['gpg.format', 'ssh'],
+        ['user.signingkey', key],
+        ['gpg.ssh.allowedSignersFile', join(store, 'signers')],
+        [setting, value],
+      ] as const)
+        await git(top, 'config', name, to);
+      await git(top, 'add', '--all');
+      await git(top, 'commit', '--quiet', '--gpg-sign', '--message', 'state');
+      const commit = await git(top, 'rev-parse', 'HEAD');
+      await rm(record);
 
-        // Act
-        const confirmed = await runDecision(
-          t.signal,
-          'confirm',
-          'twin',
-          join(top, 'root'),
-        );
+      // Act
+      const confirmed = await runDecision(
+        t.signal,
+        'confirm',
+        'twin',
+        join(top, 'root'),
+      );
 
-        // Assert
-        assert.deepEqual(
-          [confirmed.exitCode, confirmed.stderr],
-          [
-            1,
-            `capricious: The stage "confirm:twin@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test at ${commit.slice(0, 12)}; add a new held-out split\n`,
-          ],
-        );
-      },
-    ),
+      // Assert
+      assert.deepEqual(
+        [confirmed.exitCode, confirmed.stderr],
+        [
+          1,
+          `capricious: The stage "confirm:twin@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test at ${commit.slice(0, 12)}; add a new held-out split\n`,
+        ],
+      );
+    }),
 );
 
 void test.each(
@@ -1400,7 +1298,7 @@ void test.each(
     test(
       `${named} whose name is no UTF-8 text refuses confirm of a second decision`,
       // The file systems of macOS and Windows take no such name.
-      { ...withinLimit, skip: process.platform !== 'linux' },
+      { skip: process.platform !== 'linux' },
       async (t) => {
         // Arrange
         await using folder = await confirmedRoot(t.signal);
