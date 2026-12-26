@@ -592,6 +592,15 @@ export type StagesEvent = RunEvent | {
 };
 
 // @public (undocumented)
+export class StartOutcomeUnknownError extends Error {
+    constructor(refusal: string, options: {
+        readonly cause: unknown;
+    });
+    // (undocumented)
+    readonly name = "StartOutcomeUnknownError";
+}
+
+// @public (undocumented)
 export type Survey = {
     readonly evaluations: readonly LoadedEvaluation[];
     readonly comparisons: readonly LoadedComparison[];

@@ -1084,13 +1084,195 @@ void test('judge prints a line when the outcome of a start is unknown, starts no
   );
   assert.equal(
     result.stderr,
-    'capricious: The stage "judge:tiny@test/judge" failed: The model call failed with HTTP 500: Internal Server Error\n',
+    'capricious: The stage "judge:tiny@test/judge" failed: The model call failed with HTTP 500: Internal Server Error; the provider may have started the batch: run capricious plan for the way out\n',
   );
   assert.equal(
     await readFile(join(folder.path, 'provider.log'), 'utf8'),
     'failed\n',
   );
 });
+
+// tiny-eval's judge on one route, whose provider runs the body, TypeScript
+// source, when it is asked to start the batch. Nothing reaches the network.
+async function declareStart(folder: string, body: string): Promise<void> {
+  await writeFile(
+    join(folder, 'src/judges/judge.ts'),
+    `import { once } from 'node:events';
+import { APICallError } from 'ai';
+import { Route, WaitForEnd } from '@zukhruf/batch';
+import { UmbrelaJudge } from '@capricious/assessor';
+
+globalThis.fetch = async (url) => {
+  throw new TypeError(\`this test reaches no network: \${url}\`);
+};
+
+export default {
+  prompt: new UmbrelaJudge(),
+  sending: new WaitForEnd(new Route({
+    api: {
+      specificationVersion: 'v4',
+      provider: 'anthropic.batch',
+      supportedUrls: {},
+      async doStartBatch({ abortSignal }) {
+        ${body}
+      },
+    },
+    model: 'claude-haiku-5-5',
+  })),
+  sampling: { kind: 'fixed' },
+};
+`,
+  );
+}
+
+void test('judge prints the stack of a bug that its provider throws at a start, and no way out', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareStart(
+    folder.path,
+    "throw new TypeError('a bug of the provider');",
+  );
+
+  // Act
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.match(result.stderr, /TypeError: a bug of the provider\n\s+at /);
+  assert.doesNotMatch(result.stderr, /may have started/);
+});
+
+void test('judge prints only the refusal of its last route when it proves that no batch started', async () => {
+  // Arrange
+  await using folder = await root();
+  await declareStart(
+    folder.path,
+    "throw new APICallError({ message: 'No endpoints found', url: 'https://example.com/batches', requestBodyValues: {}, statusCode: 404 });",
+  );
+
+  // Act
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    'capricious: The stage "judge:tiny@test/judge" failed: The model call failed with HTTP 404: No endpoints found\n',
+  );
+});
+
+void test('judge prints only the refusal that its own sending gives, the first one, when no route started a batch', async () => {
+  // Arrange
+  await using folder = await root();
+  await writeFile(
+    join(folder.path, 'src/judges/judge.ts'),
+    `import { APICallError } from 'ai';
+import { Route } from '@zukhruf/batch';
+import { UmbrelaJudge } from '@capricious/assessor';
+
+globalThis.fetch = async (url) => {
+  throw new TypeError(\`this test reaches no network: \${url}\`);
+};
+
+const refusing = (message) =>
+  new Route({
+    api: {
+      specificationVersion: 'v4',
+      provider: 'anthropic.batch',
+      supportedUrls: {},
+      async doStartBatch() {
+        throw new APICallError({
+          message,
+          url: 'https://example.com/batches',
+          requestBodyValues: {},
+          statusCode: 404,
+        });
+      },
+    },
+    model: 'claude-haiku-5-5',
+  });
+
+export default {
+  prompt: new UmbrelaJudge(),
+  sending: {
+    routes: [refusing('No first endpoint'), refusing('No second endpoint')],
+    stalled() {
+      return false;
+    },
+    refused(last, earlier) {
+      return [...earlier, last][0].error;
+    },
+  },
+  sampling: { kind: 'fixed' },
+};
+`,
+  );
+
+  // Act
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    'capricious: The stage "judge:tiny@test/judge" failed: The model call failed with HTTP 404: No first endpoint\n',
+  );
+});
+
+void test.each(
+  [
+    {
+      name: 'the provider stops at the abort',
+      answer: 'throw abortSignal.reason;',
+    },
+    {
+      name: 'the provider answers a 500 after the abort',
+      answer:
+        "throw new APICallError({ message: 'Internal Server Error', url: 'https://example.com/batches', requestBodyValues: {}, statusCode: 500 });",
+    },
+  ],
+  ({ name, answer }) =>
+    test(`SIGINT during a start ends judge by SIGINT, and prints no way out: ${name}`, async () => {
+      // Arrange
+      await using folder = await root();
+      // The timer keeps the process alive until the abort, as a socket would.
+      await declareStart(
+        folder.path,
+        `const waiting = setInterval(() => {}, 1000);
+        const aborted = once(abortSignal, 'abort');
+        console.log('asked');
+        await aborted;
+        clearInterval(waiting);
+        ${answer}`,
+      );
+      const child = spawn(
+        process.execPath,
+        [cli, 'judge', 'tiny-eval', '--root', folder.path],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      const stderr = text(child.stderr);
+      const closed = once(child, 'close');
+      const asked: PromiseWithResolvers<void> = Promise.withResolvers();
+      let stdout = '';
+      child.stdout.on('data', (chunk) => {
+        stdout += String(chunk);
+        if (stdout.includes('asked')) asked.resolve();
+      });
+      await asked.promise;
+
+      // Act
+      child.kill('SIGINT');
+      await closed;
+
+      // Assert
+      assert.deepEqual(
+        { exitCode: child.exitCode, signalCode: child.signalCode },
+        { exitCode: null, signalCode: 'SIGINT' },
+        await stderr,
+      );
+      assert.doesNotMatch(await stderr, /may have started/);
+    }),
+);
 
 void test.each<{
   readonly name: string;

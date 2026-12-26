@@ -43,6 +43,7 @@ import {
   BatchRecordNotMovedError,
   OverBudgetError,
   PendingRequestsError,
+  StartOutcomeUnknownError,
   TwoBatchRecordsError,
 } from './errors.ts';
 import type { Emit, StagesEvent, Warning } from './events.ts';
@@ -448,7 +449,16 @@ async function grade(
   }
 
   const { routed, declared, budget } = splitJudge;
-  const batch = newBatch(declared, files.pendingBatch, emit);
+  const unknownStarts = new Set<unknown>();
+  const batch = newBatch(declared, files.pendingBatch, (event) => {
+    if (
+      event.type === 'batch' &&
+      event.progress.kind === 'refused' &&
+      event.progress.outcome === 'unknown'
+    )
+      unknownStarts.add(event.progress.error);
+    emit(event);
+  });
   // One rendering: the batch is sent these prompts, and each grade keeps the
   // request of the route that answered it.
   const options = routed.options(prompts, signal);
@@ -471,11 +481,20 @@ async function grade(
   }
   // The batch deletes its record once its last reply is in the journal, so
   // from here the journal alone holds the judging.
-  await files.keep({
-    prompts,
-    judges: routed.judges,
-    replies: routed.judged(prompts, batch.send(options)),
-  });
+  try {
+    await files.keep({
+      prompts,
+      judges: routed.judges,
+      replies: routed.judged(prompts, batch.send(options)),
+    });
+  } catch (error) {
+    if (unknownStarts.has(error)) {
+      const refusal = report(error);
+      if (refusal.kind === 'operational')
+        throw new StartOutcomeUnknownError(refusal.message, { cause: error });
+    }
+    throw error;
+  }
   await settle(splitJudge, files, emit);
 }
 

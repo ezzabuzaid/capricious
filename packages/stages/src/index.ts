@@ -52,6 +52,7 @@ export {
   PendingRequestsError,
   ShallowRepositoryError,
   SpentSplitError,
+  StartOutcomeUnknownError,
   TwoBatchRecordsError,
   UngradedTopicsError,
   UnknownNameError,

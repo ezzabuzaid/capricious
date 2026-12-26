@@ -449,6 +449,24 @@ export class BatchRecordNotMovedError extends Error {
   }
 }
 
+// A start that gave no batch and may have made one, such as one that the
+// provider answered with a 500. The record of the start stays, and plan prints
+// how to settle it. refusal is in the message, as report prints nothing below
+// a marked error.
+export class StartOutcomeUnknownError extends Error {
+  override readonly name = 'StartOutcomeUnknownError';
+  static {
+    errors.brandOperational(this, 'StartOutcomeUnknownError');
+  }
+
+  constructor(refusal: string, options: { readonly cause: unknown }) {
+    super(
+      `${refusal}; the provider may have started the batch: run capricious plan for the way out`,
+      options,
+    );
+  }
+}
+
 // A stage that cannot run in the root's state: the root declares no stage
 // for it, and the plan names it with the error that keeps it out (ADR 0014).
 export type Blocked = {

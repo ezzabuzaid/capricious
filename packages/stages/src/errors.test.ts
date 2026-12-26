@@ -145,6 +145,13 @@ const cases = [
         cause: new Error('EACCES: permission denied'),
       }),
   },
+  {
+    name: 'StartOutcomeUnknownError',
+    build: (m: Errors) =>
+      new m.StartOutcomeUnknownError('HTTP 500', {
+        cause: new Error('HTTP 500'),
+      }),
+  },
 ] as const satisfies readonly {
   name: keyof Errors;
   build: (m: Errors) => Error;
