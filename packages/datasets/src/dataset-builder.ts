@@ -32,30 +32,21 @@ function isOrHolds(folder: string, path: string): boolean {
 export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
   readonly name: string;
   readonly members: readonly [View, ...View[]];
-  readonly output: string;
   readonly #warehouse: SQLiteDestination;
   readonly #roles: GroupRoles;
   readonly #subsets: readonly Subset[];
   readonly #repo: string;
-  readonly #releases: string;
-  readonly #prose: string;
 
   constructor({
     name,
     roles,
     subsets,
     repo,
-    releases,
-    card,
-    output,
   }: {
     name: string;
     roles: GroupRoles;
     subsets: readonly Subset[];
     repo: string;
-    releases: string;
-    card: { prose: string };
-    output: string;
   }) {
     super();
     if (name.trim() === '')
@@ -86,39 +77,46 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
       throw new InvalidDeclaration(
         `Dataset ${name} has the repo ${repo}; a Hugging Face repo is owner/name.`,
       );
-    if (output.trim() === '')
-      throw new InvalidDeclaration(`Dataset ${name} needs an output folder.`);
-    // A build replaces the whole folder.
-    for (const [what, path] of [
-      ['the working directory', process.cwd()],
-      ['its warehouse', first.into.path],
-      ['its releases folder', releases],
-      ['its prose file', card.prose],
-    ] as const)
-      if (isOrHolds(output, path))
-        throw new InvalidDeclaration(
-          `Dataset ${name} has the output ${output}, which is or holds ${what}, and a build replaces its output.`,
-        );
     this.name = name;
     this.members = Object.freeze([first, ...rest] as const);
     this.#warehouse = first.into;
     this.#roles = roles;
     this.#subsets = Object.freeze([...subsets]);
     this.#repo = repo;
-    this.#releases = releases;
-    this.#prose = card.prose;
-    this.output = output;
     Object.freeze(this);
   }
 
-  async build(): Promise<ReleaseLock> {
-    const records = await readRecords(this.#releases);
+  async build({
+    output,
+    releases,
+    card,
+  }: {
+    output: string;
+    releases: string;
+    card: { prose: string };
+  }): Promise<ReleaseLock> {
+    if (output.trim() === '')
+      throw new InvalidDeclaration(
+        `Dataset ${this.name} needs an output folder.`,
+      );
+    // A build replaces the whole folder.
+    for (const [what, path] of [
+      ['the working directory', process.cwd()],
+      ['its warehouse', this.#warehouse.path],
+      ['its releases folder', releases],
+      ['its prose file', card.prose],
+    ] as const)
+      if (isOrHolds(output, path))
+        throw new InvalidDeclaration(
+          `Dataset ${this.name} has the output ${output}, which is or holds ${what}, and a build replaces its output.`,
+        );
+    const records = await readRecords(releases);
     checkFrozenDeclarations(
       this.name,
       this.#subsets,
       records.map(({ lock }) => lock),
     );
-    const prose = await readFile(this.#prose, 'utf8');
+    const prose = await readFile(card.prose, 'utf8');
     const copies = await Promise.all(
       records.map((record) => downloadCopy(this.#repo, record)),
     );
@@ -146,7 +144,7 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
       frozenNames: records.map(({ lock }) => lock.release),
     });
     const checks = checkRelease(this.name, release, copies);
-    return await replaceFolder(this.output, (folder) =>
+    return await replaceFolder(output, (folder) =>
       writeRelease(release, { checks, prose, folder }),
     );
   }

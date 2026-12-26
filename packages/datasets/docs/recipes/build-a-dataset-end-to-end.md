@@ -13,7 +13,7 @@
 5. Tie them together in one `DatasetBuilder`, and write the text of its card in `card.md`.
 6. List the dataset in the pipeline's `derived`, after the silver tables. It brings its own views.
 7. Make the folder of its uploads, `releases/<dataset>`, with a `.gitkeep`. It is empty until the first upload.
-8. Run the pipeline, then call `build()`.
+8. Run the pipeline, then call `build` with the output folder, the folder of the uploads and `card.md`.
 
 ## The program
 
@@ -240,9 +240,6 @@ export default new DatasetBuilder({
     }),
   ],
   repo: 'example/help-desk-faq',
-  releases: 'releases/help-desk-faq',
-  card: { prose: 'gold/faq/card.md' },
-  output: 'output/help-desk-faq',
 });
 ```
 
@@ -317,24 +314,27 @@ await mkdir('output', { recursive: true });
 }
 await pipeline.run();
 
-const lock = await faq.build();
+const paths = {
+  output: 'output/help-desk-faq',
+  releases: 'releases/help-desk-faq',
+  card: { prose: 'gold/faq/card.md' },
+};
+const lock = await faq.build(paths);
 console.log('splits', lock.splits);
 console.log('left out', lock.funnel);
 console.log('checks', lock.checks);
 
-const folder = await readdir('output/help-desk-faq', { recursive: true });
+const folder = await readdir(paths.output, { recursive: true });
 console.log(folder.filter((path) => path.includes('.')).sort());
 
 for (const split of ['dev', 'test']) {
   const layout = new HfDatasetLayout({ subset: 'faq', split });
-  const { queries, qrels } = await layout.read(
-    new DirFileSystem('output/help-desk-faq'),
-  );
+  const { queries, qrels } = await layout.read(new DirFileSystem(paths.output));
   for (const [id, text] of queries)
     console.log(split, id, text, '=>', [...qrels.case(id).expected.keys()]);
 }
 
-const again = await faq.build();
+const again = await faq.build(paths);
 console.log('same digest', again.digest === lock.digest);
 ```
 

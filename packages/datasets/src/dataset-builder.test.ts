@@ -158,9 +158,11 @@ function declareIn(path: string, destination: SQLiteDestination) {
       name: 'gold',
       roles,
       repo: 'owner/gold',
+    },
+    paths: {
+      output: join(path, 'output', 'gold'),
       releases: join(path, 'releases'),
       card: { prose: join(path, 'card.md') },
-      output: join(path, 'output', 'gold'),
     },
   };
 }
@@ -315,9 +317,8 @@ async function hashFiles(folder: string): Promise<Record<string, string>> {
 
 test('two subsets that share a corpus and have no qrels give one corpus file, a queries file for each split, and the prose', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, options } = datasetIn(
-    scratch.path,
-  );
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
   const builder = new DatasetBuilder({
     ...options,
     subsets: [
@@ -345,9 +346,9 @@ test('two subsets that share a corpus and have no qrels give one corpus file, a 
     [groups, builder],
   );
 
-  const lock = await builder.build();
+  const lock = await builder.build(paths);
 
-  const files = Object.keys(await hashFiles(options.output));
+  const files = Object.keys(await hashFiles(paths.output));
   assert.deepEqual(files, [
     'README.md',
     'corpus.parquet',
@@ -358,11 +359,11 @@ test('two subsets that share a corpus and have no qrels give one corpus file, a 
     'release.lock.json',
   ]);
   assert.match(
-    await readFile(join(options.output, 'README.md'), 'utf8'),
+    await readFile(join(paths.output, 'README.md'), 'utf8'),
     /---\n# Gold\n\nWhat the dataset is\.\n$/,
   );
-  const keyword = await readSides(options.output, 'keyword');
-  const similar = await readSides(options.output, 'similar');
+  const keyword = await readSides(paths.output, 'keyword');
+  const similar = await readSides(paths.output, 'similar');
   assert.deepEqual(keyword.published, publishedRows('k', lock.release));
   assert.deepEqual(similar.published, publishedRows('s', lock.release));
   assert.deepEqual(lock.splits, {
@@ -372,7 +373,7 @@ test('two subsets that share a corpus and have no qrels give one corpus file, a 
   const topics = await new HfDatasetLayout({
     subset: 'similar',
     split: 'dev',
-  }).readTopics(new DirFileSystem(options.output));
+  }).readTopics(new DirFileSystem(paths.output));
   assert.equal(topics.corpus.size, 2);
   assert.deepEqual(await topics.corpus.get('d1'), {
     title: 'Title d1',
@@ -386,8 +387,15 @@ test('two subsets that share a corpus and have no qrels give one corpus file, a 
 
 test('a second corpus goes to a file with the name of its subset', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, corpusView, queriesView, options } =
-    datasetIn(scratch.path);
+  const {
+    destination,
+    groups,
+    corpus,
+    corpusView,
+    queriesView,
+    options,
+    paths,
+  } = datasetIn(scratch.path);
   const builder = new DatasetBuilder({
     ...options,
     subsets: [
@@ -415,7 +423,7 @@ test('a second corpus goes to a file with the name of its subset', async () => {
     [groups, builder],
   );
 
-  const lock = await builder.build();
+  const lock = await builder.build(paths);
 
   assert.deepEqual(
     Object.keys(lock.tables).filter((path) => path.startsWith('corpus')),
@@ -424,13 +432,13 @@ test('a second corpus goes to a file with the name of its subset', async () => {
   const { corpus: read } = await new HfDatasetLayout({
     subset: 'similar',
     split: 'dev',
-  }).readTopics(new DirFileSystem(options.output));
+  }).readTopics(new DirFileSystem(paths.output));
   assert.equal(read.size, 1);
 });
 
 test('a dataset with qrels keeps both answers of one query and drops the answers of a query that is left out', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, qrels, options } =
+  const { destination, groups, corpus, queriesView, qrels, options, paths } =
     datasetIn(scratch.path);
   const queries = manyQueries('q');
   const builder = new DatasetBuilder({
@@ -463,14 +471,14 @@ test('a dataset with qrels keeps both answers of one query and drops the answers
     [groups, builder],
   );
 
-  const lock = await builder.build();
+  const lock = await builder.build(paths);
 
   const answers = new Map<string, Record<string, number>>();
   for (const split of ['dev', 'test']) {
     const { qrels: grades } = await new HfDatasetLayout({
       subset: 'duplicates',
       split,
-    }).read(new DirFileSystem(options.output));
+    }).read(new DirFileSystem(paths.output));
     for (const id of grades.queries)
       answers.set(id, Object.fromEntries(grades.case(id).expected));
   }
@@ -488,9 +496,8 @@ test('a dataset with qrels keeps both answers of one query and drops the answers
 
 test('the queries of one group are on one side', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, options } = datasetIn(
-    scratch.path,
-  );
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
   const builder = new DatasetBuilder({
     ...options,
     subsets: [
@@ -514,11 +521,11 @@ test('the queries of one group are on one side', async () => {
     [groups, builder],
   );
 
-  await builder.build();
+  await builder.build(paths);
 
   const readGroups = async (split: string) =>
     new Set(
-      (await readQueries(options.output, 'keyword', split))
+      (await readQueries(paths.output, 'keyword', split))
         .values()
         .map(({ group }) => group),
     );
@@ -532,9 +539,8 @@ test('the queries of one group are on one side', async () => {
 
 test('a query with a reason is left out and counted by its reason', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, options } = datasetIn(
-    scratch.path,
-  );
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
   const builder = new DatasetBuilder({
     ...options,
     subsets: [
@@ -561,11 +567,11 @@ test('a query with a reason is left out and counted by its reason', async () => 
     [groups, builder],
   );
 
-  const lock = await builder.build();
+  const lock = await builder.build(paths);
 
   const published = [
-    ...(await readQueries(options.output, 'keyword', 'dev')).keys(),
-    ...(await readQueries(options.output, 'keyword', 'test')).keys(),
+    ...(await readQueries(paths.output, 'keyword', 'dev')).keys(),
+    ...(await readQueries(paths.output, 'keyword', 'test')).keys(),
   ];
   assert.deepEqual(
     published.sort(),
@@ -580,9 +586,8 @@ test('a query with a reason is left out and counted by its reason', async () => 
 
 test('a query with a reason is left out whatever the reason says, and its text and time are not read', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, options } = datasetIn(
-    scratch.path,
-  );
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
   const builder = new DatasetBuilder({
     ...options,
     subsets: [
@@ -609,9 +614,9 @@ test('a query with a reason is left out whatever the reason says, and its text a
     [groups, builder],
   );
 
-  const lock = await builder.build();
+  const lock = await builder.build(paths);
 
-  const { published } = await readSides(options.output, 'keyword');
+  const { published } = await readSides(paths.output, 'keyword');
   assert.deepEqual(published, publishedRows('k', lock.release));
   assert.deepEqual(lock.funnel, {
     gold_keyword: { '0': 1, NULL: 1, kept: 1 },
@@ -620,9 +625,8 @@ test('a query with a reason is left out whatever the reason says, and its text a
 
 test('a query with an empty reason is refused, and the error names the View and the column', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, options } = datasetIn(
-    scratch.path,
-  );
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
   const builder = new DatasetBuilder({
     ...options,
     subsets: [
@@ -644,7 +648,7 @@ test('a query with an empty reason is refused, and the error names the View and 
     [groups, builder],
   );
 
-  await assert.rejects(builder.build(), {
+  await assert.rejects(builder.build(paths), {
     name: 'TypeError',
     message: /^gold_keyword gives the row .*"k-out".*at reason/s,
   });
@@ -652,9 +656,8 @@ test('a query with an empty reason is refused, and the error names the View and 
 
 test('a kept query that no split takes is counted as no_split', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, options } = datasetIn(
-    scratch.path,
-  );
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
   const builder = new DatasetBuilder({
     ...options,
     subsets: [
@@ -676,7 +679,7 @@ test('a kept query that no split takes is counted as no_split', async () => {
     [groups, builder],
   );
 
-  const lock = await builder.build();
+  const lock = await builder.build(paths);
 
   const held = lock.splits['keyword']?.['test'] ?? 0;
   assert.ok(held > 0);
@@ -688,9 +691,8 @@ test('a kept query that no split takes is counted as no_split', async () => {
 
 test('a query that one of two subsets of a View takes is not counted as no_split', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, options } = datasetIn(
-    scratch.path,
-  );
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
   const queries = queriesView('gold_keyword', 'k');
   const builder = new DatasetBuilder({
     ...options,
@@ -715,16 +717,15 @@ test('a query that one of two subsets of a View takes is not counted as no_split
     [groups, builder],
   );
 
-  const lock = await builder.build();
+  const lock = await builder.build(paths);
 
   assert.deepEqual(lock.funnel, { gold_keyword: {} });
 });
 
 test('all and newest take the queries of the draft, a list takes them by its name, and closed takes none', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, options } = datasetIn(
-    scratch.path,
-  );
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
   await load(
     destination,
     { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
@@ -757,27 +758,20 @@ test('all and newest take the queries of the draft, a list takes them by its nam
     [groups, builder],
   );
 
-  const lock = await builder.build();
+  const lock = await builder.build(paths);
 
-  const every = await readQueries(options.output, 'keyword', 'every');
+  const every = await readQueries(paths.output, 'keyword', 'every');
   assert.equal(lock.release, today);
   assert.ok(every.size > 0);
-  assert.deepEqual(
-    await readQueries(options.output, 'keyword', 'fresh'),
-    every,
-  );
-  assert.deepEqual(
-    await readQueries(options.output, 'keyword', 'named'),
-    every,
-  );
+  assert.deepEqual(await readQueries(paths.output, 'keyword', 'fresh'), every);
+  assert.deepEqual(await readQueries(paths.output, 'keyword', 'named'), every);
   assert.equal(lock.splits['keyword']?.['frozen'], 0);
 });
 
 test('a split that names a release the dataset does not have stops the build with InvalidDeclaration', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, options } = datasetIn(
-    scratch.path,
-  );
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
   const builder = new DatasetBuilder({
     ...options,
     subsets: [
@@ -797,12 +791,12 @@ test('a split that names a release the dataset does not have stops the build wit
     [groups, builder],
   );
 
-  await assert.rejects(builder.build(), InvalidDeclaration);
+  await assert.rejects(builder.build(paths), InvalidDeclaration);
 });
 
 test('the lock on the disk names the point, the rules, and the rows and sha256 of each parquet file', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, roles, options } =
+  const { destination, groups, corpus, queriesView, roles, options, paths } =
     datasetIn(scratch.path);
   const builder = new DatasetBuilder({
     ...options,
@@ -832,12 +826,10 @@ test('the lock on the disk names the point, the rules, and the rows and sha256 o
     [groups, computed, builder],
   );
 
-  const lock = await builder.build();
+  const lock = await builder.build(paths);
 
   const stored = lockFile.parse(
-    JSON.parse(
-      await readFile(join(options.output, 'release.lock.json'), 'utf8'),
-    ),
+    JSON.parse(await readFile(join(paths.output, 'release.lock.json'), 'utf8')),
   );
   assert.deepEqual(stored, Object.fromEntries(Object.entries(lock)));
   const answer = destination.reading();
@@ -854,7 +846,7 @@ test('the lock on the disk names the point, the rules, and the rows and sha256 o
     { name: 'published-copy-changed', severity: 'error', failing: 0 },
     { name: 'near-duplicates-on-two-sides', severity: 'warn', failing: 0 },
   ]);
-  const files = await hashFiles(options.output);
+  const files = await hashFiles(paths.output);
   assert.deepEqual(
     Object.keys(stored.tables).sort(),
     Object.keys(files).filter((path) => path.endsWith('.parquet')),
@@ -872,9 +864,8 @@ test('the lock on the disk names the point, the rules, and the rows and sha256 o
 
 test('two builds from one point give the same digest and the same bytes', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, options } = datasetIn(
-    scratch.path,
-  );
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
   const subsets = [
     new Subset({
       name: 'keyword',
@@ -883,12 +874,7 @@ test('two builds from one point give the same digest and the same bytes', async 
       splits: bothRoles,
     }),
   ];
-  const first = new DatasetBuilder({ ...options, subsets });
-  const second = new DatasetBuilder({
-    ...options,
-    subsets,
-    output: join(scratch.path, 'again'),
-  });
+  const builder = new DatasetBuilder({ ...options, subsets });
   await load(
     destination,
     {
@@ -896,24 +882,26 @@ test('two builds from one point give the same digest and the same bytes', async 
       queries: manyQueries('k'),
       answers: [],
     },
-    [groups, first],
+    [groups, builder],
   );
 
-  const one = await first.build();
-  const other = await second.build();
+  const one = await builder.build(paths);
+  const other = await builder.build({
+    ...paths,
+    output: join(scratch.path, 'again'),
+  });
 
   assert.equal(other.digest, one.digest);
   assert.deepEqual(
     await hashFiles(join(scratch.path, 'again')),
-    await hashFiles(options.output),
+    await hashFiles(paths.output),
   );
 });
 
 test('a build after new rows replaces the folder and keeps the side of each old query', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, options } = datasetIn(
-    scratch.path,
-  );
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
   const builder = new DatasetBuilder({
     ...options,
     subsets: [
@@ -931,33 +919,32 @@ test('a build after new rows replaces the folder and keeps the side of each old 
     { documents, queries: manyQueries('k'), answers: [] },
     [groups, builder],
   );
-  const before = await builder.build();
-  const oldDev = await readQueries(options.output, 'keyword', 'dev');
-  const oldTest = await readQueries(options.output, 'keyword', 'test');
-  await writeFile(join(options.output, 'stray.txt'), 'of the old folder');
+  const before = await builder.build(paths);
+  const oldDev = await readQueries(paths.output, 'keyword', 'dev');
+  const oldTest = await readQueries(paths.output, 'keyword', 'test');
+  await writeFile(join(paths.output, 'stray.txt'), 'of the old folder');
   await load(
     destination,
     { documents, queries: manyQueries('k', 24), answers: [] },
     [groups, builder],
   );
 
-  const after = await builder.build();
+  const after = await builder.build(paths);
 
-  const dev = await readQueries(options.output, 'keyword', 'dev');
-  const held = await readQueries(options.output, 'keyword', 'test');
+  const dev = await readQueries(paths.output, 'keyword', 'dev');
+  const held = await readQueries(paths.output, 'keyword', 'test');
   assert.notEqual(after.digest, before.digest);
   assert.equal(dev.size + held.size, 24);
   assert.ok(new Set(oldDev.keys()).isSubsetOf(new Set(dev.keys())));
   assert.ok(new Set(oldTest.keys()).isSubsetOf(new Set(held.keys())));
-  assert.ok(!(await readdir(options.output)).includes('stray.txt'));
+  assert.ok(!(await readdir(paths.output)).includes('stray.txt'));
   assert.deepEqual(await readdir(join(scratch.path, 'output')), ['gold']);
 });
 
 test('a failure while writing leaves the old folder as it was and no draft beside it', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, options } = datasetIn(
-    scratch.path,
-  );
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
   const queries = queriesView('gold_keyword', 'k');
   const good = new Subset({
     name: 'keyword',
@@ -982,23 +969,22 @@ test('a failure while writing leaves the old folder as it was and no draft besid
     { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
     [groups, builder],
   );
-  await builder.build();
-  const before = await hashFiles(options.output);
+  await builder.build(paths);
+  const before = await hashFiles(paths.output);
 
   await assert.rejects(
-    new DatasetBuilder({ ...options, subsets: [bad] }).build(),
+    new DatasetBuilder({ ...options, subsets: [bad] }).build(paths),
     (error) => inspect(error).includes('ENAMETOOLONG'),
   );
 
-  assert.deepEqual(await hashFiles(options.output), before);
+  assert.deepEqual(await hashFiles(paths.output), before);
   assert.deepEqual(await readdir(join(scratch.path, 'output')), ['gold']);
 });
 
 test('a missing releases folder and a record that is not one each stop the build', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, options } = datasetIn(
-    scratch.path,
-  );
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
   const subsets = [
     new Subset({
       name: 'keyword',
@@ -1010,25 +996,21 @@ test('a missing releases folder and a record that is not one each stop the build
   const withRecord = join(scratch.path, 'uploaded');
   await mkdir(withRecord);
   await writeFile(join(withRecord, '2026-12-01.json'), '{}');
-  const missing = new DatasetBuilder({
-    ...options,
-    subsets,
-    releases: join(scratch.path, 'nowhere'),
-  });
+  const builder = new DatasetBuilder({ ...options, subsets });
   await load(
     destination,
     { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
-    [groups, missing],
+    [groups, builder],
   );
 
-  await assert.rejects(missing.build(), { code: 'ENOENT' });
   await assert.rejects(
-    new DatasetBuilder({ ...options, subsets, releases: withRecord }).build(),
-    {
-      name: 'InvalidReleaseLock',
-      message: /2026-12-01\.json is not the record of a release/,
-    },
+    builder.build({ ...paths, releases: join(scratch.path, 'nowhere') }),
+    { code: 'ENOENT' },
   );
+  await assert.rejects(builder.build({ ...paths, releases: withRecord }), {
+    name: 'InvalidReleaseLock',
+    message: /2026-12-01\.json is not the record of a release/,
+  });
 });
 
 const cleanText = { clean: { type: 'text', description: 'A text.' } } as const;
@@ -1068,7 +1050,7 @@ function cleanedDatasetIn(
   path: string,
   clean: (text: string) => RuleResult<{ readonly clean: string }>,
 ) {
-  const { destination, groups, corpus, options } = datasetIn(path);
+  const { destination, groups, corpus, options, paths } = datasetIn(path);
   const cleaned = new ComputedDataset({
     into: destination,
     name: 'silver_clean',
@@ -1097,7 +1079,7 @@ function cleanedDatasetIn(
       new Subset({ name: 'keyword', corpus, queries, splits: bothRoles }),
     ],
   });
-  return { destination, builder, derived: [groups, cleaned, builder] };
+  return { destination, builder, derived: [groups, cleaned, builder], paths };
 }
 
 const twelve: Rows = {
@@ -1109,7 +1091,7 @@ const twelve: Rows = {
 test('a build after a pipeline run that failed half-way is refused, and names the dataset, its state and its counts', async () => {
   await using scratch = await scratchFolder();
   let calls = 0;
-  const { destination, builder, derived } = cleanedDatasetIn(
+  const { destination, builder, derived, paths } = cleanedDatasetIn(
     scratch.path,
     (text) => {
       calls += 1;
@@ -1123,7 +1105,7 @@ test('a build after a pipeline run that failed half-way is refused, and names th
   );
 
   await assert.rejects(
-    builder.build(),
+    builder.build(paths),
     /silver_clean is failed, with 0 failed and 7 pending of 12 inputs.*run the pipeline to the end first/s,
   );
 
@@ -1132,7 +1114,7 @@ test('a build after a pipeline run that failed half-way is refused, and names th
 
 test('a build after a rule failed on one input is refused, and names the dataset, its state and its counts', async () => {
   await using scratch = await scratchFolder();
-  const { destination, builder, derived } = cleanedDatasetIn(
+  const { destination, builder, derived, paths } = cleanedDatasetIn(
     scratch.path,
     (text) =>
       text === 'group-k3'
@@ -1142,7 +1124,7 @@ test('a build after a rule failed on one input is refused, and names the dataset
   await load(destination, twelve, derived);
 
   await assert.rejects(
-    builder.build(),
+    builder.build(paths),
     /silver_clean is current, with 1 failed and 0 pending of 12 inputs.*run the pipeline to the end first/s,
   );
 
@@ -1151,9 +1133,8 @@ test('a build after a rule failed on one input is refused, and names the dataset
 
 test('a failed dataset whose relation is gone does not stop the build', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, options } = datasetIn(
-    scratch.path,
-  );
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
   const builder = new DatasetBuilder({
     ...options,
     subsets: [
@@ -1178,20 +1159,23 @@ test('a failed dataset whose relation is gone does not stop the build', async ()
     database.exec('DROP VIEW silver_dropped');
   }
 
-  const lock = await builder.build();
+  const lock = await builder.build(paths);
 
   assert.equal(lock.tables['corpus.parquet']?.rows, 1);
 });
 
 test('a build from a warehouse with loaded tables whose derived datasets never ran is refused, and says so', async () => {
   await using scratch = await scratchFolder();
-  const { destination, builder } = cleanedDatasetIn(scratch.path, (text) => ({
-    value: { clean: text },
-  }));
+  const { destination, builder, paths } = cleanedDatasetIn(
+    scratch.path,
+    (text) => ({
+      value: { clean: text },
+    }),
+  );
   await load(destination, twelve, []);
 
   await assert.rejects(
-    builder.build(),
+    builder.build(paths),
     /not complete: it records no derived dataset: run the pipeline to the end first/,
   );
 
@@ -1200,7 +1184,7 @@ test('a build from a warehouse with loaded tables whose derived datasets never r
 
 test('a build from a complete computed dataset with no rule on record is refused, and names the dataset', async () => {
   await using scratch = await scratchFolder();
-  const { destination, builder, derived } = cleanedDatasetIn(
+  const { destination, builder, derived, paths } = cleanedDatasetIn(
     scratch.path,
     (text) => ({ value: { clean: text } }),
   );
@@ -1215,7 +1199,7 @@ test('a build from a complete computed dataset with no rule on record is refused
   }
 
   await assert.rejects(
-    builder.build(),
+    builder.build(paths),
     /silver_clean has no rule on record.*drop its table and run the pipeline again/s,
   );
 
@@ -1224,7 +1208,7 @@ test('a build from a complete computed dataset with no rule on record is refused
 
 test('a warehouse that no load has filled stops the build', async () => {
   await using scratch = await scratchFolder();
-  const { corpus, queriesView, options } = declareIn(
+  const { corpus, queriesView, options, paths } = declareIn(
     scratch.path,
     new SQLiteDestination({ path: join(scratch.path, 'none') }),
   );
@@ -1240,7 +1224,7 @@ test('a warehouse that no load has filled stops the build', async () => {
     ],
   });
 
-  await assert.rejects(builder.build(), /No load has committed/);
+  await assert.rejects(builder.build(paths), /No load has committed/);
 });
 
 test('gold views of two warehouses are refused with InvalidDeclaration, which names two views and their files', async () => {
@@ -1407,22 +1391,17 @@ async function assertOutputRefused(
     queries: queriesView('gold_keyword', 'k'),
     splits: bothRoles,
   });
+  const builder = new DatasetBuilder({ ...options, subsets: [subset] });
+  // Neither is there, so a build that reads before it refuses fails with ENOENT.
   const releases = join(scratch.path, 'records', 'releases');
   const prose = join(scratch.path, 'cards', 'card.md');
 
-  assert.throws(
-    () =>
-      new DatasetBuilder({
-        ...options,
-        subsets: [subset],
-        releases,
-        card: { prose },
-        output: outputIn({
-          warehouse: destination.path,
-          releases,
-          prose,
-        }),
-      }),
+  await assert.rejects(
+    builder.build({
+      output: outputIn({ warehouse: destination.path, releases, prose }),
+      releases,
+      card: { prose },
+    }),
     { name: InvalidDeclaration.name, message: words },
   );
 }
@@ -1477,9 +1456,9 @@ test('an output that holds the prose file is refused with InvalidDeclaration', a
 
 test('an output beside the releases folder whose name starts with the same letters is accepted', async () => {
   await using scratch = await scratchFolder();
-  const { corpus, queriesView, options } = datasetIn(scratch.path);
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
   const output = join(scratch.path, 'rel');
-
   const builder = new DatasetBuilder({
     ...options,
     subsets: [
@@ -1490,10 +1469,12 @@ test('an output beside the releases folder whose name starts with the same lette
         splits: bothRoles,
       }),
     ],
-    output,
   });
+  await load(destination, twelve, [groups, builder]);
 
-  assert.equal(builder.output, output);
+  await builder.build({ ...paths, output });
+
+  assert.ok((await readdir(output)).includes('release.lock.json'));
 });
 
 test('two subsets of one name are refused with InvalidDeclaration', async () => {
@@ -1514,9 +1495,8 @@ test('two subsets of one name are refused with InvalidDeclaration', async () => 
 
 test('a subset publishes a column for each of its features, and a subset without features publishes only the fields of a query', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, options } = datasetIn(
-    scratch.path,
-  );
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
   const withFeatures = new View({
     into: destination,
     name: 'gold_keyword',
@@ -1563,10 +1543,10 @@ test('a subset publishes a column for each of its features, and a subset without
     [groups, builder],
   );
 
-  const lock = await builder.build();
+  const lock = await builder.build(paths);
 
-  const keyword = await readSides(options.output, 'keyword');
-  const similar = await readSides(options.output, 'similar');
+  const keyword = await readSides(paths.output, 'keyword');
+  const similar = await readSides(paths.output, 'similar');
   const fields = publishedRows('k', lock.release);
   assert.deepEqual(Object.keys(keyword.published['k2'] ?? {}), [
     'text',
@@ -1592,7 +1572,9 @@ test('a subset publishes a column for each of its features, and a subset without
 
 test('a feature can be named kept, and the build publishes it and leaves out no query for it', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, options } = datasetIn(scratch.path);
+  const { destination, groups, corpus, options, paths } = datasetIn(
+    scratch.path,
+  );
   const queries = new View({
     into: destination,
     name: 'gold_keyword',
@@ -1624,9 +1606,9 @@ test('a feature can be named kept, and the build publishes it and leaves out no 
     [groups, builder],
   );
 
-  const lock = await builder.build();
+  const lock = await builder.build(paths);
 
-  const { published } = await readSides(options.output, 'keyword');
+  const { published } = await readSides(paths.output, 'keyword');
   assert.deepEqual(
     published,
     Object.fromEntries(
@@ -1640,7 +1622,9 @@ test('a feature can be named kept, and the build publishes it and leaves out no 
 
 test('a bool feature with a value other than 0, 1 or NULL is refused, and the error names the View', async () => {
   await using scratch = await scratchFolder();
-  const { destination, groups, corpus, options } = datasetIn(scratch.path);
+  const { destination, groups, corpus, options, paths } = datasetIn(
+    scratch.path,
+  );
   const queries = new View({
     into: destination,
     name: 'gold_keyword',
@@ -1672,7 +1656,7 @@ test('a bool feature with a value other than 0, 1 or NULL is refused, and the er
     [groups, builder],
   );
 
-  await assert.rejects(builder.build(), {
+  await assert.rejects(builder.build(paths), {
     name: 'TypeError',
     message: /^gold_keyword gives the row .*features\.automated/s,
   });

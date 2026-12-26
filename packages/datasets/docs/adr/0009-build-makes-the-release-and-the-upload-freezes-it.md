@@ -6,6 +6,8 @@ Superseded in part on 2026-12-23 for the options of the builder. `DatasetBuilder
 
 Amended on 2026-12-24 for what freezes a release. Only the upload to Hugging Face freezes it. An upload to another server, where a draft is tried (agent-backlog's `npx nx run eval-dataset-builder:stage`), leaves no record, so the next build can use every query again. Ezz: "the whole point of this is to improve developer ergonomics and upload to huggingface once I am satisfied with dataset".
 
+Superseded in part on 2026-12-26 (#11186) for point 1, "`build()` takes nothing". `build({ output, releases, card })` gets the paths of one build, and the constructor of `DatasetBuilder` no longer takes them: a dataset declares what it is, and where one build reads and writes is a fact of the run. It still takes no name and no date of a release. `name`, `repo` and the salt of the roles stay declared: a salt that followed the name would move queries that no release has frozen between `dev` and `test` when a dataset is renamed. Ezz approved it as point 6 of the design in #11186.
+
 Status: Accepted 2026-12-22 (backlog #9393).
 
 Decision-makers: Ezz (the owner), in the session 556e2131. To the question of how a dataset declares its releases he asked "what is a release and should not running the framework create the release by itself", and then picked "Yes, declare nothing". He saw the whole API in five parts and said "Go, build it".

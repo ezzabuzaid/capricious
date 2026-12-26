@@ -84,7 +84,7 @@ export type Outcome =
 async function builderOver(
   path: string,
   { salt, documents, subsets }: Declaration,
-): Promise<(output: string) => DatasetBuilder> {
+): Promise<DatasetBuilder> {
   const into = new SQLiteDestination({
     path: join(path, `${crypto.randomUUID()}.sqlite`),
   });
@@ -191,16 +191,12 @@ async function builderOver(
       return new Subset({ ...shared, qrels });
     },
   );
-  const builderTo = (output: string) =>
-    new DatasetBuilder({
-      name: 'gold',
-      roles: new GroupRoles({ salt, devShare: 0.5, groups }),
-      subsets: declared,
-      repo: 'owner/gold',
-      releases: join(path, 'releases'),
-      card: { prose: join(path, 'card.md') },
-      output,
-    });
+  const builder = new DatasetBuilder({
+    name: 'gold',
+    roles: new GroupRoles({ salt, devShare: 0.5, groups }),
+    subsets: declared,
+    repo: 'owner/gold',
+  });
   await new Pipeline({
     clock: globalThis,
     history: new SQLiteSyncHistory(),
@@ -218,10 +214,10 @@ async function builderOver(
         ],
       }),
     ],
-    derived: [groups, builderTo(join(path, 'none'))],
+    derived: [groups, builder],
     admission: new SemaphoreSlim(1),
   }).run();
-  return builderTo;
+  return builder;
 }
 
 async function buildHere(
@@ -229,12 +225,17 @@ async function buildHere(
   outputs: readonly string[],
   declaration: Declaration,
 ): Promise<Outcome> {
-  const builderTo = await builderOver(path, declaration);
+  const builder = await builderOver(path, declaration);
   try {
     return {
-      locks: await Array.fromAsync(outputs, async (output) =>
-        (await builderTo(output).build()).toJSON(),
-      ),
+      locks: await Array.fromAsync(outputs, async (output) => {
+        const lock = await builder.build({
+          output,
+          releases: join(path, 'releases'),
+          card: { prose: join(path, 'card.md') },
+        });
+        return lock.toJSON();
+      }),
     };
   } catch (error) {
     if (!Error.isError(error)) throw error;

@@ -15,20 +15,19 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
         roles: GroupRoles;
         subsets: readonly Subset[];
         repo: string;
+    });
+    // (undocumented)
+    build(input: {
+        output: string;
         releases: string;
         card: {
             prose: string;
         };
-        output: string;
-    });
-    // (undocumented)
-    build(): Promise<ReleaseLock>;
+    }): Promise<ReleaseLock>;
     // (undocumented)
     readonly members: readonly [View, ...View[]];
     // (undocumented)
     readonly name: string;
-    // (undocumented)
-    readonly output: string;
 }
 
 // @public (undocumented)

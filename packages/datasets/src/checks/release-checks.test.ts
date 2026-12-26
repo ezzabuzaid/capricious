@@ -78,7 +78,7 @@ function stream(
   } as const;
 }
 
-// Each call fills a new warehouse; all builders of one path write one output.
+// Each call fills a new warehouse.
 async function builderOver(
   path: string,
   { documents, groups, subsets }: Rows,
@@ -167,9 +167,6 @@ async function builderOver(
       return new Subset({ name, corpus, queries, qrels, splits });
     }),
     repo: 'owner/checked',
-    releases: join(path, 'releases'),
-    card: { prose: join(path, 'card.md') },
-    output: join(path, 'output', 'checked'),
   });
   const mode = {
     syncMode: 'incremental',
@@ -209,6 +206,14 @@ async function builderOver(
   return builder;
 }
 
+function pathsIn(path: string) {
+  return {
+    output: join(path, 'output', 'checked'),
+    releases: join(path, 'releases'),
+    card: { prose: join(path, 'card.md') },
+  };
+}
+
 function scratchFolder() {
   return new TemporaryFiles().directory('release-checks-', {
     files: { 'card.md': '# Checked\n', 'releases/.gitkeep': '' },
@@ -238,8 +243,11 @@ async function hashFiles(folder: string): Promise<Record<string, string>> {
   );
 }
 
-async function expectRefusal(builder: DatasetBuilder): Promise<ReleaseRefused> {
-  const [outcome] = await Promise.allSettled([builder.build()]);
+async function expectRefusal(
+  builder: DatasetBuilder,
+  path: string,
+): Promise<ReleaseRefused> {
+  const [outcome] = await Promise.allSettled([builder.build(pathsIn(path))]);
   assert.equal(outcome.status, 'rejected', 'The build is not refused.');
   assert.ok(outcome.reason instanceof ReleaseRefused, String(outcome.reason));
   return outcome.reason;
@@ -248,7 +256,7 @@ async function expectRefusal(builder: DatasetBuilder): Promise<ReleaseRefused> {
 async function countNearDuplicates(rows: Rows): Promise<number | undefined> {
   await using scratch = await scratchFolder();
   const builder = await builderOver(scratch.path, rows);
-  const lock = await builder.build();
+  const lock = await builder.build(pathsIn(scratch.path));
   const written = await readdir(join(scratch.path, 'output', 'checked'));
   assert.ok(written.includes('release.lock.json'));
   return lock.checks.find(({ name }) => name === 'near-duplicates-on-two-sides')
@@ -280,10 +288,10 @@ async function assertRefused(
   await using scratch = await scratchFolder();
   const good = await builderOver(scratch.path, sound);
   const bad = await builderOver(scratch.path, rows);
-  await good.build();
+  await good.build(pathsIn(scratch.path));
   const before = await hashFiles(join(scratch.path, 'output'));
 
-  const refusal = await expectRefusal(bad);
+  const refusal = await expectRefusal(bad, scratch.path);
 
   assert.deepEqual(
     Object.fromEntries(
@@ -441,7 +449,7 @@ test('a refused first build makes no output folder', async () => {
   await using scratch = await scratchFolder();
   const builder = await builderOver(scratch.path, { ...sound, groups: [] });
 
-  await expectRefusal(builder);
+  await expectRefusal(builder, scratch.path);
 
   assert.ok(!(await readdir(scratch.path)).includes('output'));
 });
@@ -457,7 +465,7 @@ test('a fault of a corpus that two subsets share is one row', async () => {
     },
   });
 
-  const { failures } = await expectRefusal(builder);
+  const { failures } = await expectRefusal(builder, scratch.path);
 
   assert.deepEqual(failures, [
     {
@@ -478,7 +486,7 @@ test('the message names the dataset, each failing check with its count, and the 
     },
   });
 
-  const { message } = await expectRefusal(builder);
+  const { message } = await expectRefusal(builder, scratch.path);
 
   assert.match(message, /Dataset checked /);
   assert.match(message, /query-on-two-sides: 1\n.*query q1 of gold_asked/);
@@ -501,7 +509,7 @@ test('the answers of a query that is left out are no fault', async () => {
     },
   });
 
-  const lock = await builder.build();
+  const lock = await builder.build(pathsIn(scratch.path));
 
   assert.deepEqual(lock.checks, [
     { name: 'query-on-two-sides', severity: 'error', failing: 0 },
@@ -639,7 +647,7 @@ async function assertOnlyDev(
     subsets: { asked: subset },
   });
 
-  const lock = await builder.build();
+  const lock = await builder.build(pathsIn(scratch.path));
 
   const card = DatasetCard.parse(
     'README.md',
@@ -679,7 +687,7 @@ test('the card is one YAML block with its configs sorted by name, then the prose
     subsets: { asked: { queries: asked.queries, splits: [dev] } },
   });
 
-  await builder.build();
+  await builder.build(pathsIn(scratch.path));
 
   assert.equal(
     await readFile(join(scratch.path, 'output/checked/README.md'), 'utf8'),
@@ -706,7 +714,7 @@ test('a release with no query in any split is refused, since a folder with no da
     subsets: { asked: { ...asked, splits: [frozen] } },
   });
 
-  await assert.rejects(builder.build(), {
+  await assert.rejects(builder.build(pathsIn(scratch.path)), {
     name: 'Error',
     message:
       /^The release \S+ is not a Hugging Face dataset: \[ \{ kind: 'no-data-files', config: 'default' \} \]$/,
@@ -722,7 +730,7 @@ test('a subset with no query in any split has no entry in the card', async () =>
     subsets: { later: { queries: [query('q2')], splits: [frozen] }, asked },
   });
 
-  const lock = await builder.build();
+  const lock = await builder.build(pathsIn(scratch.path));
 
   const card = DatasetCard.parse(
     'README.md',
