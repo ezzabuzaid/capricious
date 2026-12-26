@@ -84,6 +84,9 @@ Commands:
                        confirmed
   qrels <evaluation>   print the filled qrels that score uses on one split,
                        as ranx's qrels JSON
+  datasets [args...]   start the capricious-datasets command of the
+                       @capricious/datasets that the current folder's
+                       project installs, with every argument as it is
 
 Options:
   --root <folder>      the folder of capricious.config.ts and the lock;

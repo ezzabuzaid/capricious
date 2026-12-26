@@ -36,3 +36,11 @@ export class StaleStagesError extends Error {
     this.failing = failing;
   }
 }
+
+// The project has no @capricious/datasets whose command can start.
+export class DatasetsCommandNotFoundError extends Error {
+  override readonly name = 'DatasetsCommandNotFoundError';
+  static {
+    errors.brandOperational(this, 'DatasetsCommandNotFoundError');
+  }
+}

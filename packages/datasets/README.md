@@ -89,7 +89,7 @@ A name has letters, digits and `_`, and starts with no digit. `id` and the colum
 npx capricious-datasets build
 ```
 
-The command finds the declarations by their folder, refreshes every table in one run of elt, and builds each dataset:
+In a project that also has `@capricious/cli`, `npx capricious datasets build` starts the same command. The command finds the declarations by their folder, refreshes every table in one run of elt, and builds each dataset:
 
 | File                          | Its default export                                                |
 | ----------------------------- | ----------------------------------------------------------------- |
