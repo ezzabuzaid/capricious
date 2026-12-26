@@ -355,7 +355,7 @@ export default {
 
 - The collection must declare two splits or more. From the moment the decision exists, no evaluation and no comparison can touch the held-out split.
 - `plan <decision>` names the leader on `dev` while `change` is not set.
-- `capricious confirm <decision>` runs the baseline and the change on `test` **once**, writes `output/decisions/pick/test.json`, and exits 0 for `ship` or 3 for `dont-ship`. Commit the record.
+- `capricious confirm <decision>` runs the baseline and the change on `test` **once**, writes `output/decisions/pick/test.<key>.json`, where `<key>` is the key of the split's data (such as `test.995a83708006b5f3.json`), and exits 0 for `ship` or 3 for `dont-ship`. Commit the record.
 - The split is now **spent**. A new rule or a new change on the same queries is refused, by this decision or any other, in any branch. To try again, you need a new held-out split. This is the point.
 - A **guardrail** is a measure that must not get worse by more than its margin, such as latency or recall when you make search cheaper.
 
