@@ -33,14 +33,14 @@
   },
   "dependencies": {
     "@capricious/declarations": "^0.1.0",
-    "@zukhruf/async": "^0.8.806",
-    "@zukhruf/errors": "^0.8.806",
-    "@zukhruf/evals": "^0.8.806",
-    "@zukhruf/fs": "^0.8.806",
-    "@zukhruf/hugging-face": "^0.8.806",
-    "@zukhruf/process": "^0.8.806",
-    "@zukhruf/shutdown": "^0.8.806",
-    "@zukhruf/sqlite-open": "^0.8.806",
+    "@zukhruf/async": "^0.8.808",
+    "@zukhruf/errors": "^0.8.808",
+    "@zukhruf/evals": "^0.8.808",
+    "@zukhruf/fs": "^0.8.808",
+    "@zukhruf/hugging-face": "^0.8.808",
+    "@zukhruf/process": "^0.8.808",
+    "@zukhruf/shutdown": "^0.8.808",
+    "@zukhruf/sqlite-open": "^0.8.808",
     "plur": "7.0.0",
     "zod": "^4.6.7"
   },
@@ -52,6 +52,6 @@
     "@eltjs/elt": "^0.24.92",
     "@eltjs/elt-sqlite": "^0.24.92",
     "@types/node": "26.6.11",
-    "@zukhruf/parameterized-test": "^0.8.806"
+    "@zukhruf/parameterized-test": "^0.8.808"
   }
 }
