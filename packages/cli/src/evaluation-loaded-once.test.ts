@@ -178,10 +178,10 @@ void test.each(
       assert.equal(
         result.stderr,
         [
+          'capricious: 1 of 1 evaluations and 2 of 2 comparisons and 1 of 1 decisions do not load',
           `${join(folder.path, 'src/evaluations/tiny-eval.ts')} has 1 problem:`,
           '- depth: Too small: expected number to be >=1',
           'not loaded because of evaluation tiny-eval: first-vs-second, second-vs-first, pick',
-          'capricious: 1 of 1 evaluations and 2 of 2 comparisons and 1 of 1 decisions do not load',
           '',
         ].join('\n'),
       );
@@ -204,6 +204,7 @@ void test('list of a root whose evaluation throws prints the problem of each fil
   assert.equal(
     result.stderr,
     [
+      'capricious: 1 of 1 evaluations and 2 of 2 comparisons and 1 of 1 decisions do not load',
       ...[
         'src/evaluations/tiny-eval.ts',
         'src/comparisons/first-vs-second.ts',
@@ -213,7 +214,6 @@ void test('list of a root whose evaluation throws prints the problem of each fil
         `${join(folder.path, file)} has 1 problem:`,
         '- does not load: Error: boom',
       ]),
-      'capricious: 1 of 1 evaluations and 2 of 2 comparisons and 1 of 1 decisions do not load',
       '',
     ].join('\n'),
   );
@@ -246,6 +246,7 @@ export default {};
       assert.equal(
         result.stderr,
         [
+          'capricious: 1 of 1 evaluations and 2 of 2 comparisons and 1 of 1 decisions do not load',
           ...[
             'src/evaluations/tiny-eval.ts',
             'src/comparisons/first-vs-second.ts',
@@ -256,7 +257,6 @@ export default {};
             '- does not load: hf download ended (exit code 1): Hint: install the skill',
             'Error: offline mode is enabled',
           ]),
-          'capricious: 1 of 1 evaluations and 2 of 2 comparisons and 1 of 1 decisions do not load',
           '',
         ].join('\n'),
       );
@@ -283,6 +283,7 @@ void test('list names each comparison of a sound evaluation whose file imports a
   assert.equal(
     result.stderr,
     [
+      'capricious: 1 of 3 evaluations and 2 of 2 comparisons do not load',
       ...[
         'src/evaluations/broken.ts',
         'src/comparisons/first-vs-second.ts',
@@ -291,7 +292,6 @@ void test('list names each comparison of a sound evaluation whose file imports a
         `${join(folder.path, file)} has 1 problem:`,
         '- does not load: Error: boom',
       ]),
-      'capricious: 1 of 3 evaluations and 2 of 2 comparisons do not load',
       '',
     ].join('\n'),
   );
@@ -315,6 +315,7 @@ void test('list prints the own problem of a comparison and of a decision beside 
   assert.equal(
     result.stderr,
     [
+      'capricious: 1 of 1 evaluations and 3 of 3 comparisons and 1 of 1 decisions do not load',
       `${join(folder.path, 'src/evaluations/tiny-eval.ts')} has 1 problem:`,
       `- ${problem}`,
       'not loaded because of evaluation tiny-eval: first-vs-second, second-vs-first',
@@ -324,7 +325,6 @@ void test('list prints the own problem of a comparison and of a decision beside 
       `${pickDecision} has 2 problems:`,
       `- the file's name: is the name of a comparison too, ${pickComparison}`,
       `- evaluation (tiny-eval): ${problem}`,
-      'capricious: 1 of 1 evaluations and 3 of 3 comparisons and 1 of 1 decisions do not load',
       '',
     ].join('\n'),
   );

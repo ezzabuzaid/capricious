@@ -5,7 +5,7 @@ import { exit } from './exit.ts';
 const meanings = {
   [exit.done]: ['the command did its work'],
   [exit.failed]: [
-    'one line, capricious: <message>, for an error a person can fix; also',
+    'capricious: <message>, for an error a person can fix; also',
     'plan --check and repro when an automatic stage is stale or cannot run now',
   ],
   [exit.usage]: ['a wrong command line: the message, then this help'],

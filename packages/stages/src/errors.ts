@@ -1,5 +1,6 @@
 import { ErrorScope } from '@zukhruf/errors';
 import type { Stage } from '@zukhruf/incremental';
+import type { CorruptJournalError } from '@zukhruf/journal';
 import plur from 'plur';
 
 const errors = new ErrorScope('@capricious/stages');
@@ -407,6 +408,25 @@ export class PendingRequestsError extends Error {
     super(`${stage} ${lines[kind]}`);
     this.stage = stage;
     this.waiting = waiting;
+  }
+}
+
+// A damaged line in the journal of a judging. A run starts again without its
+// journal, but the replies here were paid for, so the line names the remedy
+// that keeps them. The replies below a judging's first line are read as those
+// of the judge that it names, so without it they have none or the wrong one.
+// refusal is in the message, as report prints nothing below a marked error.
+export class CorruptJudgingError extends Error {
+  override readonly name = 'CorruptJudgingError';
+  static {
+    errors.brandOperational(this, 'CorruptJudgingError');
+  }
+
+  constructor(refusal: CorruptJournalError) {
+    super(
+      `${refusal.message}; repair or delete that line, never the file, which holds paid replies; a line that starts a judging, such as line 1, can only be repaired`,
+      { cause: refusal },
+    );
   }
 }
 

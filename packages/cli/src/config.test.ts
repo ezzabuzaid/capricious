@@ -959,6 +959,31 @@ void test('a system that reads a missing file prints one line, as a person can p
   );
 });
 
+void test('a system whose process fails prints every line of the stderr of that process', async () => {
+  // Arrange
+  await using folder = await temporaryRoot({
+    ...declarations('src'),
+    'src/systems/words.ts': failingSystem(
+      "const { ExitError } = await import('@zukhruf/process'); throw new ExitError('hf download', { exitCode: 1, stderr: 'Hint: install the skill\\nError: offline mode is enabled\\n' });",
+    ),
+  });
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'run:tiny@test/words',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stderr);
+  assert.equal(
+    result.stderr,
+    'capricious: The stage "run:tiny@test/words" failed: hf download ended (exit code 1): Hint: install the skill\nError: offline mode is enabled\n',
+  );
+});
+
 void test("a system that answers with the query's own document prints one capricious: message and ends the bin with exit 1", async () => {
   // Arrange
   const files = declarations('src');
@@ -1298,6 +1323,31 @@ void test('a bug in a system that left a timer running ends the bin with exit 1 
   assert.equal(result.exitCode, 1, result.stderr);
 });
 
+void test('an error that a person can fix, of a system that left a timer running, ends the bin with exit 1 before the timer fires', async () => {
+  // Arrange
+  await using folder = await temporaryRoot({
+    ...declarations('src'),
+    'src/systems/words.ts': failingSystem(
+      "setTimeout(() => process.exit(9), 5_000); const { ExitError } = await import('@zukhruf/process'); throw new ExitError('hf download', { exitCode: 1, stderr: 'offline mode is enabled' });",
+    ),
+  });
+
+  // Act
+  const result = await capricious(
+    'repro',
+    'run:tiny@test/words',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stderr);
+  assert.equal(
+    result.stderr,
+    'capricious: The stage "run:tiny@test/words" failed: hf download ended (exit code 1): offline mode is enabled\n',
+  );
+});
+
 // 720,000 characters: more than a pipe or a socket holds, so an exit that does
 // not wait for the write cuts the text at any speed of the reader.
 void test('a stack text longer than a pipe holds arrives whole', async () => {
@@ -1619,6 +1669,43 @@ void test("plan --check after an edit of one system's file exits 1, names each s
   assert.equal(
     result.stderr,
     `capricious: 4 stale automatic stages: run:tiny@test/words, score:tiny-eval@test, compare:words-vs-reverse, report:words-vs-reverse; run capricious repro --root ${relative(process.cwd(), folder.path)}\n`,
+  );
+});
+
+// 2,000 systems with names of 200 characters: the plan is more than a pipe or
+// a socket holds, so an exit that does not wait for stdout cuts it.
+void test('plan --check of stale stages prints a plan longer than a pipe holds whole, then exits 1', async () => {
+  // Arrange
+  const files = declarations('src');
+  const evaluation = files['src/evaluations/tiny-eval.ts'];
+  if (evaluation === undefined)
+    throw new Error('The files hold no src/evaluations/tiny-eval.ts');
+  const names = Array.from({ length: 2_000 }, (_, at) =>
+    `s${at}-`.padEnd(200, 'x'),
+  );
+  await using folder = await temporaryRoot({
+    ...files,
+    'src/evaluations/tiny-eval.ts': evaluation.replace(
+      'systems: { words, reverse }',
+      "systems: { words, reverse, ...Object.fromEntries(Array.from({ length: 2_000 }, (_, at) => [`s${at}-`.padEnd(200, 'x'), words])) }",
+    ),
+  });
+
+  // Act
+  const result = await capricious('plan', '--check', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stderr);
+  const planned = new Set(result.lines.map((line) => line.split(': ', 1)[0]));
+  assert.deepEqual(
+    names.filter((name) => !planned.has(`run:tiny@test/${name}`)),
+    [],
+  );
+  assert.ok(
+    result.stdout.endsWith(
+      '\nmanual stages not checked: judge:tiny@test/judge, judge-check:tiny@test/judge\n',
+    ),
+    result.stdout.slice(-300),
   );
 });
 
@@ -2452,7 +2539,7 @@ void test.each(
       assert.equal(result.exitCode, 1, result.stdout);
       assert.equal(
         result.stderr,
-        `${file} has 1 problem:\n- cannot be opened: the folder lists it, but Node finds no file there, as for a symbolic link whose target is gone\ncapricious: ${failed}\n`,
+        `capricious: ${failed}\n${file} has 1 problem:\n- cannot be opened: the folder lists it, but Node finds no file there, as for a symbolic link whose target is gone\n`,
       );
     }),
 );
@@ -3596,6 +3683,126 @@ void test('a reader that closes stdout before qrels writes ends the bin with exi
   assert.equal(stderr, '');
   assert.equal(code, 0);
 });
+
+// 1,500 systems with names of 200 characters: their plan is more than a pipe
+// or a socket holds, so a reader can leave while the bin writes it.
+const manySystems = `import { NormalizedDcg } from '@zukhruf/evals/ranking';
+import tiny from '../collections/tiny.ts';
+import judge from '../judges/judge.ts';
+import words from '../systems/words.ts';
+import reverse from '../systems/reverse.ts';
+
+export default {
+  collection: tiny,
+  systems: { words, reverse, ...Object.fromEntries(Array.from({ length: 1_500 }, (_, at) => [\`s\${at}-\`.padEnd(200, 'x'), words])) },
+  depth: 3,
+  pool: { depth: 2 },
+  judge,
+  measures: [new NormalizedDcg({ k: 10 })],
+};
+`;
+
+// 720,000 characters: more than a pipe or a socket holds.
+const longProblem = `throw new Error('z'.repeat(720_000));\n`;
+
+void test.each<{
+  readonly failure: string;
+  readonly args: readonly string[];
+  readonly declared: Readonly<Record<string, string>>;
+}>(
+  [
+    {
+      failure: 'plan --check of a small plan',
+      args: ['plan', '--check'],
+      declared: {},
+    },
+    {
+      failure: 'plan --check of a plan longer than a pipe holds',
+      args: ['plan', '--check'],
+      declared: { 'src/evaluations/tiny-eval.ts': manySystems },
+    },
+    {
+      failure: 'list, with a stderr text longer than a pipe holds',
+      args: ['list'],
+      declared: { 'src/evaluations/broken.ts': longProblem },
+    },
+  ],
+  ({ failure, args, declared }) =>
+    test(`a command that fails after its reader closed stdout exits 1 and prints its whole stderr: ${failure}`, async () => {
+      // Arrange
+      await using folder = await temporaryRoot({
+        ...declarations('src'),
+        ...declared,
+      });
+      const read = await capricious(...args, '--root', folder.path);
+      assert.equal(read.exitCode, 1, read.stdout);
+      assert.match(read.stderr, /^capricious: /);
+      const child = spawn(
+        process.execPath,
+        [cli, ...args, '--root', folder.path],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+
+      // Act
+      child.stdout.destroy();
+      const closed: Promise<unknown[]> = once(child, 'close');
+      const [stderr, [code]] = await Promise.all([text(child.stderr), closed]);
+
+      // Assert
+      assert.equal(code, 1);
+      assert.equal(stderr, read.stderr);
+    }),
+);
+
+void test('a reader that leaves in the middle of a plan ends a plan that works with exit 0 and nothing on stderr', async () => {
+  // Arrange
+  await using folder = await temporaryRoot({
+    ...declarations('src'),
+    'src/evaluations/tiny-eval.ts': manySystems,
+  });
+  const child = spawn(process.execPath, [cli, 'plan', '--root', folder.path], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  // Act
+  child.stdout.once('data', () => {
+    child.stdout.destroy();
+  });
+  const closed: Promise<unknown[]> = once(child, 'close');
+  const [stderr, [code]] = await Promise.all([text(child.stderr), closed]);
+
+  // Assert
+  assert.equal(stderr, '');
+  assert.equal(code, 0);
+});
+
+void test(
+  'plan --check of stale stages on a full disk exits 1 and prints the stale stages, then the error of stdout',
+  { skip: process.platform !== 'linux' },
+  async () => {
+    // Arrange
+    await using folder = await temporaryRoot(declarations('src'));
+    const path = join(folder.path, 'stderr.log');
+    await using full = await open('/dev/full', 'w');
+    await using log = await open(path, 'w');
+    const child = spawn(
+      process.execPath,
+      [cli, 'plan', '--check', '--root', folder.path],
+      { stdio: ['ignore', full.fd, log.fd] },
+    );
+
+    // Act
+    const closed: Promise<unknown[]> = once(child, 'close');
+    const [code] = await closed;
+
+    // Assert
+    assert.equal(code, 1);
+    assert.match(
+      await readFile(path, 'utf8'),
+      /^capricious: \d+ stale automatic stages: .*\nError: ENOSPC: no space left on device, write\n/,
+    );
+  },
+);
 
 void test('run --limit 2 --workers 2 prints the means of one thread', async () => {
   await using folder = await temporaryRoot(declarations('src'));

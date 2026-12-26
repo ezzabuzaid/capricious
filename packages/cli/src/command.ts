@@ -52,8 +52,20 @@ export function options<const O extends ParseArgsOptionsConfig>(
   own: O,
 ): Options<Values<typeof common & O>> {
   const all = { ...common, ...own };
-  return (args, allowPositionals) =>
-    parseArgs({ args, options: all, strict: true, allowPositionals });
+  return (args, allowPositionals) => {
+    try {
+      return parseArgs({ args, options: all, strict: true, allowPositionals });
+    } catch (error) {
+      if (
+        error instanceof TypeError &&
+        'code' in error &&
+        typeof error.code === 'string' &&
+        error.code.startsWith('ERR_PARSE_ARGS_')
+      )
+        throw new UsageError(error.message, { cause: error });
+      throw error;
+    }
+  };
 }
 
 // What a command takes after its name (Strategy): none, one, or one or none.

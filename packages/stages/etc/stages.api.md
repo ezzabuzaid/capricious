@@ -7,6 +7,7 @@
 import type { Agreement } from '@capricious/assessor';
 import type { BatchProgress } from '@zukhruf/batch';
 import type { ComparisonResult } from '@zukhruf/evals/ranking';
+import type { CorruptJournalError } from '@zukhruf/journal';
 import { DecisionResult } from '@zukhruf/evals/ranking';
 import { Evaluation } from '@capricious/declarations';
 import { HumanAgreement } from '@capricious/assessor';
@@ -110,6 +111,13 @@ export type Confirmed = {
     readonly place: Place;
     readonly text: string;
 };
+
+// @public (undocumented)
+export class CorruptJudgingError extends Error {
+    constructor(refusal: CorruptJournalError);
+    // (undocumented)
+    readonly name = "CorruptJudgingError";
+}
 
 // @public (undocumented)
 export type Decided = {

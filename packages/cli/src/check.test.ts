@@ -484,7 +484,7 @@ void test('a check with a part on a split that a decision holds out does not loa
   assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `${join(folder.path, 'src/checks/same-work.ts')} has 1 problem:\n- parts.1.split: test is held out by decision pick, ${join(folder.path, 'src/decisions/pick.ts')}: a judge is checked on a split that no decision holds out\ncapricious: 1 of 1 checks do not load\n`,
+    `capricious: 1 of 1 checks do not load\n${join(folder.path, 'src/checks/same-work.ts')} has 1 problem:\n- parts.1.split: test is held out by decision pick, ${join(folder.path, 'src/decisions/pick.ts')}: a judge is checked on a split that no decision holds out\n`,
   );
   assert.equal(await startedBatches(folder.path), 0);
 });
@@ -1025,7 +1025,7 @@ void test.each<{
       assert.equal(result.exitCode, 1, result.stdout);
       assert.equal(
         result.stderr,
-        `${join(folder.path, 'src/checks/same-work.ts')} has 1 problem:\n- ${problem}\ncapricious: 1 of 1 checks do not load\n`,
+        `capricious: 1 of 1 checks do not load\n${join(folder.path, 'src/checks/same-work.ts')} has 1 problem:\n- ${problem}\n`,
       );
     }),
 );
@@ -1044,7 +1044,7 @@ void test('a check with the name of an evaluation does not load, and names the f
   assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `${join(folder.path, 'src/checks/tiny-eval.ts')} has 1 problem:\n- the file's name: is the name of an evaluation too, ${join(folder.path, 'src/evaluations/tiny-eval.ts')}\ncapricious: 1 of 1 checks do not load\n`,
+    `capricious: 1 of 1 checks do not load\n${join(folder.path, 'src/checks/tiny-eval.ts')} has 1 problem:\n- the file's name: is the name of an evaluation too, ${join(folder.path, 'src/evaluations/tiny-eval.ts')}\n`,
   );
 });
 

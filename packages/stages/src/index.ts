@@ -39,6 +39,7 @@ export {
   BatchRecordNotMovedError,
   BlockedStageError,
   ChangeNotSetError,
+  CorruptJudgingError,
   FileContentError,
   MissingRepositoryError,
   MissingSpeedRecordError,

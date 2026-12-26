@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { report } from '@zukhruf/errors';
+import { CorruptJournalError } from '@zukhruf/journal';
 import { test } from '@zukhruf/parameterized-test';
 
 import * as errors from './errors.ts';
@@ -132,6 +133,15 @@ const cases = [
         'judge:scifact',
         { kind: 'to-send', requests: 2 },
         command,
+      ),
+  },
+  {
+    name: 'CorruptJudgingError',
+    build: (m: Errors) =>
+      new m.CorruptJudgingError(
+        new CorruptJournalError('judge.jsonl', 2, {
+          cause: new SyntaxError('no JSON'),
+        }),
       ),
   },
   {

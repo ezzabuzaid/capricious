@@ -38,9 +38,9 @@ import type {
   CollectionJudge,
   SplitJudge,
 } from './collection-judge.ts';
-import { CorruptJudgingError } from './corrupt-judging-error.ts';
 import {
   BatchRecordNotMovedError,
+  CorruptJudgingError,
   OverBudgetError,
   PendingRequestsError,
   StartOutcomeUnknownError,
@@ -143,13 +143,7 @@ class JudgingFiles {
   // What a process that stopped left of its judging; undefined when no reply
   // had come.
   async earlier(): Promise<EarlierJudging | undefined> {
-    try {
-      return await this.#journal.earlier();
-    } catch (error) {
-      if (error instanceof CorruptJournalError)
-        throw new CorruptJudgingError(error);
-      throw error;
-    }
+    return await refusingDamage(this.#journal.earlier());
   }
 
   // The judgments that say which pairs are graded, with nothing written: those
@@ -171,7 +165,7 @@ class JudgingFiles {
 
   async keep(judging: Parameters<JudgmentsJournal['keep']>[0]): Promise<void> {
     await this.#makeJournals();
-    await this.#journal.keep(judging);
+    await refusingDamage(this.#journal.keep(judging));
   }
 
   // The root of the journals ignores itself in git, as pytest's cache folder
@@ -196,6 +190,18 @@ class JudgingFiles {
     }
     await this.#journal.ended();
     return written;
+  }
+}
+
+// Each use of a judging's journal that reads it: the refusal of a damaged line
+// says how to keep the paid replies.
+async function refusingDamage<Result>(use: Promise<Result>): Promise<Result> {
+  try {
+    return await use;
+  } catch (error) {
+    if (error instanceof CorruptJournalError)
+      throw new CorruptJudgingError(error);
+    throw error;
   }
 }
 
@@ -606,7 +612,7 @@ export async function estimateJudging(
     if (
       error instanceof JudgmentsFileError ||
       error instanceof TwoBatchRecordsError ||
-      error instanceof CorruptJournalError
+      error instanceof CorruptJudgingError
     )
       return { status: 'unreadable', reason: error.message };
     throw error;

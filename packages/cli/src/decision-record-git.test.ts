@@ -525,7 +525,7 @@ void test.each(
         GIT_REFERENCE_BACKEND: `files://${other}`,
       }),
       refusal: (file: string) =>
-        `${file} has 1 problem:\n- design.baseline: first@feature is at the branch feature, which moves with each commit: name a commit sha or a tag, or compare first as it runs now with feature by capricious diff <comparison> --at feature, of a comparison that names first\ncapricious: 1 of 1 comparisons do not load\n`,
+        `capricious: 1 of 1 comparisons do not load\n${file} has 1 problem:\n- design.baseline: first@feature is at the branch feature, which moves with each commit: name a commit sha or a tag, or compare first as it runs now with feature by capricious diff <comparison> --at feature, of a comparison that names first\n`,
     },
   ],
   ({ scene, environment, refusal }) =>

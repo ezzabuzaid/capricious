@@ -501,7 +501,7 @@ void test.each<Moving>(
       assert.equal(result.exitCode, 1, result.stdout);
       assert.equal(
         result.stderr,
-        `${file} has 1 problem:\n- design.baseline: words@${at} is at ${moves}, which moves with each commit: name a commit sha or a tag, or compare words as it runs now with ${at} by capricious diff <comparison> --at ${at}, of a comparison that names words\ncapricious: 1 of 1 comparisons do not load\n`,
+        `capricious: 1 of 1 comparisons do not load\n${file} has 1 problem:\n- design.baseline: words@${at} is at ${moves}, which moves with each commit: name a commit sha or a tag, or compare words as it runs now with ${at} by capricious diff <comparison> --at ${at}, of a comparison that names words\n`,
       );
     }),
 );
@@ -3202,6 +3202,41 @@ void test('a damaged line of a journal is refused by judge in one line that name
   assert.equal(await readFile(journal, 'utf8'), damaged);
 });
 
+void test('a line of a journal that is damaged after judge read it and before the send is refused with how to keep the paid replies, and no batch starts', async () => {
+  // Arrange
+  await using folder = await root();
+  const journal = join(folder.path, judging.journal);
+  const damaged = '{"kind":"damaged"}\n';
+  // judge makes its prompts between its two reads of the journal.
+  await declareBatches(folder.path, {
+    ...oneRoute,
+    prompt: `new (class extends UmbrelaJudge {
+    async prompts(...asked) {
+      const { mkdir, writeFile } = await import('node:fs/promises');
+      await mkdir(${JSON.stringify(dirname(journal))}, { recursive: true });
+      await writeFile(${JSON.stringify(journal)}, ${JSON.stringify(damaged)});
+      return super.prompts(...asked);
+    }
+  })()`,
+    batches: [[2]],
+  });
+
+  // Act
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    `capricious: The stage "judge:tiny@test/judge" failed: ${journal}:1 is not an entry of the journal; repair or delete that line, never the file, which holds paid replies; a line that starts a judging, such as line 1, can only be repaired\n`,
+  );
+  // FakeBatches makes this folder when a batch starts.
+  await assert.rejects(readdir(join(folder.path, 'provider')), {
+    code: 'ENOENT',
+  });
+  assert.equal(await readFile(journal, 'utf8'), damaged);
+});
+
 // A host's own rubric on 0 to 2.
 const rubric = {
   prompt:
@@ -4305,6 +4340,37 @@ void test('a process that stopped before its first answer is no segment of the r
   );
 });
 
+void test('a damaged line of the journal of a run is refused in one line that names the file and the line', async () => {
+  // Arrange
+  await using folder = await root();
+  await writeFile(
+    join(folder.path, 'src/systems/words.ts'),
+    dyingWords('process.exit(1)'),
+  );
+  await writeFile(join(folder.path, 'die-at'), 'banana');
+  const died = await capricious('run', 'tiny-eval', '--root', folder.path);
+  assert.notEqual(died.exitCode, 0, died.stdout);
+  const [file] = await journalFiles(folder.path);
+  if (file === undefined) throw new Error('The run left no journal');
+  const journal = join(folder.path, journals, file);
+  const damaged = (await readFile(journal, 'utf8')).replace(
+    '"kind":"answer"',
+    '"kind":"answ"',
+  );
+  await writeFile(journal, damaged);
+
+  // Act
+  const result = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    `capricious: The stage "run:tiny@test/words" failed: ${journal}:2 is not an entry of the journal\n`,
+  );
+  assert.equal(await readFile(journal, 'utf8'), damaged);
+});
+
 void test('a rerun whose journal holds every answer builds no system, and writes the run file and the speed record from the journal', async () => {
   await using folder = await root();
   await writeFile(
@@ -5227,7 +5293,7 @@ export default {
   assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `${file} has 1 problem:\n- split: test is held out by decision pick, ${pick}: only its confirm reads the split's scores\ncapricious: 1 of 1 comparisons do not load\n`,
+    `capricious: 1 of 1 comparisons do not load\n${file} has 1 problem:\n- split: test is held out by decision pick, ${pick}: only its confirm reads the split's scores\n`,
   );
 });
 
@@ -6181,7 +6247,7 @@ export default {
   assert.equal(compared.exitCode, 1, compared.stdout);
   assert.equal(
     compared.stderr,
-    `${file} has 1 problem:\n- split: test is held out by decision pick, ${pick}: only its confirm reads the split's scores\ncapricious: 1 of 1 comparisons do not load\n`,
+    `capricious: 1 of 1 comparisons do not load\n${file} has 1 problem:\n- split: test is held out by decision pick, ${pick}: only its confirm reads the split's scores\n`,
   );
 });
 
@@ -6561,7 +6627,7 @@ void test('prune of a root with a file that does not load exits 1 and deletes no
   assert.equal(pruned.exitCode, 1, pruned.stdout);
   assert.equal(pruned.stdout, '');
   assert.equal(
-    pruned.stderr.trimEnd().split('\n').at(-1),
+    pruned.stderr.split('\n').at(0),
     'capricious: 1 of 1 comparisons do not load',
   );
   assert.deepEqual(await readOutputs(folder.path), before);

@@ -1,54 +1,11 @@
 import { relative, resolve } from 'node:path';
 
-import { UnknownPriceError, UnknownStartError } from '@zukhruf/batch';
 import { report } from '@zukhruf/errors';
 import { JsonQrels } from '@zukhruf/evals/ranking';
-import {
-  InvalidPipelineError,
-  LockFileError,
-  MissingOutputError,
-  PipelineBusyError,
-  StageFailedError,
-  UnknownTargetError,
-} from '@zukhruf/incremental';
-import { CorruptJournalError } from '@zukhruf/journal';
-import { ExitError } from '@zukhruf/process';
 import { Shutdown } from '@zukhruf/shutdown';
 
-import { GradesOffJudgeError, JudgmentsFileError } from '@capricious/assessor';
-import {
-  DeclarationError,
-  UnknownComparisonError,
-  UnknownDecisionError,
-  UnknownEvaluationError,
-} from '@capricious/declarations';
-import {
-  TestCollectionError,
-  UnknownSplitError,
-} from '@capricious/declarations/collection';
-import { OwnDocumentError, RunError } from '@capricious/run';
-import {
-  BatchRecordNotMovedError,
-  BlockedStageError,
-  FileContentError,
-  MissingSpeedRecordError,
-  NoHumanGradesError,
-  NoJudgeError,
-  NoVerdictError,
-  NothingToDiffError,
-  OverBudgetError,
-  PaidStageError,
-  PendingRequestsError,
-  type Scope,
-  type SmokeEvent,
-  SpentSplitError,
-  type StagesEvent,
-  TwoBatchRecordsError,
-  UngradedTopicsError,
-  UnknownNameError,
-  UnknownStageError,
-  UnresolvedOperandError,
-} from '@capricious/stages';
+import { DeclarationError } from '@capricious/declarations';
+import type { Scope, SmokeEvent, StagesEvent } from '@capricious/stages';
 
 import {
   type Command,
@@ -289,19 +246,36 @@ const commands = new Map<string, Command>([
 ]);
 
 export async function cli(argv: readonly string[]): Promise<void> {
-  // A reader that quits early (`| head`) closes the pipe, and the next write
-  // fails with EPIPE: exit quietly, as browserslist 4.29's cli.js does, as
-  // npm 11's completion ends its write on EPIPE, and as coreutils end on
-  // SIGPIPE. Any other error of stdout stays unhandled, so it keeps its stack.
-  process.stdout.on('error', (error: NodeJS.ErrnoException) => {
-    if (error.code !== 'EPIPE') throw error;
-    process.exit(exit.done);
-  });
+  process.stdout.on('error', endOfStdout);
   try {
     process.exitCode = await main(argv);
   } catch (error) {
-    process.exitCode = exitCode(error);
+    const { exitCode, text } = failure(error);
+    // The failure decides the end from here: the write below gets the error of
+    // stdout, and endOfStdout would exit before stderr has the text.
+    process.stdout.off('error', endOfStdout).on('error', () => undefined);
+    // A system may have left a timer or a socket open, so an exit code alone
+    // would not end the process. A write to a pipe can be asynchronous and
+    // process.exit cuts it, so the exit waits for both streams
+    // (https://nodejs.org/api/process.html#a-note-on-process-io).
+    process.stdout.write('', (lost?: NodeJS.ErrnoException | null) => {
+      const texts =
+        lost && lost.code !== 'EPIPE' ? [text, failure(lost).text] : [text];
+      process.stderr.write(`${texts.join('\n')}\n`, () =>
+        process.exit(exitCode),
+      );
+    });
   }
+}
+
+// A reader that quits early (`| head`) closes the pipe, and the next write
+// fails with EPIPE: exit quietly, as browserslist 4.29's cli.js does, as npm
+// 11's completion ends its write on EPIPE, and as coreutils end on SIGPIPE. A
+// command that has finished with a no keeps its code. Any other error of stdout
+// stays unhandled, so it keeps its stack.
+function endOfStdout(error: NodeJS.ErrnoException): void {
+  if (error.code !== 'EPIPE') throw error;
+  process.exit();
 }
 
 async function main([command, ...args]: readonly string[]): Promise<Ended> {
@@ -360,112 +334,41 @@ function parseScope(name: string | undefined): Scope {
   return name === undefined ? { kind: 'root' } : { kind: 'declaration', name };
 }
 
-function exitCode(error: unknown): Refused {
-  if (
-    error instanceof UsageError ||
-    error instanceof UnknownTargetError ||
-    (error instanceof TypeError &&
-      'code' in error &&
-      typeof error.code === 'string' &&
-      error.code.startsWith('ERR_PARSE_ARGS_'))
-  ) {
-    console.error(`capricious: ${error.message}\n\n${usage}`);
-    return exit.usage;
-  }
-  // The abort of a Shutdown: the process dies by its signal after the
-  // cleanup, whatever code this returns.
-  if (error instanceof DOMException && error.name === 'AbortError') {
-    console.error(`capricious: ${error.message}`);
-    return exit.failed;
-  }
+// What a failed command prints on stderr, and its exit code.
+function failure(error: unknown): {
+  readonly exitCode: Refused;
+  readonly text: string;
+} {
+  if (error instanceof UsageError)
+    return {
+      exitCode: exit.usage,
+      text: `capricious: ${error.message}\n\n${usage}`,
+    };
+  // The abort of a Shutdown: the process dies by its signal, whatever code
+  // this returns.
+  if (error instanceof DOMException && error.name === 'AbortError')
+    return { exitCode: exit.failed, text: `capricious: ${error.message}` };
+  // Not by report, which would print an evaluation's problems again for each
+  // declaration that fails only through it.
   if (
     error instanceof AggregateError &&
     error.errors.every((each) => each instanceof DeclarationError)
-  ) {
-    for (const line of unloadedText(error.errors)) console.error(line);
-    console.error(`capricious: ${error.message}`);
-    return exit.failed;
-  }
-  const failed = error instanceof StageFailedError ? `${error.message}: ` : '';
-  // Along the cause chain: StageFailedError wraps the stage's own error.
-  const seen = new Set<unknown>();
-  for (
-    let link = error;
-    Error.isError(link) && !seen.has(link);
-    link = link.cause
-  ) {
-    seen.add(link);
-    const line = userErrorLine(link);
-    if (line !== undefined) {
-      console.error(`capricious: ${failed}${line}`);
-      return exit.failed;
-    }
-  }
+  )
+    return {
+      exitCode: exit.failed,
+      text: [
+        `capricious: ${error.message}`,
+        ...unloadedText(error.errors),
+      ].join('\n'),
+    };
   const reported = report(error);
-  const text =
-    reported.kind === 'operational'
-      ? `capricious: ${reported.message}`
-      : reported.stack;
-  // The code that broke may have left a timer or a socket open, so the exit
-  // code alone would not end the process. A write to a pipe is asynchronous on
-  // POSIX and process.exit cuts it, so the exit waits for the write
-  // (https://nodejs.org/api/process.html#a-note-on-process-io).
-  process.stderr.write(`${text}\n`, () => process.exit(exit.failed));
-  return exit.failed;
-}
-
-// The errors a user causes, whose message is their one line; the recipe's
-// list of exit 1 is checked against this one (docs.test.ts).
-export const userErrors = [
-  DeclarationError,
-  UnknownEvaluationError,
-  UnknownComparisonError,
-  UnknownDecisionError,
-  UnknownNameError,
-  UnknownSplitError,
-  UnknownStageError,
-  PaidStageError,
-  PendingRequestsError,
-  StaleStagesError,
-  BlockedStageError,
-  SpentSplitError,
-  UnknownPriceError,
-  UnknownStartError,
-  OverBudgetError,
-  UnresolvedOperandError,
-  NothingToDiffError,
-  MissingSpeedRecordError,
-  FileContentError,
-  JudgmentsFileError,
-  TwoBatchRecordsError,
-  BatchRecordNotMovedError,
-  CorruptJournalError,
-  TestCollectionError,
-  UngradedTopicsError,
-  NoJudgeError,
-  NoHumanGradesError,
-  NoVerdictError,
-  GradesOffJudgeError,
-  RunError,
-  OwnDocumentError,
-  MissingOutputError,
-  LockFileError,
-  PipelineBusyError,
-] as const;
-
-// The one line of an error that a user causes, or undefined for an unknown
-// cause: a bug, which keeps its stack.
-function userErrorLine(error: Error): string | undefined {
-  if (error instanceof InvalidPipelineError)
-    return `the stages cannot form a pipeline: ${error.problems.join('; ')}`;
-  // A process that failed, such as git outside a repository: the first line
-  // names it, how it ended and the first line of its stderr.
-  if (error instanceof ExitError) {
-    const [first] = error.message.split('\n', 1);
-    return first;
-  }
-  if (userErrors.some((each) => error instanceof each)) return error.message;
-  return undefined;
+  return {
+    exitCode: exit.failed,
+    text:
+      reported.kind === 'operational'
+        ? `capricious: ${reported.message}`
+        : reported.stack,
+  };
 }
 
 // Last, so every command above is initialized before the bin runs one.

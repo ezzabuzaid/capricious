@@ -37,7 +37,6 @@ import {
   digest,
   shortDigest,
 } from './confirmation-ledger.ts';
-import { CorruptJudgingError } from './corrupt-judging-error.ts';
 import {
   Confirmations,
   type Confirmed,
@@ -47,6 +46,7 @@ import {
 } from './declared.ts';
 import {
   ChangeNotSetError,
+  CorruptJudgingError,
   FileContentError,
   PendingRequestsError,
   ShallowRepositoryError,

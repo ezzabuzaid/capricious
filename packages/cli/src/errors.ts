@@ -17,7 +17,7 @@ export function blockedLine({ stage, trigger, reason }: Blocked): string {
 export class StaleStagesError extends Error {
   override readonly name = 'StaleStagesError';
   static {
-    errors.brand(this, 'StaleStagesError');
+    errors.brandOperational(this, 'StaleStagesError');
   }
   readonly failing: readonly [Failing, ...Failing[]];
 
