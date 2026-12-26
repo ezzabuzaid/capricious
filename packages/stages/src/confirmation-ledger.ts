@@ -74,8 +74,9 @@ type Hiding = Unwritten | 'link-to-nothing' | 'replaced' | `E${string}`;
 
 export type HiddenFolder = { readonly path: string; readonly why: Hiding };
 
-// Something that is no folder, where a folder of the root's own records goes:
-// that of the decision, or, with no decision, one above them all.
+// Something that is no folder, where a folder of the root's own records goes. It
+// blocks the decision whose folder it is; with no decision, each one: it is above
+// all their folders, or it is a link, which can have led to a record.
 export type Misplaced = {
   readonly path: string;
   readonly decision: string | undefined;
@@ -94,8 +95,8 @@ const unwritten: Readonly<Record<Unwritten, string>> = {
   'no-answer': 'the disk does not answer: connect or repair it',
 };
 
-// A file with the name of a record, and the key in that name. Undefined text:
-// the file cannot be read, or it is a link that leads to nothing, or one in a
+// An entry with the name of a record, and the key in that name. Undefined text:
+// it cannot be read, or it is no file, a link that leads to none, or a link in a
 // commit.
 type RecordFile = CutKey & { readonly text: string | undefined };
 
@@ -423,14 +424,15 @@ export class ConfirmationLedger {
       const key = DecisionPaths.key(each.path);
       if (key === undefined) continue;
       const is = await each.kindFor('file');
+      if (is.kind === 'absent') continue;
       // A pipe is not even opened, as its writer would go on.
-      if (is.kind === 'done' && is.got !== 'file') continue;
-      const read = is.kind === 'done' ? await each.read() : is;
-      if (read.kind === 'absent') continue;
+      const read =
+        is.kind === 'done' && is.got === 'file' ? await each.read() : undefined;
+      if (read?.kind === 'absent') continue;
       files.push({
         key,
         place: { kind: 'file', path: DiskPath.text(path) },
-        text: read.kind === 'done' ? read.got : undefined,
+        text: read?.kind === 'done' ? read.got : undefined,
       });
     }
     const hidden = new Map(
@@ -638,7 +640,8 @@ async function ownWalk(root: string, decisions: string): Promise<Walk> {
     else
       walk.misplaced.push({
         path: folder.path,
-        decision: listed.name.toString(),
+        // What a link leads to can have been a folder with a record a moment ago.
+        decision: listed.isSymbolicLink() ? undefined : listed.name.toString(),
       });
   }
   return walk;
@@ -658,12 +661,16 @@ async function treeWalk(top: string): Promise<Walk> {
     for (const listed of await walk.enter(folder)) {
       const entry = new ListedEntry(top, folder.path, listed);
       const name = basename(entry.path);
+      const isRecord = DecisionPaths.key(entry.path) !== undefined;
+      if (isRecord) walk.files.push(entry);
       if (entry.isFolder) {
         if (name !== 'node_modules' && name !== '.git') folders.push(entry);
-      } else if (DecisionPaths.key(entry.path) !== undefined)
-        walk.files.push(entry);
+      }
       // In place of the folder of all decisions, or of one of a decision.
-      else if (name === 'decisions' || basename(folder.path) === 'decisions') {
+      else if (
+        !isRecord &&
+        (name === 'decisions' || basename(folder.path) === 'decisions')
+      ) {
         const is = await entry.itself();
         if (is.kind === 'blocked') walk.hide(is);
         if (is.kind === 'done' && is.got === 'folder') folders.push(entry);

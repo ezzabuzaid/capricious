@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, rename } from 'node:fs/promises';
+import { mkdir, rename, symlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { TemporaryFiles } from '@zukhruf/fs';
@@ -94,9 +94,39 @@ const failing = Object.entries(codes).flatMap(([code, reason]) => [
   },
 ]);
 
+// The entry is a link from the start, and its folder's list says no more than
+// that: the look at what it leads to then finds no record behind it.
+const links = [
+  ...records.flatMap((record) =>
+    (['folder', 'pipe'] as const).map((kind) => ({
+      ...record,
+      at: undefined,
+      after: record.holds,
+      kind,
+      reason: ownKeyIsCut,
+    })),
+  ),
+  ...(['file', 'pipe'] as const).map((kind) => ({
+    entry: "a decision's folder under the root's own outDir",
+    holds: own,
+    at: own,
+    after: dirname(own),
+    kind,
+    reason: blocksAsNoFolder,
+  })),
+].map(({ entry, kind, ...row }) => ({
+  ...row,
+  entry: `a link to ${entry}`,
+  isLink: true,
+  turn: `becomes a ${kind}`,
+  turns: { kind },
+}));
+
 const rows: readonly {
   readonly entry: string;
   readonly holds: string;
+  // Whether the entry that turns is a link to what it holds.
+  readonly isLink?: boolean;
   // The entry that turns; undefined: the record.
   readonly at: string | undefined;
   readonly after: string | undefined;
@@ -140,6 +170,7 @@ const rows: readonly {
       reason: ownKeyIsCut,
     })),
   ),
+  ...links,
 ];
 
 // Confirms a second decision on the split that pick confirmed, while the entry
@@ -151,7 +182,8 @@ async function confirmTwin(
     at,
     after,
     turns,
-  }: Pick<(typeof rows)[number], 'holds' | 'at' | 'after' | 'turns'>,
+    isLink = false,
+  }: Pick<(typeof rows)[number], 'holds' | 'at' | 'after' | 'turns' | 'isLink'>,
 ) {
   await using resources = new AsyncDisposableStack();
   const folder = resources.use(await confirmedRoot(signal));
@@ -165,6 +197,11 @@ async function confirmTwin(
   }
   const path = at ?? record;
   const aside = join(store, 'aside');
+  if (isLink) {
+    const target = join(store, 'target');
+    await rename(join(folder.path, path), target);
+    await symlink(target, join(folder.path, path));
+  }
   if (turns.kind === 'back') {
     await rename(join(folder.path, path), aside);
     put(turns.standIn, join(folder.path, path));
@@ -205,6 +242,9 @@ void test.each(rows, ({ entry, turn, reason, ...row }) =>
 // own and then with the whole tree, and a folder of another root once.
 const ownList = 3;
 const treeList = 2;
+// Something else with a record's name blocks at the first walk, so the record is
+// back within that one.
+const firstList = 1;
 
 void test.each(
   [
@@ -213,7 +253,7 @@ void test.each(
       holds: own,
       at: undefined,
       after: own,
-      list: ownList,
+      list: firstList,
       standIns: ['folder', 'pipe'] as const,
     },
     {
@@ -221,7 +261,7 @@ void test.each(
       holds: other,
       at: undefined,
       after: other,
-      list: treeList,
+      list: firstList,
       standIns: ['pipe'] as const,
     },
     {

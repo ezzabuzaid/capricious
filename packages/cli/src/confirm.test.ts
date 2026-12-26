@@ -1982,8 +1982,8 @@ void test("confirm refuses in one line while a folder is at the path of its spli
   // Assert
   assert.equal(refused.exitCode, 1, refused.stdout);
   assert.equal(
-    refused.stderr.split('\n').at(-2),
-    `capricious: The stage "confirm:pick@test" failed: ${record}: a folder is at the path of this split's record: move it away`,
+    refused.stderr,
+    `capricious: ${blocked('confirm:pick@test', ownKeyCut(record))}\n`,
   );
   assert.deepEqual(entries.toSorted(), [
     'pick',
@@ -2028,21 +2028,26 @@ void test('prune keeps the scores of a held-out split whose data changed after i
   );
 });
 
-void test("a folder with a record's name changes no command", async () => {
+void test("a folder with a record's name is a cut record: it blocks each open confirm, and run goes on", async () => {
   // Arrange
+  const record = 'output/decisions/x/a.0123456789abcdef.json';
   await using folder = await root({
     'src/judges/judge.ts': fakeJudge({ batches: [[0, 3]] }),
-    'output/decisions/x/a.0123456789abcdef.json/note': '',
+    [`${record}/note`]: '',
   });
 
   // Act
-  const planned = await capricious('plan', '--root', folder.path);
-  const confirmed = await capricious('confirm', 'pick', '--root', folder.path);
+  const planned = await capricious('plan', 'pick', '--root', folder.path);
+  const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+  const refused = await capricious('confirm', 'pick', '--root', folder.path);
 
   // Assert
+  const line = blocked('confirm:pick@test', unknownKeyCut(record));
   assert.equal(planned.exitCode, 0, planned.stderr);
-  assert.ok(!planned.stdout.includes('blocked'), planned.stdout);
-  assert.equal(confirmed.exitCode, 3, confirmed.stderr);
+  assert.equal(planned.stdout, `${line}\n`);
+  assert.equal(ran.exitCode, 0, ran.stderr);
+  assert.equal(refused.exitCode, 1, refused.stdout);
+  assert.equal(refused.stderr, `capricious: ${line}\n`);
 });
 
 const recordFolders = [
@@ -2089,7 +2094,7 @@ void test.each(
 );
 
 void test.each(recordFolders, ({ place, at }) =>
-  test(`a link to a pipe with a record's name in ${place} is passed over: confirm does not open the pipe, which would wait for a writer, and confirms`, async () => {
+  test(`a link to a pipe with a record's name in ${place} is a cut record: confirm does not open the pipe, which would wait for a writer, and is blocked`, async () => {
     // Arrange
     await using folder = await root({
       'src/judges/judge.ts': fakeJudge({ batches: [[0, 3]] }),
@@ -2101,7 +2106,8 @@ void test.each(recordFolders, ({ place, at }) =>
       clock: globalThis,
     }).run();
     if (made.exitCode !== 0) throw new ExitError('mkfifo', made);
-    await symlink(pipe, join(folder.path, at, 'a.0123456789abcdef.json'));
+    const record = `${at}/a.0123456789abcdef.json`;
+    await symlink(pipe, join(folder.path, record));
     // Opens when a reader does, and its end lets that reader go on, so a confirm
     // that reads the pipe fails an assertion and does not hang.
     let isRead = false;
@@ -2115,7 +2121,11 @@ void test.each(recordFolders, ({ place, at }) =>
 
       // Assert
       assert.ok(!isRead, 'confirm opened the pipe');
-      assert.equal(result.exitCode, 3, result.stderr);
+      assert.equal(result.exitCode, 1, result.stdout);
+      assert.equal(
+        result.stderr,
+        `capricious: ${blocked('confirm:pick@test', unknownKeyCut(record))}\n`,
+      );
     } finally {
       await using _reader = await open(
         pipe,

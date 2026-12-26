@@ -574,8 +574,8 @@ function unconfirmable(
   return blockingCut(cut, heldOut, split);
 }
 
-// Why the record has no place: what is there is no folder, so it hides no
-// record and spends nothing, and a write would tell only after the systems ran.
+// Why the record has no place: what is there is no folder, and a write would tell
+// only after the systems ran.
 function misplacedError(
   misplaced: readonly Misplaced[],
   name: string,
