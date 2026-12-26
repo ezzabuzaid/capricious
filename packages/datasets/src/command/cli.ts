@@ -174,9 +174,9 @@ function resultText(
         ({ name: check, severity, failing }) =>
           `${severity} ${check}: ${failing}`,
       ),
-    ...Object.entries(funnel).map(
-      ([view, reasons]) => `left out of ${view}: ${countsText(reasons)}`,
-    ),
+    ...Object.entries(funnel)
+      .filter(([, reasons]) => Object.keys(reasons).length > 0)
+      .map(([view, reasons]) => `left out of ${view}: ${countsText(reasons)}`),
     `digest ${digest}`,
     output,
   ];

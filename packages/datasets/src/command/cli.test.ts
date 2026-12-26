@@ -77,6 +77,32 @@ void test('build refreshes the tables and writes each dataset of the project tha
   ]);
 });
 
+void test('a dataset whose queries are all published prints no line of what was left out', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/gold/faq/queries.ts': viewFile(
+      'gold_faq_queries',
+      ['_id', 'text', 'at', 'reason'],
+      `SELECT id AS _id, text, '2026-12-01T09:00:00Z' AS at, NULL AS reason
+        FROM questions WHERE text <> ''`,
+      '../..',
+    ),
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 0, run.stderr);
+  const lock = await lockIn(project.path, 'help-desk-faq');
+  assert.deepEqual(run.stdout.split('\n').slice(3), [
+    'help-desk-faq',
+    '  asked: dev 2, test 1',
+    `  digest ${lock.digest}`,
+    '  output/help-desk-faq',
+    '1 built, 0 failed',
+    '',
+  ]);
+});
+
 void test('the folder of the warehouse is closed to other users, also one that was open', async () => {
   await using project = await datasetProject(faqProject);
   const folder = join(project.path, 'output');
