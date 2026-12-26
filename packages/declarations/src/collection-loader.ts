@@ -1,12 +1,15 @@
 import { type Layout, RefusedDataError } from '@zukhruf/evals/ranking';
 import { FileNotFoundError, type FileSystem } from '@zukhruf/fs';
 
+import type { JudgedQuery } from '@capricious/assessor';
+
 import { TestCollectionError } from './errors.ts';
-import type {
-  CollectionGrades,
-  GradesName,
-  LoadedSplit,
-  SplitFiles,
+import {
+  type CollectionGrades,
+  type GradesName,
+  type LoadedSplit,
+  NoGrades,
+  type SplitFiles,
 } from './grades.ts';
 import { type Splits, pickSplit } from './splits.ts';
 
@@ -30,6 +33,11 @@ export class CollectionLoader<
   // The queries are documents of the corpus, so a ranked document whose id
   // is the query's id is not scored (BEIR's ignore_identical_ids).
   readonly ignoreIdenticalIds: boolean;
+  // The same files under judgeLayout, which only a judge reads, as a TREC
+  // topic holds a title that systems search and a narrative that assessors
+  // read. They hold no grade, whatever the collection's part, so no grade of
+  // people reaches a judge. Undefined when the judge reads what systems read.
+  readonly judgeTexts: CollectionLoader<JudgedQuery, T, 'NoGrades'> | undefined;
   readonly #fileSystem: RootedFileSystem;
   // A method's type, whose parameter is bivariant, so a loader of literal
   // splits is a CollectionLoader of any splits, as Evaluation declares it.
@@ -42,19 +50,38 @@ export class CollectionLoader<
     {
       ignoreIdenticalIds,
       splits,
-    }: { readonly ignoreIdenticalIds: boolean; readonly splits: T },
+      judgeLayout,
+    }: {
+      readonly ignoreIdenticalIds: boolean;
+      readonly splits: T;
+      readonly judgeLayout?: (split: T[number]) => Layout<JudgedQuery>;
+    },
   ) {
     this.#fileSystem = fileSystem;
     this.#layout = { of: layout };
     this.grades = grades;
     this.splits = splits;
     this.ignoreIdenticalIds = ignoreIdenticalIds;
+    this.judgeTexts =
+      judgeLayout === undefined
+        ? undefined
+        : new CollectionLoader(fileSystem, judgeLayout, new NoGrades(), {
+            ignoreIdenticalIds,
+            splits,
+          });
   }
 
   // A stage keys its result by the snapshot and the toJSON() of its split's
   // layout.
   layout(split: T[number]): Layout<Q> {
     return this.#layout.of(split);
+  }
+
+  // Undefined when the judge reads the layout that systems read. A stage that
+  // renders the judge's prompts keys its result by its toJSON() too; a run
+  // does not, as no system reads it.
+  judgeLayout(split: T[number]): Layout<JudgedQuery> | undefined {
+    return this.judgeTexts?.layout(split);
   }
 
   // The identity of the collection's files, read with no parse: the commit of

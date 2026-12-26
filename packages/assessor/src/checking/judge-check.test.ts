@@ -77,7 +77,7 @@ async function checkAgainstPeople(
     prompt: new UmbrelaJudge(),
     models: [judgeModel],
   }).agreement(
-    { collection, scale },
+    { collection, scale, judgeTopics: collection },
     [await check('current', judgeModel, grades('judge'))],
     { kind: 'too-few', systems: ['words'] },
   );
@@ -329,4 +329,36 @@ test("report gives the message of the refusal of a grade above the judge's grade
     });
     return true;
   });
+});
+
+test("the pairs that a check holds are those it graded on the judge's own texts, not on the collection's", async () => {
+  // Arrange
+  const collection = new TestCollection({
+    ...topicsOptions,
+    qrels: new JsonQrels().parse('{"q1":{"d1":3,"d2":0}}'),
+  });
+  const judgeTopics = new Topics({
+    ...topicsOptions,
+    queries: new Map([['q1', 'first query, as filed']]),
+  });
+  const onItsTexts = await new HandJudge<number>(new UmbrelaJudge()).judge(
+    judgeTopics,
+    judgeModel,
+    { d1: 2 },
+  );
+  const onTheCollections = await check('collection', judgeModel, { d2: 1 });
+
+  // Act
+  const pairsHeld = await new JudgeCheck({
+    prompt: new UmbrelaJudge(),
+    models: [judgeModel],
+  }).checkedPairs({ collection, scale: { relevance: 'graded' }, judgeTopics }, [
+    onItsTexts,
+    onTheCollections,
+  ]);
+
+  // Assert
+  assert.deepEqual(pairsHeld, [
+    { query: 'q1', document: 'd1', human: 3, judge: 2 },
+  ]);
 });

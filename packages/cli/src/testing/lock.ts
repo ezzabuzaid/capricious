@@ -8,6 +8,7 @@ const lock = z.object({
     z.string(),
     z.object({
       removalPolicy: z.string(),
+      definition: z.string(),
       inputs: z.record(z.string(), z.string()),
       outputs: z.record(z.string(), z.string()),
     }),

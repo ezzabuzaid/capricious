@@ -28,6 +28,7 @@ export type {
   ScoredSystems,
   SplitContents,
   SplitFiles,
+  SplitForJudge,
   SplitNameOf,
   Splits,
   System,

@@ -14,6 +14,7 @@ import {
 import {
   DeclarationError,
   type LoadCollection,
+  loadForJudge,
 } from '@capricious/declarations';
 import type {
   LoadedCheck,
@@ -86,11 +87,16 @@ export async function decide(
       split,
       judge,
     });
-    const judged = await loadCollection(graded, split);
+    const judged = await loadForJudge(
+      collection,
+      graded,
+      split,
+      loadCollection,
+    );
     const { judgments } = await readJudgments(paths.judgeChecks);
     const { pool, prompts } = await uncheckedPairs(
       judgeCheck,
-      judged.collection,
+      judged,
       judgments,
     );
     pairs += pool.judged;

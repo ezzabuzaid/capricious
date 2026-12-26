@@ -57,7 +57,7 @@ export type CheckPart = {
 // @public (undocumented)
 export interface CollectionGrades<G extends GradesName> {
     // (undocumented)
-    fill<Q extends JudgedQuery>(holeFilling: HoleFilling<number>, split: SplitContents<Q>[G], judgments: readonly Judgments<number>[]): Promise<FilledSplit<Q>>;
+    fill<Q extends JudgedQuery>(holeFilling: HoleFilling<number>, split: SplitForJudge<Q, G>, judgments: readonly Judgments<number>[]): Promise<FilledSplit<Q>>;
     // (undocumented)
     judgeProblems(grades: readonly number[]): readonly {
         readonly path: readonly string[];
@@ -82,11 +82,16 @@ export class CollectionLoader<Q = string, const T extends Splits = Splits, G ext
     constructor(fileSystem: RootedFileSystem, layout: (split: T[number]) => Layout<Q>, grades: CollectionGrades<G>, input: {
         readonly ignoreIdenticalIds: boolean;
         readonly splits: T;
+        readonly judgeLayout?: (split: T[number]) => Layout<JudgedQuery>;
     });
     // (undocumented)
     readonly grades: CollectionGrades<G>;
     // (undocumented)
     readonly ignoreIdenticalIds: boolean;
+    // (undocumented)
+    judgeLayout(split: T[number]): Layout<JudgedQuery> | undefined;
+    // (undocumented)
+    readonly judgeTexts: CollectionLoader<JudgedQuery, T, 'NoGrades'> | undefined;
     // (undocumented)
     layout(split: T[number]): Layout<Q>;
     // (undocumented)
@@ -245,6 +250,9 @@ export type LoadedSplit<Q, G extends GradesName> = {
 export type LoadedTopics<Q = string> = LoadedSplit<Q, 'NoGrades'>;
 
 // @public (undocumented)
+export function loadForJudge<Q extends JudgedQuery, G extends GradesName>(input: DeclaredFile, collection: CollectionLoader<Q, Splits, G>, split: string, loadCollection: LoadCollection): Promise<LoadedSplit<Q, G> & SplitForJudge<Q, G>>;
+
+// @public (undocumented)
 export type ManyToOne<E extends ComparedEvaluation = Evaluation<QueryType>> = Omit<ManyToOneDesign<string, MeasureNameOf<E>>, 'baseline' | 'changes'> & {
     readonly baseline: SystemRef<SystemNameOf<E>>;
     readonly changes: readonly [
@@ -321,6 +329,11 @@ export type SplitContents<Q> = {
 export type SplitFiles<Q> = {
     read<D>(read: (layout: Layout<Q>, fileSystem: FileSystem) => Promise<D>): Promise<D>;
     build<C>(build: (ignoreIdenticalIds: boolean) => C, problems: readonly string[]): C;
+};
+
+// @public (undocumented)
+export type SplitForJudge<Q, G extends GradesName> = SplitContents<Q>[G] & {
+    readonly judgeTopics: Topics<JudgedQuery>;
 };
 
 // @public (undocumented)

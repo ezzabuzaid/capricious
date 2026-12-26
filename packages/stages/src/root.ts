@@ -87,6 +87,7 @@ import {
   grading,
   judgeStageName,
   pendingRequests,
+  refuseJudgeLayout,
   refusePending,
 } from './judge-stage.ts';
 import {
@@ -326,6 +327,7 @@ class Root {
         undeclared,
         check: checkPlan(planned, blocked, unread),
       };
+    await refuseJudgeLayouts(declared, planned, loadCollection);
     const estimates = await estimateHeldJudges(config, declared, {
       steps: planned,
       pipeline,
@@ -414,32 +416,24 @@ class Root {
       const check =
         target.stage === 'judge-check' ? this.#check(target.name) : undefined;
       if (check !== undefined) await refuseMisfit(check, loadCollection);
-      const { pipeline, blocked } = await this.#pipeline(
-        declared,
-        parallelism,
-        {
-          loadCollection,
-          judging:
-            target.stage === 'judge' || target.stage === 'judge-check'
-              ? 'send'
-              : 'no-send',
-          emit,
-        },
-      );
-      refuseBlocked(blocked, passes.flat());
+      const built = await this.#pipeline(declared, parallelism, {
+        loadCollection,
+        judging:
+          target.stage === 'judge' || target.stage === 'judge-check'
+            ? 'send'
+            : 'no-send',
+        emit,
+      });
+      refuseBlocked(built.blocked, passes.flat());
       const upToDate = new Set<string>();
       for (const [first, ...rest] of passes) {
         // An evaluation with no system has no run to target.
         if (first === undefined) continue;
-        await runPass(
-          pipeline,
-          { targets: [first, ...rest], signal },
-          (event) => {
-            if (event.type === 'skip' || event.type === 'cutoff')
-              upToDate.add(event.stage);
-            emit(event);
-          },
-        );
+        await runPass(built, { targets: [first, ...rest], signal }, (event) => {
+          if (event.type === 'skip' || event.type === 'cutoff')
+            upToDate.add(event.stage);
+          emit(event);
+        });
       }
       // A compare stage that ran gave its verdicts; one up to date gives those
       // of its file, as dvc metrics show shows metrics without a rerun. A
@@ -515,11 +509,12 @@ class Root {
       return;
     }
     const loadCollection = loadEachCollectionOnce();
-    const { pipeline, blocked } = await this.#pipeline(declared, parallelism, {
+    const built = await this.#pipeline(declared, parallelism, {
       loadCollection,
       judging: 'no-send',
       emit,
     });
+    const { pipeline, blocked } = built;
     refuseBlocked(blocked, [stage]);
     const paid = paidStages(declared).get(stage);
     // Counted before anything runs: a stage that would send is refused with
@@ -549,11 +544,7 @@ class Root {
     }
     let whole: boolean;
     try {
-      whole = await engine.runPass(
-        pipeline,
-        { targets: [stage], signal },
-        emit,
-      );
+      whole = await engine.runPass(built, { targets: [stage], signal }, emit);
     } catch (error) {
       if (error instanceof UnknownTargetError)
         throw new UnknownStageError(stage);
@@ -561,7 +552,7 @@ class Root {
     }
     if (whole)
       await judgeWhatSendsNothing(config, declared, {
-        pipeline,
+        built,
         selection: { targets: [stage] },
         loadCollection,
         signal,
@@ -582,15 +573,16 @@ class Root {
     { signal, engine, emit }: Reproducing,
   ): Promise<void> {
     const loadCollection = loadEachCollectionOnce();
-    const { pipeline, blocked } = await this.#pipeline(declared, parallelism, {
+    const built = await this.#pipeline(declared, parallelism, {
       loadCollection,
       judging: 'no-send',
       emit,
     });
-    const whole = await engine.runPass(pipeline, { signal }, emit);
+    const { pipeline, blocked } = built;
+    const whole = await engine.runPass(built, { signal }, emit);
     if (whole)
       await judgeWhatSendsNothing(this.#config, declared, {
-        pipeline,
+        built,
         selection: {},
         loadCollection,
         signal,
@@ -639,18 +631,14 @@ class Root {
         loaded,
       });
       if (first !== undefined) {
-        const { pipeline, blocked } = await this.#pipeline(
-          declared,
-          parallelism,
-          {
-            loadCollection: loadEachCollectionOnce(),
-            judging: 'no-send',
-            emit,
-          },
-        );
-        refuseBlocked(blocked, [first, ...rest]);
+        const built = await this.#pipeline(declared, parallelism, {
+          loadCollection: loadEachCollectionOnce(),
+          judging: 'no-send',
+          emit,
+        });
+        refuseBlocked(built.blocked, [first, ...rest]);
         await engine.runStages(
-          pipeline,
+          built,
           { targets: [first, ...rest], signal },
           emit,
         );
@@ -702,13 +690,13 @@ class Root {
       if (systems.size === 0) throw new NothingToDiffError(loaded.file);
       const loadCollection = loadEachCollectionOnce();
       const declared = await this.#settled();
-      const { pipeline } = await this.#pipeline(declared, parallelism, {
+      const built = await this.#pipeline(declared, parallelism, {
         loadCollection,
         judging: 'no-send',
         emit,
       });
       await runStages(
-        pipeline,
+        built,
         {
           targets: [stageNames.score(loaded.evaluation.name, loaded.split)],
           signal,
@@ -740,15 +728,25 @@ class Root {
       const loaded = this.#evaluationNamed(evaluation);
       // An evaluation with no system has no run to target.
       if (Object.keys(loaded.evaluation.systems).length === 0) return;
-      await smokeRun(loaded, evaluationSplits(loaded, this.#declared.heldOut), {
+      const { collection, evaluation: declared } = loaded;
+      const splits = evaluationSplits(loaded, this.#declared.heldOut);
+      const loadCollection = new DeclaredCollection(
+        collection,
+        declared.collection,
+      ).loadOnce();
+      // A smoke run has no pass, which would refuse the gap before it starts.
+      if (loaded.judge !== undefined)
+        for (const split of splits)
+          await refuseJudgeLayout(
+            { collection, loader: declared.collection, split },
+            loadCollection,
+          );
+      await smokeRun(loaded, splits, {
         srcDir: this.#config.srcDir,
         outDir: this.#config.outDir,
         limit,
         ...parallelism,
-        loadCollection: new DeclaredCollection(
-          loaded.collection,
-          loaded.evaluation.collection,
-        ).loadOnce(),
+        loadCollection,
         signal: AbortSignal.any([signal, left]),
         emit,
       });
@@ -1067,7 +1065,12 @@ function streamed<Event>(
   // What a second leave waits for: the same runs, without the error that the
   // first leave throws.
   let stopped = Promise.resolve();
-  const runStages: RunStages = async (pipeline, selection, each) => {
+  const runStages: RunStages = async (
+    { pipeline, refuseGaps },
+    selection,
+    each,
+  ) => {
+    await refuseGaps(selection);
     for await (const event of runs.use(pipeline.run(selection))) each(event);
   };
   const failures: StageFailedError[] = [];
@@ -1090,7 +1093,12 @@ function streamed<Event>(
           [...failures, error],
           'A stage failed, and then the pipeline could not go on',
         );
-  const runPass: Engine['runPass'] = async (pipeline, selection, each) => {
+  const runPass: Engine['runPass'] = async (
+    { pipeline, refuseGaps },
+    selection,
+    each,
+  ) => {
+    await refuseGaps(selection);
     const before = failures.length;
     let isBug = false;
     try {
@@ -1164,7 +1172,7 @@ function streamed<Event>(
 // Runs the selected stages, and gives each event of the engine. Rejects at the
 // first stage that fails.
 type RunStages = (
-  pipeline: Pipeline,
+  built: BuiltPipeline,
   selection: Selection & { readonly signal: AbortSignal },
   each: (event: RunEvent) => void,
 ) => Promise<void>;
@@ -1177,7 +1185,7 @@ type Engine = {
   // pass can start. A bug rejects at once, with the failures before it, and so
   // does an error of the engine's own work, which streamed gives with them.
   readonly runPass: (
-    pipeline: Pipeline,
+    built: BuiltPipeline,
     selection: Selection & { readonly signal: AbortSignal },
     each: (event: KeepGoingEvent) => void,
   ) => Promise<boolean>;
@@ -1427,6 +1435,10 @@ function declaredBy(declared: Declared, each: Named): Declared {
 type BuiltPipeline = {
   readonly pipeline: Pipeline;
   readonly blocked: Stages['blocked'];
+  // What the engine asks before each pass, for every command: a judge's stages
+  // load their split only once the systems before them have run, which can call
+  // a paid model too.
+  readonly refuseGaps: (selection: Selection) => Promise<void>;
 };
 
 async function buildPipeline(
@@ -1441,14 +1453,35 @@ async function buildPipeline(
   },
 ): Promise<BuiltPipeline> {
   const { stages, blocked } = await Stages.from(config, declared, options);
+  const pipeline = new Pipeline({ root: config.root, lock, stages });
   return {
-    pipeline: new Pipeline({
-      root: config.root,
-      lock,
-      stages,
-    }),
+    pipeline,
     blocked,
+    async refuseGaps(selection) {
+      const declaresOne = paidStages(declared)
+        .values()
+        .some(({ on: { loader } }) => loader.judgeTexts !== undefined);
+      // A plan hashes the files of its stages.
+      if (!declaresOne) return;
+      const { steps } = await pipeline.plan(selection);
+      await refuseJudgeLayouts(declared, steps, options.loadCollection);
+    },
   };
+}
+
+// Of the judge and judge-check stages alone: each stage that reads a judge's
+// grades has the one that writes them as a step of its plan. One that is up to
+// date has no gap, as its definition and its code hold the layout and the data.
+async function refuseJudgeLayouts(
+  declared: Declared,
+  steps: readonly PlanStep[],
+  loadCollection: LoadCollection,
+): Promise<void> {
+  const paid = paidStages(declared);
+  for (const { on } of steps
+    .filter((step) => isStale(step))
+    .flatMap(({ stage }) => paid.get(stage) ?? []))
+    await refuseJudgeLayout(on, loadCollection);
 }
 
 // Each stale judge and judge-check stage that the selection runs or holds
@@ -1462,18 +1495,19 @@ async function judgeWhatSendsNothing(
   { outDir }: ResolvedConfig,
   declared: Declared,
   {
-    pipeline,
+    built,
     selection,
     loadCollection,
     signal,
     engine,
     emit,
   }: Reproducing & {
-    readonly pipeline: Pipeline;
+    readonly built: BuiltPipeline;
     readonly selection: Selection;
     readonly loadCollection: LoadCollection;
   },
 ): Promise<void> {
+  const { pipeline } = built;
   const { steps } = await pipeline.plan(selection);
   const stale = await Array.fromAsync(
     staleJudgeStages(declared, steps, pipeline),
@@ -1486,7 +1520,7 @@ async function judgeWhatSendsNothing(
   if (
     firstRun !== undefined &&
     !(await engine.runPass(
-      pipeline,
+      built,
       { targets: [firstRun, ...runs], signal },
       emit,
     ))
@@ -1506,12 +1540,12 @@ async function judgeWhatSendsNothing(
   const [first, ...rest] = free;
   if (first === undefined) return;
   const judged = await engine.runPass(
-    pipeline,
+    built,
     { targets: [first, ...rest], signal },
     emit,
   );
   if (!judged) return;
-  await engine.runPass(pipeline, { ...selection, signal }, (event) => {
+  await engine.runPass(built, { ...selection, signal }, (event) => {
     if (event.type !== 'skip') emit(event);
   });
 }

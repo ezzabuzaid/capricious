@@ -229,18 +229,20 @@ export class RoutedJudge<G extends number> {
 }
 
 // Any judge's judgments fill: a grade that is not one of G is a changed pair.
+// judgeTopics are the texts that the judge reads, which its prompts are rendered
+// from: the collection itself, or other texts of its queries and documents.
 export class HoleFilling<G extends number> {
   constructor(judge: Pick<RoutedJudge<G>, 'prompt' | 'models'>); // the judge that grades the holes now, on the model of each of its routes
   // A graded collection: its people's grades, and each judge's grade of a
   // hole on its scale.
   fill(
-    collection: JudgedCollection, // { collection: TestCollection<JudgedQuery>, scale: GradeScale }
+    collection: JudgedCollection, // { collection: TestCollection<JudgedQuery>, scale: GradeScale, judgeTopics: Topics<JudgedQuery> }
     judgments: readonly Judgments<number>[],
   ): Promise<Filled>; // { qrels, outside, changed }
   // Topics that no one graded: each judge's grade as given, none before the
   // first judging, which Qrels refuses, so a map.
   fill(
-    topics: UngradedTopics, // { topics: Topics<JudgedQuery> }
+    topics: UngradedTopics, // { topics: Topics<JudgedQuery>, judgeTopics: Topics<JudgedQuery> }
     judgments: readonly Judgments<number>[],
   ): Promise<FilledTopics<G>>; // { grades, outside, changed }; a TestCollection as topics: a TypeError
 }
@@ -256,7 +258,7 @@ export class JudgeCheck<G extends number> {
   // The prompts of the pairs, less each that a check holds a grade of with
   // the request the judge sends now; two checks that hold one pair: a TypeError.
   unchecked(
-    topics: Topics<JudgedQuery>,
+    judgeTopics: Topics<JudgedQuery>, // the texts that the judge reads
     pairs: readonly Pair[],
     checks: readonly Judgments<number>[],
   ): Promise<Prompt[]>;

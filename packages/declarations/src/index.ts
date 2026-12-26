@@ -2,7 +2,11 @@ export type * from './collection-types.ts';
 export type * from './evaluation-types.ts';
 export type { Config } from './config.ts';
 export type { LoadedTopics } from './grades.ts';
-export { loadEachCollectionOnce, systemTopics } from './load-collection.ts';
+export {
+  loadEachCollectionOnce,
+  loadForJudge,
+  systemTopics,
+} from './load-collection.ts';
 export type { LoadCollection } from './load-collection.ts';
 export { pickSplit } from './splits.ts';
 export type { PickedSplit } from './splits.ts';

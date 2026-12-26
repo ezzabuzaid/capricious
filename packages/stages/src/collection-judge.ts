@@ -1,7 +1,10 @@
+import type { QueryType } from '@zukhruf/retrieval';
+
 import { type Judge, RoutedJudge } from '@capricious/assessor';
 import type {
   CheckPart,
   DeclaredFile,
+  Evaluation,
   JudgeAndBudget,
 } from '@capricious/declarations';
 import type {
@@ -57,6 +60,10 @@ export abstract class SplitJudge {
       )
       .toSorted((one, other) => one.usd - other.usd)[0];
   }
+
+  // The loader that the collection's file declares, whose splits hold the
+  // pairs and the texts that the judge reads.
+  abstract get loader(): Evaluation<QueryType>['collection'];
 }
 
 // The evaluations that grade the holes of one split of a collection with one
@@ -81,6 +88,10 @@ export class CollectionJudge extends SplitJudge {
       ...rest.map(evaluationAsker),
     ]);
     this.evaluations = evaluations;
+  }
+
+  get loader(): Evaluation<QueryType>['collection'] {
+    return this.evaluations[0].evaluation.collection;
   }
 
   // Each system once: evaluations that declare one system of a collection
@@ -114,6 +125,10 @@ export class CheckedJudge extends SplitJudge {
   ) {
     super(files, askers);
     this.graded = graded;
+  }
+
+  get loader(): CheckPart['collection'] {
+    return this.graded;
   }
 }
 

@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-14 (backlog #8168, step 2; step 1 is `@zukhruf/evals` ranking ADR 0019, zukhruf 703fbf91).
 
+Changed 2026-12-27 (#10429, [ADR 0021](./0021-a-collection-declares-the-layout-that-only-its-judge-reads.md)): the `{query}` of decision 4 is the information need of the query as the judge's layout reads it, when the collection declares a `judgeLayout`. The systems still get the query of `layout`.
+
 Changed 2026-12-25 (#9203): the message `{ kind: 'query', query: id }` of decision 3 is gone. The main thread calls the worker's method `answer` over `@zukhruf/rpc`, and the query id is the call's one parameter (`packages/run/src/protocol.ts`). The rule of decision 3 holds: only the id crosses, and the worker looks the query up in its own topics (`packages/run/src/serve.ts`).
 
 Changed 2026-12-18 (#9220 step C2): `Runner.run` is gone. `InThread` and `OnWorkers` of `@capricious/run` ask each query, and pass it unchanged to `Runner.answer`, so decision 2 holds through that one path.

@@ -19,6 +19,7 @@ export type {
   RootedFileSystem,
   SplitContents,
   SplitFiles,
+  SplitForJudge,
   Splits,
 } from '@capricious/declarations/collection';
 export type {

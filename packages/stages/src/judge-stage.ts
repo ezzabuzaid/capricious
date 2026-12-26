@@ -14,7 +14,7 @@ import {
   DepthPool,
   Pool,
   type TestCollection,
-  Topics,
+  type Topics,
 } from '@zukhruf/evals/ranking';
 import { createExclusive, isErrno, syncDirectory } from '@zukhruf/fs';
 import { CorruptJournalError } from '@zukhruf/journal';
@@ -30,7 +30,8 @@ import {
   type Prompt,
   makeDurableFolder,
 } from '@capricious/assessor';
-import type { LoadCollection } from '@capricious/declarations';
+import { type LoadCollection, loadForJudge } from '@capricious/declarations';
+import type { SplitForJudge } from '@capricious/declarations/collection';
 
 import type {
   CheckedJudge,
@@ -255,7 +256,7 @@ export function grading(collectionJudge: CollectionJudge): JudgeStage {
         ignore: paths.journals.ignore,
       }),
     async sending(read, loadCollection, paths, emit) {
-      const { pooled } = await filling(
+      const { pooled, judgeTopics } = await filling(
         collectionJudge.evaluations[0],
         collectionJudge.split,
         read,
@@ -266,7 +267,7 @@ export function grading(collectionJudge: CollectionJudge): JudgeStage {
       return {
         pool,
         prompts: await collectionJudge.routed.prompts(
-          pooled,
+          judgeTopics,
           pool.select('to-grade'),
         ),
       };
@@ -279,7 +280,7 @@ export function grading(collectionJudge: CollectionJudge): JudgeStage {
 // the request the judge sends now. No run is read: how good a judge is does
 // not change with the systems, as UMBRELA checks its judge on the NIST qrels.
 export function checking(checkedJudge: CheckedJudge): JudgeStage {
-  const { routed, graded, split } = checkedJudge;
+  const { routed, collection, graded, split } = checkedJudge;
   return {
     command: 'judge-check',
     on: checkedJudge,
@@ -295,7 +296,7 @@ export function checking(checkedJudge: CheckedJudge): JudgeStage {
     sending: async ({ judgments: checks }, loadCollection) =>
       uncheckedPairs(
         new JudgeCheck(routed),
-        (await loadCollection(graded, split)).collection,
+        await loadForJudge(collection, graded, split, loadCollection),
         checks,
       ),
     event: ({ pool, prompts }) => ({
@@ -311,14 +312,14 @@ export function checking(checkedJudge: CheckedJudge): JudgeStage {
 // what a judge check sends, and what a verdict on the judge waits for.
 export async function uncheckedPairs(
   judgeCheck: JudgeCheck<number>,
-  collection: TestCollection<QueryType>,
+  { collection, judgeTopics }: SplitForJudge<QueryType, 'HumanGrades'>,
   checks: readonly Judgments<number>[],
 ): Promise<Sending> {
   const pool = qrelsPool(collection);
   return {
     pool,
     prompts: await judgeCheck.unchecked(
-      collection,
+      judgeTopics,
       pool.select('graded'),
       checks,
     ),
@@ -353,6 +354,20 @@ async function poolRuns(
 ): Promise<Pool> {
   const runs = await readRuns(collectionJudge.pooledSystems, paths);
   return new DepthPool({ depth: collectionJudge.poolDepth }).pool(topics, runs);
+}
+
+// A collection with no judgeLayout has nothing to refuse, so its split is not
+// parsed for it.
+export async function refuseJudgeLayout(
+  {
+    collection,
+    loader,
+    split,
+  }: Pick<SplitJudge, 'collection' | 'loader' | 'split'>,
+  loadCollection: LoadCollection,
+): Promise<void> {
+  if (loader.judgeTexts === undefined) return;
+  await loadForJudge(collection, loader, split, loadCollection);
 }
 
 export async function judge(

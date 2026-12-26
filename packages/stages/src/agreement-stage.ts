@@ -10,7 +10,11 @@ import {
   makeDurableFolder,
   rankingFloor,
 } from '@capricious/assessor';
-import type { LoadCollection, Splits } from '@capricious/declarations';
+import {
+  type LoadCollection,
+  type Splits,
+  loadForJudge,
+} from '@capricious/declarations';
 import type { CollectionLoader } from '@capricious/declarations/collection';
 
 import { CollectionJudge } from './collection-judge.ts';
@@ -33,9 +37,9 @@ export async function agree(
     readonly emit: Emit<StagesEvent>;
   },
 ): Promise<void> {
-  const { split, pooledSystems, evaluations } = collectionJudge;
+  const { collection, split, pooledSystems, evaluations } = collectionJudge;
   const { sources, judgments } = await readJudgments(paths.judgeChecks);
-  const judged = await loadCollection(loader, split);
+  const judged = await loadForJudge(collection, loader, split, loadCollection);
   // Of the pairs that a judge check sends, so a complete check holds them all.
   const gradedPairs = qrelsPool(judged.collection).judged;
   // Before the first judge-check no check holds a grade, as when none holds

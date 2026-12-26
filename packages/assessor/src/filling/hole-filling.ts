@@ -40,15 +40,24 @@ export type ChangedPair = {
   readonly document: string;
 };
 
-// A collection that people graded, on the scale of its grades.
+// A collection that people graded, on the scale of its grades. judgeTopics are
+// the texts that its judge reads: the collection itself, or other texts of the
+// same queries and documents, as TREC's assessors read a topic's narrative
+// that no system gets. Only a prompt is rendered from them: which pairs are
+// the collection's is the collection's to say, so the two are apart.
 export type JudgedCollection = {
   readonly collection: TestCollection<JudgedQuery>;
   readonly scale: GradeScale;
+  readonly judgeTopics: Topics<JudgedQuery>;
 };
 
 // The corpus and the queries of a collection that no one graded yet: a
-// judge's grades are its only grades, and stay as given.
-export type UngradedTopics = { readonly topics: Topics<JudgedQuery> };
+// judge's grades are its only grades, and stay as given. judgeTopics are the
+// texts that the judge reads, as in a JudgedCollection.
+export type UngradedTopics = {
+  readonly topics: Topics<JudgedQuery>;
+  readonly judgeTopics: Topics<JudgedQuery>;
+};
 
 export type GradesByQuery<S extends number> = ReadonlyMap<
   string,
@@ -115,14 +124,14 @@ export class HoleFilling<G extends number> {
           'A TestCollection holds human grades, so fill takes it with the scale of its grades, as { collection, scale }, not as { topics }',
         );
       const { grades, outside, changed } = await this.#fill(
-        fillable.topics,
+        fillable,
         new Map<string, ReadonlyMap<string, G>>(),
         (grade) => grade,
         judgments,
       );
       return { grades, outside, changed };
     }
-    const { collection, scale } = fillable;
+    const { collection, scale, judgeTopics } = fillable;
     const human = new Map(
       [...collection.qrels.queries].map((query) => [
         query,
@@ -132,7 +141,7 @@ export class HoleFilling<G extends number> {
     if (scale.relevance === 'graded')
       refuseOffJudge(collection.qrels, this.#judge.grades);
     const { grades, outside, changed } = await this.#fill(
-      collection,
+      { topics: collection, judgeTopics },
       human,
       (grade) => gradeOnScale(grade, scale),
       judgments,
@@ -142,7 +151,7 @@ export class HoleFilling<G extends number> {
 
   // The human grades, and each judge's grade of a hole on the scale.
   async #fill<S extends number>(
-    topics: Topics<JudgedQuery>,
+    { topics, judgeTopics }: UngradedTopics,
     human: GradesByQuery<S>,
     scaled: (grade: G) => S,
     judgments: readonly Judgments<number>[],
@@ -164,7 +173,7 @@ export class HoleFilling<G extends number> {
         }
     const { held, changed } = heldGrades(
       this.#judge.grades,
-      await this.#judge.prompts(topics, judgedPairs(holes), this.#models),
+      await this.#judge.prompts(judgeTopics, judgedPairs(holes), this.#models),
       holes,
     );
     for (const [query, documents] of held)

@@ -38,22 +38,20 @@ function loadedCollection(
   scale: GradeScale,
   texts: Readonly<Record<string, string>> = {},
 ): Loaded {
-  return {
-    scale,
-    collection: new TestCollection({
-      ignoreIdenticalIds: false,
-      corpus: new MemoryCorpus(
-        new Map(
-          ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'].map((id) => [
-            id,
-            { title: '', text: texts[id] ?? id },
-          ]),
-        ),
+  const collection = new TestCollection({
+    ignoreIdenticalIds: false,
+    corpus: new MemoryCorpus(
+      new Map(
+        ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'].map((id) => [
+          id,
+          { title: '', text: texts[id] ?? id },
+        ]),
       ),
-      queries: new Map([['q1', 'first query']]),
-      qrels: new JsonQrels().parse(JSON.stringify(qrels)),
-    }),
-  };
+    ),
+    queries: new Map([['q1', 'first query']]),
+    qrels: new JsonQrels().parse(JSON.stringify(qrels)),
+  });
+  return { scale, collection, judgeTopics: collection };
 }
 
 function q1Judgments(
@@ -436,11 +434,13 @@ test('topics that no one graded take each grade of the judge as given, and leave
     { d1: 3, d2: 0, d9: 2 },
   );
 
+  const topics = createTopics('d1', 'd2');
+
   // Act
   const filled = await new HoleFilling({
     prompt: new UmbrelaJudge(),
     models: [judgeModel],
-  }).fill({ topics: createTopics('d1', 'd2') }, [judgments]);
+  }).fill({ topics, judgeTopics: topics }, [judgments]);
 
   // Assert
   assert.deepEqual(filled, {
@@ -468,7 +468,7 @@ test('a TestCollection given as topics is refused in one line, so its human grad
   // Act
   const fill = () =>
     new HoleFilling({ prompt: new UmbrelaJudge(), models: [judgeModel] }).fill(
-      { topics: collection },
+      { topics: collection, judgeTopics: collection },
       [],
     );
 
@@ -477,5 +477,53 @@ test('a TestCollection given as topics is refused in one line, so its human grad
     name: 'TypeError',
     message:
       'A TestCollection holds human grades, so fill takes it with the scale of its grades, as { collection, scale }, not as { topics }',
+  });
+});
+
+test('a grade that the judge gave on its own texts of a pair fills the hole, and a pair that only those texts hold is outside', async () => {
+  // Arrange
+  const filed = (...documents: readonly string[]) =>
+    new Topics({
+      ignoreIdenticalIds: false,
+      corpus: new MemoryCorpus(
+        new Map(
+          documents.map((id) => [id, { title: '', text: `${id}, as filed` }]),
+        ),
+      ),
+      queries: new Map([['q1', 'first query, as filed']]),
+    });
+  const judgeTopics = filed('d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd9');
+  const graded: Loaded = {
+    ...loadedCollection({ q1: { d1: 3 } }, { relevance: 'graded' }),
+    judgeTopics,
+  };
+  const { corpus, queries } = graded.collection;
+  const ungraded = {
+    topics: new Topics({ corpus, queries, ignoreIdenticalIds: false }),
+    judgeTopics,
+  };
+  const judgments = await handJudge.judge(judgeTopics, judgeModel, {
+    d2: 2,
+    d9: 3,
+  });
+  const holeFilling = new HoleFilling({
+    prompt: new UmbrelaJudge(),
+    models: [judgeModel],
+  });
+
+  // Act
+  const filled = await holeFilling.fill(graded, [judgments]);
+  const filledTopics = await holeFilling.fill(ungraded, [judgments]);
+
+  // Assert
+  const outside = [{ judgments: 'judgments-1', query: 'q1', document: 'd9' }];
+  assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
+    q1: { d1: 3, d2: 2 },
+  });
+  assert.deepEqual([filled.outside, filled.changed], [outside, []]);
+  assert.deepEqual(filledTopics, {
+    grades: new Map([['q1', new Map([['d2', 2]])]]),
+    outside,
+    changed: [],
   });
 });

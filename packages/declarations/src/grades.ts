@@ -44,6 +44,13 @@ export type LoadedSplit<Q, G extends GradesName> = {
   readonly snapshot: string;
 } & SplitContents<Q>[G];
 
+// A split beside the topics that a judge's prompts are rendered from: the
+// collection's own, or those of its judgeLayout. A pool, a pair's membership
+// and a score read the split alone, so a judge's texts decide none of them.
+export type SplitForJudge<Q, G extends GradesName> = SplitContents<Q>[G] & {
+  readonly judgeTopics: Topics<JudgedQuery>;
+};
+
 export type LoadedCollection<Q = string> = LoadedSplit<Q, 'HumanGrades'>;
 export type LoadedTopics<Q = string> = LoadedSplit<Q, 'NoGrades'>;
 
@@ -112,7 +119,7 @@ export interface CollectionGrades<G extends GradesName> {
   // The split with a judge's grades in its holes.
   fill<Q extends JudgedQuery>(
     holeFilling: HoleFilling<number>,
-    split: SplitContents<Q>[G],
+    split: SplitForJudge<Q, G>,
     judgments: readonly Judgments<number>[],
   ): Promise<FilledSplit<Q>>;
 }
@@ -180,7 +187,7 @@ export class HumanGrades implements CollectionGrades<'HumanGrades'> {
   // Each judge's grade is put on the scale.
   async fill<Q extends JudgedQuery>(
     holeFilling: HoleFilling<number>,
-    split: SplitContents<Q>['HumanGrades'],
+    split: SplitForJudge<Q, 'HumanGrades'>,
     judgments: readonly Judgments<number>[],
   ): Promise<FilledSplit<Q>> {
     const { qrels, outside, changed } = await holeFilling.fill(
@@ -239,7 +246,7 @@ export class NoGrades implements CollectionGrades<'NoGrades'> {
   // judge.
   async fill<Q extends JudgedQuery>(
     holeFilling: HoleFilling<number>,
-    split: SplitContents<Q>['NoGrades'],
+    split: SplitForJudge<Q, 'NoGrades'>,
     judgments: readonly Judgments<number>[],
   ): Promise<FilledSplit<Q>> {
     const { grades, outside, changed } = await holeFilling.fill(

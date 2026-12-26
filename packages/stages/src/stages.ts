@@ -216,7 +216,10 @@ export const Stages = {
             judgeCheckStage(checkedJudge, { collectionKey, ...judgeOptions }),
             agreementStage(collectionJudge, checkedJudge.graded, {
               paths: CollectionJudgePaths.from(outDir, collectionJudge),
-              request: judgeRequest(collectionJudge, collectionKey),
+              request: judgeRequest(
+                collectionJudge,
+                judgedSplit(collectionJudge, collectionKey),
+              ),
               code: judgeCode(collectionJudge),
               under,
               loadCollection,
@@ -234,6 +237,10 @@ export const Stages = {
           ...evaluation.collection.grades.toJSON(),
           ignoreIdenticalIds: evaluation.collection.ignoreIdenticalIds,
           collection: collectionKey,
+          // Only a judge's grades are held by the texts of their pairs.
+          ...(evaluation.judge === undefined
+            ? {}
+            : judgeLayoutEntry(evaluation.collection, split)),
         },
       };
       if (splitRun.kind === 'confirmation') {
@@ -488,7 +495,10 @@ function judgeStage(
     outputs: [under(paths.judgments)],
     definition: {
       pool: collectionJudge.poolDepth,
-      ...judgeRequest(collectionJudge, collectionKey),
+      ...judgeRequest(
+        collectionJudge,
+        judgedSplit(collectionJudge, collectionKey),
+      ),
     },
   };
 }
@@ -504,7 +514,10 @@ function judgeCheckStage(
     ...paidStage(checking(checkedJudge), paths, options),
     inputs: [],
     outputs: [under(paths.judgeChecks)],
-    definition: judgeRequest(checkedJudge, collectionKey),
+    definition: judgeRequest(
+      checkedJudge,
+      judgedSplit(checkedJudge, collectionKey),
+    ),
   };
 }
 
@@ -531,7 +544,7 @@ function paidStage(
 // no grade.
 function judgeRequest(
   { routed, declared }: Pick<SplitJudge, 'routed' | 'declared'>,
-  collectionKey: JsonValue,
+  texts: { readonly [key: string]: JsonValue },
 ): { readonly [key: string]: JsonValue } {
   return {
     // JSON already (the loader checks them); the parse gives them JSON's type.
@@ -541,8 +554,28 @@ function judgeRequest(
     })),
     sampling: z.json().parse(declared.sampling),
     prompt: declared.prompt.prompt,
-    collection: collectionKey,
+    ...texts,
   };
+}
+
+// The split whose texts a judge's prompts hold.
+function judgedSplit(
+  { loader, split }: SplitJudge,
+  collectionKey: JsonValue,
+): { readonly [key: string]: JsonValue } {
+  return { collection: collectionKey, ...judgeLayoutEntry(loader, split) };
+}
+
+// In the definition of each stage that renders a judge's prompts, and of no
+// run or confirmation record, whose systems never read it. No key rather than
+// a null: a collection that declares no judgeLayout keeps the definitions that
+// its lock holds.
+function judgeLayoutEntry(
+  loader: Evaluation<QueryType>['collection'],
+  split: string,
+): { readonly [key: string]: JsonValue } {
+  const layout = loader.judgeLayout(split);
+  return layout === undefined ? {} : { judgeLayout: layout.toJSON() };
 }
 
 function judgeCode({
@@ -603,16 +636,19 @@ async function checkStage(
     definition: {
       ...judgeRequest(
         { routed: new RoutedJudge(declared), declared },
-        await Promise.all(
-          parts.map(({ collection, graded, split }) =>
-            snapshotKey(new DeclaredCollection(collection, graded), split),
+        {
+          collection: await Promise.all(
+            parts.map(({ collection, graded, split }) =>
+              snapshotKey(new DeclaredCollection(collection, graded), split),
+            ),
           ),
-        ),
+        },
       ),
       parts: parts.map(({ collection, split, graded, pass }) => ({
         collection: collection.name,
         split,
         ...graded.grades.toJSON(),
+        ...judgeLayoutEntry(graded, split),
         pass: pass ?? null,
       })),
     },

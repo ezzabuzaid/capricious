@@ -60,12 +60,12 @@ export class JudgeCheck<G extends number> {
   // What a check sends: the prompts of the pairs, less each that a check
   // holds a grade of. A failed pair is no grade, so it is sent again.
   async unchecked(
-    topics: Topics<JudgedQuery>,
+    judgeTopics: Topics<JudgedQuery>,
     pairs: readonly Pair[],
     checks: readonly Judgments<number>[],
   ): Promise<Prompt[]> {
     const prompts = await this.#judge.prompt.prompts(
-      topics,
+      judgeTopics,
       pairs,
       this.#judge.models,
     );
@@ -109,7 +109,7 @@ export class JudgeCheck<G extends number> {
   // GradesOffJudgeError. A binary one whose people gave a grade other than 0
   // or 1: a RangeError.
   async checkedPairs(
-    { collection, scale }: JudgedCollection,
+    { collection, scale, judgeTopics }: JudgedCollection,
     checks: readonly Judgments<number>[],
   ): Promise<readonly CheckedPair[]> {
     const { grades } = this.#judge.prompt;
@@ -138,7 +138,7 @@ export class JudgeCheck<G extends number> {
     const { held } = heldGrades(
       grades,
       await this.#judge.prompt.prompts(
-        collection,
+        judgeTopics,
         judgedPairs(peopleGraded),
         this.#judge.models,
       ),

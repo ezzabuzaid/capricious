@@ -9,8 +9,16 @@ import {
 import type { QueryType } from '@zukhruf/retrieval';
 
 import { HoleFilling, RoutedJudge } from '@capricious/assessor';
-import type { Evaluation, LoadCollection } from '@capricious/declarations';
-import type { FilledSplit } from '@capricious/declarations/collection';
+import {
+  type Evaluation,
+  type LoadCollection,
+  loadForJudge,
+} from '@capricious/declarations';
+import type {
+  FilledSplit,
+  GradesName,
+  SplitForJudge,
+} from '@capricious/declarations/collection';
 import type {
   JudgedLoadedEvaluation,
   LoadedEvaluation,
@@ -163,16 +171,25 @@ export async function filledCollection(
 export type ReadJudgments = Awaited<ReturnType<typeof readJudgments>>;
 
 export async function filling(
-  { name, evaluation }: JudgedLoadedEvaluation,
+  { name, evaluation, collection }: JudgedLoadedEvaluation,
   split: string,
   { sources, judgments }: ReadJudgments,
   loadCollection: LoadCollection,
   emit: Emit<Warning>,
-): Promise<FilledSplit<QueryType>> {
+): Promise<
+  FilledSplit<QueryType> &
+    Pick<SplitForJudge<QueryType, GradesName>, 'judgeTopics'>
+> {
   const holeFilling = new HoleFilling(new RoutedJudge(evaluation.judge));
+  const loaded = await loadForJudge(
+    collection,
+    evaluation.collection,
+    split,
+    loadCollection,
+  );
   const filled = await evaluation.collection.grades.fill(
     holeFilling,
-    await loadCollection(evaluation.collection, split),
+    loaded,
     judgments,
   );
   const { outside, changed } = filled;
@@ -202,5 +219,5 @@ export async function filling(
         evaluation: name,
       });
   }
-  return filled;
+  return { ...filled, judgeTopics: loaded.judgeTopics };
 }

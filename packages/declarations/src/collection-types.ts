@@ -11,5 +11,6 @@ export type {
   LoadedSplit,
   SplitContents,
   SplitFiles,
+  SplitForJudge,
 } from './grades.ts';
 export type { Splits } from './splits.ts';

@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-17 (backlog #8252).
 
+Changed 2026-12-27 (#10429, [ADR 0021](./0021-a-collection-declares-the-layout-that-only-its-judge-reads.md)): the loader can hold a second layout, `judgeLayout`, which only a judge reads. `fill` of the grades part (decision 3) takes the split with its `judgeTopics`, a `SplitForJudge`, and `topics(split)` has one more caller, `loadForJudge`, as a judge reads the collection's own topics when there is no `judgeLayout`.
+
 Changed 2026-12-26 (#10786, on zukhruf #10865): the loader tells a refusal (decision 1) by its class. A `RefusedDataError` of `@zukhruf/evals`, which a layout of a host throws too, and a `FileNotFoundError` of `@zukhruf/fs` become a `TestCollectionError`. Any other error of a read or of the build passes as it is, so a mistake in a host's layout keeps its class and its stack. Before, each `RangeError`, `TypeError` and `SyntaxError` became a problem of the collection.
 
 Changed 2026-12-25 (#8932, d03c0cb): `judge-check` of an evaluation of a `NoGrades` collection is refused with a `NoHumanGradesError` of `@capricious/stages`, not with the `DeclarationError` that the next entry names. `peopleGraded()` has one more caller: the loader of a check refuses a part whose collection is `NoGrades` ([ADR 0019](./0019-a-judge-is-checked-against-a-pass-mark-that-a-check-declares.md)).

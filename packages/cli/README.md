@@ -116,9 +116,15 @@ export class CollectionLoader<
     fileSystem: FileSystem & { readonly root: string },
     layout: (split: T[number]) => Layout<Q>,
     grades: CollectionGrades<G>, // new HumanGrades(scale) or new NoGrades()
-    options: { readonly ignoreIdenticalIds: boolean; readonly splits: T },
+    options: {
+      readonly ignoreIdenticalIds: boolean;
+      readonly splits: T;
+      // The texts that a judge reads, when they are not those of layout.
+      readonly judgeLayout?: (split: T[number]) => Layout<JudgedQuery>;
+    },
   );
   layout(split: T[number]): Layout<Q>;
+  judgeLayout(split: T[number]): Layout<JudgedQuery> | undefined;
   snapshot(): Promise<string>; // one for every split
   peopleGraded(): readonly CollectionLoader<Q, T, 'HumanGrades'>[];
   // HumanGrades: { snapshot, scale, collection }; NoGrades: { snapshot, topics }

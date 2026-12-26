@@ -70,6 +70,7 @@ import { Sampling } from '@capricious/assessor';
 import { ScoredSystems } from '@capricious/declarations';
 import { SplitContents } from '@capricious/declarations';
 import { SplitFiles } from '@capricious/declarations';
+import { SplitForJudge } from '@capricious/declarations';
 import { SplitNameOf } from '@capricious/declarations';
 import { Splits } from '@capricious/declarations';
 import { System } from '@capricious/declarations';
@@ -215,6 +216,8 @@ export { ScoredSystems }
 export { SplitContents }
 
 export { SplitFiles }
+
+export { SplitForJudge }
 
 export { SplitNameOf }
 

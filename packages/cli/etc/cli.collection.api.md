@@ -38,6 +38,7 @@ import { RubricJudge } from '@capricious/assessor';
 import { Sampling } from '@capricious/assessor';
 import { SplitContents } from '@capricious/declarations/collection';
 import { SplitFiles } from '@capricious/declarations/collection';
+import { SplitForJudge } from '@capricious/declarations/collection';
 import { Splits } from '@capricious/declarations/collection';
 import { TestCollectionError } from '@capricious/declarations/collection';
 import { UnfilledPairs } from '@capricious/assessor';
@@ -111,6 +112,8 @@ export { Sampling }
 export { SplitContents }
 
 export { SplitFiles }
+
+export { SplitForJudge }
 
 export { Splits }
 

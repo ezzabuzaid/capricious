@@ -184,13 +184,14 @@ export class JudgeCheck<G extends number> {
     // (undocumented)
     checkedPairs(input: JudgedCollection, checks: readonly Judgments<number>[]): Promise<readonly CheckedPair[]>;
     // (undocumented)
-    unchecked(topics: Topics<JudgedQuery>, pairs: readonly Pair[], checks: readonly Judgments<number>[]): Promise<Prompt[]>;
+    unchecked(judgeTopics: Topics<JudgedQuery>, pairs: readonly Pair[], checks: readonly Judgments<number>[]): Promise<Prompt[]>;
 }
 
 // @public (undocumented)
 export type JudgedCollection = {
     readonly collection: TestCollection<JudgedQuery>;
     readonly scale: GradeScale;
+    readonly judgeTopics: Topics<JudgedQuery>;
 };
 
 // @public (undocumented)
@@ -429,6 +430,7 @@ export type UnfilledPairs = {
 // @public (undocumented)
 export type UngradedTopics = {
     readonly topics: Topics<JudgedQuery>;
+    readonly judgeTopics: Topics<JudgedQuery>;
 };
 
 // @public (undocumented)

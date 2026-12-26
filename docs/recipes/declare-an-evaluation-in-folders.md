@@ -93,7 +93,7 @@ export type System<Q extends QueryType = string> = (
 ) => Promise<Retriever<Q>>;
 ```
 
-`Q` is the collection's query: a string, as SciFact's, or a record that the collection's layout reads with a `QueryFormat` of `@zukhruf/evals/ranking` ([A collection whose queries are records](../../packages/cli/docs/recipes/load-a-test-collection.md#a-collection-whose-queries-are-records)). The retriever gets each query as the layout read it, so a record that is a `QueryBundle` of `@zukhruf/retrieval` (`query`, `keywords`, `customEmbeddings`) reaches it whole: a keyword retriever matches its `keywords`, and the judge's `{query}` is its `query` ([ADR 0005](../adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md)). Such an evaluation writes `satisfies Evaluation<ItsRecord>`.
+`Q` is the collection's query: a string, as SciFact's, or a record that the collection's layout reads with a `QueryFormat` of `@zukhruf/evals/ranking` ([A collection whose queries are records](../../packages/cli/docs/recipes/load-a-test-collection.md#a-collection-whose-queries-are-records)). The retriever gets each query as the layout read it, so a record that is a `QueryBundle` of `@zukhruf/retrieval` (`query`, `keywords`, `customEmbeddings`) reaches it whole: a keyword retriever matches its `keywords`, and the judge's `{query}` is its `query`, or that of the collection's [`judgeLayout`](#a-text-that-only-the-judge-reads) ([ADR 0005](../adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md)). Such an evaluation writes `satisfies Evaluation<ItsRecord>`.
 
 The function gets the topics of the loaded collection, a `Topics` of `@zukhruf/evals/ranking` (its corpus, its queries and `ignoreIdenticalIds`, with no qrels on them, of a graded collection too, so a system never reads a grade), and gives a ready `Retriever`. Its answer is a list of passages, best first; the run file keeps that order, tied documents too, and scores each document by its place, so a scored answer fits and its scores are not read. The snapshot names the collection's files, so a system that keeps its index between runs, as agent-backlog's systems do, keeps one for each snapshot; SciFact's systems leave it out. It indexes the corpus itself. It puts what it holds, such as an index, on `scope`. The run stage disposes the scope after the run (`InThread` of `@capricious/run`, `packages/run/src/in-thread.ts`); with `--workers` above 1, `OnWorkers` runs the system on each worker, which builds it on its own scope and disposes it before it exits (`serve`, `packages/run/src/serve.ts`). Give `signal` to what the build waits for, such as a `fetch`: it aborts when the run is aborted, and the run does not wait for the build after that ([ADR 0004](../adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md)). The evaluation never sees how a system indexes. A system over a search API or over an index that already exists does not read the corpus. It only gives a retriever.
 
@@ -202,6 +202,34 @@ export default {
 - A provider keeps no copy of these answers, so the journal of the judge stage is the only one ([A judge that stops](./run-a-declared-evaluation.md#a-judge-that-stops)). The next `judge` sends the pairs that have no reply there.
 - A judge that moves from a batch API to one call for each request keeps its grades, as long as its model, its provider options, its sampling and its `maxOutputTokens` stay the same.
 - @zukhruf/batch finds the price by the provider's own name, and refuses a model with no price before the first call.
+
+### A text that only the judge reads
+
+A document can say what the judge should decide alone. A ticket that someone closed as a duplicate names its twin, and the judge that reads the note grades the note. The systems search the ticket as it stands, and the judge should read it as it was filed. Give the collection a `judgeLayout`, any layout of `@zukhruf/evals/ranking` over the same file system, as a TREC topic has a title that systems search and a narrative that assessors read:
+
+```ts
+import { HfDatasetLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+
+import { CollectionLoader, NoGrades } from '@capricious/cli/collection';
+
+export default new CollectionLoader(
+  new DirFileSystem('/data/tickets'),
+  (split) => new HfDatasetLayout({ subset: 'duplicate', split }),
+  new NoGrades(),
+  {
+    ignoreIdenticalIds: true,
+    splits: ['dev', 'test'],
+    judgeLayout: (split) =>
+      new HfDatasetLayout({ subset: 'duplicate-as-filed', split }),
+  },
+);
+```
+
+- Every prompt of the judge holds the texts of `judgeLayout`: those of `judge` and `judge-check`, and those that `score`, `confirm` and a check render to find the grades that hold. A system never gets them. With no `judgeLayout`, the judge reads what the systems read.
+- `layout` alone says which queries and documents the collection has. So `judgeLayout` has to read each of them, under the same ids; what it reads beyond them is left out. One that lacks a text is refused by `plan` and by each command that reads the judge's grades, such as `judge`, `score`, `compare`, `confirm` and `repro`, before a system runs or a request is sent: `judgeLayout of the split dev reads no document "3887", which layout reads; a judge layout reads every query and document of its split (1 document, 0 queries missing)`.
+- To add or edit it makes the runs of the collection stale once, as the collection's file is in their code. Each grade whose text changed is a hole again, and the judge is paid for it again.
+- A layout that reads another field of the same row can have the same `toJSON()` as the first. Keep it in the collection's file, whose change makes the stages stale ([ADR 0021](../adr/0021-a-collection-declares-the-layout-that-only-its-judge-reads.md)).
 
 ### The evaluation
 

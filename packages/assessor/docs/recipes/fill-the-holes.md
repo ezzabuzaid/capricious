@@ -20,7 +20,7 @@ Level 2 matches SciFact's meaning of relevant: an abstract that holds evidence t
 ## The steps
 
 1. **`new HoleFilling(new RoutedJudge(judge))`** takes the judge on its routes, or any `{ prompt, models }`: the `RubricJudge` (such as `UmbrelaJudge`) that grades the collection's holes now and a `JudgeModel` for each route of its sending (`RoutedJudge.models`), the model the route sends the prompts to, the sampling and the route's settings, so a grade of any route the judge declares fills its hole; the loaded collection's `scale` says how a judge grade enters its qrels.
-2. **`await .fill({ collection, scale }, judgments)`** gives `{ qrels, outside, changed }`. `qrels` are the filled qrels: it starts from the collection's qrels, then adds each judge grade of a pair that people did not grade, mapped to 1 or 0 at the relevance level of a binary collection, or as given in a graded one. A grade fills its hole only when the judge renders the pair's request from the collection, as it is now, as the request the grade keeps: the SHA-256 of the whole request that the judge sent, the model, its sampling, its settings and the prompt, the judge's template with the query's text and the passage's text in it (`RubricJudge.prompts`, the one function that renders the prompts the judge stage sends). A pair whose query text, passage text, or judge model, sampling, settings or prompt changed since its grade, or whose grade is not one of the judge's grades now, is a hole again: it is left out of `qrels` and listed in `changed` as `{ judgments, query, document }`. So a rebuilt collection keeps the grade of each pair whose texts are unchanged, as autoqrels caches a grade by its pair (UMBRELA reuses only a whole qrels file by name), and a change of the judge's model, sampling or settings makes every pair a hole again; a judgments file holds no snapshot since #8181, as each grade's request records where it was made (ADR 0002, Changed 2026-12-14). A hole that two judgments files grade is refused with a `TypeError` that names the pair; `judge` grades only holes, so a judge's files never grade one hole twice. A judged pair whose query is not one of the collection's queries, or whose document is not in its corpus, is not part of the evaluation: it is left out of `qrels` and listed in `outside` as `{ judgments, query, document }`, the id of its judgments first. Added to the qrels, such a query scored 0 for every run and lowered each mean.
+2. **`await .fill({ collection, scale, judgeTopics }, judgments)`** gives `{ qrels, outside, changed }`. `judgeTopics` are the texts that the judge reads: the collection itself, or the topics of its `judgeLayout` ([A text that only the judge reads](../../../../docs/recipes/declare-an-evaluation-in-folders.md#a-text-that-only-the-judge-reads)). `qrels` are the filled qrels: it starts from the collection's qrels, then adds each judge grade of a pair that people did not grade, mapped to 1 or 0 at the relevance level of a binary collection, or as given in a graded one. A grade fills its hole only when the judge renders the pair's request from `judgeTopics`, as they are now, as the request the grade keeps: the SHA-256 of the whole request that the judge sent, the model, its sampling, its settings and the prompt, the judge's template with the query's text and the passage's text in it (`RubricJudge.prompts`, the one function that renders the prompts the judge stage sends). A pair whose query text, passage text, or judge model, sampling, settings or prompt changed since its grade, or whose grade is not one of the judge's grades now, is a hole again: it is left out of `qrels` and listed in `changed` as `{ judgments, query, document }`. So a rebuilt collection keeps the grade of each pair whose texts are unchanged, as autoqrels caches a grade by its pair (UMBRELA reuses only a whole qrels file by name), and a change of the judge's model, sampling or settings makes every pair a hole again; a judgments file holds no snapshot since #8181, as each grade's request records where it was made (ADR 0002, Changed 2026-12-14). A hole that two judgments files grade is refused with a `TypeError` that names the pair; `judge` grades only holes, so a judge's files never grade one hole twice. A judged pair whose query is not one of the collection's queries, or whose document is not in its corpus, is not part of the evaluation: it is left out of `qrels` and listed in `outside` as `{ judgments, query, document }`, the id of its judgments first. Added to the qrels, such a query scored 0 for every run and lowered each mean.
 3. **`new JsonQrels().stringify(filled.qrels)`** gives the text of the filled qrels, to keep them as a file. capricious writes none: its judge and score stages compute them in memory.
 4. The scoring of stage 4 takes the filled qrels in place of the collection's: a new `TestCollection` of `@zukhruf/evals/ranking` with the collection's corpus, queries and `ignoreIdenticalIds`, and `filled.qrels`. Stages 5 and 6 read only scores files and run files, so they run on the filled scores as they are.
 
@@ -30,17 +30,27 @@ Level 2 matches SciFact's meaning of relevant: an abstract that holds evidence t
 
 ```ts
 async function filling(
-  { name, evaluation }: JudgedLoadedEvaluation,
+  { name, evaluation, collection }: JudgedLoadedEvaluation,
   split: string,
   folder: string,
   loadCollection: LoadCollection,
-): Promise<FilledSplit<QueryType>> {
+): Promise<
+  FilledSplit<QueryType> &
+    Pick<SplitForJudge<QueryType, GradesName>, 'judgeTopics'>
+> {
   const { sources, judgments } = await readJudgments(folder);
   const holeFilling = new HoleFilling(new RoutedJudge(evaluation.judge));
+  // The split, and the texts that its judge reads.
+  const loaded = await loadForJudge(
+    collection,
+    evaluation.collection,
+    split,
+    loadCollection,
+  );
   // The grades part of the collection fills its own split.
   const filled = await evaluation.collection.grades.fill(
     holeFilling,
-    await loadCollection(evaluation.collection, split),
+    loaded,
     judgments,
   );
   const { outside, changed } = filled;
@@ -61,7 +71,7 @@ async function filling(
         `${file}: ${holes.length} judged pairs are holes again, as their query, their passage, or the judge's model, sampling, settings, prompt or grades changed since they were graded, the first query ${firstHole.query} and document ${firstHole.document}; capricious judge ${name} grades them`,
       );
   }
-  return filled;
+  return { ...filled, judgeTopics: loaded.judgeTopics };
 }
 ```
 
@@ -70,7 +80,7 @@ async function filling(
 ```ts
 async fill<Q extends JudgedQuery>(
   holeFilling: HoleFilling<number>,
-  split: SplitContents<Q>['HumanGrades'],
+  split: SplitForJudge<Q, 'HumanGrades'>,
   judgments: readonly Judgments<number>[],
 ): Promise<FilledSplit<Q>> {
   const { qrels, outside, changed } = await holeFilling.fill(
@@ -88,7 +98,7 @@ async fill<Q extends JudgedQuery>(
 }
 ```
 
-Of a collection that no one graded, one of `NoGrades`, its `fill` calls `fill({ topics }, judgments)`, which gives the judge's grades as they are, with no scale, as a map: before the first judging it is empty, which `Qrels` refuses. The score stage scores a `TestCollection` of only the queries that they judge, and refuses topics with no grade yet ([Pool the runs to judge](../../../stages/docs/recipes/pool-the-runs-to-judge.md#pool-first-then-judge)).
+Of a collection that no one graded, one of `NoGrades`, its `fill` calls `fill({ topics, judgeTopics }, judgments)`, which gives the judge's grades as they are, with no scale, as a map: before the first judging it is empty, which `Qrels` refuses. The score stage scores a `TestCollection` of only the queries that they judge, and refuses topics with no grade yet ([Pool the runs to judge](../../../stages/docs/recipes/pool-the-runs-to-judge.md#pool-first-then-judge)).
 
 A judgments file written before judges declared their sampling ([ADR 0003](../adr/0003-a-judge-declares-its-sampling-and-each-grade-keeps-its-rationale.md)), whose judge has no `sampling` and whose grades keep no rationale, stops the stage with exit 1 and one line, a `JudgmentsFileError` of `JudgmentsFile.read`: `<file> is not a judgments file: judge.sampling: missing: the file was written before a judge declared its sampling and each grade kept its rationale (ADR 0003 of @capricious/assessor); delete it and judge its pairs again`. Every command that fills the qrels stops so: the score stage (`score`, and `compare` or `report` when they run it), the score of a past version, `confirm`, `qrels` and `judge`; `judge-check` and the agreement stage stop so for a file of the check's folder. `plan` does not stop: the line of a held judge stage says `pairs unknown: <the refusal>` in place of its estimate.
 
@@ -158,12 +168,16 @@ class HoleFilling<G extends number> {
     loaded: {
       readonly collection: TestCollection<JudgedQuery>; // of @zukhruf/evals/ranking
       readonly scale: GradeScale;
+      readonly judgeTopics: Topics<JudgedQuery>; // the texts that the judge reads
     },
     judgments: readonly Judgments<number>[],
   ): Promise<Filled>; // a hole graded twice: a TypeError
   // The judge's grades of topics that no one graded, as given.
   fill(
-    topics: { readonly topics: Topics<JudgedQuery> }, // of @zukhruf/evals/ranking
+    topics: {
+      readonly topics: Topics<JudgedQuery>; // of @zukhruf/evals/ranking
+      readonly judgeTopics: Topics<JudgedQuery>;
+    },
     judgments: readonly Judgments<number>[],
   ): Promise<FilledTopics<G>>; // { grades, outside, changed }
 }

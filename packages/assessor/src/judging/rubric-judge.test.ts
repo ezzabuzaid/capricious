@@ -275,7 +275,10 @@ test('a judgments file of a RubricJudge on 0 to 2 keeps its grades, and a graded
   const filled = await new HoleFilling({
     prompt: judge,
     models: [judgeModel],
-  }).fill({ collection, scale: { relevance: 'graded' } }, [read]);
+  }).fill(
+    { collection, judgeTopics: collection, scale: { relevance: 'graded' } },
+    [read],
+  );
 
   // Assert
   const grades = read.qrels.get('q1');
@@ -303,7 +306,10 @@ test('a grade that the judge cannot give now is a hole again, though its request
   const filled = await new HoleFilling({
     prompt: new RubricJudge({ template, grades: [0, 1, 2] }),
     models: [judgeModel],
-  }).fill({ collection, scale: { relevance: 'graded' } }, [judgments]);
+  }).fill(
+    { collection, judgeTopics: collection, scale: { relevance: 'graded' } },
+    [judgments],
+  );
 
   // Assert
   assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
@@ -323,7 +329,10 @@ test("a graded collection whose people gave a grade that its judge cannot give i
     new HoleFilling({
       prompt: new RubricJudge({ template, grades: [0, 1, 2] }),
       models: [judgeModel],
-    }).fill({ collection, scale: { relevance: 'graded' } }, []);
+    }).fill(
+      { collection, judgeTopics: collection, scale: { relevance: 'graded' } },
+      [],
+    );
 
   // Assert
   await assert.rejects(fill, {
@@ -342,9 +351,14 @@ test("a binary collection's people grade 0 or 1 whatever the judge's grades", as
   const filled = await new HoleFilling({
     prompt: judge,
     models: [judgeModel],
-  }).fill({ collection, scale: { relevance: 'binary', relevanceLevel: 4 } }, [
-    await new HandJudge(judge).judge(collection, judgeModel, { d3: 4 }),
-  ]);
+  }).fill(
+    {
+      collection,
+      judgeTopics: collection,
+      scale: { relevance: 'binary', relevanceLevel: 4 },
+    },
+    [await new HandJudge(judge).judge(collection, judgeModel, { d3: 4 })],
+  );
 
   // Assert
   assert.deepEqual(JSON.parse(new JsonQrels().stringify(filled.qrels)), {
