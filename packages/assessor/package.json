@@ -28,12 +28,12 @@
     "access": "public"
   },
   "dependencies": {
-    "@zukhruf/batch": "^0.8.803",
-    "@zukhruf/errors": "^0.8.803",
-    "@zukhruf/evals": "^0.8.803",
-    "@zukhruf/fs": "^0.8.803",
-    "@zukhruf/journal": "^0.8.803",
-    "@zukhruf/statistics": "^0.8.803",
+    "@zukhruf/batch": "^0.8.806",
+    "@zukhruf/errors": "^0.8.806",
+    "@zukhruf/evals": "^0.8.806",
+    "@zukhruf/fs": "^0.8.806",
+    "@zukhruf/journal": "^0.8.806",
+    "@zukhruf/statistics": "^0.8.806",
     "ai": "^7.1.5",
     "zod": "^4.6.7"
   },
