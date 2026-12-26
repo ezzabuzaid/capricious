@@ -21,6 +21,7 @@ import type {
 } from './on-workers.ts';
 import { type WorkerMethods, errors, params, tag } from './protocol.ts';
 import { Runner } from './runner.ts';
+import { explainFailure } from './system-failure.ts';
 
 // Serves the main thread's calls with the system that factory gives: a
 // failure to give or to build the system rejects the call to build.
@@ -44,17 +45,19 @@ export function serve(
     concurrency: 1,
     clock: globalThis,
   });
-  const built = Future.run(async () => {
-    recordModelCalls();
-    const { topics, build } = await (await factory())(job.data);
-    controller.signal.throwIfAborted();
-    const started = performance.now();
-    const { value: retriever, calls: buildCalls } = await collectCalls(() =>
-      build(scope, controller.signal),
-    );
-    const buildMs = performance.now() - started;
-    return { topics, retriever, buildMs, buildCalls };
-  });
+  const built = Future.run(() =>
+    explainFailure(async () => {
+      recordModelCalls();
+      const { topics, build } = await (await factory())(job.data);
+      controller.signal.throwIfAborted();
+      const started = performance.now();
+      const { value: retriever, calls: buildCalls } = await collectCalls(() =>
+        build(scope, controller.signal),
+      );
+      const buildMs = performance.now() - started;
+      return { topics, retriever, buildMs, buildCalls };
+    }),
+  );
   const methods = {
     build: async () => {
       const { buildMs, buildCalls } = await built.wait();
@@ -66,9 +69,11 @@ export function serve(
         const topic = topics.queries.get(query);
         if (topic === undefined)
           throw new Error(`the topics of the worker hold no query ${query}`);
-        return await runner.answer(topics, retriever, [query, topic], {
-          signal: retrieving,
-        });
+        return await explainFailure(() =>
+          runner.answer(topics, retriever, [query, topic], {
+            signal: retrieving,
+          }),
+        );
       });
       return { outcome, calls };
     },

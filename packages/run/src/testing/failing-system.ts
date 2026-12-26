@@ -2,6 +2,7 @@
 // retrieve of the query "fail" ends as its data names, and any other query
 // answers as the word system does.
 import type { QueryType } from '@zukhruf/retrieval';
+import { APICallError } from 'ai';
 
 import type {
   SystemFactory,
@@ -17,6 +18,7 @@ export type Failing = Words & {
     | 'function field'
     | 'named error'
     | 'object message'
+    | 'refused call'
     | 'suppressed error';
 };
 
@@ -49,6 +51,13 @@ function fail(end: Failing['end']): never {
       throw Object.assign(new Error('refused'), {
         message: { detail: 'refused by the server' },
         code: 'E_REFUSED',
+      });
+    case 'refused call':
+      throw new APICallError({
+        message: 'Incorrect API key provided',
+        url: 'https://example.com',
+        requestBodyValues: { input: 'the request body' },
+        statusCode: 401,
       });
     case 'suppressed error':
       throw new SuppressedError(

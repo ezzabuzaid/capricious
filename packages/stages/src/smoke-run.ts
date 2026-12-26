@@ -97,11 +97,12 @@ export async function smokeRun(
               }),
               { workers, runner },
             );
-      const started = performance.now();
-      const outcomes = await answering.answer(first, { signal });
-      const wallMs = performance.now() - started;
-      // A copy of the catch in run-stage.ts: mirror every fix in both files.
+      // The event is a copy of the one in run-stage.ts: mirror every fix in
+      // both files.
       try {
+        const started = performance.now();
+        const outcomes = await answering.answer(first, { signal });
+        const wallMs = performance.now() - started;
         runs.push(runner.assemble(name, outcomes, wallMs));
       } catch (error) {
         if (error instanceof RunError || error instanceof OwnDocumentError)
@@ -115,7 +116,12 @@ export async function smokeRun(
             ),
             unlisted: error.unlisted,
           });
-        throw error;
+        // An abort is no failure of the system, as in a stage of the engine.
+        signal.throwIfAborted();
+        // As the StageFailedError of a run stage names its stage.
+        throw new Error(`The system "${name}" failed on split "${split}"`, {
+          cause: error,
+        });
       }
     }
     const collection = await gradedSoFar(

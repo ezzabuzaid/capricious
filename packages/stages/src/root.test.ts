@@ -689,7 +689,7 @@ void test.each<{
     signal: AbortSignal,
   ) => AsyncIterable<StagesEvent | SmokeEvent>;
   readonly expected: object;
-  readonly error: { readonly message: string } | { readonly name: string };
+  readonly error: { readonly message: string };
 }>(
   [
     {
@@ -712,7 +712,7 @@ void test.each<{
         evaluation: 'tiny-eval',
         limit: 1,
       },
-      error: { name: 'OwnDocumentError' },
+      error: { message: 'The system "words" failed on split "test"' },
     },
   ],
   ({ of, events, expected, error }) =>

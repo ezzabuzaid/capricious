@@ -35,6 +35,7 @@
     "@zukhruf/evals": "^0.8.806",
     "@zukhruf/fs": "^0.8.806",
     "@zukhruf/journal": "^0.8.806",
+    "@zukhruf/model-middleware": "^0.8.806",
     "@zukhruf/retrieval": "^0.8.806",
     "@zukhruf/rpc": "^0.8.806",
     "ai": "^7.1.5",

@@ -5,6 +5,7 @@
 import type { ModelCall } from '@zukhruf/evals';
 import { type AnswerChecks, ErrorCodec, type ParamChecks } from '@zukhruf/rpc';
 
+import { SystemFailedError } from './errors.ts';
 import type { Outcome } from './runner.ts';
 
 // The envelope of the calls on the worker's port, which a system may use too.
@@ -12,10 +13,15 @@ export const tag = '@capricious/run';
 
 // Rebuilds an error that a system throws. The codec knows a DOMException and
 // each native class but the two that hold other errors, so these are listed:
-// report of @zukhruf/errors finds the errors they hold by the class. An error
-// of any other class arrives as a ServerError with its name, message, code
-// and the fields that clone.
-export const errors = new ErrorCodec([AggregateError, SuppressedError]);
+// report of @zukhruf/errors finds the errors they hold by the class. A
+// SystemFailedError keeps its class, which marks it as one that a person can
+// fix. An error of any other class arrives as a ServerError with its name,
+// message, code and the fields that clone.
+export const errors = new ErrorCodec([
+  AggregateError,
+  SuppressedError,
+  SystemFailedError,
+]);
 
 export type WorkerBuild = {
   readonly buildMs: number;

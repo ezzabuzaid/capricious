@@ -209,6 +209,12 @@ export type StructuredCloneable = string | number | bigint | boolean | null | un
 export type SystemFactory<D extends StructuredCloneable> = (data: D) => Promise<WorkerSystem<QueryType>>;
 
 // @public (undocumented)
+export class SystemFailedError extends Error {
+    // (undocumented)
+    readonly name = "SystemFailedError";
+}
+
+// @public (undocumented)
 export type SystemModule = {
     readonly url: URL;
     readonly factory: string;

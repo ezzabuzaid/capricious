@@ -47,6 +47,16 @@ export class OwnDocumentError extends Error {
   }
 }
 
+// A system that cannot run, for a reason that a person can fix: a model call
+// that failed, no key, no file. It keeps no cause, as the error of a model call
+// holds the request, and its message is the same from a worker thread.
+export class SystemFailedError extends Error {
+  override readonly name = 'SystemFailedError';
+  static {
+    errors.brandOperational(this, 'SystemFailedError');
+  }
+}
+
 // The failed queries of a run, as the message of its error tells them.
 class FailedQueries {
   readonly #failures: ReadonlyMap<string, ReadonlyMap<string, string>>;

@@ -22,10 +22,16 @@ import {
   type Outcome,
   type Process,
   type Progress,
+  RunError,
   RunJournals,
   Runner,
+  SystemFailedError,
 } from './index.ts';
-import { failingSystemModule } from './testing/failing-system.ts';
+import {
+  type Failing,
+  failingSystem,
+  failingSystemModule,
+} from './testing/failing-system.ts';
 import {
   type Words,
   wordBuild,
@@ -301,6 +307,32 @@ void test.each(strategies, ({ kind, answering }) =>
   }),
 );
 
+void test.each(strategies, ({ kind, answering }) =>
+  test(`${kind} rejects with the abort's reason itself when a person can fix that reason`, async () => {
+    const hanging: Words = {
+      documents: ['apple'],
+      queries: ['apple', 'hang'],
+    };
+    const controller = new AbortController();
+    const reason = new RunError(new Map());
+
+    const answered = answering(
+      hanging,
+      1,
+      new Runner({ depth: 10, concurrency: 2, clock: globalThis }),
+    ).answer(wordTopics(hanging), {
+      signal: controller.signal,
+      progress: {
+        began: async () => {},
+        // The query "hang" is in flight once "apple" is answered.
+        answered: async () => controller.abort(reason),
+      },
+    });
+
+    await assert.rejects(answered, (error) => error === reason);
+  }),
+);
+
 void test('OnWorkers rejects with the error of a system module that exports no such factory', async (t) => {
   const runner = new Runner({ depth: 10, concurrency: 1, clock: globalThis });
   const module = { ...wordSystemModule(words), factory: 'missing' };
@@ -362,6 +394,52 @@ void test("OnWorkers rejects with the name, the code and the fields of a system'
     },
   );
 });
+
+void test.each<{
+  readonly kind: string;
+  readonly answering: (
+    failing: Failing,
+    runner: Runner,
+  ) => Promise<Answering<QueryType>>;
+}>(
+  [
+    {
+      kind: 'InThread',
+      answering: async (failing, runner) =>
+        new InThread((await failingSystem(failing)).build, runner),
+    },
+    {
+      kind: 'OnWorkers',
+      answering: async (failing, runner) =>
+        new OnWorkers(failingSystemModule(failing), { workers: 1, runner }),
+    },
+  ],
+  ({ kind, answering }) =>
+    test(`${kind} rejects with a SystemFailedError that holds no request when the provider refuses a model call`, async (t) => {
+      const failing: Failing = {
+        documents: ['apple'],
+        queries: ['fail'],
+        end: 'refused call',
+      };
+      const strategy = await answering(
+        failing,
+        new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+      );
+
+      await assert.rejects(
+        strategy.answer(wordTopics(failing), { signal: t.signal }),
+        (error) => {
+          assert.ok(error instanceof SystemFailedError);
+          assert.equal(
+            error.message,
+            'The model call failed with HTTP 401: Incorrect API key provided',
+          );
+          assert.ok(!inspect(error).includes('the request body'));
+          return true;
+        },
+      );
+    }),
+);
 
 void test('OnWorkers rejects with an AggregateError that holds the errors of the one a system throws', async (t) => {
   const failing = { documents: ['apple'], queries: ['fail'] };

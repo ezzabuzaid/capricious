@@ -9,6 +9,7 @@ import type { Answering, BuildSystem, Progress } from './answering.ts';
 import { collectCalls } from './call-scope.ts';
 import { recordModelCalls } from './model-calls.ts';
 import type { Outcome, Runner } from './runner.ts';
+import { explainFailure } from './system-failure.ts';
 
 // Answers on the thread that calls it: one system, built when the queries are
 // asked, answers up to the runner's concurrency of them at once.
@@ -43,7 +44,9 @@ export class InThread<Q extends QueryType> implements Answering<Q> {
     // takes nothing more from the build that holds it.
     const scope = owner.use(new AsyncDisposableStack());
     const asked = performance.now();
-    const building = collectCalls(() => this.#build(scope, run.signal));
+    const building = collectCalls(() =>
+      explainFailure(() => this.#build(scope, run.signal)),
+    );
     let built: Awaited<typeof building>;
     try {
       built = await untilAborted(building, signal);
@@ -70,7 +73,9 @@ export class InThread<Q extends QueryType> implements Answering<Q> {
         // Each query's answer runs in a scope of its own, so its model calls
         // are its own.
         const { value: outcome, calls } = await collectCalls(() =>
-          this.#runner.answer(topics, retriever, query, { signal }),
+          explainFailure(() =>
+            this.#runner.answer(topics, retriever, query, { signal }),
+          ),
         );
         await progress?.answered(outcome, calls, performance.now() - started);
         return outcome;

@@ -808,7 +808,7 @@ void test.each([{ workers: '1' }, { workers: '2' }], ({ workers }) =>
 // A system file whose retrieve runs the statements, which throw.
 function failingSystem(statements: string): string {
   return `import { DirFileSystem } from '@zukhruf/fs';
-import { APICallError } from 'ai';
+import { APICallError, LoadAPIKeyError } from 'ai';
 
 export default async function words() {
   return {
@@ -820,28 +820,98 @@ export default async function words() {
 `;
 }
 
-void test.each([{ workers: '1' }, { workers: '2' }], ({ workers }) =>
-  test(`a refused model call in a system prints its stack without the request, with --workers ${workers}`, async () => {
+const refusedCall =
+  "new APICallError({ message: 'Incorrect API key provided', url: 'https://example.com', requestBodyValues: { input: 'the request body' }, responseBody: 'the response body', statusCode: 401 })";
+
+// The ways to run the system words, and what each says of one that fails.
+const runsOfWords = [
+  {
+    args: ['repro', 'run:tiny@test/words', '--workers', '1'],
+    failed: 'The stage "run:tiny@test/words" failed',
+  },
+  {
+    args: ['repro', 'run:tiny@test/words', '--workers', '2'],
+    failed: 'The stage "run:tiny@test/words" failed',
+  },
+  {
+    args: ['run', 'tiny-eval', '--limit', '1'],
+    failed: 'The system "words" failed on split "test"',
+  },
+];
+
+void test.each<{
+  readonly name: string;
+  readonly words: string;
+  readonly reason: string;
+  readonly args: readonly string[];
+  readonly failed: string;
+}>(
+  [
+    {
+      name: 'whose build gets a refused model call',
+      words: `import { APICallError } from 'ai';
+
+export default async function words() {
+  throw ${refusedCall};
+}
+`,
+      reason: 'The model call failed with HTTP 401: Incorrect API key provided',
+    },
+    {
+      name: 'whose query gets a refused model call',
+      words: failingSystem(`throw ${refusedCall};`),
+      reason: 'The model call failed with HTTP 401: Incorrect API key provided',
+    },
+    {
+      name: 'with no key',
+      words: failingSystem(
+        "throw new LoadAPIKeyError({ message: 'The API key is missing' });",
+      ),
+      reason: 'The API key is missing',
+    },
+    {
+      name: 'with a missing file',
+      words: failingSystem(
+        "await new DirFileSystem('/none').open('missing.txt');",
+      ),
+      reason:
+        '/none has no file "missing.txt": put it there, or correct the name',
+    },
+  ].flatMap((system) => runsOfWords.map((run) => ({ ...system, ...run }))),
+  ({ name, words, reason, args, failed }) =>
+    test(`${args.join(' ')} of a system ${name} prints the reason in one line`, async () => {
+      // Arrange
+      await using folder = await temporaryRoot({
+        ...declarations('src'),
+        'src/systems/words.ts': words,
+      });
+
+      // Act
+      const result = await capricious(...args, '--root', folder.path);
+
+      // Assert
+      assert.equal(result.exitCode, 1, result.stderr);
+      assert.equal(result.stderr, `capricious: ${failed}: ${reason}\n`);
+    }),
+);
+
+void test.each(runsOfWords, ({ args, failed }) =>
+  test(`${args.join(' ')} of a system with a bug over a refused model call prints the stacks without the request`, async () => {
     // Arrange
     await using folder = await temporaryRoot({
       ...declarations('src'),
       'src/systems/words.ts': failingSystem(
-        "throw new APICallError({ message: 'Incorrect API key provided', url: 'https://example.com', requestBodyValues: { input: 'the request body' }, responseBody: 'the response body', statusCode: 401 });",
+        `throw new TypeError('a bug', { cause: ${refusedCall} });`,
       ),
     });
 
     // Act
-    const result = await capricious(
-      'repro',
-      'run:tiny@test/words',
-      '--workers',
-      workers,
-      '--root',
-      folder.path,
-    );
+    const result = await capricious(...args, '--root', folder.path);
 
     // Assert
     assert.equal(result.exitCode, 1, result.stderr);
+    assert.ok(result.stderr.includes(`Error: ${failed}\n`), result.stderr);
+    assert.match(result.stderr, /TypeError: a bug\n\s+at .*words\.ts/);
     assert.match(
       result.stderr,
       /AI_APICallError: Incorrect API key provided\n\s+at .*words\.ts/,
@@ -1180,7 +1250,7 @@ void test('run --limit with 20 failed queries prints every reason and names no o
   assert.equal(result.exitCode, 1, result.stderr);
   assert.equal(
     result.stderr,
-    `capricious: words failed on 20 queries:\n${reasonLines(20)}`,
+    `capricious: The system "words" failed on split "test": words failed on 20 queries:\n${reasonLines(20)}`,
   );
 });
 
@@ -1208,7 +1278,7 @@ void test('run --limit with 25 failed queries prints 20 reasons, the count of th
   assert.equal(named, 'run tiny-eval --limit 25 --json');
   assert.equal(
     cut.stderr,
-    `run:tiny@test/words: capricious ${named} asks the first 25 queries again and gives each reason\ncapricious: words failed on 25 queries:\n${reasonLines(20)}... and 5 more\n`,
+    `run:tiny@test/words: capricious ${named} asks the first 25 queries again and gives each reason\ncapricious: The system "words" failed on split "test": words failed on 25 queries:\n${reasonLines(20)}... and 5 more\n`,
   );
   assert.equal(whole.exitCode, 1, whole.stderr);
   assert.deepEqual(JSON.parse(whole.stdout), {
@@ -1216,7 +1286,7 @@ void test('run --limit with 25 failed queries prints 20 reasons, the count of th
   });
   assert.equal(
     whole.stderr,
-    `capricious: words failed on 25 queries:\n${reasonLines(20)}... and 5 more\n`,
+    `capricious: The system "words" failed on split "test": words failed on 25 queries:\n${reasonLines(20)}... and 5 more\n`,
   );
 });
 
