@@ -4,11 +4,11 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 
 **A temporary root of declared files (test code).**
 
-- Places: `temporaryRoot` in `src/testing/temporary-root.ts`, `root` in `packages/stages/src/root.test.ts` (#9220 steps C5.2 and C5.3), and, inline in its one test, `packages/stages/src/stages-places.test.ts` (#11095, 2026-12-26).
+- Places: `temporaryRoot` in `src/testing/temporary-root.ts`, the source, and eight copies. Six are in `packages/stages/src`: `root` in `root.test.ts` (#9220 steps C5.2 and C5.3), `temporaryRoot` in `undeclared-judging.test.ts` (30ba2e4) and in `incomplete-judging.test.ts` (cb3455b), and, inline in one test each, `stages-places.test.ts` (11d9208), `confirmation-ledger.test.ts` (75c9177) and `one-call-each.test.ts` (384a6ef). Two are in other packages: `root` in `packages/declarations/src/one-call-each.test.ts` (384a6ef) and `datasetProject` in `packages/datasets/src/testing/dataset-project.ts` (59f3684). The counterpart entry is in [the ledger of `@capricious/stages`](../../stages/docs/copied-code.md).
 - Same: a temporary folder of `@zukhruf/fs` with the declared files written in it and a `node_modules` junction to the repository's, so the declarations' imports resolve.
-- Changed: the files, which `temporaryRoot` takes and `root` holds; the prefix of the folder; and `temporaryRoot` also removes the folder when the link fails.
+- Changed: the files, which the source and `datasetProject` take, since their callers declare different ones, and the other copies hold, in whole or in part; the prefix of the folder; and `root` of `packages/stages/src/root.test.ts` alone leaves the folder when the link fails.
 - Gap: `TemporaryFiles` cannot link installed packages (zukhruf #7241).
-- A fix to one copy is made in all three, and the commit names the files. The third copy came before the temporary workspace of zukhruf #7241, which all three take when it is there; a fourth place waits for it.
+- A fix to one copy is made in all nine, and the commit names the files. The count is past strike 3: the extraction is due, with #11308.
 
 **A git command in a test's repository (test code).**
 

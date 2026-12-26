@@ -57,11 +57,11 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 
 **A temporary root of declared files (test code).**
 
-- Places: `temporaryRoot` in `packages/cli/src/testing/temporary-root.ts` (lines 14-22 at 06acbf6), the source, and its copy `root` in `src/root.test.ts` (lines 79-85 at 06acbf6) (#9220 steps C5.2 and C5.3). The counterpart entry is in [the ledger of `@capricious/cli`](../../cli/docs/copied-code.md).
+- Places: `temporaryRoot` in `packages/cli/src/testing/temporary-root.ts`, the source, and eight copies. Six are in `src`: `root` in `root.test.ts` (#9220 steps C5.2 and C5.3), `temporaryRoot` in `undeclared-judging.test.ts` (30ba2e4) and in `incomplete-judging.test.ts` (cb3455b), and, inline in one test each, `stages-places.test.ts` (11d9208), `confirmation-ledger.test.ts` (75c9177) and `one-call-each.test.ts` (384a6ef). Two are in other packages: `root` in `packages/declarations/src/one-call-each.test.ts` (384a6ef) and `datasetProject` in `packages/datasets/src/testing/dataset-project.ts` (59f3684). The counterpart entry is in [the ledger of `@capricious/cli`](../../cli/docs/copied-code.md).
 - Same: a temporary folder of `@zukhruf/fs` with the declared files written in it and a `node_modules` junction to the repository's, so the declarations' imports resolve.
-- Changed: the files, which `root` holds, since every test of its file starts from the same ones, and `temporaryRoot` takes, since its callers declare different ones; the prefix of the folder; and only `temporaryRoot` removes the folder when the link fails.
+- Changed: the files, which the source and `datasetProject` take, since their callers declare different ones, and the other copies hold, in whole or in part; the prefix of the folder; and `root` of `root.test.ts` alone leaves the folder when the link fails.
 - Gap: `TemporaryFiles` cannot link installed packages (zukhruf #7241).
-- A fix to one copy is made in both, and the commit names both files. A third package that needs the root takes the temporary workspace of zukhruf #7241, not a third copy.
+- A fix to one copy is made in all nine, and the commit names the files. The count is past strike 3: the extraction is due, with #11308.
 
 **A git command in a test's repository (test code).**
 
