@@ -17,18 +17,18 @@ A root imports these types and loaders from `@capricious/cli` and `@capricious/c
 
 ## Errors
 
-| Error                               | When                                                                                                                                                                                |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DeclarationError`                  | A declared file does not load, or its default export does not have the declared shape. It lists each problem of the file.                                                           |
-| `UnknownEvaluationError`            | No file of `evaluations/` has the name. `known` lists the names that the folder has.                                                                                                |
-| `UnknownComparisonError`            | No file of `comparisons/` has the name. `known` lists the names that the folder has.                                                                                                |
-| `UnknownDecisionError`              | No file of `decisions/` has the name. `known` lists the names that the folder has.                                                                                                  |
-| `UnknownCheckError`                 | No file of `checks/` has the name. `known` lists the names that the folder has.                                                                                                     |
-| `TestCollectionError`               | The parts of a collection do not agree, a file of its layout is missing, or the layout refuses what a file holds. It lists each problem, and names the file system.                 |
-| `UnknownSplitError`                 | A loader's `load(split)`, or `qrels --split`, names a split that the collection does not declare, or `qrels` names none of a collection of more than one. `known` lists the splits. |
-| `OtherRepositoryError`              | A comparison names a revision, and `GIT_DIR` names another repository than the root's folder is in, or that folder is in none.                                                      |
-| `MissingRepositoryError`            | A comparison names a revision, and `GIT_DIR` leads to no repository from the folder of the process.                                                                                 |
-| `FileNotFoundError` (`@zukhruf/fs`) | The srcDir of a loader, or the root of `loadConfig`, does not exist or is a file, or a declared folder is a file or a link whose target is gone. `root` is that folder.             |
+| Error                               | When                                                                                                                                                                                                  |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DeclarationError`                  | A declared file does not load, its default export does not have the declared shape, or the `judgeLayout` of a collection lacks a query or a document of its split. It lists each problem of the file. |
+| `UnknownEvaluationError`            | No file of `evaluations/` has the name. `known` lists the names that the folder has.                                                                                                                  |
+| `UnknownComparisonError`            | No file of `comparisons/` has the name. `known` lists the names that the folder has.                                                                                                                  |
+| `UnknownDecisionError`              | No file of `decisions/` has the name. `known` lists the names that the folder has.                                                                                                                    |
+| `UnknownCheckError`                 | No file of `checks/` has the name. `known` lists the names that the folder has.                                                                                                                       |
+| `TestCollectionError`               | The parts of a collection do not agree, a file of its layout is missing, or the layout refuses what a file holds. It lists each problem, and names the file system.                                   |
+| `UnknownSplitError`                 | A loader's `load(split)`, or `qrels --split`, names a split that the collection does not declare, or `qrels` names none of a collection of more than one. `known` lists the splits.                   |
+| `OtherRepositoryError`              | A comparison names a revision, and `GIT_DIR` names another repository than the root's folder is in, or that folder is in none.                                                                        |
+| `MissingRepositoryError`            | A comparison names a revision, and `GIT_DIR` leads to no repository from the folder of the process.                                                                                                   |
+| `FileNotFoundError` (`@zukhruf/fs`) | The srcDir of a loader, or the root of `loadConfig`, does not exist or is a file, or a declared folder is a file or a link whose target is gone. `root` is that folder.                               |
 
 ## API
 
