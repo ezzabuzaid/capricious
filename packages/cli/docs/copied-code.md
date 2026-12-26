@@ -4,11 +4,11 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 
 **A temporary root of declared files (test code).**
 
-- Places: `temporaryRoot` in `src/testing/temporary-root.ts` and `root` in `packages/stages/src/root.test.ts` (#9220 steps C5.2 and C5.3).
+- Places: `temporaryRoot` in `src/testing/temporary-root.ts`, `root` in `packages/stages/src/root.test.ts` (#9220 steps C5.2 and C5.3), and, inline in its one test, `packages/stages/src/stages-places.test.ts` (#11095, 2026-12-26).
 - Same: a temporary folder of `@zukhruf/fs` with the declared files written in it and a `node_modules` junction to the repository's, so the declarations' imports resolve.
 - Changed: the files, which `temporaryRoot` takes and `root` holds; the prefix of the folder; and `temporaryRoot` also removes the folder when the link fails.
 - Gap: `TemporaryFiles` cannot link installed packages (zukhruf #7241).
-- A fix to one copy is made in both, and the commit names both files. A third package that needs the root takes the temporary workspace of zukhruf #7241, not a third copy.
+- A fix to one copy is made in all three, and the commit names the files. The third copy came before the temporary workspace of zukhruf #7241, which all three take when it is there; a fourth place waits for it.
 
 **A git command in a test's repository (test code).**
 
@@ -17,10 +17,10 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 
 **A root that declares a decision between two systems (test code).**
 
-- Places: `root`, with its `finds`, in `src/confirm.test.ts`, the source; `decisionRoot`, with its `finds`, in `src/testing/decision-root.ts` (#11065, 2026-12-25); and `root`, with its `finds`, in `src/evaluation-loaded-once.test.ts`.
+- Places: `root`, with its `finds`, in `src/confirm.test.ts`, the source; `decisionRoot`, with its `finds`, in `src/testing/decision-root.ts` (#11065, 2026-12-25); `root`, with its `finds`, in `src/evaluation-loaded-once.test.ts`; and the `files` of `packages/stages/src/stages-places.test.ts` (#11095, 2026-12-26), which cannot import from this package.
 - Same: the collection `tiny` with the splits `dev` and `test`, a system `first` that finds `d1` and one, `second`, that finds `d2`, one evaluation of them by nDCG@10, and the decision `pick` between the two, which selects on `dev` and holds out `test`.
 - Changed: the source has a fake judge, a pool and a third system with no run. In the other two people graded each pair, so they have no judge and no pool. `decisionRoot` takes no files, has a second decision, `twin`, of the other change on the same split, and ignores `node_modules` in git. The third is in no git repository, and has two documents, two queries, graded relevance and two comparisons.
-- With three places, its move into `src/testing` is due. Until then a fix to one copy is made in all, and the commit names the files.
+- With four places, its move into one declared root is due (#11123). Until then a fix to one copy is made in all, and the commit names the files.
 
 **The makers of a pipe, a socket and a link in place of an output (test code).**
 
