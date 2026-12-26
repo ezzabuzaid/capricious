@@ -34,6 +34,7 @@
   "dependencies": {
     "@capricious/declarations": "^0.1.0",
     "@zukhruf/async": "^0.8.814",
+    "@zukhruf/docker": "^0.8.814",
     "@zukhruf/errors": "^0.8.814",
     "@zukhruf/evals": "^0.8.814",
     "@zukhruf/fs": "^0.8.814",

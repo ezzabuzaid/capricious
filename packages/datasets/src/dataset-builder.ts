@@ -37,9 +37,9 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
   readonly name: string;
   readonly members: readonly [View, ...View[]];
   readonly roles: GroupRoles;
+  readonly repo: string;
   readonly #warehouse: SQLiteDestination;
   readonly #subsets: readonly Subset[];
-  readonly #repo: string;
 
   constructor({
     name,
@@ -88,7 +88,7 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     this.#warehouse = first.into;
     this.roles = roles;
     this.#subsets = Object.freeze([...subsets]);
-    this.#repo = repo;
+    this.repo = repo;
     Object.freeze(this);
   }
 
@@ -124,7 +124,7 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     );
     const prose = await readFile(card.prose, 'utf8');
     const copies = await Promise.all(
-      records.map((record) => downloadCopy(this.#repo, record)),
+      records.map((record) => downloadCopy(this.repo, record)),
     );
     checkCopies(this.name, copies);
     const subsets = new Map(

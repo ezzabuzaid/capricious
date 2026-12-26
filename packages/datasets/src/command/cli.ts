@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { CompositeDataset } from '@eltjs/elt';
@@ -6,8 +7,10 @@ import { report } from '@zukhruf/errors';
 import { isErrno, isMissingFileError } from '@zukhruf/fs';
 import { Shutdown } from '@zukhruf/shutdown';
 import plur from 'plur';
+import z from 'zod';
 
-import type { ReleaseLock } from '../release/release-lock.ts';
+import { type HfServer, hfUpload } from '../release/hf-upload.ts';
+import { type ReleaseLock, lockFile } from '../release/release-lock.ts';
 import {
   type CommandLine,
   UsageError,
@@ -18,6 +21,7 @@ import { endProcess, watchForLeftovers } from './end-of-process.ts';
 import { type Project, loadProject } from './project.ts';
 import { RefreshMark, hashSources } from './refresh-mark.ts';
 import { refresh } from './refresh.ts';
+import { hasCommit, startTrialServer } from './trial-server.ts';
 
 const exit = { done: 0, failed: 1, usage: 2 } as const;
 type ExitCode = (typeof exit)[keyof typeof exit];
@@ -54,11 +58,15 @@ async function main(args: readonly string[]): Promise<ExitCode> {
   using shutdown = new Shutdown();
   try {
     const commandLine = parseCommandLine(args);
-    if (commandLine.kind === 'help') {
-      console.log(usage);
-      return exit.done;
+    switch (commandLine.kind) {
+      case 'help':
+        console.log(usage);
+        return exit.done;
+      case 'build':
+        return await build(commandLine, shutdown.signal);
+      case 'stage':
+        return await stage(commandLine, shutdown.signal);
     }
-    return await build(commandLine, shutdown.signal);
   } catch (error) {
     if (error instanceof UsageError) {
       printError(`${error.message}\n\n${usage}`);
@@ -114,6 +122,64 @@ async function build(
   }
   console.log(`${wanted.length - failed} built, ${failed} failed`);
   return failed === 0 ? exit.done : exit.failed;
+}
+
+async function stage(
+  { root, envFile, names }: Extract<CommandLine, { kind: 'stage' }>,
+  signal: AbortSignal,
+): Promise<ExitCode> {
+  if (envFile !== undefined) process.loadEnvFile(envFile);
+  enter(root);
+
+  const project = await untilAborted(loadProject(), signal);
+  const wanted = pick(project, names);
+
+  let staged = 0;
+  let server: HfServer | undefined;
+  for (const { value: dataset } of wanted) {
+    const { name, repo } = dataset;
+    const folder = join('output', name);
+    const lock = await readDraftLock(folder);
+    if (typeof lock === 'string') {
+      printError(`${name}: ${lock}: run capricious-datasets build first`);
+      continue;
+    }
+    server ??= await startTrialServer(signal);
+    const { release, digest } = lock;
+    try {
+      const url = await hfUpload(
+        server,
+        {
+          repo,
+          folder,
+          message: release,
+          replace: await hasCommit(server, repo, signal),
+        },
+        signal,
+      );
+      staged += 1;
+      console.log(`${name}\n  release ${release}, digest ${digest}\n  ${url}`);
+    } catch (error) {
+      signal.throwIfAborted();
+      printError(`${name}: ${errorText(error)}`);
+    }
+  }
+  const failed = wanted.length - staged;
+  console.log(`${staged} staged, ${failed} failed`);
+  return failed === 0 ? exit.done : exit.failed;
+}
+
+/** The lock of a draft, or why the folder holds none. */
+async function readDraftLock(folder: string) {
+  const path = join(folder, 'release.lock.json');
+  try {
+    return lockFile.parse(JSON.parse(await readFile(path, 'utf8')));
+  } catch (error) {
+    if (isMissingFileError(error)) return 'it is not built';
+    if (error instanceof SyntaxError || error instanceof z.ZodError)
+      return `${path} is no release lock of this version`;
+    throw error;
+  }
 }
 
 function enter(root: string): void {

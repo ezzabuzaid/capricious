@@ -99,23 +99,28 @@ In a project that also has `@capricious/cli`, `npx capricious datasets build` st
 
 A file one folder deeper is a helper, and the command never loads it. A file directly in `src/gold` is refused, with the place to move it to. A folder of `src/gold` can be a symbolic link; Node then finds the imports of its files from their real place. The view that a dataset takes its groups from is default-exported by a file too, as the refresh would not make it otherwise. Every declaration writes one SQLite file, whose folder the command closes to other users (mode 0700). elt puts each table after what it reads.
 
-| Argument            | What it does                                                                                  |
-| ------------------- | --------------------------------------------------------------------------------------------- |
-| `[dataset...]`      | builds only the datasets of these names; every table is still refreshed                       |
-| `--no-refresh`      | builds again from the tables of the last refresh, and reads no source                         |
-| `--root <folder>`   | the folder of the project (default: the working directory)                                    |
-| `--env-file <file>` | loads the variables of a file before the declarations load; relative to the working directory |
+| Command | What it does                                                                                         |
+| ------- | ---------------------------------------------------------------------------------------------------- |
+| `build` | refreshes every table and writes the draft of each dataset                                           |
+| `stage` | uploads each draft to a trial server on this machine ([Try a draft](#try-a-draft-on-a-trial-server)) |
+
+| Argument            | What it does                                                                                   |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| `[dataset...]`      | `build` and `stage` take only the datasets of these names; `build` still refreshes every table |
+| `--no-refresh`      | `build` alone: builds again from the tables of the last refresh, and reads no source           |
+| `--root <folder>`   | the folder of the project (default: the working directory)                                     |
+| `--env-file <file>` | loads the variables of a file before the declarations load; relative to the working directory  |
 
 A dataset goes to `output/<dataset>`, and its upload records are in `releases/<dataset>`, a folder that must be there. Results are on stdout and errors on stderr.
 
 `--no-refresh` is refused when the last refresh did not finish, or when a `.ts` file of `src` changed since; `card.md` can change. The command keeps what it refreshed in `<warehouse>.refreshed.json`. It does not see a change of a package, of an environment variable or of any other file, so run without `--no-refresh` after one.
 
-| Exit code | When                                                                                                                                                                      |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0         | every dataset is built                                                                                                                                                    |
-| 1         | nothing is built, as a file does not declare what its folder holds, the refresh failed, or `--no-refresh` is refused; or a dataset failed, which does not stop the others |
-| 2         | a wrong command line, such as a name that no dataset has                                                                                                                  |
-| 9         | Node cannot read the file of `--env-file`, which it reads itself before the command starts                                                                                |
+| Exit code | When                                                                                                                                                                                                                                                                                                                    |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | every dataset is built, or staged                                                                                                                                                                                                                                                                                       |
+| 1         | nothing is built, as a file does not declare what its folder holds, the refresh failed, or `--no-refresh` is refused; or a dataset failed, which does not stop the others. For `stage`: a file is wrong, the trial server did not start, or a dataset is not built or its upload failed, which does not stop the others |
+| 2         | a wrong command line, such as a name that no dataset has, or `stage --no-refresh`                                                                                                                                                                                                                                       |
+| 9         | Node cannot read the file of `--env-file`, which it reads itself before the command starts                                                                                                                                                                                                                              |
 
 Ctrl-C stops the run and ends the command by SIGINT. When a declaration leaves something open, such as a server, the command names it on stderr one second after the work, and ends. The decisions are in [ADR 0011](./docs/adr/0011-one-command-finds-the-declarations-by-their-folder-refreshes-every-table-and-builds-the-datasets.md).
 
@@ -136,13 +141,37 @@ output/ticket-duplicates/
 
 The next build replaces the draft. When a build fails or a check refuses it, the folder stays as it was.
 
+## Try a draft on a trial server
+
+```sh
+npx capricious-datasets stage
+```
+
+It uploads `output/<dataset>` of each dataset, or only of those that are named, to a trial server on this machine. An evaluation then reads the draft as it would read the published dataset. It refreshes and builds nothing, so run `build` first:
+
+```
+started the trial server at http://127.0.0.1:18182
+ticket-duplicates
+  release 2026-12-26, digest <the digest of the lock>
+  <the URL of the commit>
+1 staged, 0 failed
+```
+
+The command needs a Docker engine on this machine and the `hf` CLI on the PATH. It starts the server itself, in the container `capricious-dataset-hub`, and the next run finds it there. The server keeps running after the command, and starts again with Docker. An engine over `ssh://` is refused.
+
+An evaluation reads the server at `http://127.0.0.1:18182`, with no token. The command gives `hf` the address and the token of the server, and tells it to use no proxy for that address. What the shell has in `HF_ENDPOINT`, `HF_TOKEN` or `HTTP_PROXY` is not used, so a trial cannot leave this machine.
+
+After the upload, the repo on the server holds the files of the draft and no others. All projects of a machine share the server, and a `repo` there holds the last draft that was staged.
+
+To remove the server, run `docker rm --force capricious-dataset-hub`; its data is in the volume of the same name. The decisions are in [ADR 0012](./docs/adr/0012-stage-uploads-a-draft-to-a-trial-server-that-the-command-starts-itself.md).
+
 ## Freeze a release
 
-An upload of `output` to Hugging Face freezes the draft. An upload to another server, where a draft is tried, leaves no record and freezes nothing. The upload to Hugging Face leaves one record in the `releases` folder, `<release>.json`: `{ "commit": "<the commit on Hugging Face>", "lock": <release.lock.json> }`. From then on, `build` reads that release at its commit with the `hf` CLI, which must be on the PATH and logged in, compares each file with the record, and keeps each of its queries with its text, side, group, features and answers. A feature that the frozen release does not have is null for its queries.
+An upload of `output` to Hugging Face freezes the draft. `stage` uploads to a trial server, leaves no record and freezes nothing. The upload to Hugging Face leaves one record in the `releases` folder, `<release>.json`: `{ "commit": "<the commit on Hugging Face>", "lock": <release.lock.json> }`. From then on, `build` reads that release at its commit with the `hf` CLI, which must be on the PATH and logged in, compares each file with the record, and keeps each of its queries with its text, side, group, features and answers. A feature that the frozen release does not have is null for its queries.
 
 The lock says what was declared, so a later declaration can add a subset, add a feature or drop one, and nothing else. A frozen subset stays declared under its name, with answers or without them as it was frozen, and its features keep their types. Another shape is another dataset with its own `repo`. Only a query that no frozen release holds gets a side, and it follows its group when the group has a frozen query. A second draft on the day of a frozen release is `<date>.2`.
 
-The upload itself is no part of this package: the `hf` CLI does it.
+The upload to Hugging Face is no part of this package: the `hf` CLI does it.
 
 ## The checks
 
@@ -181,7 +210,7 @@ Two builds from one point of the warehouse give one digest and the same bytes. E
 
 - **It does not copy, derive tables, read as of a point or redact.** elt does these ([ADR 0002](./docs/adr/0002-a-dataset-builder-composes-an-elt-pipeline-and-owns-no-sql-engine.md)).
 - **It does not write the Hugging Face layout or card.** `@zukhruf/evals` writes the layout and `@zukhruf/hugging-face` the card (card metadata fields: zukhruf #9389).
-- **It does not upload, and it does not judge.** The `hf` CLI uploads, and the evaluation judges.
+- **It does not upload to Hugging Face, and it does not judge.** `stage` uploads to a trial server alone. The `hf` CLI uploads a release, and the evaluation judges.
 - **It does not look for secrets yet** (#9395). No dataset is uploaded to Hugging Face before it does.
 
 ## Who uses it
@@ -320,7 +349,8 @@ A split takes the queries of its role from `all` releases, from the frozen ones 
 - [ADR 0008](./docs/adr/0008-a-builder-describes-one-dataset-and-each-subset-holds-its-own-splits.md): a builder describes one dataset, and each subset holds its own splits (superseded in part by ADR 0009, and on 2026-12-26: `build` gets the output, the releases folder and the card).
 - [ADR 0009](./docs/adr/0009-build-makes-the-release-and-the-upload-freezes-it.md): build makes the release, and the upload freezes it (superseded in part on 2026-12-23: the builder has no `warehouse` option, and on 2026-12-26: `build` gets the output, the releases folder and the card).
 - [ADR 0010](./docs/adr/0010-a-subset-declares-the-extra-fields-of-its-queries-as-features.md): a subset declares the extra fields of its queries as features.
-- [ADR 0011](./docs/adr/0011-one-command-finds-the-declarations-by-their-folder-refreshes-every-table-and-builds-the-datasets.md): one command finds the declarations by their folder, refreshes every table and builds the datasets.
+- [ADR 0011](./docs/adr/0011-one-command-finds-the-declarations-by-their-folder-refreshes-every-table-and-builds-the-datasets.md): one command finds the declarations by their folder, refreshes every table and builds the datasets (superseded in part by ADR 0012: `build` is not the one verb).
+- [ADR 0012](./docs/adr/0012-stage-uploads-a-draft-to-a-trial-server-that-the-command-starts-itself.md): stage uploads a draft to a trial server that the command starts itself.
 
 **Copied code**
 

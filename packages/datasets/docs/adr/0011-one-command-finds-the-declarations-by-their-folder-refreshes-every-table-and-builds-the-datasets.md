@@ -1,6 +1,6 @@
 # One command finds the declarations by their folder, refreshes every table and builds the datasets
 
-Status: Accepted 2026-12-26 (backlog #11186).
+Status: Accepted 2026-12-26 (backlog #11186). Superseded in part on 2026-12-26 by [ADR 0012](./0012-stage-uploads-a-draft-to-a-trial-server-that-the-command-starts-itself.md): `stage` is a second verb.
 
 Decision-makers: Ezz, who approved the design ("Build it as designed") on 2026-12-26, from a study of seven tools.
 

@@ -29,6 +29,8 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     // (undocumented)
     readonly name: string;
     // (undocumented)
+    readonly repo: string;
+    // (undocumented)
     readonly roles: GroupRoles;
 }
 
