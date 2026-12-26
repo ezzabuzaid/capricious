@@ -84,20 +84,11 @@ jobs:
       # SciFact reads mteb/scifact through the hf CLI (`hf download` of a
       # pinned commit, then DirFileSystem; #9028), which the Hub reads need
       # since @zukhruf/fs deleted HfFileSystem (fs ADR 0018).
-      # The tests of @capricious/datasets run it too, so it comes before them.
       - name: Install the Hugging Face CLI
-        run: pipx install 'huggingface_hub>=2.7.0'
+        run: &install-hf pipx install 'huggingface_hub>=2.7.0'
 
       - name: Lint, type check and build what changed
-        id: checks
         run: npx nx "$SELECTION" -t lint typecheck build
-
-      # The test job runs the tests of cli. nx --exclude leaves a project out of
-      # every target of its command, so the tests have a command of their own,
-      # which also runs after a red lint, as one command would.
-      - name: Test what changed, without cli
-        if: ${{ success() || steps.checks.outcome == 'failure' }}
-        run: npx nx "$SELECTION" -t test --exclude=cli
 
       # SciFact commits its lock, and a commit that changes the code or the
       # packages a stage reaches without refreshing it must turn CI red (#8549).
@@ -122,10 +113,10 @@ jobs:
       - name: Wait for the checks of the whole tree
         wait-all:
 
-  # Deals the test files of packages/cli to machines by the time that each file
-  # took in earlier runs (zukhruf's root ADR 0018), and to none when cli is not
-  # affected. On one machine they took 34 to 44 minutes (#11280). With no
-  # earlier time, the files are dealt evenly by count over max-machines.
+  # Deals the affected tests to machines by the time that each test file took in
+  # earlier runs (zukhruf's root ADR 0018), and to none when no project with
+  # tests is affected. On one machine they took 34 to 44 minutes (#11280). With
+  # no earlier time, the files are dealt evenly by count over max-machines.
   plan:
     runs-on: ubuntu-latest
     outputs:
@@ -145,27 +136,29 @@ jobs:
         if: env.SELECTION == 'affected'
         uses: JanuaryLabs/zukhruf/.github/actions/affected-range@main
 
-      # A file is never cut, and confirm.test.ts alone is a fifth of the time,
-      # so a fifth machine gains little until that file is split.
+      # In the times of run 51932176647, a slow runner, the tests of cli fill
+      # four machines and those of all other projects a fifth.
       - name: Plan the test machines
         id: plan
         uses: JanuaryLabs/zukhruf/.github/actions/test-plan@main
         with:
           selection: ${{ env.SELECTION }}
           target-minutes: '12'
-          max-machines: '4'
-          exclude: '*,!cli'
+          max-machines: '5'
 
   # One machine for each entry of the plan. A failed machine leaves the others
   # running, so each reports its tests. The file names are part of the key of
-  # the Nx cache, so no machine gets the result of another. The tests of cli
-  # never run the hf CLI, so it is not installed here.
+  # the Nx cache, so no machine gets the result of another.
   test:
-    name: test cli ${{ matrix.machine }}
+    name: test ${{ matrix.machine }}
     needs: plan
     if: needs.plan.outputs.machines != '0'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # The plan has no times of a project whose tests failed, and can then deal it
+    # whole to one machine. A machine that the limit cuts reports no times, so
+    # the limit is above the 44 minutes of every test on one slow machine, as in
+    # zukhruf (#10186).
+    timeout-minutes: 90
     environment: *nx-cache-environment
     strategy:
       fail-fast: false
@@ -180,7 +173,13 @@ jobs:
         uses: JanuaryLabs/zukhruf/.github/actions/setup-workspace@main
         with: *nx-cache-inputs
 
-      - name: Test this machine's files
+      # The tests of datasets run hf, offline, on a cache that they write.
+      # matrix.projects is a comma list.
+      - name: Install the Hugging Face CLI
+        if: contains(format(',{0},', matrix.projects), ',datasets,')
+        run: *install-hf
+
+      - name: Test this machine's projects
         uses: JanuaryLabs/zukhruf/.github/actions/run-planned-tests@main
         with:
           entry: ${{ toJSON(matrix) }}
