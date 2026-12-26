@@ -28,10 +28,10 @@
     "access": "public"
   },
   "dependencies": {
-    "@zukhruf/evals": "^0.8.799",
-    "@zukhruf/fs": "^0.8.799",
-    "@zukhruf/hugging-face": "^0.8.799",
-    "@zukhruf/process": "^0.8.799",
+    "@zukhruf/evals": "^0.8.803",
+    "@zukhruf/fs": "^0.8.803",
+    "@zukhruf/hugging-face": "^0.8.803",
+    "@zukhruf/process": "^0.8.803",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
@@ -39,10 +39,10 @@
     "@eltjs/elt-sqlite": "^0.24.72"
   },
   "devDependencies": {
-    "@eltjs/elt": "^0.24.85",
-    "@eltjs/elt-sqlite": "^0.24.85",
+    "@eltjs/elt": "^0.24.86",
+    "@eltjs/elt-sqlite": "^0.24.86",
     "@types/node": "26.6.11",
-    "@zukhruf/async": "^0.8.799",
-    "@zukhruf/sqlite-open": "^0.8.799"
+    "@zukhruf/async": "^0.8.803",
+    "@zukhruf/sqlite-open": "^0.8.803"
   }
 }
