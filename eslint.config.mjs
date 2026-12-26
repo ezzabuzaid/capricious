@@ -37,7 +37,8 @@ export default [
         'error',
         {
           enforceBuildableLibDependency: true,
-          // To source a dataset is not to evaluate a system (ADR 0017).
+          // To source a dataset is not to evaluate a system, and a stage's lock
+          // tracks each package that its code reaches (ADR 0017).
           depConstraints: [
             {
               sourceTag: '*',
@@ -46,7 +47,10 @@ export default [
             },
             {
               sourceTag: 'scope:datasets',
-              onlyDependOnLibsWithTags: ['scope:datasets'],
+              onlyDependOnLibsWithTags: [
+                'scope:datasets',
+                'scope:declarations',
+              ],
             },
           ],
         },

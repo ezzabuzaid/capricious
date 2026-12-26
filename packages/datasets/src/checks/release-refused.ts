@@ -1,3 +1,5 @@
+import { errors } from '../error-scope.ts';
+
 export type FailedCheck = {
   readonly check: string;
   readonly rows: readonly string[];
@@ -17,6 +19,9 @@ function describe({ check, rows }: FailedCheck): string {
 
 export class ReleaseRefused extends Error {
   override readonly name = 'ReleaseRefused';
+  static {
+    errors.brandOperational(this, 'ReleaseRefused');
+  }
   readonly failures: readonly FailedCheck[];
 
   constructor(dataset: string, failures: readonly FailedCheck[]) {

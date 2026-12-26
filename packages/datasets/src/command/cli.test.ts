@@ -1,0 +1,826 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import {
+  access,
+  appendFile,
+  chmod,
+  cp,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { text } from 'node:stream/consumers';
+import { fileURLToPath } from 'node:url';
+
+import { test } from '@zukhruf/parameterized-test';
+
+import { lockFile } from '../release/release-lock.ts';
+import {
+  bin,
+  capriciousDatasets,
+  datasetProject,
+  faqProject,
+  goldFolder,
+  viewFile,
+} from '../testing/dataset-project.ts';
+
+async function lockIn(root: string, dataset: string) {
+  return lockFile.parse(
+    JSON.parse(
+      await readFile(
+        join(root, 'output', dataset, 'release.lock.json'),
+        'utf8',
+      ),
+    ),
+  );
+}
+
+function missing(path: string) {
+  return assert.rejects(access(path), { code: 'ENOENT' });
+}
+
+void test('build refreshes the tables and writes each dataset of the project that --root names', async () => {
+  await using project = await datasetProject(faqProject);
+
+  const run = await capriciousDatasets(
+    dirname(project.path),
+    'build',
+    '--root',
+    project.path,
+  ).run();
+
+  assert.equal(run.stderr, '');
+  assert.equal(run.exitCode, 0);
+  const lock = await lockIn(project.path, 'help-desk-faq');
+  assert.partialDeepStrictEqual(lock, {
+    splits: { asked: { dev: 2, test: 1 } },
+    funnel: { gold_faq_queries: { empty: 1 } },
+  });
+  assert.deepEqual(run.stdout.split('\n'), [
+    '1 connection, 4 derived datasets, 1 dataset to build',
+    'articles: 2 written, 0 deleted',
+    'questions: 4 written, 0 deleted',
+    'help-desk-faq',
+    '  asked: dev 2, test 1',
+    '  left out of gold_faq_queries: empty 1',
+    `  digest ${lock.digest}`,
+    '  output/help-desk-faq',
+    '1 built, 0 failed',
+    '',
+  ]);
+});
+
+void test('the folder of the warehouse is closed to other users, also one that was open', async () => {
+  await using project = await datasetProject(faqProject);
+  const folder = join(project.path, 'output');
+  await mkdir(folder);
+  await chmod(folder, 0o755);
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 0, run.stderr);
+  assert.equal((await stat(folder)).mode & 0o777, 0o700);
+});
+
+void test('--no-refresh builds again from the same tables, with the same digest and no read of a source', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'down.env': 'HELP_DESK=down\n',
+  });
+  const first = await capriciousDatasets(project.path, 'build').run();
+  assert.equal(first.exitCode, 0, first.stderr);
+  const lock = await lockIn(project.path, 'help-desk-faq');
+  await rm(join(project.path, 'output', 'help-desk-faq'), { recursive: true });
+
+  const second = await capriciousDatasets(
+    project.path,
+    'build',
+    '--no-refresh',
+    '--env-file',
+    'down.env',
+  ).run();
+
+  assert.equal(second.exitCode, 0, second.stderr);
+  assert.deepEqual(await lockIn(project.path, 'help-desk-faq'), lock);
+});
+
+void test('--no-refresh refuses the tables of a refresh that did not finish, or that is not on record', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    // One table copies, and the other fails.
+    'src/bronze/help-desk.ts': faqProject['src/bronze/help-desk.ts'].replace(
+      "=== 'down'",
+      "=== 'down' && 'customer' in rows[0]",
+    ),
+    'down.env': 'HELP_DESK=down\n',
+  });
+  const command = (...args: string[]) =>
+    capriciousDatasets(project.path, 'build', ...args).run();
+  const refused = {
+    exitCode: 1,
+    stdout: '',
+    stderr:
+      'capricious-datasets: the last refresh did not finish, or another tool made the warehouse: run without --no-refresh\n',
+  };
+
+  assert.partialDeepStrictEqual(await command('--no-refresh'), refused);
+  const complete = await command();
+  assert.equal(complete.exitCode, 0, complete.stderr);
+  const half = await command('--env-file', 'down.env');
+  assert.equal(half.exitCode, 1);
+  assert.partialDeepStrictEqual(await command('--no-refresh'), refused);
+});
+
+void test('--no-refresh refuses the tables of a refresh that a signal stopped', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/silver/loud.ts': `
+      import { RowRule } from '@eltjs/elt';
+      import { ComputedDataset } from '@eltjs/elt-sqlite';
+
+      import { destination } from '../destination.ts';
+      import view from './titles.ts';
+
+      export default new ComputedDataset({
+        into: destination,
+        name: 'silver_loud',
+        description: 'The titles.',
+        from: [view],
+        compute: new RowRule({
+          madeBy: 'loud',
+          key: { name: 'article', description: 'The article.', columns: ['id'] },
+          reads: { id: 'text', title: 'text' },
+          output: { loud: { type: 'text', description: 'The title.' } },
+          compute: ({ title }) => {
+            if (process.env.STOP) process.emit('SIGINT', 'SIGINT');
+            return { value: { loud: title } };
+          },
+        }),
+      });
+    `,
+    'src/silver/titles.ts': viewFile(
+      'silver_titles',
+      ['id', 'title'],
+      'SELECT id, title FROM articles',
+    ),
+    'stop.env': 'STOP=1\n',
+  });
+
+  const stopped = await capriciousDatasets(
+    project.path,
+    'build',
+    '--env-file',
+    'stop.env',
+  ).run();
+  const run = await capriciousDatasets(
+    project.path,
+    'build',
+    '--no-refresh',
+  ).run();
+
+  assert.equal(
+    stopped.stderr,
+    'capricious-datasets: The process received SIGINT\n',
+  );
+  assert.equal(run.exitCode, 1);
+  assert.match(run.stderr, /: the last refresh did not finish, /);
+});
+
+void test('--no-refresh refuses the tables when a file of src changed since the refresh, and builds when only card.md did', async () => {
+  await using project = await datasetProject(faqProject);
+  const command = (...args: string[]) =>
+    capriciousDatasets(project.path, 'build', ...args).run();
+  const complete = await command();
+  assert.equal(complete.exitCode, 0, complete.stderr);
+
+  await appendFile(join(project.path, 'src/gold/faq/card.md'), 'More.\n');
+  const card = await command('--no-refresh');
+  await appendFile(join(project.path, 'src/gold/faq/corpus.ts'), '// new\n');
+  await writeFile(
+    join(project.path, 'src/silver/added.ts'),
+    viewFile('silver_added', ['id'], 'SELECT id FROM articles'),
+  );
+  const source = await command('--no-refresh');
+
+  assert.equal(card.exitCode, 0, card.stderr);
+  assert.equal(source.exitCode, 1);
+  assert.equal(source.stdout, '');
+  assert.equal(
+    source.stderr,
+    'capricious-datasets: 2 files of src changed since the last refresh: run without --no-refresh\nsrc/gold/faq/corpus.ts\nsrc/silver/added.ts\n',
+  );
+});
+
+void test('each file that does not declare what its layer holds is named, and nothing is refreshed', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/bronze/view.ts':
+      "export { default } from '../silver/question-groups.ts';",
+    'src/silver/forgotten.ts': 'export const view = 1;',
+    'src/silver/throws.ts': "throw new Error('no key');",
+    'src/gold/faq/helper.ts': 'export default () => 1;',
+    'src/gold/faq/parts/deeper.ts': "throw new Error('never loaded');",
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.equal(run.stdout, '');
+  assert.deepEqual(run.stderr.split('\n'), [
+    'capricious-datasets: the project has 4 wrong declarations, so nothing is refreshed or built',
+    'src/bronze/view.ts has 1 problem:',
+    '- the default export is [View]; it must be a Connection of @eltjs/elt',
+    'src/silver/forgotten.ts has 1 problem:',
+    '- the default export is missing; it must be a derived dataset of @eltjs/elt, such as a View',
+    'src/silver/throws.ts has 1 problem:',
+    '- does not load: Error: no key',
+    'src/gold/faq/helper.ts has 1 problem:',
+    '- the default export is [Function: default]; it must be a DatasetBuilder, or a derived dataset of @eltjs/elt, such as a View',
+    '',
+  ]);
+  await missing(join(project.path, 'output'));
+});
+
+void test('two declarations of one name are refused, and both files are named', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/silver/again.ts': viewFile(
+      'silver_question_groups',
+      ['id'],
+      'SELECT id FROM questions',
+    ),
+    'src/silver/corpus.ts': viewFile(
+      'gold_faq_corpus',
+      ['id'],
+      'SELECT id FROM questions',
+    ),
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.match(
+    run.stderr,
+    /src\/silver\/question-groups\.ts has 1 problem:\n- the name "silver_question_groups" is the name of src\/silver\/again\.ts too/,
+  );
+  assert.match(
+    run.stderr,
+    /src\/gold\/faq\/corpus\.ts \(in src\/gold\/faq\/faq\.ts\) has 1 problem:\n- the name "gold_faq_corpus" is the name of src\/silver\/corpus\.ts too/,
+  );
+  await missing(join(project.path, 'output'));
+});
+
+void test('groups that no file declares are refused, as no refresh would make them', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/silver/parts/groups.ts': viewFile(
+      'silver_groups',
+      ['query_id', 'group_key'],
+      'SELECT id AS query_id, id AS group_key FROM questions',
+      '../..',
+    ),
+  });
+  const faq = join(project.path, 'src/gold/faq/faq.ts');
+  await writeFile(
+    faq,
+    (await readFile(faq, 'utf8')).replace(
+      'silver/question-groups.ts',
+      'silver/parts/groups.ts',
+    ),
+  );
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.ok(
+    run.stderr.includes(
+      'src/gold/faq/faq.ts has 1 problem:\n- its groups are the view "silver_groups", which no file of src/silver or src/gold default-exports, so no refresh makes it: default-export it from a file of src/silver\n',
+    ),
+    run.stderr,
+  );
+  await missing(join(project.path, 'output'));
+});
+
+void test('a file of gold in no folder of its own is refused, with the place to move it to', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/gold/lonely.ts': "export { default } from './faq/faq.ts';",
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.ok(
+    run.stderr.includes(
+      'src/gold/lonely.ts has 1 problem:\n- it is in no folder of its own: move it to src/gold/lonely/lonely.ts, or out of src/gold when it is a helper\n',
+    ),
+    run.stderr,
+  );
+  await missing(join(project.path, 'output'));
+});
+
+void test('a folder of gold that is a symbolic link is a folder of gold', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    ...goldFolder('second'),
+  });
+  const real = join(project.path, 'shared', 'gold', 'second');
+  await mkdir(dirname(real), { recursive: true });
+  await rename(join(project.path, 'src/gold/second'), real);
+  await symlink(real, join(project.path, 'src/gold/second'), 'junction');
+  await symlink(
+    join(project.path, 'src/silver'),
+    join(project.path, 'shared/silver'),
+    'junction',
+  );
+  await symlink(
+    join(project.path, 'src/destination.ts'),
+    join(project.path, 'shared/destination.ts'),
+  );
+
+  const built = await capriciousDatasets(project.path, 'build').run();
+  await appendFile(join(real, 'corpus.ts'), '// new\n');
+  const changed = await capriciousDatasets(
+    project.path,
+    'build',
+    '--no-refresh',
+  ).run();
+
+  assert.equal(built.exitCode, 0, built.stderr);
+  assert.match(built.stdout, /\n2 built, 0 failed\n$/);
+  assert.equal(changed.exitCode, 1);
+  assert.match(changed.stderr, /\nsrc\/gold\/second\/corpus\.ts\n$/);
+});
+
+void test('one view in two places is refused, and both files are named', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    ...goldFolder('second'),
+    'src/gold/second/corpus.ts': "export { default } from '../faq/corpus.ts';",
+    'src/silver/again.ts': "export { default } from './question-groups.ts';",
+    'src/silver/own.ts': viewFile(
+      'silver_own',
+      ['id'],
+      'SELECT id FROM articles',
+    ),
+    'src/silver/pair.ts': `
+      import { CompositeDataset } from '@eltjs/elt';
+
+      import own from './own.ts';
+
+      class Pair extends CompositeDataset {
+        name = 'silver_pair';
+        members = [own];
+      }
+      export default new Pair();
+    `,
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.deepEqual(run.stderr.split('\n'), [
+    'capricious-datasets: the project has 3 wrong declarations, so nothing is refreshed or built',
+    'src/silver/pair.ts has 1 problem:',
+    '- one view, "silver_own", belongs to this file and to src/silver/own.ts: a view belongs to one dataset or composite, so give each a view of its own',
+    'src/silver/question-groups.ts has 1 problem:',
+    '- it brings "silver_question_groups", which src/silver/again.ts brings too: keep it in one of the two',
+    'src/gold/second/second.ts has 1 problem:',
+    '- one view, "gold_faq_corpus", belongs to this file and to src/gold/faq/faq.ts: a view belongs to one dataset or composite, so give each a view of its own',
+    '',
+  ]);
+  await missing(join(project.path, 'output'));
+});
+
+void test('a declaration made with another copy of a package is refused, and the text names npm ls', async () => {
+  const elt = '../../elt-copy/node_modules/@eltjs/elt-sqlite/dist/index.js';
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/copied/destination.ts': faqProject['src/destination.ts'].replace(
+      '@eltjs/elt-sqlite',
+      elt,
+    ),
+    'src/silver/copied.ts': viewFile(
+      'silver_copied',
+      ['id'],
+      'SELECT id FROM articles',
+      '../copied',
+    ).replace('@eltjs/elt-sqlite', elt),
+  });
+  const faq = join(project.path, 'src/gold/faq/faq.ts');
+  await writeFile(
+    faq,
+    (await readFile(faq, 'utf8')).replace(
+      '@capricious/datasets',
+      '../../../datasets-copy/dist/index.js',
+    ),
+  );
+  for (const [name, folder] of [
+    ['@eltjs/elt', 'elt-copy/node_modules/@eltjs/elt'],
+    ['@eltjs/elt-sqlite', 'elt-copy/node_modules/@eltjs/elt-sqlite'],
+    ['@capricious/datasets', 'datasets-copy'],
+  ] as const)
+    await cp(
+      dirname(fileURLToPath(import.meta.resolve(`${name}/package.json`))),
+      join(project.path, folder),
+      {
+        recursive: true,
+        filter: (path) => !/\/(?:src|docs|node_modules)$/.test(path),
+      },
+    );
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.deepEqual(run.stderr.split('\n'), [
+    'capricious-datasets: the project has 2 wrong declarations, so nothing is refreshed or built',
+    'src/silver/copied.ts has 1 problem:',
+    '- the default export is [View] of another copy of @eltjs/elt than the one that this command uses: npm ls @eltjs/elt lists the copies, and only one can stay',
+    'src/gold/faq/faq.ts has 1 problem:',
+    '- the default export is [DatasetBuilder] of another copy of @capricious/datasets than the one that this command uses: npm ls @capricious/datasets lists the copies, and only one can stay',
+    '',
+  ]);
+  await missing(join(project.path, 'output'));
+});
+
+void test('declarations that write two warehouses are refused, and both files are named', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/other/destination.ts': `
+      import { SQLiteDestination } from '@eltjs/elt-sqlite';
+      export const destination = new SQLiteDestination({ path: 'output/other.sqlite' });`,
+    'src/silver/stray.ts': viewFile(
+      'silver_stray',
+      ['id'],
+      'SELECT id FROM questions',
+      '../other',
+    ),
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.ok(
+    run.stderr.includes(
+      `src/silver/stray.ts has 1 problem:\n- it writes ${join(project.path, 'output/other.sqlite')}, and src/bronze/help-desk.ts writes ${join(project.path, 'output/warehouse.sqlite')}`,
+    ),
+    run.stderr,
+  );
+  await missing(join(project.path, 'output'));
+});
+
+void test('a failed copy builds nothing, also when the tables of an earlier run are there', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'down.env': 'HELP_DESK=down\n',
+  });
+  const first = await capriciousDatasets(project.path, 'build').run();
+  assert.equal(first.exitCode, 0, first.stderr);
+  await rm(join(project.path, 'output', 'help-desk-faq'), { recursive: true });
+
+  const run = await capriciousDatasets(
+    project.path,
+    'build',
+    '--env-file',
+    'down.env',
+  ).run();
+
+  assert.equal(run.exitCode, 1);
+  assert.equal(
+    run.stderr,
+    'capricious-datasets: the refresh failed, so no dataset is built: The following copies did not load completely: articles, questions: the help desk is down\n',
+  );
+  await missing(join(project.path, 'output', 'help-desk-faq'));
+});
+
+void test('a dataset that is refused does not stop the next one, and the command exits 1', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    ...goldFolder('broken', "'no-article'"),
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.match(
+    run.stderr,
+    /^capricious-datasets: help-desk-broken: Dataset help-desk-broken is refused, and nothing is written\.\nmissing-or-doubled-row: 3\n/,
+  );
+  assert.doesNotMatch(run.stderr, /^ +at /m);
+  assert.match(run.stdout, /\n1 built, 1 failed\n$/);
+  assert.deepEqual(
+    (await readdir(join(project.path, 'output'))).filter((name) =>
+      name.startsWith('help-desk-'),
+    ),
+    ['help-desk-faq'],
+  );
+});
+
+void test('a name builds only its dataset', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    ...goldFolder('second'),
+  });
+
+  const run = await capriciousDatasets(
+    project.path,
+    'build',
+    'help-desk-second',
+  ).run();
+
+  assert.equal(run.exitCode, 0, run.stderr);
+  assert.match(run.stdout, /\n1 built, 0 failed\n$/);
+  await lockIn(project.path, 'help-desk-second');
+  await missing(join(project.path, 'output', 'help-desk-faq'));
+});
+
+void test('a name that no dataset has is a wrong command line, which says the names there are', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    ...goldFolder('second'),
+  });
+
+  const run = await capriciousDatasets(project.path, 'build', 'faq').run();
+
+  assert.equal(run.exitCode, 2);
+  assert.match(
+    run.stderr,
+    /^capricious-datasets: the project has no dataset faq; it has: help-desk-faq, help-desk-second\n\nUsage: /,
+  );
+  await missing(join(project.path, 'output'));
+});
+
+void test.each(
+  [
+    { args: [], message: 'give a command' },
+    { args: ['draft'], message: 'unknown command "draft"' },
+    { args: ['build', '--json'], message: "Unknown option '--json'" },
+    {
+      args: ['build', '--root', 'nowhere'],
+      message: '--root nowhere does not exist',
+    },
+    {
+      args: ['build', '--root', 'a-file'],
+      message: '--root a-file is not a folder',
+    },
+  ],
+  ({ args, message }) =>
+    test(`a wrong command line exits 2: ${message}`, async () => {
+      await using project = await datasetProject({ 'a-file': '' });
+
+      const run = await capriciousDatasets(project.path, ...args).run();
+
+      assert.equal(run.exitCode, 2);
+      assert.ok(
+        run.stderr.startsWith(`capricious-datasets: ${message}`),
+        run.stderr,
+      );
+    }),
+);
+
+void test('a server that a declaration leaves open does not hang the command, which names it and keeps the exit code of the work', async (t) => {
+  const open = `
+    import { createServer } from 'node:net';
+    createServer().listen(0, '127.0.0.1');
+  `;
+  await using built = await datasetProject({
+    ...faqProject,
+    'src/destination.ts': `${open}${faqProject['src/destination.ts']}`,
+  });
+  await using refused = await datasetProject({
+    ...faqProject,
+    'src/silver/throws.ts': `${open} throw new Error('no key');`,
+  });
+
+  const command = (root: string) =>
+    capriciousDatasets(root, 'build').run({
+      signal: t.signal,
+    });
+  const [done, failed] = await Promise.all([
+    command(built.path),
+    command(refused.path),
+  ]);
+
+  const left =
+    'capricious-datasets: the work is done, and the process ends with this still open: TCPServerWrap\n';
+  assert.equal(done.stderr, left);
+  assert.equal(done.exitCode, 0);
+  assert.ok(failed.stderr.endsWith(`no key\n${left}`), failed.stderr);
+  assert.equal(failed.exitCode, 1);
+});
+
+void test('a declaration that ends the process does not end the command with 0', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/silver/ends.ts': 'process.exit(0);',
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.equal(
+    run.stderr,
+    'capricious-datasets: the process ended before the work did: a declaration calls process.exit, or awaits what never comes\n',
+  );
+});
+
+void test('a closed stdout ends the command quietly, and not with 0', async () => {
+  await using project = await datasetProject(faqProject);
+  const command = spawn(process.execPath, [bin, 'build'], {
+    cwd: project.path,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  command.stdout.destroy();
+
+  const [stderr] = await Promise.all([
+    text(command.stderr),
+    once(command, 'exit'),
+  ]);
+
+  assert.equal(stderr, '');
+  assert.equal(command.exitCode, 1);
+});
+
+void test('SIGINT ends the command while the declarations load', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/silver/slow.ts': `
+      import { writeFile } from 'node:fs/promises';
+      import { setTimeout } from 'node:timers/promises';
+
+      console.log('loading');
+      await setTimeout(5000);
+      await writeFile('loaded', '');
+    `,
+  });
+  await using command = await capriciousDatasets(project.path, 'build').start({
+    ready: { line: 'loading' },
+  });
+
+  command.signal('SIGINT');
+  const end = await command.ended;
+
+  assert.deepEqual(end, { signal: 'SIGINT' });
+  assert.equal(
+    command.stderrTail().trim(),
+    'capricious-datasets: The process received SIGINT',
+  );
+  await missing(join(project.path, 'loaded'));
+});
+
+void test('SIGINT stops a copy that runs, builds nothing and ends the command by the signal', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/bronze/slow.ts': `
+      import { writeFile } from 'node:fs/promises';
+      import { setTimeout } from 'node:timers/promises';
+
+      import { Connection, Copy, IterableSource } from '@eltjs/elt';
+
+      import { destination } from '../destination.ts';
+
+      const source = new IterableSource({
+        identity: 'slow',
+        streams: {
+          rows: {
+            description: 'Rows.',
+            jsonSchema: {
+              type: 'object',
+              description: 'A row.',
+              properties: { id: { type: 'string', description: 'The id.' } },
+              required: ['id'],
+            },
+            primaryKey: ['id'],
+            snapshot: async function* ({ signal }) {
+              console.log('copying');
+              await setTimeout(5000, undefined, { signal });
+              await writeFile('copied', '');
+              yield { id: '1' };
+            },
+          },
+        },
+      });
+
+      export default new Connection({
+        name: 'slow',
+        source,
+        destination,
+        steps: [
+          new Copy(source.streams.rows, destination.table('slow'), {
+            id: 'slow',
+            syncMode: 'incremental',
+            destinationSyncMode: 'append_dedup',
+          }),
+        ],
+      });
+    `,
+  });
+  await using command = await capriciousDatasets(project.path, 'build').start({
+    ready: { line: 'copying' },
+  });
+
+  command.signal('SIGINT');
+  const end = await command.ended;
+
+  assert.deepEqual(end, { signal: 'SIGINT' });
+  assert.equal(
+    command.stderrTail().trim(),
+    'capricious-datasets: The process received SIGINT',
+  );
+  await missing(join(project.path, 'copied'));
+  await missing(join(project.path, 'output', 'help-desk-faq'));
+});
+
+void test('a table refreshes after what it reads, whatever the names of the files are', async () => {
+  const loud = (name: string, view: string) => `
+    import { RowRule } from '@eltjs/elt';
+    import { ComputedDataset } from '@eltjs/elt-sqlite';
+
+    import { destination } from '../destination.ts';
+    import view from './${view}';
+
+    export default new ComputedDataset({
+      into: destination,
+      name: '${name}',
+      description: 'The titles.',
+      from: [view],
+      compute: new RowRule({
+        madeBy: '${name}',
+        key: { name: 'article', description: 'The article.', columns: ['id'] },
+        reads: { id: 'text', title: 'text' },
+        output: { loud: { type: 'text', description: 'The title.' } },
+        compute: ({ title }) => ({ value: { loud: title.toUpperCase() } }),
+      }),
+    });
+  `;
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/silver/a-second.ts': loud('silver_second', 'b-view.ts'),
+    'src/silver/b-view.ts': viewFile(
+      'silver_view',
+      ['id', 'title'],
+      'SELECT article AS id, loud AS title FROM silver_first',
+    ),
+    'src/silver/c-first.ts': loud('silver_first', 'd-titles.ts'),
+    'src/silver/d-titles.ts': viewFile(
+      'silver_titles',
+      ['id', 'title'],
+      'SELECT id, title FROM articles',
+    ),
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.stderr, '');
+  assert.equal(run.exitCode, 0);
+  assert.match(run.stdout, /^silver_second: 2 computed, 0 empty, 0 failed$/m);
+});
+
+void test('a composite dataset in silver refreshes with its members, and a gold view reads one of them', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/silver/pair.ts': `
+      import { CompositeDataset } from '@eltjs/elt';
+      import { View } from '@eltjs/elt-sqlite';
+
+      import { destination } from '../destination.ts';
+
+      const view = (name, from) =>
+        new View({
+          into: destination,
+          name,
+          description: 'The titles.',
+          columns: { id: 'The article.', title: 'The title.' },
+          sql: \`SELECT id, title FROM \${from}\`,
+        });
+
+      class Pair extends CompositeDataset {
+        name = 'silver_pair';
+        members = [view('silver_left', 'articles'), view('silver_right', 'silver_left')];
+      }
+      export default new Pair();
+    `,
+    'src/gold/faq/corpus.ts': viewFile(
+      'gold_faq_corpus',
+      ['_id', 'title', 'text'],
+      'SELECT id AS _id, NULL AS title, title AS text FROM silver_right',
+      '../..',
+    ),
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.stderr, '');
+  assert.equal(run.exitCode, 0);
+  assert.match(
+    run.stdout,
+    /^1 connection, 6 derived datasets, 1 dataset to build$/m,
+  );
+});

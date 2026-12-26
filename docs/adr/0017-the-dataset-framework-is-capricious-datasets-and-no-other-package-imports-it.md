@@ -1,6 +1,8 @@
 # The dataset framework is @capricious/datasets, and no other package imports it
 
-Status: Accepted 2026-12-24 (backlog #10134).
+Status: Accepted 2026-12-24 (backlog #10134). Decisions 2 and 3 are superseded in part on 2026-12-26 (backlog #11186), as the next paragraph says.
+
+Revised 2026-12-26, after Ezz asked whether the boundary still made sense. **Still no other project of this repo imports `@capricious/datasets`, `@capricious/cli` included.** The reason is that a stage's lock tracks each package that its code reaches, through its dependencies and its peer dependencies. In the lock of agent-backlog's `apps/eval/search`, the judge stages track `@capricious/cli` and no `@eltjs` package. With datasets behind the cli, each release of elt (3 to 17 a day on 2026-12-21 to 26) would make them stale. The size of the install, which the options below give as the reason, is none: 4 packages and 3.4 MB on 98.9 MB. **`@capricious/datasets` may now import `@capricious/declarations`, and no other project.** Its command loads the files of a project with the loader of declared files, from the entry `@capricious/declarations/folder-loader`, so there is no second copy of it. A dataset project has no stage lock, and the packages of the judge that come with it are installed and never loaded. Evaluation stays out of dataset sourcing, which is Ezz's ruling of 2026-12-22: `run`, `stages`, `assessor` and `report` are refused as before. `@capricious/declarations` has the tag `scope:declarations`, and the constraint of `scope:datasets` names it.
 
 Decision-makers: Ezz, on capricious as the home in place of littlebit (2026-12-24) and on the Apache-2.0 license (2026-12-25); the session of #10134, on the boundary from the evidence below.
 

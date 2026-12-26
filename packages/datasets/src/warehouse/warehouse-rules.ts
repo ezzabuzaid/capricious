@@ -3,6 +3,8 @@ import {
   readDerivedStatus,
 } from '@eltjs/elt-sqlite';
 
+import { WarehouseNotReady } from './warehouse-not-ready.ts';
+
 function describeIncomplete(derived: DerivedDatasetStatus): string {
   const { dataset, state } = derived;
   if (!('inputs' in derived)) return `${dataset} is ${state}`;
@@ -20,7 +22,7 @@ export function readRules(path: string): Record<string, string> {
         : datasets
             .filter((derived) => !derived.complete)
             .map(describeIncomplete);
-    throw new Error(
+    throw new WarehouseNotReady(
       `The warehouse is not complete: ${reasons.join('; ')}: run the pipeline to the end first.`,
     );
   }
@@ -29,7 +31,7 @@ export function readRules(path: string): Record<string, string> {
       .filter((derived) => derived.kind === 'computed')
       .map(({ dataset, rule }) => {
         if (rule === null)
-          throw new Error(
+          throw new WarehouseNotReady(
             `${dataset} has no rule on record, so the release lock cannot say how it was made: drop its table and run the pipeline again.`,
           );
         return [dataset, rule];

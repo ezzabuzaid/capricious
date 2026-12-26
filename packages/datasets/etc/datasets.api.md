@@ -28,6 +28,8 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     readonly members: readonly [View, ...View[]];
     // (undocumented)
     readonly name: string;
+    // (undocumented)
+    readonly roles: GroupRoles;
 }
 
 // @public (undocumented)
@@ -193,6 +195,12 @@ export class Subset {
     readonly queries: View;
     // (undocumented)
     readonly splits: readonly Split[];
+}
+
+// @public (undocumented)
+export class WarehouseNotReady extends Error {
+    // (undocumented)
+    readonly name = "WarehouseNotReady";
 }
 
 // (No @packageDocumentation comment for this package)

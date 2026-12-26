@@ -11,9 +11,8 @@
 3. Write a silver table of groups: which queries belong together and must be on one side.
 4. Write one gold file for each table of the dataset: the corpus, the queries and, when you know the answers, the qrels. Gold reads silver only.
 5. Tie them together in one `DatasetBuilder`, and write the text of its card in `card.md`.
-6. List the dataset in the pipeline's `derived`, after the silver tables. It brings its own views.
-7. Make the folder of its uploads, `releases/<dataset>`, with a `.gitkeep`. It is empty until the first upload.
-8. Run the pipeline, then call `build` with the output folder, the folder of the uploads and `card.md`.
+6. Make the folder of its uploads, `releases/<dataset>`, with a `.gitkeep`. It is empty until the first upload.
+7. Run `capricious-datasets build`. It finds each file by its folder, refreshes every table and builds the dataset.
 
 ## The program
 
@@ -24,17 +23,36 @@ Make an empty folder and, in it, install the packages that the program imports, 
 ```sh
 npm init -y
 npm pkg set type=module
-npm install @capricious/datasets @eltjs/elt @eltjs/elt-sqlite @eltjs/source-sqlite-database @zukhruf/async @zukhruf/evals @zukhruf/fs @zukhruf/sqlite-open
+npm install @capricious/datasets @eltjs/elt @eltjs/elt-sqlite @eltjs/source-sqlite-database @zukhruf/evals @zukhruf/fs
 mkdir -p releases/help-desk-faq
 ```
 
-Write the files below into the folder, then run the program:
+Write the files below into the folder. `help-desk.ts` makes the source, the database of a help desk:
 
-```sh
-node main.ts
+```ts title="help-desk.ts"
+import { DatabaseSync } from 'node:sqlite';
+
+using helpDesk = new DatabaseSync('help-desk.sqlite');
+helpDesk.exec(`
+  create table articles (id integer primary key, title text, body text);
+  create table questions (
+    id integer primary key, customer text, text text, asked_at text, article_id integer
+  );
+  insert into articles values
+    (1, 'Reset your password', 'Open Settings, then Security.'),
+    (2, 'Change your plan', 'Open Billing.'),
+    (3, 'Export your data', 'Open Settings, then Export.');
+  insert into questions values
+    (10, 'ann', 'forgot password', '2026-12-01T09:00:00Z', 1),
+    (11, 'ann', 'cannot log in', '2026-12-01T09:02:00Z', 1),
+    (12, 'gus', 'cheaper plan', '2026-12-02T10:00:00Z', 2),
+    (13, 'hana', 'download everything', '2026-12-03T11:00:00Z', 3),
+    (14, 'hana', '', '2026-12-03T12:00:00Z', 3),
+    (15, 'bob', 'why so slow', '2026-12-03T12:01:00Z', null);
+`);
 ```
 
-```ts title="destination.ts"
+```ts title="src/destination.ts"
 import { SQLiteDestination } from '@eltjs/elt-sqlite';
 
 export const destination = new SQLiteDestination({
@@ -42,7 +60,7 @@ export const destination = new SQLiteDestination({
 });
 ```
 
-```ts title="bronze/help-desk.ts"
+```ts title="src/bronze/help-desk.ts"
 import { Connection, Copy } from '@eltjs/elt';
 import { SQLiteSource } from '@eltjs/source-sqlite-database/sqlite-source';
 
@@ -70,7 +88,7 @@ export default new Connection({
 });
 ```
 
-```ts title="silver/help-articles.ts"
+```ts title="src/silver/help-articles.ts"
 import { View } from '@eltjs/elt-sqlite';
 
 import { articles } from '../bronze/help-desk.ts';
@@ -89,7 +107,7 @@ export default new View({
 });
 ```
 
-```ts title="silver/asked-questions.ts"
+```ts title="src/silver/asked-questions.ts"
 import { View } from '@eltjs/elt-sqlite';
 
 import { questions } from '../bronze/help-desk.ts';
@@ -124,7 +142,7 @@ export default new View({
 });
 ```
 
-```ts title="silver/question-groups.ts"
+```ts title="src/silver/question-groups.ts"
 import { View } from '@eltjs/elt-sqlite';
 
 import { destination } from '../destination.ts';
@@ -146,7 +164,7 @@ export default new View({
 });
 ```
 
-```ts title="gold/faq/corpus.ts"
+```ts title="src/gold/faq/corpus.ts"
 import { View } from '@eltjs/elt-sqlite';
 
 import { destination } from '../../destination.ts';
@@ -161,7 +179,7 @@ export default new View({
 });
 ```
 
-```ts title="gold/faq/queries.ts"
+```ts title="src/gold/faq/queries.ts"
 import { View } from '@eltjs/elt-sqlite';
 
 import { destination } from '../../destination.ts';
@@ -184,7 +202,7 @@ export default new View({
 });
 ```
 
-```ts title="gold/faq/qrels.ts"
+```ts title="src/gold/faq/qrels.ts"
 import { View } from '@eltjs/elt-sqlite';
 
 import { destination } from '../../destination.ts';
@@ -207,7 +225,7 @@ export default new View({
 });
 ```
 
-```ts title="gold/faq/faq.ts"
+```ts title="src/gold/faq/faq.ts"
 import {
   DatasetBuilder,
   GroupRoles,
@@ -243,141 +261,90 @@ export default new DatasetBuilder({
 });
 ```
 
-```md title="gold/faq/card.md"
+```md title="src/gold/faq/card.md"
 # help-desk-faq
 
 Questions of customers, and the article that solved each one.
 ```
 
-```ts title="pipeline.ts"
-import { Pipeline } from '@eltjs/elt';
-import { SQLiteSyncHistory } from '@eltjs/elt-sqlite';
-import { SemaphoreSlim } from '@zukhruf/async';
+`read.ts` reads the finished folder, as an evaluation does:
 
-import helpDesk from './bronze/help-desk.ts';
-import faq from './gold/faq/faq.ts';
-import askedQuestions from './silver/asked-questions.ts';
-import helpArticles from './silver/help-articles.ts';
-import questionGroups from './silver/question-groups.ts';
-
-export default new Pipeline({
-  clock: globalThis,
-  history: new SQLiteSyncHistory(),
-  connections: [helpDesk],
-  // Each table comes after what it reads. The dataset brings its own views.
-  derived: [helpArticles, askedQuestions, questionGroups, faq],
-  admission: new SemaphoreSlim(1),
-});
-```
-
-```ts title="main.ts"
-import { mkdir, readdir } from 'node:fs/promises';
-
-import { warehouse } from '@eltjs/elt-sqlite';
+```ts title="read.ts"
 import { HfDatasetLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
-import { open } from '@zukhruf/sqlite-open';
 
-import { destination } from './destination.ts';
-import faq from './gold/faq/faq.ts';
-import pipeline from './pipeline.ts';
-
-// The source: the database of a help desk.
-{
-  using helpDesk = open('help-desk.sqlite');
-  helpDesk.exec(`
-    drop table if exists articles;
-    drop table if exists questions;
-    create table articles (id integer primary key, title text, body text);
-    create table questions (
-      id integer primary key, customer text, text text, asked_at text, article_id integer
-    );
-    insert into articles values
-      (1, 'Reset your password', 'Open Settings, then Security.'),
-      (2, 'Change your plan', 'Open Billing.'),
-      (3, 'Export your data', 'Open Settings, then Export.');
-    insert into questions values
-      (10, 'ann', 'forgot password', '2026-12-01T09:00:00Z', 1),
-      (11, 'ann', 'cannot log in', '2026-12-01T09:02:00Z', 1),
-      (12, 'gus', 'cheaper plan', '2026-12-02T10:00:00Z', 2),
-      (13, 'hana', 'download everything', '2026-12-03T11:00:00Z', 3),
-      (14, 'hana', '', '2026-12-03T12:00:00Z', 3),
-      (15, 'bob', 'why so slow', '2026-12-03T12:01:00Z', null);
-  `);
-}
-
-// One run copies the source and refreshes every table.
-await mkdir('output', { recursive: true });
-{
-  using database = open(destination.path);
-  warehouse.apply(database, { rows: 'keep' });
-}
-await pipeline.run();
-
-const paths = {
-  output: 'output/help-desk-faq',
-  releases: 'releases/help-desk-faq',
-  card: { prose: 'gold/faq/card.md' },
-};
-const lock = await faq.build(paths);
-console.log('splits', lock.splits);
-console.log('left out', lock.funnel);
-console.log('checks', lock.checks);
-
-const folder = await readdir(paths.output, { recursive: true });
-console.log(folder.filter((path) => path.includes('.')).sort());
-
+const folder = new DirFileSystem('output/help-desk-faq');
 for (const split of ['dev', 'test']) {
   const layout = new HfDatasetLayout({ subset: 'faq', split });
-  const { queries, qrels } = await layout.read(new DirFileSystem(paths.output));
+  const { queries, qrels } = await layout.read(folder);
   for (const [id, text] of queries)
     console.log(split, id, text, '=>', [...qrels.case(id).expected.keys()]);
 }
+```
 
-const again = await faq.build(paths);
-console.log('same digest', again.digest === lock.digest);
+Make the source, build the dataset and read it:
+
+```sh
+node help-desk.ts
+npx capricious-datasets build
+find output/help-desk-faq -type f | sort
+node read.ts
 ```
 
 Output:
 
 ```
-splits { faq: { dev: 2, test: 2 } }
-left out { gold_faq_queries: { empty: 1, not_solved: 1 } }
-checks [
-  { name: 'query-on-two-sides', severity: 'error', failing: 0 },
-  { name: 'missing-or-doubled-row', severity: 'error', failing: 0 },
-  { name: 'published-copy-changed', severity: 'error', failing: 0 },
-  {
-    name: 'near-duplicates-on-two-sides',
-    severity: 'warn',
-    failing: 0
-  }
-]
-[
-  'README.md',
-  'corpus.parquet',
-  'qrels/faq/dev.parquet',
-  'qrels/faq/test.parquet',
-  'queries/faq/dev.parquet',
-  'queries/faq/test.parquet',
-  'release.lock.json'
-]
+1 connection, 6 derived datasets, 1 dataset to build
+articles: 3 written, 0 deleted
+questions: 6 written, 0 deleted
+help-desk-faq
+  faq: dev 2, test 2
+  left out of gold_faq_queries: empty 1, not_solved 1
+  digest 17c711af409f82b5cc6a8934a37fa7ee4e1053280e9a78954a2e2fb0886520af
+  output/help-desk-faq
+1 built, 0 failed
+output/help-desk-faq/corpus.parquet
+output/help-desk-faq/qrels/faq/dev.parquet
+output/help-desk-faq/qrels/faq/test.parquet
+output/help-desk-faq/queries/faq/dev.parquet
+output/help-desk-faq/queries/faq/test.parquet
+output/help-desk-faq/README.md
+output/help-desk-faq/release.lock.json
 dev 12 cheaper plan => [ '2' ]
 dev 13 download everything => [ '3' ]
 test 10 forgot password => [ '1' ]
 test 11 cannot log in => [ '1' ]
-same digest true
+```
+
+Build it again from the same tables:
+
+```sh
+npx capricious-datasets build --no-refresh
+```
+
+Output:
+
+```
+1 connection, 6 derived datasets, 1 dataset to build
+help-desk-faq
+  faq: dev 2, test 2
+  left out of gold_faq_queries: empty 1, not_solved 1
+  digest 17c711af409f82b5cc6a8934a37fa7ee4e1053280e9a78954a2e2fb0886520af
+  output/help-desk-faq
+1 built, 0 failed
 ```
 
 ## What the output shows
 
 - Ann's two questions (10 and 11) are both on `test`. The group is the customer, so a tool that is tuned on `dev` has seen nothing of Ann.
-- The empty question and the one that nobody solved are not in the folder, and the lock says how many were left out and why.
-- The second build reads the same tables and gives the same digest.
+- The empty question and the one that nobody solved are not in the folder, and the command and the lock say how many were left out and why.
+- No list of the tables is written: the command finds the files, and elt puts each table after what it reads. The dataset brings its own three views.
+- The second build reads the same tables and gives the same digest. A digest holds the point of the warehouse that was read, so yours is another one.
 
 ## Things to know
 
-- **A refused draft writes nothing.** Give question 10 an article that does not exist, and `build` throws `ReleaseRefused` with `missing-or-doubled-row` and the id. The last good folder stays.
+- **A refused draft writes nothing.** Give question 10 an article that does not exist, and the command names `missing-or-doubled-row` and the id, and exits 1. The last good folder stays.
+- **A file that only helps goes one folder deeper**, such as `src/silver/parsing/parse-line.ts`. The command loads each file of a layer, and refuses one that declares nothing.
 - **A side can be empty.** With few groups, all of them can land on one side. That side then has no file, and the lock counts 0 for it.
 - **A dataset with no answers** leaves `qrels` out of its `Subset`, as `agent-backlog-search` does ([search.ts](https://github.com/ezzabuzaid/agent-backlog/blob/main/apps/eval/dataset-builder/src/gold/search/search.ts)). A judge grades it later.
 - **The upload is not in this package.** Until a secret scan exists (#9395), nothing is uploaded to Hugging Face.

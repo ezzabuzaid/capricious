@@ -20,9 +20,13 @@ import { readFrozenSubset } from './release/frozen-subset.ts';
 import { downloadCopy } from './release/published-copy.ts';
 import type { ReleaseLock } from './release/release-lock.ts';
 import { readRecords } from './release/release-record.ts';
+import { WarehouseNotReady } from './warehouse/warehouse-not-ready.ts';
 import { readRules } from './warehouse/warehouse-rules.ts';
 
 const repoId = /^[\w.-]+\/[\w.-]+$/;
+// The name is a folder of output and of releases. A name with a / would put one
+// dataset in the folder of another, which its build replaces.
+const pathSegment = /^(?!\.{1,2}$)[\w.-]+$/;
 
 function isOrHolds(folder: string, path: string): boolean {
   const way = relative(folder, path);
@@ -32,8 +36,8 @@ function isOrHolds(folder: string, path: string): boolean {
 export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
   readonly name: string;
   readonly members: readonly [View, ...View[]];
+  readonly roles: GroupRoles;
   readonly #warehouse: SQLiteDestination;
-  readonly #roles: GroupRoles;
   readonly #subsets: readonly Subset[];
   readonly #repo: string;
 
@@ -49,8 +53,10 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     repo: string;
   }) {
     super();
-    if (name.trim() === '')
-      throw new InvalidDeclaration('A dataset needs a name.');
+    if (!pathSegment.test(name))
+      throw new InvalidDeclaration(
+        `A dataset has the name ${JSON.stringify(name)}: the name is a folder, so it is not . or .. and has only letters, digits, dots, _ and -`,
+      );
     const [first, ...rest] = new Set(
       subsets.flatMap(({ corpus, queries, qrels }) =>
         qrels === undefined ? [corpus, queries] : [corpus, queries, qrels],
@@ -80,7 +86,7 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     this.name = name;
     this.members = Object.freeze([first, ...rest] as const);
     this.#warehouse = first.into;
-    this.#roles = roles;
+    this.roles = roles;
     this.#subsets = Object.freeze([...subsets]);
     this.#repo = repo;
     Object.freeze(this);
@@ -131,7 +137,7 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     );
     const answer = this.#warehouse.reading();
     if ('expired' in answer)
-      throw new Error(
+      throw new WarehouseNotReady(
         `Dataset ${this.name} cannot read its warehouse: ${answer.expired}`,
       );
     using reading = answer;
@@ -139,7 +145,7 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
       // After the reading is open, so a pipeline that starts in between is seen
       // as refreshing and refused.
       rules: readRules(this.#warehouse.path),
-      roles: this.#roles,
+      roles: this.roles,
       subsets,
       frozenNames: records.map(({ lock }) => lock.release),
     });

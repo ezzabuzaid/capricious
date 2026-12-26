@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import test from 'node:test';
 import { inspect } from 'node:util';
 
 import {
@@ -26,6 +25,7 @@ import {
 import { SemaphoreSlim } from '@zukhruf/async';
 import { HfDatasetLayout, type QueryFormat } from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
+import { test } from '@zukhruf/parameterized-test';
 import { open } from '@zukhruf/sqlite-open';
 
 import {
@@ -1327,6 +1327,26 @@ test('an empty name is refused with InvalidDeclaration', async () => {
     InvalidDeclaration,
   );
 });
+
+test.each(
+  ['a/b', '../a', '/a', 'a\\b', 'a b', '.', '..'].map((name) => ({ name })),
+  ({ name }) =>
+    test(`the name ${JSON.stringify(name)}, which is no folder of its own, is refused with InvalidDeclaration`, async () => {
+      await using scratch = await scratchFolder();
+      const { corpus, queriesView, options } = datasetIn(scratch.path);
+      const subset = new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      });
+
+      assert.throws(
+        () => new DatasetBuilder({ ...options, subsets: [subset], name }),
+        InvalidDeclaration,
+      );
+    }),
+);
 
 test('no subset is refused with InvalidDeclaration', async () => {
   await using scratch = await scratchFolder();

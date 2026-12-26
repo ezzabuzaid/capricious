@@ -54,14 +54,7 @@ export default new DatasetBuilder({
 });
 ```
 
-The builder is an elt `CompositeDataset`. The project puts it in the `derived` list of its one pipeline, after the silver tables, and it brings the views of its subsets with it:
-
-```ts
-export default new Pipeline({
-  // …
-  derived: [duplicatePairs, duplicateGroups, duplicates],
-});
-```
+The builder is an elt `CompositeDataset`: it brings the views of its subsets into the pipeline with it.
 
 A view gives these columns, by name:
 
@@ -90,19 +83,45 @@ The queries view gives one column for each feature: text for `string`, 0 or 1 fo
 
 A name has letters, digits and `_`, and starts with no digit. `id` and the columns of a query (`_id`, `text`, `at`, `release`, `role`, `group` and `reason`) are taken, in upper case too.
 
-## Build a draft
+## Build the datasets of a project
 
-```ts
-await pipeline.run();
-const paths = {
-  output: 'output/ticket-duplicates',
-  releases: 'releases/ticket-duplicates', // one record for each upload, in git
-  card: { prose: 'src/gold/duplicates/card.md' }, // the only hand-written part
-};
-const lock = await duplicates.build(paths);
+```sh
+npx capricious-datasets build
 ```
 
-`build` writes a draft into `output`, named by the date of the data it read:
+The command finds the declarations by their folder, refreshes every table in one run of elt, and builds each dataset:
+
+| File                          | Its default export                                                |
+| ----------------------------- | ----------------------------------------------------------------- |
+| `src/bronze/<name>.ts`        | a `Connection` of elt                                             |
+| `src/silver/<name>.ts`        | a derived dataset of elt, such as a `View` or a `ComputedDataset` |
+| `src/gold/<folder>/<name>.ts` | the same, or a `DatasetBuilder` with `card.md` beside its file    |
+
+A file one folder deeper is a helper, and the command never loads it. A file directly in `src/gold` is refused, with the place to move it to. A folder of `src/gold` can be a symbolic link; Node then finds the imports of its files from their real place. The view that a dataset takes its groups from is default-exported by a file too, as the refresh would not make it otherwise. Every declaration writes one SQLite file, whose folder the command closes to other users (mode 0700). elt puts each table after what it reads.
+
+| Argument            | What it does                                                                                  |
+| ------------------- | --------------------------------------------------------------------------------------------- |
+| `[dataset...]`      | builds only the datasets of these names; every table is still refreshed                       |
+| `--no-refresh`      | builds again from the tables of the last refresh, and reads no source                         |
+| `--root <folder>`   | the folder of the project (default: the working directory)                                    |
+| `--env-file <file>` | loads the variables of a file before the declarations load; relative to the working directory |
+
+A dataset goes to `output/<dataset>`, and its upload records are in `releases/<dataset>`, a folder that must be there. Results are on stdout and errors on stderr.
+
+`--no-refresh` is refused when the last refresh did not finish, or when a `.ts` file of `src` changed since; `card.md` can change. The command keeps what it refreshed in `<warehouse>.refreshed.json`. It does not see a change of a package, of an environment variable or of any other file, so run without `--no-refresh` after one.
+
+| Exit code | When                                                                                                                                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | every dataset is built                                                                                                                                                    |
+| 1         | nothing is built, as a file does not declare what its folder holds, the refresh failed, or `--no-refresh` is refused; or a dataset failed, which does not stop the others |
+| 2         | a wrong command line, such as a name that no dataset has                                                                                                                  |
+| 9         | Node cannot read the file of `--env-file`, which it reads itself before the command starts                                                                                |
+
+Ctrl-C stops the run and ends the command by SIGINT. When a declaration leaves something open, such as a server, the command names it on stderr one second after the work, and ends. The decisions are in [ADR 0011](./docs/adr/0011-one-command-finds-the-declarations-by-their-folder-refreshes-every-table-and-builds-the-datasets.md).
+
+## What a build writes
+
+`build` writes a draft into `output/<dataset>`, named by the date of the data it read:
 
 ```
 output/ticket-duplicates/
@@ -113,7 +132,7 @@ output/ticket-duplicates/
   release.lock.json               counts, the sha256 of each file, what was left out and why, the checks
 ```
 
-`build` refuses a warehouse that elt's `readDerivedStatus` does not call complete: no derived table or view is on record, one is not `current`, or one has failed or pending inputs. Rows would be missing with no sign of it, so run the pipeline to the end first. It also refuses a computed table with no rule on record, since the lock could not say how the table was made: drop the table and run the pipeline again.
+`build` refuses a warehouse that elt's `readDerivedStatus` does not call complete: no derived table or view is on record, one is not `current`, or one has failed or pending inputs. Rows would be missing with no sign of it, so run the pipeline to the end first (`WarehouseNotReady`). It also refuses a computed table with no rule on record, since the lock could not say how the table was made: drop the table and run the pipeline again.
 
 The next build replaces the draft. When a build fails or a check refuses it, the folder stays as it was.
 
@@ -144,13 +163,17 @@ One warns, and the lock counts it: `near-duplicates-on-two-sides`, two queries w
 | `ReleaseRefused`     | a check found rows that must not be in a release. `failures` names each check and its rows. Fix the data or the rule that made it.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `InvalidDeclaration` | a declaration makes no sense: no subset, two subsets of one name, views of two warehouse files, a repo that is not `owner/name`, a dev share outside 0 to 1, a split or subset name that Hugging Face refuses, a feature name that is taken, a split that names a release that does not exist, a declaration that a frozen release rules out, or `build` got an `output` that is empty, or that is or holds the working directory, the warehouse, the `releases` folder or the prose file, since a build replaces its output. Fix the declaration, or the path that `build` gets. |
 | `InvalidReleaseLock` | the record of an upload in the `releases` folder is not one, or the content of its lock does not hash to its digest. Take the file from git.                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `WarehouseNotReady`  | the warehouse cannot be built from: nothing was loaded into it, a derived table or view is not complete, or a computed table has no rule on record. Run the pipeline to the end; for a table with no rule, drop it first.                                                                                                                                                                                                                                                                                                                                                         |
+
+`build` rejects with Node's `ENOENT` when `card.md` or the `releases` folder is not there. A person can fix each error of the table, so `report` of `@zukhruf/errors` gives its message and no stack.
 
 ## Prove a build is deterministic
 
-```ts
-const again = await duplicates.build(paths);
-assert.equal(again.digest, lock.digest);
+```sh
+npx capricious-datasets build --no-refresh
 ```
+
+It prints the digest of the build before it.
 
 Two builds from one point of the warehouse give one digest and the same bytes. Each run of the pipeline moves the point, also when it copies nothing new.
 
@@ -165,7 +188,7 @@ Two builds from one point of the warehouse give one digest and the same bytes. E
 
 | Consumer                                          | How                            | Record |
 | ------------------------------------------------- | ------------------------------ | ------ |
-| agent-backlog `apps/eval/dataset-builder` (first) | everything above               | #8990  |
+| agent-backlog `apps/eval/dataset-builder` (first) | everything but the command     | #8990  |
 | agent-plugin memory-curator eval (later)          | `DatasetBuilder`, `GroupRoles` | #10136 |
 
 ## The same concepts in other systems
@@ -202,6 +225,8 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     card: { prose: string }; // path of card.md
   }): Promise<ReleaseLock>;
 }
+
+export class WarehouseNotReady extends Error {}
 
 export class ReleaseRefused extends Error {
   readonly failures: readonly FailedCheck[];
@@ -294,6 +319,7 @@ A split takes the queries of its role from `all` releases, from the frozen ones 
 - [ADR 0008](./docs/adr/0008-a-builder-describes-one-dataset-and-each-subset-holds-its-own-splits.md): a builder describes one dataset, and each subset holds its own splits (superseded in part by ADR 0009, and on 2026-12-26: `build` gets the output, the releases folder and the card).
 - [ADR 0009](./docs/adr/0009-build-makes-the-release-and-the-upload-freezes-it.md): build makes the release, and the upload freezes it (superseded in part on 2026-12-23: the builder has no `warehouse` option, and on 2026-12-26: `build` gets the output, the releases folder and the card).
 - [ADR 0010](./docs/adr/0010-a-subset-declares-the-extra-fields-of-its-queries-as-features.md): a subset declares the extra fields of its queries as features.
+- [ADR 0011](./docs/adr/0011-one-command-finds-the-declarations-by-their-folder-refreshes-every-table-and-builds-the-datasets.md): one command finds the declarations by their folder, refreshes every table and builds the datasets.
 
 **Copied code**
 

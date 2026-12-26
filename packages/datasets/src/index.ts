@@ -9,4 +9,5 @@ export {
 } from './release/release-lock.ts';
 export { type FailedCheck, ReleaseRefused } from './checks/release-refused.ts';
 export { Split, type SplitReleases } from './declaration/split.ts';
+export { WarehouseNotReady } from './warehouse/warehouse-not-ready.ts';
 export { Subset } from './declaration/subset.ts';

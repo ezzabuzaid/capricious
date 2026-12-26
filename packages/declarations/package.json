@@ -28,6 +28,12 @@
       "types": "./dist/collection.d.ts",
       "import": "./dist/collection.js",
       "default": "./dist/collection.js"
+    },
+    "./folder-loader": {
+      "@capricious/source": "./src/folder-loader.ts",
+      "types": "./dist/folder-loader.d.ts",
+      "import": "./dist/folder-loader.js",
+      "default": "./dist/folder-loader.js"
     }
   },
   "files": [
