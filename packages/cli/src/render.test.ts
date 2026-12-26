@@ -10,6 +10,41 @@ import type { StagesEvent } from '@capricious/stages';
 const printEvent = `import { renderer } from ${JSON.stringify(import.meta.resolve('./render.ts'))};
 renderer()(JSON.parse(process.argv[1]));`;
 
+void test('the counts of a judge that sends one call for each request print once in 20 statuses, every 10 minutes', async () => {
+  // Arrange
+  const status = {
+    type: 'calls',
+    model: 'claude-haiku-5-5',
+    progress: {
+      kind: 'status',
+      counts: { total: 845, pending: 430, completed: 412, failed: 3 },
+      sinceProgress: 150_000,
+    },
+  } satisfies StagesEvent;
+  const printEvery = `import { renderer } from ${JSON.stringify(import.meta.resolve('./render.ts'))};
+const print = renderer();
+for (const event of JSON.parse(process.argv[1])) print(event);`;
+
+  // Act
+  const result = await new Command(
+    process.execPath,
+    [
+      '--input-type=module',
+      '--eval',
+      printEvery,
+      JSON.stringify(Array.from({ length: 39 }, () => status)),
+    ],
+    { env: process.env, clock: globalThis },
+  ).run();
+
+  // Assert
+  assert.equal(result.stderr, '');
+  assert.equal(
+    result.stdout,
+    'one call each to claude-haiku-5-5: 412 of 845 completed, 3 failed, no new answer for 3 min\n',
+  );
+});
+
 // 9,996 characters that print nothing, so the next four are the last of the
 // first 10,000.
 const codes = '\u001B[0m'.repeat(2499);

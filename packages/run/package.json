@@ -29,21 +29,21 @@
   },
   "dependencies": {
     "@ai-sdk/gateway": "^4.0.167",
-    "@zukhruf/async": "^0.8.810",
-    "@zukhruf/batch": "^0.8.810",
-    "@zukhruf/errors": "^0.8.810",
-    "@zukhruf/evals": "^0.8.810",
-    "@zukhruf/fs": "^0.8.810",
-    "@zukhruf/journal": "^0.8.810",
-    "@zukhruf/model-middleware": "^0.8.810",
-    "@zukhruf/retrieval": "^0.8.810",
-    "@zukhruf/rpc": "^0.8.810",
+    "@zukhruf/async": "^0.8.812",
+    "@zukhruf/batch": "^0.8.812",
+    "@zukhruf/errors": "^0.8.812",
+    "@zukhruf/evals": "^0.8.812",
+    "@zukhruf/fs": "^0.8.812",
+    "@zukhruf/journal": "^0.8.812",
+    "@zukhruf/model-middleware": "^0.8.812",
+    "@zukhruf/retrieval": "^0.8.812",
+    "@zukhruf/rpc": "^0.8.812",
     "ai": "^7.1.5",
     "plur": "7.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
-    "@zukhruf/parameterized-test": "^0.8.810"
+    "@zukhruf/parameterized-test": "^0.8.812"
   }
 }

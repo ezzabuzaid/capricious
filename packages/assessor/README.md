@@ -66,8 +66,8 @@ export class RubricJudge<const G extends number> {
   // not one of routes: a TypeError.
   judged(
     prompts: readonly Prompt[],
-    routes: readonly [Route, ...Route[]],
-    results: AsyncIterable<RoutedResult>,
+    routes: readonly [JudgeRoute, ...JudgeRoute[]],
+    results: AsyncIterable<JudgedResult>,
   ): AsyncGenerator<JudgedReply<G>, void, undefined>;
 }
 
@@ -194,14 +194,19 @@ export function gradesOffJudge(
 // The rubric, the routes it sends on and how the model draws its reply.
 export type Judge<G extends number = number> = {
   readonly prompt: RubricJudge<G>;
-  readonly sending: Sending; // @zukhruf/batch: WaitForEnd | Failover
+  readonly sending: Sending | LocalBatch; // @zukhruf/batch: WaitForEnd | Failover, or one call for each request
   readonly sampling: Sampling;
   readonly maxOutputTokens?: number; // none: the model's maximum
 };
 
+// A LocalBatch is the one route of its judge.
+export type JudgeRoute = Route | LocalBatch;
+export type JudgedResult = BatchResult & { readonly route: JudgeRoute }; // each RoutedResult of a ProviderBatch is one
+
 export class RoutedJudge<G extends number> {
   constructor(judge: Judge<G>);
   readonly prompt: RubricJudge<G>;
+  readonly routes: readonly [JudgeRoute, ...JudgeRoute[]];
   // One per route, in their order: its model, the judge's sampling, and
   // settings { providerOptions?, maxOutputTokens? } with an absent key left out.
   readonly models: readonly [JudgeModel, ...JudgeModel[]];
@@ -211,7 +216,7 @@ export class RoutedJudge<G extends number> {
     topics: Topics<JudgedQuery>,
     pairs: readonly Pair[],
   ): Promise<Prompt[]>;
-  // ProviderBatch's input: a fixed sampling sends no temperature.
+  // The input of either batch: a fixed sampling sends no temperature.
   options(
     prompts: readonly Prompt[],
     signal: AbortSignal | undefined,
@@ -219,7 +224,7 @@ export class RoutedJudge<G extends number> {
   // RubricJudge.judged on the judge's routes.
   judged(
     prompts: readonly Prompt[],
-    results: AsyncIterable<RoutedResult>,
+    results: AsyncIterable<JudgedResult>,
   ): AsyncGenerator<JudgedReply<G>, void, undefined>;
 }
 

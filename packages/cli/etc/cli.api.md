@@ -19,7 +19,6 @@ import { ComparisonSplit } from '@capricious/declarations';
 import { Config } from '@capricious/declarations';
 import { ConfirmedSystems } from '@capricious/declarations';
 import { CountedJudge } from '@capricious/declarations';
-import { CountedRoute } from '@capricious/declarations';
 import { Decision } from '@capricious/declarations';
 import { DecisionLoader } from '@capricious/declarations/loaders';
 import { DecisionSplits } from '@capricious/declarations';
@@ -114,8 +113,6 @@ export { Config }
 export { ConfirmedSystems }
 
 export { CountedJudge }
-
-export { CountedRoute }
 
 export { Decision }
 

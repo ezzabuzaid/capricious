@@ -15,6 +15,7 @@ import type { Judge } from '@capricious/assessor';
 import { JudgedQuery } from '@capricious/assessor';
 import { Judgments } from '@capricious/assessor';
 import { Layout } from '@zukhruf/evals/ranking';
+import type { LocalBatch } from '@zukhruf/batch';
 import type { ManyToOneDesign } from '@zukhruf/evals/ranking';
 import type { Measure } from '@zukhruf/evals/ranking';
 import { OutsidePair } from '@capricious/assessor';
@@ -144,14 +145,12 @@ export type ConfirmedSystems<E extends ComparedEvaluation> = string extends Syst
 
 // @public (undocumented)
 export type CountedJudge = Judge & {
-    readonly sending: Sending & {
-        readonly routes: readonly [CountedRoute, ...CountedRoute[]];
-    };
-};
-
-// @public (undocumented)
-export type CountedRoute = Route & {
-    readonly counter: TokenCounter;
+    readonly sending: (Sending & {
+        readonly routes: readonly [
+        Route<TokenCounter>,
+        ...Route<TokenCounter>[]
+        ];
+    }) | LocalBatch<TokenCounter>;
 };
 
 // @public (undocumented)

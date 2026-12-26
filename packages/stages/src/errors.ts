@@ -338,7 +338,7 @@ export class MissingRepositoryError extends Error {
   }
 }
 
-// A judge or judge-check stage that `repro` gets: it sends a paid batch, so
+// A judge or judge-check stage that `repro` gets: it sends paid requests, so
 // only its own command runs it.
 export class PaidStageError extends Error {
   override readonly name = 'PaidStageError';
@@ -350,15 +350,17 @@ export class PaidStageError extends Error {
   constructor(
     stage: string,
     {
+      sends,
       command,
       name,
     }: {
+      readonly sends: 'a paid batch' | 'paid calls';
       readonly command: string;
       readonly name: string;
     },
   ) {
     super(
-      `${stage} sends a paid batch, which repro never does; run capricious ${command} ${name}`,
+      `${stage} sends ${sends}, which repro never does; run capricious ${command} ${name}`,
     );
     this.stage = stage;
   }
@@ -493,6 +495,38 @@ export class BatchRecordNotMovedError extends Error {
     );
     this.from = from;
     this.to = to;
+  }
+}
+
+// The record of a provider's batch, and a judge that sends one call for each
+// request: it reads no batch, so its calls could pay again for what the batch
+// answers. The same as a BatchMismatchError of @zukhruf/batch, which
+// refuses a batch that was started for other requests. The record can hold a
+// start whose outcome is unknown, so only the provider's list proves that no
+// batch runs.
+export class UncollectedBatchError extends Error {
+  override readonly name = 'UncollectedBatchError';
+  static {
+    errors.brandOperational(this, 'UncollectedBatchError');
+  }
+  readonly record: string;
+
+  constructor(
+    record: string,
+    {
+      judge,
+      command,
+      name,
+    }: {
+      readonly judge: string;
+      readonly command: string;
+      readonly name: string;
+    },
+  ) {
+    super(
+      `${record} records a provider batch, or a start of one, that was not settled, and ${judge} now sends one call for each request, which could pay for the same pairs again; give that judge its batch sending back and run capricious ${command} ${name} to settle it, or delete the record once the provider's list shows no such batch`,
+    );
+    this.record = record;
   }
 }
 

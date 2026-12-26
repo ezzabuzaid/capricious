@@ -5,12 +5,13 @@
 ```ts
 
 import type { BatchOptions } from '@zukhruf/batch';
+import type { BatchResult } from '@zukhruf/batch';
+import type { LocalBatch } from '@zukhruf/batch';
 import { Measure } from '@zukhruf/evals/ranking';
 import { Output } from 'ai';
 import { Pair } from '@zukhruf/evals/ranking';
 import { Qrels } from '@zukhruf/evals/ranking';
 import type { Route } from '@zukhruf/batch';
-import type { RoutedResult } from '@zukhruf/batch';
 import { Run } from '@zukhruf/evals/ranking';
 import type { Sending } from '@zukhruf/batch';
 import { TestCollection } from '@zukhruf/evals/ranking';
@@ -170,7 +171,7 @@ export function humanAgreement(pairs: readonly [CheckedPair, ...CheckedPair[]], 
 // @public (undocumented)
 export type Judge<G extends number = number> = {
     readonly prompt: RubricJudge<G>;
-    readonly sending: Sending;
+    readonly sending: Sending | LocalBatch;
     readonly sampling: Sampling;
     readonly maxOutputTokens?: number;
 };
@@ -206,6 +207,11 @@ export type JudgedReply<G extends number> = {
 } & ReplyOutcome<G>;
 
 // @public (undocumented)
+export type JudgedResult = BatchResult & {
+    readonly route: JudgeRoute;
+};
+
+// @public (undocumented)
 export type JudgeGrades<G extends number> = readonly [G, ...G[]];
 
 // @public (undocumented)
@@ -214,6 +220,9 @@ export type JudgeModel = {
     readonly sampling: Sampling;
     readonly settings: Readonly<Record<string, unknown>>;
 };
+
+// @public (undocumented)
+export type JudgeRoute = Route | LocalBatch;
 
 // @public (undocumented)
 export class JudgingRoutes {
@@ -361,7 +370,7 @@ export type ReplyUsage = {
 export class RoutedJudge<G extends number> {
     constructor(judge: Judge<G>);
     // (undocumented)
-    judged(prompts: readonly Prompt[], results: AsyncIterable<RoutedResult>): AsyncGenerator<JudgedReply<G>, void, undefined>;
+    judged(prompts: readonly Prompt[], results: AsyncIterable<JudgedResult>): AsyncGenerator<JudgedReply<G>, void, undefined>;
     // (undocumented)
     readonly judges: readonly [Judgments<G>['judge'], ...Judgments<G>['judge'][]];
     // (undocumented)
@@ -372,6 +381,8 @@ export class RoutedJudge<G extends number> {
     readonly prompt: RubricJudge<G>;
     // (undocumented)
     prompts(topics: Topics<JudgedQuery>, pairs: readonly Pair[]): Promise<Prompt[]>;
+    // (undocumented)
+    readonly routes: readonly [JudgeRoute, ...JudgeRoute[]];
 }
 
 // @public (undocumented)
@@ -383,7 +394,7 @@ export class RubricJudge<const G extends number> {
     // (undocumented)
     readonly grades: JudgeGrades<G>;
     // (undocumented)
-    judged(prompts: readonly Prompt[], routes: readonly [Route, ...Route[]], results: AsyncIterable<RoutedResult>): AsyncGenerator<JudgedReply<G>, void, undefined>;
+    judged(prompts: readonly Prompt[], routes: readonly [JudgeRoute, ...JudgeRoute[]], results: AsyncIterable<JudgedResult>): AsyncGenerator<JudgedReply<G>, void, undefined>;
     // (undocumented)
     readonly output: Output.Output<{
         rationale: string;

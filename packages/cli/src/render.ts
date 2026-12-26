@@ -27,6 +27,7 @@ import {
 } from '@capricious/assessor';
 import { type DeclarationError, operandLabel } from '@capricious/declarations';
 import {
+  type CallsProgress,
   type CheckResult,
   type CheckedPlan,
   type ConfirmationRecord,
@@ -36,6 +37,7 @@ import {
   type JudgeEstimate,
   type PlannedPrune,
   type RootPruneEvent,
+  type SentIn,
   type SmokeEvent,
   type StagesEvent,
   type Survey,
@@ -98,9 +100,9 @@ function withoutControls(text: string): string {
 
 // Each event of a run as the lines it prints: a warning on stderr, as
 // console.warn writes it, every other line on stdout. One renderer per
-// command, as it counts the polls of each batch.
+// command, as it counts the polls of each send.
 export function renderer(): (event: StagesEvent | SmokeEvent) => void {
-  const batches = batchLines();
+  const lines = sendLines();
   return (event) => {
     switch (event.type) {
       case 'start':
@@ -153,7 +155,12 @@ export function renderer(): (event: StagesEvent | SmokeEvent) => void {
         );
         return;
       case 'batch': {
-        const line = batches(event.progress, event.routes);
+        const line = lines.batch(event.progress, event.routes);
+        if (line !== undefined) console.log(line);
+        return;
+      }
+      case 'calls': {
+        const line = lines.calls(event.progress, event.model);
         if (line !== undefined) console.log(line);
         return;
       }
@@ -276,7 +283,7 @@ function eventLine(event: KeepGoingEvent): string {
   }
 }
 
-// One status line in this many polls of a batch: every 10 minutes, so a wait
+// One status line in this many polls of a send: every 10 minutes, so a wait
 // of an hour for a stall prints six, not 120.
 const pollsPerStatusLine = 20;
 
@@ -284,29 +291,57 @@ const pollsPerStatusLine = 20;
 // whose start gave no batch, with what happens to its pairs, and a line of a
 // running batch's counts once in pollsPerStatusLine of its polls.
 // Each route by its place in the judge's sending, from 1, and its model.
-function batchLines(): (
-  progress: BatchProgress,
-  routes: readonly Route[],
-) => string | undefined {
+// Calls, one for each request, get the lines of a batch that starts, runs and
+// ends.
+function sendLines() {
   const polls = new Map<string, number>();
-  return (progress, routes) => {
-    if (progress.kind === 'refused') return unstartedLine(progress, routes);
-    const { route } = progress;
-    const on = `batch ${progress.batch} on route ${routes.indexOf(route) + 1} (${route.model})`;
-    switch (progress.kind) {
-      case 'started':
-        return `${on} started: ${progress.requests} ${plur('request', progress.requests)}`;
-      case 'status': {
-        const polled = polls.getOrInsert(progress.batch, 0) + 1;
-        polls.set(progress.batch, polled);
-        if (polled % pollsPerStatusLine !== 0) return undefined;
-        return `${on}: ${countsLine(progress.counts)}, no new answer for ${Math.round(progress.sinceProgress / 60_000)} min`;
+  const statusLine = (
+    on: string,
+    {
+      counts,
+      sinceProgress,
+    }: {
+      readonly counts: RequestCounts | undefined;
+      readonly sinceProgress: number;
+    },
+  ): string | undefined => {
+    const polled = polls.getOrInsert(on, 0) + 1;
+    polls.set(on, polled);
+    if (polled % pollsPerStatusLine !== 0) return undefined;
+    return `${on}: ${countsLine(counts)}, no new answer for ${Math.round(sinceProgress / 60_000)} min`;
+  };
+  return {
+    batch(
+      progress: BatchProgress,
+      routes: readonly Route[],
+    ): string | undefined {
+      if (progress.kind === 'refused') return unstartedLine(progress, routes);
+      const { route } = progress;
+      const on = `batch ${progress.batch} on route ${routes.indexOf(route) + 1} (${route.model})`;
+      switch (progress.kind) {
+        case 'started':
+          return `${on} started: ${progress.requests} ${plur('request', progress.requests)}`;
+        case 'status':
+          return statusLine(on, progress);
+        case 'stalled':
+          return `${on} stalled at ${countsLine(progress.counts)}: batch ${progress.successor} sends the pairs with no answer yet, and the stalled batch runs on beside it`;
+        case 'ended':
+          return `${on} ended ${endLine(progress.status)}`;
       }
-      case 'stalled':
-        return `${on} stalled at ${countsLine(progress.counts)}: batch ${progress.successor} sends the pairs with no answer yet, and the stalled batch runs on beside it`;
-      case 'ended':
-        return `${on} ended ${endLine(progress.status)}`;
-    }
+    },
+    calls(progress: CallsProgress, model: string): string | undefined {
+      const on = `one call each to ${model}`;
+      switch (progress.kind) {
+        case 'started':
+          // Each split of a judging starts its own calls.
+          polls.delete(on);
+          return `${on} started: ${progress.requests} ${plur('request', progress.requests)}, ${progress.concurrency} at once`;
+        case 'status':
+          return statusLine(on, progress);
+        case 'ended':
+          return `${on} ended: ${countsLine(progress.counts)}`;
+      }
+    },
   };
 }
 
@@ -400,7 +435,9 @@ function judgmentsLines({
   ];
 }
 
-// Each sum, with the calls that it covers when some do not have its part.
+// Each sum, with the calls that it covers when some do not have its part. The
+// cost is the tokens at the provider's list price, which nobody is charged on
+// a plan login.
 function usageLine({
   calls,
   inputTokens,
@@ -417,7 +454,9 @@ function usageLine({
     outputTokens === undefined
       ? 'output tokens unknown'
       : `${outputTokens} output ${plur('token', outputTokens)}${covering(unknown?.outputTokens)}`,
-    cost === undefined ? 'cost unknown' : `$${cost}${covering(unknown?.cost)}`,
+    cost === undefined
+      ? 'cost unknown'
+      : `$${cost}${covering(unknown?.cost)} at list price`,
   ];
   return `${calls} ${plur('call', calls)}: ${spent.join(', ')}`;
 }
@@ -566,8 +605,8 @@ function estimateLine(estimate: JudgeEstimate): string {
     case 'unreadable':
       return `pairs unknown: ${estimate.reason}`;
     case 'counted': {
-      const { pairs, inputTokens, cost, attempts, budget } = estimate;
-      const line = `${pairs} ${plur('pair', pairs)}, ${inputTokens} input ${plur('token', inputTokens)}, ${usd(cost.low)} to ${usd(cost.high)} ${attemptsLine(attempts)}`;
+      const { pairs, inputTokens, cost, budget } = estimate;
+      const line = `${pairs} ${plur('pair', pairs)}, ${inputTokens} input ${plur('token', inputTokens)}, ${usd(cost.low)} to ${usd(cost.high)} ${sentInText(estimate)}`;
       if (budget === undefined) return line;
       return cost.high > budget
         ? `${line}, above the budget of ${usd(budget)}`
@@ -576,7 +615,7 @@ function estimateLine(estimate: JudgeEstimate): string {
     case 'resumed':
       return `${estimate.pairs} ${plur('pair', estimate.pairs)} in a batch that runs already, nothing new to pay`;
     case 'uncounted':
-      return `${estimate.pairs} ${plur('pair', estimate.pairs)} ${attemptsLine(estimate.attempts)}, cost unknown: a route of the judge has no counter`;
+      return `${estimate.pairs} ${plur('pair', estimate.pairs)} ${sentInText(estimate)}, cost unknown: ${'attempts' in estimate ? 'a route of the judge' : "the judge's LocalBatch"} has no counter`;
     case 'unknown-start':
       return `${estimate.pairs} ${plur('pair', estimate.pairs)}, not counted: ${estimate.reason}`;
     case 'mismatched-batch':
@@ -593,8 +632,12 @@ function recordedBatch(records: readonly string[]): string {
 }
 
 // low is the first attempt alone, high every route's attempt at every pair.
-function attemptsLine(attempts: number): string {
-  return attempts === 1 ? 'in 1 attempt' : `in up to ${attempts} attempts`;
+function sentInText(sent: SentIn): string {
+  if ('concurrency' in sent)
+    return `in one call each, ${sent.concurrency} at once`;
+  return sent.attempts === 1
+    ? 'in 1 attempt'
+    : `in up to ${sent.attempts} attempts`;
 }
 
 // The means of each run, a row each, under the measures of every evaluation

@@ -49,5 +49,5 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 
 - Places: `cell` in zukhruf `packages/evals/src/report/cost.ts`, the source; `usageLine` in `src/render.ts`, with `spent` in `packages/assessor/src/judging/judging-routes.ts` (#11352, 2026-12-26).
 - Same: the plain sum when every call knows the part, the sum with `(<n> of <m> calls)` when some do, and no number when none does.
-- Changed: `cell` takes the value of each call and prints `—`; a judgments file has only the sums and `unknown`, and the bin prints `cost unknown`.
+- Changed: `cell` takes the value of each call and prints `—`; a judgments file has only the sums and `unknown`, and the bin prints `at list price` after the cost, or `cost unknown`.
 - A fix to one copy is made in both, and the commit names both files. A third place moves it into one package (#11358).

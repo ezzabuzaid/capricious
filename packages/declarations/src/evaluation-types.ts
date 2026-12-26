@@ -11,7 +11,6 @@ export type {
   ComparisonSplit,
   ConfirmedSystems,
   CountedJudge,
-  CountedRoute,
   Decision,
   DecisionSplits,
   DeclaredConfirmation,

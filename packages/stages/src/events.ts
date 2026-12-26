@@ -1,4 +1,4 @@
-import type { BatchProgress, Route } from '@zukhruf/batch';
+import type { BatchProgress, RequestCounts, Route } from '@zukhruf/batch';
 import type {
   ComparisonResult,
   Pool,
@@ -17,6 +17,22 @@ import type { Confirmed } from './declared.ts';
 import type { Blocked } from './errors.ts';
 import type { ConfirmationRecord } from './files.ts';
 import type { JudgeEstimate } from './judge-stage.ts';
+
+// What a judge that sends one call for each request tells while it waits: the
+// first call, its counts at a steady pace, with the milliseconds since its last
+// answer, and the last answer.
+export type CallsProgress =
+  | {
+      readonly kind: 'started';
+      readonly requests: number;
+      readonly concurrency: number;
+    }
+  | {
+      readonly kind: 'status';
+      readonly counts: RequestCounts;
+      readonly sinceProgress: number;
+    }
+  | { readonly kind: 'ended'; readonly counts: RequestCounts };
 
 // Data only: the engine prints nothing, and a host renders each event. Every
 // path is absolute.
@@ -63,6 +79,11 @@ export type StagesEvent =
       readonly type: 'batch';
       readonly progress: BatchProgress;
       readonly routes: readonly Route[];
+    }
+  | {
+      readonly type: 'calls';
+      readonly model: string;
+      readonly progress: CallsProgress;
     }
   | {
       readonly type: 'estimated';

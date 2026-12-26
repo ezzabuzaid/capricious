@@ -189,7 +189,7 @@ const check: z.ZodType<Check> = z
     context.addIssue({
       code: 'custom',
       path: ['budget'],
-      message: uncountedBudget,
+      message: uncountedBudget(judge),
     });
     return z.NEVER;
   });

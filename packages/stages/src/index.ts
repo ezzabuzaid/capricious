@@ -15,6 +15,7 @@ export {
   type Target,
 } from './root.ts';
 export type {
+  CallsProgress,
   Decided,
   Means,
   Pair,
@@ -27,7 +28,7 @@ export type {
 export type { CheckResult, DecidedMark, DecidedPart } from './check-stage.ts';
 export type { Place } from './confirmation-ledger.ts';
 export type { Confirmed } from './declared.ts';
-export type { JudgeEstimate } from './judge-stage.ts';
+export type { JudgeEstimate, SentIn } from './judge-stage.ts';
 export type { ConfirmationRecord } from './files.ts';
 export type {
   HoldingDecision,
@@ -56,6 +57,7 @@ export {
   SpentSplitError,
   StartOutcomeUnknownError,
   TwoBatchRecordsError,
+  UncollectedBatchError,
   UngradedTopicsError,
   UnknownNameError,
   UnknownStageError,

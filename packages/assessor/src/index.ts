@@ -1,5 +1,5 @@
 export { makeDurableFolder } from './judging/durable-folder.ts';
-export type { Judge } from './judging/judge.ts';
+export type { Judge, JudgeRoute, JudgedResult } from './judging/judge.ts';
 export type {
   JudgedReply,
   ReplyOutcome,

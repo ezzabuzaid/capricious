@@ -139,7 +139,7 @@ output/judge-checks/help/dev/umbrela/f69c42a3-570a-421f-adc7-89d0b9767dc9.json
 judging: f69c42a3-570a-421f-adc7-89d0b9767dc9
 grades: 0 2, 1 2, 2 1, 3 2, failed 0
 graded 1 or more: 5/7; graded 2 or more: 3/7; graded 3 or more: 2/7
-7 calls: 70 input tokens, 7 output tokens, $0.0000052500000000000006
+7 calls: 70 input tokens, 7 output tokens, $0.0000052500000000000006 at list price
 judge-check:help@dev/umbrela: done
 check:umbrela-on-help: running
 help@dev: pass, false positives 1 of 4, at most 1; false negatives 1 of 3, at most 1

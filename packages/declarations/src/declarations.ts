@@ -1,4 +1,4 @@
-import type { Route, Sending, TokenCounter } from '@zukhruf/batch';
+import type { LocalBatch, Route, Sending, TokenCounter } from '@zukhruf/batch';
 import type { DecisionRule } from '@zukhruf/evals';
 import type {
   AllPairsDesign,
@@ -31,24 +31,26 @@ export type System<Q extends QueryType = string> = (
   signal: AbortSignal,
 ) => Promise<Retriever<Q>>;
 
-// A route whose provider counts each request before the send.
-export type CountedRoute = Route & { readonly counter: TokenCounter };
-
-// A judge whose every route counts: a send can fail over to any route, so
-// its estimate is counted only when each route is.
+// A judge that counts each request before the send: on its every route, as a
+// send can fail over to any of them, or on its LocalBatch.
 export type CountedJudge = Judge & {
-  readonly sending: Sending & {
-    readonly routes: readonly [CountedRoute, ...CountedRoute[]];
-  };
+  readonly sending:
+    | (Sending & {
+        readonly routes: readonly [
+          Route<TokenCounter>,
+          ...Route<TokenCounter>[],
+        ];
+      })
+    | LocalBatch<TokenCounter>;
 };
 
-// A budget needs a judge that counts: an uncounted batch's cost is not known
-// before it is paid, so no budget could be kept.
+// A budget needs a judge that counts: the cost of an uncounted send is not
+// known before it is paid, so no budget could be kept.
 export type JudgeAndBudget =
   | { readonly judge: Judge; readonly budget?: never }
   | {
       readonly judge: CountedJudge;
-      // US dollars: the most that one judge or judge-check batch may cost at
+      // US dollars: the most that one send of judge or judge-check may cost at
       // its estimate's high bound.
       readonly budget: number;
     };

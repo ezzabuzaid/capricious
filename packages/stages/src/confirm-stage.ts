@@ -69,6 +69,7 @@ import {
   grading,
   judgeStageName,
   pendingRequests,
+  refuseUncollected,
   settleEarlier,
 } from './judge-stage.ts';
 import {
@@ -268,14 +269,17 @@ export async function confirmSplit(
   if (collectionJudge !== undefined) {
     const stage = grading(collectionJudge);
     const judgePaths = CollectionJudgePaths.from(outDir, collectionJudge);
-    if (stage.files(judgePaths).recorded) {
+    const files = stage.files(judgePaths);
+    if (files.recorded) {
       const requests = await waitingPairs(stage, judgePaths, loadCollection);
-      if (requests !== 0)
+      if (requests !== 0) {
+        refuseUncollected(stage, files);
         throw new PendingRequestsError(
           judgeStageName(stage),
           { kind: 'before-confirm', requests },
           { command: stage.command, name: stage.on.askedBy },
         );
+      }
     }
     await settleStopped(stage, judgePaths, emit);
   }

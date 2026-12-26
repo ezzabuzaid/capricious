@@ -22,7 +22,6 @@ import type { QueryType } from '@zukhruf/retrieval';
 
 import {
   type EarlierJudging,
-  type Judge,
   JudgeCheck,
   type Judgments,
   JudgmentsFile,
@@ -46,9 +45,11 @@ import {
   PendingRequestsError,
   StartOutcomeUnknownError,
   TwoBatchRecordsError,
+  UncollectedBatchError,
 } from './errors.ts';
 import type { Emit, StagesEvent, Warning } from './events.ts';
 import { readJudgments, readRuns, shown } from './files.ts';
+import { type JudgeBatch, OneCallEach } from './one-call-each.ts';
 import { CollectionJudgePaths } from './paths.ts';
 import { type ReadJudgments, filling } from './score-stage.ts';
 import { stageNames } from './stage-names.ts';
@@ -390,6 +391,7 @@ export async function judge(
   );
   const { prompts } = sending;
   if (judging === 'no-send') refusePending(stage, files, prompts.length);
+  else if (prompts.length > 0) refuseUncollected(stage, files);
   await makeDurableFolder(files.folder);
   emit(stage.event(sending));
   await grade(stage.on, prompts, files, { signal, emit });
@@ -402,11 +404,26 @@ export function refusePending(
   requests: number,
 ): void {
   if (requests === 0) return;
+  refuseUncollected(stage, files);
   throw new PendingRequestsError(
     judgeStageName(stage),
     { kind: files.recorded ? 'in-batch' : 'to-send', requests },
     { command: stage.command, name: stage.on.askedBy },
   );
+}
+
+// Before the calls of a judge that sends one for each request, while the batch
+// that an earlier version of the judge sent is recorded.
+export function refuseUncollected(
+  { command, on }: JudgeStage,
+  files: JudgingFiles,
+): void {
+  if ('routes' in on.declared.sending || !files.recorded) return;
+  throw new UncollectedBatchError(shown(files.pendingBatch), {
+    judge: shown(on.judge.file),
+    command,
+    name: on.askedBy,
+  });
 }
 
 // Puts each reply that a stopped judge left into a judgments file, and sends
@@ -420,18 +437,26 @@ export async function settleEarlier(
   if (!files.recorded) await settle(stage.on, files, emit);
 }
 
-// A rerun after a crash or an abort attaches to the batch at reference and
-// pays nothing twice, and refuses a start there that got no batch. The batch
-// refuses a model it has no price for before it starts, so the refusal costs
-// nothing.
+// A rerun after a crash or an abort attaches to the provider's batch at
+// reference and pays nothing twice, and refuses a start there that got no
+// batch. One call for each request has no such record: the journal alone holds
+// its replies. Either refuses a model it has no price for before it sends, so
+// the refusal costs nothing.
 function newBatch(
-  judge: Judge,
+  { declared: { sending } }: SplitJudge,
   pendingBatch: string,
   emit: Emit<StagesEvent>,
-): ProviderBatch {
-  const { routes } = judge.sending;
+): JudgeBatch {
+  if (!('routes' in sending))
+    return new OneCallEach({
+      batch: sending,
+      progress: (progress) =>
+        emit({ type: 'calls', model: sending.model, progress }),
+      interval: pollInterval,
+    });
+  const { routes } = sending;
   return new ProviderBatch({
-    sending: judge.sending,
+    sending,
     progress: (progress) => emit({ type: 'batch', progress, routes }),
     reference: pendingBatch,
     interval: pollInterval,
@@ -455,9 +480,9 @@ async function grade(
     return;
   }
 
-  const { routed, declared, budget } = splitJudge;
+  const { routed, budget } = splitJudge;
   const unknownStarts = new Set<unknown>();
-  const batch = newBatch(declared, files.pendingBatch, (event) => {
+  const batch = newBatch(splitJudge, files.pendingBatch, (event) => {
     if (
       event.type === 'batch' &&
       event.progress.kind === 'refused' &&
@@ -484,10 +509,10 @@ async function grade(
         low: estimate.cost.low.total_price,
         high: estimate.cost.high.total_price,
       });
-    emit({ type: 'estimated', estimate: estimated(estimate, budget.usd) });
+    emit({ type: 'estimated', estimate: estimated(estimate, splitJudge) });
   }
-  // The batch deletes its record once its last reply is in the journal, so
-  // from here the journal alone holds the judging.
+  // A provider's batch deletes its record once its last reply is in the
+  // journal, so from here the journal alone holds the judging.
   try {
     await files.keep({
       prompts,
@@ -546,6 +571,11 @@ export async function pendingRequests(
   return prompts.length;
 }
 
+// How a send goes out: in up to attempts batches, or in one call for each
+// pair, at most concurrency at once.
+export type SentIn =
+  { readonly attempts: number } | { readonly concurrency: number };
+
 // What a held judge stage would send and pay, for plan: the runs that it
 // pools must be up to date. Each count is a free call of the provider's count
 // endpoint; nothing is sent.
@@ -556,21 +586,16 @@ export type JudgeEstimate =
   // are known once it is gone. Or its journal, with a damaged line. Or two
   // records of its batch, of which a person has to pick one.
   | { readonly status: 'unreadable'; readonly reason: string }
-  | {
+  | ({
       readonly status: 'counted';
       readonly pairs: number;
       readonly inputTokens: number;
       readonly maxOutputTokens: number;
       readonly cost: { readonly low: number; readonly high: number };
-      readonly attempts: number;
       readonly budget?: number;
-    }
+    } & SentIn)
   | { readonly status: 'resumed'; readonly pairs: number }
-  | {
-      readonly status: 'uncounted';
-      readonly pairs: number;
-      readonly attempts: number;
-    }
+  | ({ readonly status: 'uncounted'; readonly pairs: number } & SentIn)
   // The stage's batch file holds a start that got no batch, which judge refuses
   // too. The reason is the batch package's own text: a reader needs it whole.
   | {
@@ -605,7 +630,7 @@ export async function estimateJudging(
   loadCollection: LoadCollection,
   emit: Emit<Warning>,
 ): Promise<JudgeEstimate> {
-  const { declared, routed, budget } = stage.on;
+  const { routed } = stage.on;
   const files = stage.files(paths);
   let sending: Sending;
   try {
@@ -625,13 +650,14 @@ export async function estimateJudging(
     throw error;
   }
   try {
+    if (sending.prompts.length > 0) refuseUncollected(stage, files);
     const estimate = await newBatch(
-      declared,
+      stage.on,
       files.pendingBatch,
       // An estimate starts no batch, so it gives no progress.
       () => undefined,
     ).estimate(routed.options(sending.prompts, undefined));
-    return estimated(estimate, budget?.usd);
+    return estimated(estimate, stage.on);
   } catch (error) {
     const pairs = sending.prompts.length;
     if (error instanceof UnknownStartError)
@@ -653,8 +679,10 @@ export async function estimateJudging(
 
 function estimated(
   estimate: BatchEstimate,
-  budget: number | undefined,
+  { declared: { sending }, budget }: SplitJudge,
 ): Exclude<JudgeEstimate, { readonly status: 'runs-stale' | 'unreadable' }> {
+  const sentIn = (attempts: number): SentIn =>
+    'routes' in sending ? { attempts } : { concurrency: sending.concurrency };
   switch (estimate.status) {
     case 'counted':
       return {
@@ -666,8 +694,8 @@ function estimated(
           low: estimate.cost.low.total_price,
           high: estimate.cost.high.total_price,
         },
-        attempts: estimate.attempts,
-        ...(budget === undefined ? {} : { budget }),
+        ...sentIn(estimate.attempts),
+        ...(budget === undefined ? {} : { budget: budget.usd }),
       };
     case 'resumed':
       return { status: estimate.status, pairs: estimate.requests };
@@ -675,7 +703,7 @@ function estimated(
       return {
         status: estimate.status,
         pairs: estimate.requests,
-        attempts: estimate.attempts,
+        ...sentIn(estimate.attempts),
       };
   }
 }

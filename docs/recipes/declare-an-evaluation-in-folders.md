@@ -126,7 +126,7 @@ So a system that indexes chunks gives each chunk the id of its document as its s
 
 ### The judge
 
-A judge file default-exports a `Judge` (`packages/assessor/src/judging/judge.ts`, re-exported by `@capricious/cli`): the prompt, a `RubricJudge` of `@capricious/assessor` (UMBRELA's is `new UmbrelaJudge()`; a rubric of your own is `new RubricJudge({ template, grades })`, [Judge with your own rubric](../../packages/assessor/docs/recipes/judge-the-pool.md#judge-with-your-own-rubric)), how its batch is sent (`sending` of `@zukhruf/batch`: `new WaitForEnd(route)`, or `new Failover([route, route, ...], new NoNewCompletedFor(ms))`, each `Route` a provider's batch API with its model, its options and an optional token counter), its sampling and the most output tokens of one reply. The judge grades the holes of the pool. The name of its file names the judge, as the name of a collection's file names the collection: the judge's grades of a collection go to `judgments/<collection>/<split>/<judge>/`, so SciFact's are in `apps/scifact/output/judgments/scifact/test/umbrela-deepseek/`. So the judge's file is in `judges/`, and an evaluation that writes its judge inline does not load:
+A judge file default-exports a `Judge` (`packages/assessor/src/judging/judge.ts`, re-exported by `@capricious/cli`): the prompt, a `RubricJudge` of `@capricious/assessor` (UMBRELA's is `new UmbrelaJudge()`; a rubric of your own is `new RubricJudge({ template, grades })`, [Judge with your own rubric](../../packages/assessor/docs/recipes/judge-the-pool.md#judge-with-your-own-rubric)), how its requests are sent (`sending` of `@zukhruf/batch`: through a batch API, `new WaitForEnd(route)` or `new Failover([route, route, ...], new NoNewCompletedFor(ms))`, each `Route` a provider's batch API with its model, its options and an optional token counter; or [one call for each request](#a-judge-that-sends-one-call-for-each-request), `new LocalBatch({ provider, model, concurrency })`), its sampling and the most output tokens of one reply. The judge grades the holes of the pool. The name of its file names the judge, as the name of a collection's file names the collection: the judge's grades of a collection go to `judgments/<collection>/<split>/<judge>/`, so SciFact's are in `apps/scifact/output/judgments/scifact/test/umbrela-deepseek/`. So the judge's file is in `judges/`, and an evaluation that writes its judge inline does not load:
 
 ```ts title="apps/scifact/src/judges/umbrela-deepseek.ts"
 import { Failover, NoNewCompletedFor, Route } from '@zukhruf/batch';
@@ -172,7 +172,36 @@ export default {
 
 - `sampling` is required: `{ kind: 'temperature', temperature, seed? }` for a model that takes a temperature, which the batch sends with each request (UMBRELA sends 0; a seed only where the provider takes one), or `{ kind: 'fixed' }` for a model that refuses a temperature, such as `claude-haiku-5-5` (`apps/scifact/src/judges/umbrela-haiku.ts`), for which nothing is sent. Each grade's request holds it, so a change of it makes every judged pair a hole again ([assessor ADR 0003](../../packages/assessor/docs/adr/0003-a-judge-declares-its-sampling-and-each-grade-keeps-its-rationale.md)). Each grade also keeps the judge's rationale, which the reply writes before its score.
 - `maxOutputTokens` caps each reply, its reasoning included. Without it, the AI SDK asks for the model's maximum output, and the high bound of the estimate assumes that maximum for each pair.
-- A route's `counter` is optional. It counts each request through the provider's own count endpoint, which is free, so `plan` can show what a judge stage would pay before it is paid. `@zukhruf/batch` gives `AnthropicTokenCounter` from `@zukhruf/batch/anthropic` ([its ADR 0010](https://github.com/JanuaryLabs/zukhruf/tree/main/packages/batch/docs/adr/0010-a-batch-estimates-a-send-from-the-providers-own-token-count-and-its-price.md)). Built with no `apiKey`, it reads `ANTHROPIC_API_KEY` when it counts, as the AI SDK's `anthropic` provider does, so the judge file reads no environment variable; the bin loads `--env-file` before it runs a stage. A send may fail over to any route, so only a judge whose every route has a counter has an estimate; any other has a `plan` line that says the cost is unknown. SciFact's routes have none: OpenRouter has no count endpoint.
+- A `counter`, of a route or of a `LocalBatch`, is optional. It counts each request through the provider's own count endpoint, which is free, so `plan` can show what a judge stage would pay before it is paid. `@zukhruf/batch` gives `AnthropicTokenCounter` from `@zukhruf/batch/anthropic` ([its ADR 0010](https://github.com/JanuaryLabs/zukhruf/tree/main/packages/batch/docs/adr/0010-a-batch-estimates-a-send-from-the-providers-own-token-count-and-its-price.md)). Built with no `apiKey`, it reads `ANTHROPIC_API_KEY` when it counts, as the AI SDK's `anthropic` provider does, so the judge file reads no environment variable; the bin loads `--env-file` before it runs a stage. A send may fail over to any route, so only a judge whose every route, or whose `LocalBatch`, has a counter has an estimate; any other has a `plan` line that says the cost is unknown. SciFact's routes have none: OpenRouter has no count endpoint.
+
+### A judge that sends one call for each request
+
+A batch API costs about half as much, and not every model has one: a `:batch` endpoint can want your own provider key, and a login with a plan has no batch API at all. Such a judge declares a `LocalBatch`, with any provider of the AI SDK:
+
+```ts
+import { anthropic } from '@ai-sdk/anthropic';
+import { LocalBatch } from '@zukhruf/batch';
+
+import { UmbrelaJudge } from '@capricious/assessor';
+import type { Judge } from '@capricious/cli';
+
+export default {
+  prompt: new UmbrelaJudge(),
+  sending: new LocalBatch({
+    provider: anthropic,
+    model: 'claude-haiku-5-5',
+    providerOptions: { anthropic: { effort: 'low' } },
+    concurrency: 8,
+  }),
+  sampling: { kind: 'fixed' },
+  maxOutputTokens: 4096,
+} satisfies Judge;
+```
+
+- `concurrency` is the most calls at once. It has no default, as the limit is your account's. The stages of a root run one at a time, so it is the limit of the whole command.
+- A provider keeps no copy of these answers, so the journal of the judge stage is the only one ([A judge that stops](./run-a-declared-evaluation.md#a-judge-that-stops)). The next `judge` sends the pairs that have no reply there.
+- A judge that moves from a batch API to one call for each request keeps its grades, as long as its model, its provider options, its sampling and its `maxOutputTokens` stay the same.
+- @zukhruf/batch finds the price by the provider's own name, and refuses a model with no price before the first call.
 
 ### The evaluation
 
@@ -212,7 +241,7 @@ export default {
 - `depth` is one number for all systems of the evaluation: how many passages the run asks each system for, for each query. It also sets the window of a fusion that has none of its own ([below](#the-depth-and-the-window-of-a-fusion)). `pool.depth` is how many documents of each run go into the pool. Every evaluation of one collection and one judge shares one pool, at the deepest `pool.depth` among them.
 - `judge` names one judge, whose file in `judges/` says how it grades; the evaluation says which judge's grades its scores read. To compare two judges, declare two evaluations of the same collection and systems, each with its judge: they share the runs, and each has its own judge stage, grades and scores.
 - Each measure names itself, as ir_measures prints it, from its options: `nDCG@10`, `RR`, `R@100` and `Unjudged@10` here (`Measure` of `@zukhruf/evals/ranking`, its ranking ADR 0020). That name keys its lines in the scores file and names it in the comparisons and the decisions. A measure of your own implements `Measure<'OffTopic@10'>`, a name with no white space.
-- `budget` is optional: the most, in US dollars, that one `judge` or `judge-check` batch may cost at the high bound of its estimate. Only a judge whose every route has a `counter` takes one (`CountedJudge`), because the cost of an uncounted batch is not known before it is paid; the type and the loader both refuse a budget beside a judge with a route with no counter. Before each send, the judge stage counts the pairs, and refuses a batch whose high bound is above the budget, in one line, with nothing sent. A judge stage pools every evaluation of its split and judge, so it keeps the lowest budget that one of them declares. SciFact declares none, since its judge's routes have no counter.
+- `budget` is optional: the most, in US dollars, that one send of `judge` or `judge-check` may cost at the high bound of its estimate. Only a judge whose every route, or whose `LocalBatch`, has a `counter` takes one (`CountedJudge`), because the cost of an uncounted send is not known before it is paid; the type and the loader both refuse a budget beside any other judge. Write the judge with `satisfies Judge`: an annotation, `const judge: Judge`, loses the type of its counter, and the budget beside it does not compile. Before each send, the judge stage counts the pairs, and refuses a batch whose high bound is above the budget, in one line, with nothing sent. A judge stage pools every evaluation of its split and judge, so it keeps the lowest budget that one of them declares. SciFact declares none, since its judge's routes have no counter.
 
 ### The depth and the window of a fusion
 
@@ -410,6 +439,8 @@ An evaluation (`packages/declarations/src/evaluation-loader.ts`). To find the ch
 | A sampling `seed` that is not a whole number                                                                                         | `judge.sampling.seed: Invalid input: expected int, received number` (zod's message)                                                                                                                                                                             |
 | A judge's `maxOutputTokens` that is not a whole number of 1 or more                                                                  | `judge.maxOutputTokens: Too small: expected number to be >=1` for 0, `judge.maxOutputTokens: Invalid input: expected int, received number` for 1.5 (zod's messages)                                                                                             |
 | A route's counter with no `count` method                                                                                             | `judge.sending.routes.<index>.counter: is not a token counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: it has no count method`                                                                                                               |
+| A `sending` with a `send` method and no `routes`, such as a `ProviderBatch`, that is no `LocalBatch`                                 | `judge.sending: is not a LocalBatch of @zukhruf/batch, such as new LocalBatch({ provider, model, concurrency }): it has no model string and no concurrency number`                                                                                              |
+| A `LocalBatch` with an empty `model`, or whose counter has no `count` method                                                         | `judge.sending.model: …` or `judge.sending.counter: …`, as for a route                                                                                                                                                                                          |
 | A budget that is 0 or less                                                                                                           | `budget: Too small: expected number to be >0` (zod's message)                                                                                                                                                                                                   |
 | A budget that is not a finite number                                                                                                 | `budget: Invalid input: expected number, received <what it is>`, such as `received string`, `received NaN` or `received Infinity` (zod's message)                                                                                                               |
 | A budget beside a judge with a route with no counter                                                                                 | `budget: needs a judge whose every route has a counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: without one the cost of a batch is not known before it is paid, so the budget cannot be kept`, once the other fields load                    |

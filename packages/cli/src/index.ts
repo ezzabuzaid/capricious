@@ -11,7 +11,6 @@ export type {
   Config,
   ConfirmedSystems,
   CountedJudge,
-  CountedRoute,
   Decision,
   DecisionSplits,
   DeclaredConfirmation,

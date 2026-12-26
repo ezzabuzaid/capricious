@@ -25,6 +25,7 @@ import type { PruneEvent } from '@zukhruf/incremental';
 import { PruneStep } from '@zukhruf/incremental';
 import { Qrels } from '@zukhruf/evals/ranking';
 import type { QueryType } from '@zukhruf/retrieval';
+import type { RequestCounts } from '@zukhruf/batch';
 import { ResolvedConfig } from '@capricious/declarations/loaders';
 import type { Route } from '@zukhruf/batch';
 import type { RunEvaluation } from '@zukhruf/evals/ranking';
@@ -60,6 +61,20 @@ export class BlockedStageError extends Error {
     // (undocumented)
     readonly name = "BlockedStageError";
 }
+
+// @public (undocumented)
+export type CallsProgress = {
+    readonly kind: 'started';
+    readonly requests: number;
+    readonly concurrency: number;
+} | {
+    readonly kind: 'status';
+    readonly counts: RequestCounts;
+    readonly sinceProgress: number;
+} | {
+    readonly kind: 'ended';
+    readonly counts: RequestCounts;
+};
 
 // @public (undocumented)
 export class ChangeNotSetError extends Error {
@@ -199,7 +214,7 @@ export type JudgeEstimate = {
 } | {
     readonly status: 'unreadable';
     readonly reason: string;
-} | {
+} | ({
     readonly status: 'counted';
     readonly pairs: number;
     readonly inputTokens: number;
@@ -208,16 +223,14 @@ export type JudgeEstimate = {
         readonly low: number;
         readonly high: number;
     };
-    readonly attempts: number;
     readonly budget?: number;
-} | {
+} & SentIn) | {
     readonly status: 'resumed';
     readonly pairs: number;
-} | {
+} | ({
     readonly status: 'uncounted';
     readonly pairs: number;
-    readonly attempts: number;
-} | {
+} & SentIn) | {
     readonly status: 'unknown-start';
     readonly pairs: number;
     readonly reason: string;
@@ -333,6 +346,7 @@ export type PaidFiles = {
 // @public (undocumented)
 export class PaidStageError extends Error {
     constructor(stage: string, input: {
+        readonly sends: 'a paid batch' | 'paid calls';
         readonly command: string;
         readonly name: string;
     });
@@ -468,6 +482,13 @@ export type Scope = {
 };
 
 // @public (undocumented)
+export type SentIn = {
+    readonly attempts: number;
+} | {
+    readonly concurrency: number;
+};
+
+// @public (undocumented)
 export class ShallowRepositoryError extends Error {
     constructor();
     // (undocumented)
@@ -558,6 +579,10 @@ export type StagesEvent = KeepGoingEvent | {
     readonly type: 'batch';
     readonly progress: BatchProgress;
     readonly routes: readonly Route[];
+} | {
+    readonly type: 'calls';
+    readonly model: string;
+    readonly progress: CallsProgress;
 } | {
     readonly type: 'estimated';
     readonly estimate: Exclude<JudgeEstimate, {
@@ -666,6 +691,19 @@ export class TwoBatchRecordsError extends Error {
     readonly name = "TwoBatchRecordsError";
     // (undocumented)
     readonly records: readonly [string, string];
+}
+
+// @public (undocumented)
+export class UncollectedBatchError extends Error {
+    constructor(record: string, input: {
+        readonly judge: string;
+        readonly command: string;
+        readonly name: string;
+    });
+    // (undocumented)
+    readonly name = "UncollectedBatchError";
+    // (undocumented)
+    readonly record: string;
 }
 
 // @public (undocumented)

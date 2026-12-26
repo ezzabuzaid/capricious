@@ -530,6 +530,10 @@ class Root {
       for await (const each of staleJudgeStages(declared, steps, pipeline)) {
         if (!each.runsUpToDate)
           throw new PaidStageError(stage, {
+            sends:
+              'routes' in paid.on.declared.sending
+                ? 'a paid batch'
+                : 'paid calls',
             command: paid.command,
             name: paid.on.askedBy,
           });
@@ -613,7 +617,7 @@ class Root {
   // written over it, but never over a file that the user has no permission to
   // read: the call then rejects and names that file. Each confirm stage is the
   // target, so the engine holds a judge stage upstream, as for reproduce:
-  // confirm never sends a paid batch. Ends with the decision.
+  // confirm never sends a paid request. Ends with the decision.
   confirm(
     decision: string,
     parallelism: Parallelism,
@@ -1191,7 +1195,7 @@ type Reproducing = {
 
 // The verdict of plan --check, as `dvc status -q` and `terraform plan
 // -detailed-exitcode` give one: an automatic stage that would run or is
-// blocked fails it; a manual stage sends a paid batch or confirms a decision
+// blocked fails it; a manual stage sends paid requests or confirms a decision
 // once, so a person runs it, and it is only named, also when only the data of
 // its split tells whether it was confirmed.
 function checkPlan(

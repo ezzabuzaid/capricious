@@ -60,7 +60,7 @@ All four kinds of file are declarations: none runs by itself. The bin derives st
 
 `capricious compare <comparison>` first runs the stale stages of its evaluation, so you never run `score` by hand before `compare`.
 
-`judge` and `judge-check` are **manual** stages: they send a paid batch, and they run only when you name them. Every other stage is **automatic** and free.
+`judge` and `judge-check` are **manual** stages: they send paid requests, and they run only when you name them. Every other stage is **automatic** and free.
 
 ## Your first root (the towel)
 
@@ -303,7 +303,7 @@ The loop, then:
 Most real collections have holes: pairs that a system now returns and no person ever graded. A hole counts as not relevant, so a new system that finds good documents that nobody graded looks worse than it is. The fix is a **judge**: an LLM with a rubric that grades the holes.
 
 - An evaluation with a judge also declares a **pool**: `pool: { depth: 10 }` takes the top 10 of every run, as TREC does. The holes of the pool are what the judge grades.
-- `capricious judge <evaluation>` sends **one paid batch**. Nothing else sends one. `score`, `compare`, `repro` and CI never do, and `plan` shows the judge stage as `hold (manual)`.
+- `capricious judge <evaluation>` sends **paid requests**: one batch, or one call for each pair, as the judge declares. Nothing else sends one. `score`, `compare`, `repro` and CI never do, and `plan` shows the judge stage as `hold (manual)`.
 - `capricious judge-check <evaluation>` is also paid. It has the judge grade pairs that people already graded, and the free `agreement` stage then tells you how far the judge agrees with them. Run it before you trust a judge.
 - `capricious judge-check <check>` asks the same paid question with a pass mark that you wrote down first, such as "at most 6 wrong of the 100 pairs that people graded 0". It exits 0 when the judge passes and 3 when it fails, so a script can stop on it. Once each pair has a grade, a second run, or a new mark on the same pairs, sends nothing ([Check a judge against a pass mark](./recipes/check-a-judge-against-a-pass-mark.md)).
 - Before you pay, `plan --env-file .env` shows each stale judge stage with its pairs and an estimated cost, when every route of the judge can count tokens. An evaluation can declare `budget` (US dollars): above it the stage refuses and sends nothing. A budget is a limit, not a permission.

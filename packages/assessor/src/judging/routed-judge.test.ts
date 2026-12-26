@@ -6,9 +6,11 @@ import { test } from 'node:test';
 import {
   type BatchApi,
   Failover,
+  LocalBatch,
   NoNewCompletedFor,
   Route,
   type RoutedResult,
+  WaitForEnd,
 } from '@zukhruf/batch';
 import { TemporaryFiles } from '@zukhruf/fs';
 
@@ -87,6 +89,57 @@ test('the model of each route holds the provider options and the most output tok
     { model: 'b-model', sampling, settings: { maxOutputTokens: 512 } },
   ]);
   assert.equal(unbounded.models[0].sampling, sampling);
+});
+
+test('a judge that sends one call for each request is the judge of its batch: the same model and settings, and each reply keeps the request of its pair', async () => {
+  // Arrange
+  const options = {
+    model: 'a-model',
+    providerOptions: { anthropic: { effort: 'low' } },
+  };
+  const calls = new LocalBatch({
+    provider: {
+      languageModel() {
+        throw new Error('this test calls no model');
+      },
+    },
+    concurrency: 8,
+    ...options,
+  });
+  const judge = {
+    prompt: new UmbrelaJudge(),
+    sampling: { kind: 'fixed' },
+    maxOutputTokens: 512,
+  } as const;
+  const prompt = promptAt(0);
+  const failed = { type: 'text', id: prompt.id, status: 'cancelled' } as const;
+
+  // Act
+  const byCalls = new RoutedJudge({ ...judge, sending: calls });
+  const byBatch = new RoutedJudge({
+    ...judge,
+    sending: new WaitForEnd(new Route({ api, ...options })),
+  });
+  const replies = await Array.fromAsync(
+    byCalls.judged(
+      [prompt],
+      ReadableStream.from([{ ...failed, route: calls }]),
+    ),
+  );
+
+  // Assert
+  assert.deepEqual(byCalls.judges, byBatch.judges);
+  assert.deepEqual(byCalls.models, byBatch.models);
+  assert.deepEqual(replies, [
+    {
+      kind: 'failed',
+      reason: 'cancelled',
+      route: 0,
+      query: prompt.query,
+      document: prompt.document,
+      request: prompt.requests[0],
+    },
+  ]);
 });
 
 test('a fixed sampling sends no temperature and no seed, and a temperature sends both', () => {

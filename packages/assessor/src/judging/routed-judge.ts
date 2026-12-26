@@ -1,12 +1,7 @@
-import type {
-  BatchOptions,
-  BatchRequest,
-  Route,
-  RoutedResult,
-} from '@zukhruf/batch';
+import type { BatchOptions, BatchRequest } from '@zukhruf/batch';
 import type { Pair, Topics } from '@zukhruf/evals/ranking';
 
-import type { Judge } from './judge.ts';
+import type { Judge, JudgeRoute, JudgedResult } from './judge.ts';
 import type { JudgedReply } from './judged-reply.ts';
 import type { Judgments } from './judgments.ts';
 import type {
@@ -23,6 +18,9 @@ import type {
 // hold (ADR 0003).
 export class RoutedJudge<G extends number> {
   readonly prompt: RubricJudge<G>;
+  // In the order of the judge's sending; a LocalBatch is the one route of its
+  // judge.
+  readonly routes: readonly [JudgeRoute, ...JudgeRoute[]];
   // The model, its sampling and the settings that each route of the judge's
   // sending sends the batch with, in the order of the routes, as each grade's
   // request and the judgments file hold them.
@@ -33,7 +31,11 @@ export class RoutedJudge<G extends number> {
   readonly #judge: Judge<G>;
 
   constructor(judge: Judge<G>) {
-    const [first, ...more] = judge.sending.routes;
+    const { sending } = judge;
+    // Not by class: a judge's file and this package can resolve two copies of
+    // @zukhruf/batch, whose classes differ.
+    this.routes = 'routes' in sending ? sending.routes : [sending];
+    const [first, ...more] = this.routes;
     this.prompt = judge.prompt;
     this.models = [
       routeModel(judge, first),
@@ -78,13 +80,13 @@ export class RoutedJudge<G extends number> {
   // One reply for each of results, as it arrives.
   judged(
     prompts: readonly Prompt[],
-    results: AsyncIterable<RoutedResult>,
+    results: AsyncIterable<JudgedResult>,
   ): AsyncGenerator<JudgedReply<G>, void, undefined> {
-    return this.prompt.judged(prompts, this.#judge.sending.routes, results);
+    return this.prompt.judged(prompts, this.routes, results);
   }
 }
 
-function routeModel(judge: Judge, route: Route): JudgeModel {
+function routeModel(judge: Judge, route: JudgeRoute): JudgeModel {
   const { providerOptions } = route;
   const { maxOutputTokens } = judge;
   return {

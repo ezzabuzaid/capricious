@@ -1,10 +1,10 @@
 import { hash } from 'node:crypto';
 
-import type { Route, RoutedResult } from '@zukhruf/batch';
 import type { Pair, Topics } from '@zukhruf/evals/ranking';
 import { Output } from 'ai';
 import { z } from 'zod';
 
+import type { JudgeRoute, JudgedResult } from './judge.ts';
 import type { JudgedReply, ReplyOutcome, ReplyUsage } from './judged-reply.ts';
 
 // The grades that a judge may give, least first: whole numbers of 0 or more,
@@ -164,8 +164,8 @@ export class RubricJudge<const G extends number> {
   // that answered it.
   async *judged(
     prompts: readonly Prompt[],
-    routes: readonly [Route, ...Route[]],
-    results: AsyncIterable<RoutedResult>,
+    routes: readonly [JudgeRoute, ...JudgeRoute[]],
+    results: AsyncIterable<JudgedResult>,
   ): AsyncGenerator<JudgedReply<G>, void, undefined> {
     const sent = new Map(prompts.map((prompt) => [prompt.id, prompt]));
     for await (const result of results) {
@@ -176,7 +176,7 @@ export class RubricJudge<const G extends number> {
       const request = prompt.requests[route];
       if (request === undefined)
         throw new TypeError(
-          `The request id ${result.id} was answered on a route of ${result.model} that the prompts were not rendered for`,
+          `The request id ${result.id} was answered on a route of ${result.route.model} that the prompts were not rendered for`,
         );
       const { query, document } = prompt;
       yield { route, query, document, request, ...this.#outcome(result) };
@@ -186,7 +186,7 @@ export class RubricJudge<const G extends number> {
   // A reply whose score is not one of the grades fails the output, and a reply
   // whose rationale is blank gives no why, so neither gives a grade; both were
   // paid for.
-  #outcome(result: RoutedResult): ReplyOutcome<G> {
+  #outcome(result: JudgedResult): ReplyOutcome<G> {
     if (result.status !== 'succeeded')
       return {
         kind: 'failed',

@@ -1,9 +1,13 @@
-import type { TokenCounter } from '@zukhruf/batch';
+import type { BatchApi, Sending, TokenCounter } from '@zukhruf/batch';
 import type { Measure } from '@zukhruf/evals/ranking';
 import type { QueryType } from '@zukhruf/retrieval';
 import { z } from 'zod';
 
-import type { Judge, RubricJudge } from '@capricious/assessor';
+import {
+  type Judge,
+  RoutedJudge,
+  type RubricJudge,
+} from '@capricious/assessor';
 
 import type {
   CountedJudge,
@@ -144,7 +148,7 @@ function declaredName(measure: unknown): string | undefined {
 function members<T>(
   piece: string,
   wanted: Readonly<
-    Record<string, 'function' | 'string' | 'object' | 'boolean'>
+    Record<string, 'function' | 'string' | 'number' | 'object' | 'boolean'>
   >,
 ) {
   return z.custom<T>().superRefine((value, context) => {
@@ -260,12 +264,17 @@ export const collection = members<Evaluation<QueryType>['collection']>(
     });
 });
 
+const counter = members<TokenCounter>(
+  'a token counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic',
+  { count: 'function' },
+).optional();
+
 // A Route of @zukhruf/batch, by its members as a collection loader is: a
 // declaration may load its own install of the package. @zukhruf/batch prices
 // by the batch API's provider string; the AI SDK checks the rest when the
 // judge sends its batch.
 const route = z.object({
-  api: members<Judge['sending']['routes'][number]['api']>(
+  api: members<BatchApi>(
     'a batch API, such as anthropic.experimental_batch()',
     { provider: 'string', doStartBatch: 'function' },
   ),
@@ -273,16 +282,10 @@ const route = z.object({
   request: z.custom<unknown>((value) => typeof value === 'function', {
     error: 'is missing: a route renders each request with its request method',
   }),
-  counter: members<TokenCounter>(
-    'a token counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic',
-    { count: 'function' },
-  ).optional(),
+  counter,
 });
 
-// The declared sending itself, not a parse of it: the batch gives each result
-// the route that answered it, and the judge finds the route's request by that
-// same object.
-const sending = members<Judge['sending']>(
+const batchSending = members<Sending>(
   'a sending of @zukhruf/batch, such as new WaitForEnd(route) or new Failover([route, route], new NoNewCompletedFor(ms))',
   { routes: 'object', stalled: 'function', refused: 'function' },
 ).superRefine((declared, context) => {
@@ -296,6 +299,33 @@ const sending = members<Judge['sending']>(
       message: issue.message,
     });
 });
+
+const localBatch = members<{ model: string; counter?: TokenCounter }>(
+  'a LocalBatch of @zukhruf/batch, such as new LocalBatch({ provider, model, concurrency })',
+  {
+    model: 'string',
+    concurrency: 'number',
+    send: 'function',
+    estimate: 'function',
+  },
+).pipe(z.object({ model: z.string().min(1), counter }));
+
+// The declared sending itself, not a parse of it: each result names the route
+// that answered it, and the judge finds the route's request by that same
+// object. RoutedJudge tells the two kinds apart by their routes too.
+const sending = z
+  .custom<Judge['sending']>()
+  .superRefine((declared: unknown, context) => {
+    const isLocalBatch =
+      typeof declared === 'object' &&
+      declared !== null &&
+      'send' in declared &&
+      !('routes' in declared);
+    const kind = isLocalBatch ? localBatch : batchSending;
+    const issues = kind.safeParse(declared).error?.issues ?? [];
+    for (const { path, message } of issues)
+      context.addIssue({ code: 'custom', path, message });
+  });
 
 export const judge = z.strictObject({
   prompt: members<RubricJudge<number>>('a RubricJudge', {
@@ -491,15 +521,19 @@ const evaluation: z.ZodType<Evaluation<QueryType>> = fields
         );
       if (budget === undefined) return { ...rest, collection, pool, judge };
       if (counted(judge)) return { ...rest, collection, pool, judge, budget };
-      return refused('budget', uncountedBudget);
+      return refused('budget', uncountedBudget(judge));
     },
   );
 
-export const uncountedBudget =
-  'needs a judge whose every route has a counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: without one the cost of a batch is not known before it is paid, so the budget cannot be kept';
+export function uncountedBudget({ sending }: Judge): string {
+  const counts = 'routes' in sending ? 'every route has' : 'LocalBatch has';
+  return `needs a judge whose ${counts} a counter, such as AnthropicTokenCounter of @zukhruf/batch/anthropic: without one the cost of a batch is not known before it is paid, so the budget cannot be kept`;
+}
 
 // A send can fail over to any route, so its cost is counted only when every
 // route counts.
 export function counted(judge: Judge): judge is CountedJudge {
-  return judge.sending.routes.every(({ counter }) => counter !== undefined);
+  return new RoutedJudge(judge).routes.every(
+    ({ counter }) => counter !== undefined,
+  );
 }

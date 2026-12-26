@@ -124,7 +124,11 @@ const cases = [
   },
   {
     name: 'PaidStageError',
-    build: (m: Errors) => new m.PaidStageError('judge:scifact', command),
+    build: (m: Errors) =>
+      new m.PaidStageError('judge:scifact', {
+        sends: 'a paid batch',
+        ...command,
+      }),
   },
   {
     name: 'PendingRequestsError',
@@ -157,6 +161,14 @@ const cases = [
     build: (m: Errors) =>
       new m.BatchRecordNotMovedError('old.json', 'new.json', {
         cause: new Error('EACCES: permission denied'),
+      }),
+  },
+  {
+    name: 'UncollectedBatchError',
+    build: (m: Errors) =>
+      new m.UncollectedBatchError('judge.batch.json', {
+        judge: 'judge.ts',
+        ...command,
       }),
   },
   {

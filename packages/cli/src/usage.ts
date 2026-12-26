@@ -41,15 +41,16 @@ Commands:
   dag [name]           a Mermaid graph of the same stages and their files
   run <evaluation>     run the systems on each split of the collection
                        that no decision holds out
-  judge <evaluation>   grade the new holes in one paid batch: the holes of
+  judge <evaluation>   grade the new holes, in one paid batch or in one paid
+                       call for each, as the judge declares: the holes of
                        the evaluation's collection by its judge, pooled
                        from every evaluation that declares both, and of a
                        held-out split, from a decision's baseline and
                        change
   judge-check <evaluation or check>
                        grade every pair that people graded, but those a
-                       check holds with the same request, in one paid
-                       batch for each split; then, of an evaluation, the
+                       check holds with the same request, sent as judge
+                       sends, each split apart; then, of an evaluation, the
                        agreement of the judge with them on each split that
                        no decision holds out, or, of a check, its verdict:
                        exit ${exit.done} when the judge is within each pass mark,
@@ -65,7 +66,7 @@ Commands:
   confirm <decision>   confirm the decision's change against its baseline
                        once on each held-out split, under its rule; exit ${exit.done}
                        when every split ships, ${exit.no} when one does not; never
-                       a judge stage, which sends a paid batch
+                       a judge stage, which sends paid requests
   repro [stage]        bring one stage that plan names up to date: its
                        stale upstream stages, then it, then each stale
                        judge or judge-check stage upstream that would

@@ -414,7 +414,7 @@ void test.each(
       folder: checks,
       answers: [2, { score: 0, usage: 'refused' }, 1],
       graded: gradedPairs,
-      line: '3 calls: 30 input tokens, 3 output tokens, $0.0000015 (2 of 3 calls)',
+      line: '3 calls: 30 input tokens, 3 output tokens, $0.0000015 (2 of 3 calls) at list price',
       usage: {
         calls: 3,
         inputTokens: 30,
@@ -443,7 +443,7 @@ void test.each(
       folder: 'output/judgments/tiny/test/judge',
       answers: [2, { score: 0, usage: 'uncounted' }],
       graded: ['q2 d1', 'q3 d1'],
-      line: '2 calls: 10 input tokens (1 of 2 calls), 2 output tokens, $7.5e-7 (1 of 2 calls)',
+      line: '2 calls: 10 input tokens (1 of 2 calls), 2 output tokens, $7.5e-7 (1 of 2 calls) at list price',
       usage: {
         calls: 2,
         inputTokens: 10,
@@ -462,7 +462,7 @@ void test.each(
         { score: 0, usage: 'notANumber' },
       ],
       graded: gradedPairs,
-      line: '3 calls: input tokens unknown, 3 output tokens, $7.75e-7 (1 of 3 calls)',
+      line: '3 calls: input tokens unknown, 3 output tokens, $7.75e-7 (1 of 3 calls) at list price',
       usage: {
         calls: 3,
         outputTokens: 3,

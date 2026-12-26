@@ -354,6 +354,32 @@ export default { ...pick, confirm: { ...pick.confirm, change: 'third' } };
     }),
 );
 
+void test('confirm refuses while a batch is recorded for a held-out judge that now sends one call for each request, in one line with the way out', async () => {
+  // Arrange
+  const batch = fakeJudge({ batches: [[0, 3]], killedAfter: 2 });
+  const calls = batch
+    .replace('import { Route, WaitForEnd }', 'import { LocalBatch }')
+    .replace(
+      "new WaitForEnd(new Route({ api, model: 'claude-haiku-5-5' }))",
+      "new LocalBatch({ provider: { languageModel() { throw new Error('this test calls no model'); } }, model: 'claude-haiku-5-5', concurrency: 1 })",
+    );
+  await using folder = await root({ 'src/judges/judge.ts': batch });
+  await killedJudge('tiny-eval', folder.path);
+  await writeFile(join(folder.path, 'src/judges/judge.ts'), calls);
+
+  // Act
+  const refused = await capricious('confirm', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(refused.exitCode, 1, refused.stdout);
+  assert.match(
+    refused.stderr,
+    /^capricious: The stage "confirm:pick@test" failed: \S*judge\.batch\.json records a provider batch, or a start of one, that was not settled, and \S*judge\.ts now sends one call for each request, .* run capricious judge tiny-eval to settle it, or delete the record once the provider's list shows no such batch\n$/,
+  );
+  const outputs = await readdir(join(folder.path, 'output'));
+  assert.ok(!outputs.includes('decisions'), outputs.join(' '));
+});
+
 void test('repro of a judge stage refuses while a batch is recorded for it, in one line that says the judge command reads that batch, and sends nothing', async () => {
   // Arrange
   await using folder = await root({
