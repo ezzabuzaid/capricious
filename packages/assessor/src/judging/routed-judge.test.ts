@@ -173,7 +173,9 @@ function replied(
       outputTokenDetails: { textTokens: undefined, reasoningTokens: undefined },
       totalTokens: undefined,
     },
-    cost: { input_price: 0.25, output_price: 0.25, total_price: 0.5 },
+    ...(inputTokens === undefined
+      ? { costError: { message: 'no count of the input', type: 'Error' } }
+      : { cost: { input_price: 0.25, output_price: 0.25, total_price: 0.5 } }),
     route,
     model: route.model,
     ...answer,
@@ -186,7 +188,7 @@ async function* arriving(
   yield* results;
 }
 
-test('the results of a batch give one judgments of each route that answered, the first to answer first: each grade with its rationale trimmed and the request of its route, and each pair with no grade by its reason, whose reply counts where one was paid for', async () => {
+test('the results of a batch give one judgments of each route that answered, the first to answer first: each grade with its rationale trimmed and the request of its route, and each pair with no grade by its reason, whose reply counts where one was paid for, and is out of a sum of its route where it has no count or no cost', async () => {
   // Arrange
   await using folder = await new TemporaryFiles().directory('routed-judge-');
   const routes = sending();
@@ -297,7 +299,13 @@ test('the results of a batch give one judgments of each route that answered, the
           reason: 'overloaded',
         },
       ],
-      usage: { calls: 3, inputTokens: 20, outputTokens: 12, cost: 1.5 },
+      usage: {
+        calls: 3,
+        inputTokens: 20,
+        outputTokens: 12,
+        cost: 1,
+        unknown: { inputTokens: 1, cost: 1 },
+      },
     },
   ];
   assert.deepEqual(

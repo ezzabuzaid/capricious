@@ -5,6 +5,7 @@ import { durableWrite } from '@zukhruf/fs';
 import { z } from 'zod';
 
 import { makeDurableFolder } from './durable-folder.ts';
+import { usageParts } from './judged-reply.ts';
 import { JudgmentsFileError } from './judgments-file-error.ts';
 import type { Judgments } from './judgments.ts';
 
@@ -137,16 +138,42 @@ export const judge = z.object({
   prompt: z.string(),
 });
 
+// Each absent when it is not known (ReplyUsage).
 export const tokensAndCost = z.object({
-  inputTokens: z.int().min(0),
-  outputTokens: z.int().min(0),
-  cost: z.number().min(0),
+  inputTokens: z.int().min(0).optional(),
+  outputTokens: z.int().min(0).optional(),
+  cost: z.number().min(0).optional(),
 });
+
+// A sum is absent when no call has its part, and only then, so a sum of 0 was
+// never a sum of nothing known.
+const usage = z
+  .object({
+    calls: z.int().min(0),
+    ...tokensAndCost.shape,
+    unknown: z.partialRecord(z.enum(usageParts), z.int().positive()).optional(),
+  })
+  .superRefine(({ calls, unknown, ...sums }, context) => {
+    for (const part of usageParts) {
+      const lacking = unknown?.[part];
+      const known = sums[part] !== undefined;
+      const fits =
+        lacking === undefined
+          ? known
+          : lacking <= calls && known === lacking < calls;
+      if (!fits)
+        context.addIssue({
+          code: 'custom',
+          path: [part],
+          message: `the sum and unknown.${part} do not fit calls: ${calls}; a sum is absent when every call lacks its part, and only then`,
+        });
+    }
+  });
 
 const judgments = z.object({
   id: z.string(),
   judge,
   qrels: z.record(z.string(), z.record(z.string(), graded)),
   failed: z.array(z.object({ ...pair, reason: z.string() })),
-  usage: z.object({ calls: z.int().min(0), ...tokensAndCost.shape }),
+  usage,
 });

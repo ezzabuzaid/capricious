@@ -5,7 +5,7 @@ import type { Pair, Topics } from '@zukhruf/evals/ranking';
 import { Output } from 'ai';
 import { z } from 'zod';
 
-import type { JudgedReply, ReplyOutcome } from './judged-reply.ts';
+import type { JudgedReply, ReplyOutcome, ReplyUsage } from './judged-reply.ts';
 
 // The grades that a judge may give, least first: whole numbers of 0 or more,
 // as a qrels holds them, since a pool marks a hole with -1. G is their union,
@@ -72,14 +72,13 @@ export type Grades<G extends number> = {
     readonly request: string;
     readonly reason: string;
   }[];
-  // The calls that answered; cost in US dollars, the sum of the cost that
-  // @zukhruf/batch gives each answered result.
+  // The calls that answered, the sums over the calls that know each part, and
+  // how many calls do not: a part that every call knows is not in unknown, and
+  // one that no call knows has no sum.
   readonly usage: {
     readonly calls: number;
-    readonly inputTokens: number;
-    readonly outputTokens: number;
-    readonly cost: number;
-  };
+    readonly unknown?: Readonly<Partial<Record<keyof ReplyUsage, number>>>;
+  } & ReplyUsage;
 };
 
 // A judge's rubric, as UMBRELA's prompt_file, promptfoo's rubricPrompt and
@@ -195,9 +194,9 @@ export class RubricJudge<const G extends number> {
           result.status === 'failed' ? result.error.message : result.status,
       };
     const usage = {
-      inputTokens: result.usage.inputTokens ?? 0,
-      outputTokens: result.usage.outputTokens ?? 0,
-      cost: result.cost.total_price,
+      inputTokens: tokenCount(result.usage.inputTokens),
+      outputTokens: tokenCount(result.usage.outputTokens),
+      cost: result.cost?.total_price,
     };
     if (result.outputError !== undefined)
       return { kind: 'failed', reason: result.outputError.message, usage };
@@ -217,6 +216,14 @@ export class RubricJudge<const G extends number> {
       (_, slot: keyof typeof slots) => slots[slot],
     );
   }
+}
+
+// A provider package passes on any number, and the journal of the paid replies
+// takes only a count: with a -5 in it, no later start could read it.
+function tokenCount(tokens: number | undefined): number | undefined {
+  return tokens !== undefined && Number.isSafeInteger(tokens) && tokens >= 0
+    ? tokens
+    : undefined;
 }
 
 // Each grade a whole number of 0 or more, given once, in ascending order, so

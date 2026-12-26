@@ -99,10 +99,8 @@ export type Grades<G extends number> = {
     }[];
     readonly usage: {
         readonly calls: number;
-        readonly inputTokens: number;
-        readonly outputTokens: number;
-        readonly cost: number;
-    };
+        readonly unknown?: Readonly<Partial<Record<keyof ReplyUsage, number>>>;
+    } & ReplyUsage;
 };
 
 // @public (undocumented)
@@ -354,9 +352,9 @@ export type ReplyOutcome<G extends number> = {
 
 // @public (undocumented)
 export type ReplyUsage = {
-    readonly inputTokens: number;
-    readonly outputTokens: number;
-    readonly cost: number;
+    readonly inputTokens?: number;
+    readonly outputTokens?: number;
+    readonly cost?: number;
 };
 
 // @public (undocumented)

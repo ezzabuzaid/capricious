@@ -12,12 +12,45 @@ type Item =
     ? Result
     : never;
 
-const answer = z.union([z.number(), z.literal(['failed', 'expired'])]);
+const answer = z.union([
+  z.number(),
+  z.strictObject({
+    score: z.number(),
+    usage: z.literal([
+      'refused',
+      'uncounted',
+      'negativeInput',
+      'negativeOutput',
+      'fraction',
+      'notANumber',
+    ]),
+  }),
+  z.literal(['failed', 'expired']),
+]);
 const requests = z.array(z.strictObject({ id: z.string(), answer }));
 
-// What the provider gives for a request: a reply of that score, an error, or
-// nothing before the batch expires.
+// What the provider gives for a request: a reply of that score, one whose
+// tokens or cost are not known, an error, or nothing before the batch expires.
 export type Answer = z.infer<typeof answer>;
+
+const usages = {
+  counted: tokens(10, 1),
+  // More cached tokens than input tokens, which genai-prices refuses.
+  refused: tokens(10, 1, 50),
+  uncounted: tokens(undefined, 1),
+  // Numbers that count nothing; genai-prices gives the fraction a price.
+  negativeInput: tokens(-5, 1),
+  negativeOutput: tokens(10, -1),
+  fraction: tokens(10.5, 1),
+  notANumber: tokens(Number.NaN, 1),
+};
+
+function tokens(input: number | undefined, output: number, cacheRead = 0) {
+  return {
+    inputTokens: { total: input, noCache: input, cacheRead, cacheWrite: 0 },
+    outputTokens: { total: output, text: output, reasoning: 0 },
+  };
+}
 
 export type FakeBatchesOptions = {
   // Where the batches are, a file for each.
@@ -113,6 +146,10 @@ function result(id: string, answer: Answer): Item {
       status: 'failed',
       error: { message: 'overloaded' },
     };
+  const { score, usage } =
+    typeof answer === 'number'
+      ? { score: answer, usage: 'counted' as const }
+      : answer;
   return {
     type: 'text',
     id,
@@ -123,15 +160,12 @@ function result(id: string, answer: Answer): Item {
           type: 'text',
           text: JSON.stringify({
             rationale: 'The passage answers the query.',
-            score: answer,
+            score,
           }),
         },
       ],
       finishReason: { unified: 'stop', raw: 'stop' },
-      usage: {
-        inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
-        outputTokens: { total: 1, text: 1, reasoning: 0 },
-      },
+      usage: usages[usage],
       warnings: [],
     },
   };

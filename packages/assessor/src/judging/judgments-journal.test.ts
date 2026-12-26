@@ -403,6 +403,52 @@ test('a line that is no entry, or whose route its judging does not have, is refu
   await assert.rejects(noJudging.earlier(), refused('no-judging', 1));
 });
 
+test('a journal whose replies all have a cost goes on with one that has none: it keeps every grade, and the cost is that of the calls that have one', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('judge-journal-');
+  const path = join(folder.path, 'judge.jsonl');
+  const one = new Asked('q1', 'd1', 'one');
+  const two = new Asked('q1', 'd2', 'two');
+  const three = new Asked('q1', 'd3', 'three');
+  const judging = {
+    prompts: [one.prompt, two.prompt, three.prompt],
+    judges: [first],
+  } as const;
+  await new JudgmentsJournal(path).keep({
+    ...judging,
+    replies: arriving(one.gradedOn(0), two.gradedOn(0)),
+  });
+  const before = await new JudgmentsJournal(path).earlier();
+
+  // Act
+  await new JudgmentsJournal(path).keep({
+    ...judging,
+    replies: arriving({
+      ...three.gradedOn(0),
+      usage: { inputTokens: 10, outputTokens: 4 },
+    }),
+  });
+
+  // Assert
+  const after = await new JudgmentsJournal(path).earlier();
+  assert.deepEqual(before?.judgments[0]?.usage, {
+    calls: 2,
+    inputTokens: 20,
+    outputTokens: 8,
+    cost: 1,
+  });
+  assert.deepEqual(after?.judgments.map(gradedPairs), [
+    ['q1/d1', 'q1/d2', 'q1/d3'],
+  ]);
+  assert.deepEqual(after.judgments[0]?.usage, {
+    calls: 3,
+    inputTokens: 30,
+    outputTokens: 12,
+    cost: 1,
+    unknown: { cost: 1 },
+  });
+});
+
 test('an ended judging leaves no journal', async () => {
   // Arrange
   await using folder = await new TemporaryFiles().directory('judge-journal-');

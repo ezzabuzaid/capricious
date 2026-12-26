@@ -396,8 +396,30 @@ function judgmentsLines({
           `graded ${grade} or more: ${givenGrades.filter((given) => given >= grade).length}/${total}`,
       )
       .join('; '),
-    `${judgments.usage.calls} ${plur('call', judgments.usage.calls)}: ${judgments.usage.inputTokens} input ${plur('token', judgments.usage.inputTokens)}, ${judgments.usage.outputTokens} output ${plur('token', judgments.usage.outputTokens)}, $${judgments.usage.cost}`,
+    usageLine(judgments.usage),
   ];
+}
+
+// Each sum, with the calls that it covers when some do not have its part.
+function usageLine({
+  calls,
+  inputTokens,
+  outputTokens,
+  cost,
+  unknown,
+}: Judgments<number>['usage']): string {
+  const covering = (lacking: number | undefined) =>
+    lacking === undefined ? '' : ` (${calls - lacking} of ${calls} calls)`;
+  const spent = [
+    inputTokens === undefined
+      ? 'input tokens unknown'
+      : `${inputTokens} input ${plur('token', inputTokens)}${covering(unknown?.inputTokens)}`,
+    outputTokens === undefined
+      ? 'output tokens unknown'
+      : `${outputTokens} output ${plur('token', outputTokens)}${covering(unknown?.outputTokens)}`,
+    cost === undefined ? 'cost unknown' : `$${cost}${covering(unknown?.cost)}`,
+  ];
+  return `${calls} ${plur('call', calls)}: ${spent.join(', ')}`;
 }
 
 // The most items that a list shows, as the Vercel CLI's lists do

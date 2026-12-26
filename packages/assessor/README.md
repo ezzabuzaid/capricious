@@ -90,10 +90,14 @@ export type ReplyOutcome<G extends number> =
       readonly reason: string;
       readonly usage?: ReplyUsage; // of a reply that was paid for
     };
+// What is not known is absent, never 0: a count that the provider did not
+// give or that is not a whole number of 0 or more, or the cost of a result
+// with a costError. The usage of a judging has the sums of the calls that know
+// each part, and in unknown how many calls do not.
 export type ReplyUsage = {
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly cost: number; // US dollars
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+  readonly cost?: number; // US dollars
 };
 
 // UMBRELA's zero-shot Bing template, grades [0, 1, 2, 3].

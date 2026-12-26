@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { glob, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+
+import { test } from '@zukhruf/parameterized-test';
 
 import { JudgmentsFile } from '@capricious/assessor';
 
@@ -404,6 +405,126 @@ void test('judge-check of a root with five systems that throw, whose ranking the
   assert.deepEqual(await judgedPairs(folder.path, checks), gradedPairs);
   assert.equal(await startedBatches(folder.path), 1);
 });
+
+void test.each(
+  [
+    {
+      name: 'judge-check, whose second reply has a usage that genai-prices refuses',
+      command: 'judge-check',
+      folder: checks,
+      answers: [2, { score: 0, usage: 'refused' }, 1],
+      graded: gradedPairs,
+      line: '3 calls: 30 input tokens, 3 output tokens, $0.0000015 (2 of 3 calls)',
+      usage: {
+        calls: 3,
+        inputTokens: 30,
+        outputTokens: 3,
+        cost: 0.0000015,
+        unknown: { cost: 1 },
+      },
+    },
+    {
+      name: 'judge-check, whose replies all have such a usage',
+      command: 'judge-check',
+      folder: checks,
+      answers: [{ score: 0, usage: 'refused' }],
+      graded: gradedPairs,
+      line: '3 calls: 30 input tokens, 3 output tokens, cost unknown',
+      usage: {
+        calls: 3,
+        inputTokens: 30,
+        outputTokens: 3,
+        unknown: { cost: 3 },
+      },
+    },
+    {
+      name: 'judge, whose second reply has no count of its input tokens',
+      command: 'judge',
+      folder: 'output/judgments/tiny/test/judge',
+      answers: [2, { score: 0, usage: 'uncounted' }],
+      graded: ['q2 d1', 'q3 d1'],
+      line: '2 calls: 10 input tokens (1 of 2 calls), 2 output tokens, $7.5e-7 (1 of 2 calls)',
+      usage: {
+        calls: 2,
+        inputTokens: 10,
+        outputTokens: 2,
+        cost: 7.5e-7,
+        unknown: { inputTokens: 1, cost: 1 },
+      },
+    },
+    {
+      name: 'judge-check, whose counts of the input tokens are -5, 10.5 and NaN',
+      command: 'judge-check',
+      folder: checks,
+      answers: [
+        { score: 0, usage: 'negativeInput' },
+        { score: 0, usage: 'fraction' },
+        { score: 0, usage: 'notANumber' },
+      ],
+      graded: gradedPairs,
+      line: '3 calls: input tokens unknown, 3 output tokens, $7.75e-7 (1 of 3 calls)',
+      usage: {
+        calls: 3,
+        outputTokens: 3,
+        cost: 7.75e-7,
+        unknown: { inputTokens: 3, cost: 2 },
+      },
+    },
+    {
+      name: 'judge, whose first reply has -1 output tokens and whose second has -5 input tokens',
+      command: 'judge',
+      folder: 'output/judgments/tiny/test/judge',
+      answers: [
+        { score: 0, usage: 'negativeOutput' },
+        { score: 0, usage: 'negativeInput' },
+      ],
+      graded: ['q2 d1', 'q3 d1'],
+      line: '2 calls: 10 input tokens (1 of 2 calls), 1 output token (1 of 2 calls), cost unknown',
+      usage: {
+        calls: 2,
+        inputTokens: 10,
+        outputTokens: 1,
+        unknown: { inputTokens: 1, outputTokens: 1, cost: 2 },
+      },
+    },
+  ] as const,
+  ({ name, command, folder: written, answers, graded, line, usage }) =>
+    test(`a paid grade whose tokens or cost are not known is kept, the line and the file say how many calls each sum covers, and the next one sends nothing: ${name}`, async () => {
+      // Arrange
+      await using folder = await root({
+        'src/judges/judge.ts': judge({ batches: [answers, answers] }),
+      });
+
+      // Act
+      const first = await capricious(
+        command,
+        'tiny-eval',
+        '--root',
+        folder.path,
+      );
+      // Without the lock the stage is stale, so only the grades that it holds
+      // keep it from a second send.
+      await rm(join(folder.path, 'capricious.lock.json'));
+      const second = await capricious(
+        command,
+        'tiny-eval',
+        '--root',
+        folder.path,
+      );
+
+      // Assert
+      assert.equal(first.exitCode, 0, first.stderr);
+      assert.ok(first.lines.includes(line), first.stdout);
+      assert.equal(second.exitCode, 0, second.stderr);
+      assert.equal(await startedBatches(folder.path), 1);
+      assert.deepEqual(await judgedPairs(folder.path, written), graded);
+      const spent = await Array.fromAsync(
+        glob(join(folder.path, written, '*.json')),
+        async (path) => (await new JudgmentsFile(path).read()).usage,
+      );
+      assert.deepEqual(spent, [usage]);
+    }),
+);
 
 void test('plan counts the pairs of a judge check before any system ran', async () => {
   // Arrange

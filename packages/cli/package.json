@@ -41,11 +41,11 @@
     "@capricious/assessor": "^0.1.0",
     "@capricious/declarations": "^0.1.0",
     "@capricious/stages": "^0.1.0",
-    "@zukhruf/batch": "^0.8.808",
-    "@zukhruf/errors": "^0.8.808",
-    "@zukhruf/evals": "^0.8.808",
-    "@zukhruf/incremental": "^0.8.808",
-    "@zukhruf/shutdown": "^0.8.808",
+    "@zukhruf/batch": "^0.8.809",
+    "@zukhruf/errors": "^0.8.809",
+    "@zukhruf/evals": "^0.8.809",
+    "@zukhruf/incremental": "^0.8.809",
+    "@zukhruf/shutdown": "^0.8.809",
     "ai": "^7.1.5",
     "plur": "7.0.0",
     "zod": "^4.6.7"
@@ -53,8 +53,8 @@
   "devDependencies": {
     "@capricious/run": "^0.1.0",
     "@types/node": "26.6.11",
-    "@zukhruf/fs": "^0.8.808",
-    "@zukhruf/parameterized-test": "^0.8.808",
-    "@zukhruf/process": "^0.8.808"
+    "@zukhruf/fs": "^0.8.809",
+    "@zukhruf/parameterized-test": "^0.8.809",
+    "@zukhruf/process": "^0.8.809"
   }
 }

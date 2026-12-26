@@ -162,6 +162,114 @@ test('a grade with a blank rationale is refused', async () => {
   });
 });
 
+test('a file whose usage lacks a part of some calls or of all of them reads as it is, and is the same bytes when it is written again', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('judgments-file-');
+  const path = join(folder.path, 'j1.json');
+  const again = join(folder.path, 'again.json');
+  const usage = {
+    calls: 3,
+    outputTokens: 4,
+    cost: 0.5,
+    unknown: { inputTokens: 3, cost: 1 },
+  };
+  const text = `${JSON.stringify(
+    {
+      id: 'j1',
+      judge: {
+        model: 'a model',
+        sampling: { kind: 'fixed' },
+        settings: {},
+        prompt: 'a prompt',
+      },
+      qrels: {
+        q1: {
+          d1: {
+            grade: 2,
+            request: `sha256:${'a'.repeat(64)}`,
+            rationale: 'because',
+          },
+        },
+      },
+      failed: [],
+      usage,
+    },
+    undefined,
+    2,
+  )}\n`;
+  await writeFile(path, text);
+
+  // Act
+  const read = await new JudgmentsFile(path).read();
+  await new JudgmentsFile(again).write(read);
+
+  // Assert
+  assert.deepEqual(read.usage, usage);
+  assert.equal(await readFile(again, 'utf8'), text);
+});
+
+test('a file whose cost does not fit the calls that lack one is refused, and the refusal names the cost', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('judgments-file-');
+  const tokens = { calls: 3, inputTokens: 30, outputTokens: 3 };
+  const wrong = {
+    'absent, and no call is said to lack it': tokens,
+    'a sum of 0 that every call lacks': {
+      ...tokens,
+      cost: 0,
+      unknown: { cost: 3 },
+    },
+    'absent, though a call has it': { ...tokens, unknown: { cost: 2 } },
+    'lacked by more calls than there are': {
+      ...tokens,
+      cost: 1,
+      unknown: { cost: 4 },
+    },
+    'lacked by 0 calls': { ...tokens, cost: 1, unknown: { cost: 0 } },
+  };
+  for (const [name, usage] of Object.entries(wrong))
+    await writeFile(
+      join(folder.path, `${name}.json`),
+      JSON.stringify({
+        id: 'j1',
+        judge: {
+          model: 'a model',
+          sampling: { kind: 'fixed' },
+          settings: {},
+          prompt: 'a prompt',
+        },
+        qrels: {},
+        failed: [],
+        usage,
+      }),
+    );
+
+  // Act
+  const reads = await Promise.allSettled(
+    Object.keys(wrong).map((name) =>
+      new JudgmentsFile(join(folder.path, `${name}.json`)).read(),
+    ),
+  );
+
+  // Assert
+  assert.deepEqual(
+    reads.map((read) =>
+      read.status === 'rejected'
+        ? /^JudgmentsFileError: .*: (usage\.[a-z.]+): /.exec(
+            String(read.reason),
+          )?.[1]
+        : read.value.usage,
+    ),
+    [
+      'usage.cost',
+      'usage.cost',
+      'usage.cost',
+      'usage.cost',
+      'usage.unknown.cost',
+    ],
+  );
+});
+
 test('the same judgments written twice, over a file or at another path, are the same bytes, and read as they were given', async () => {
   // Arrange
   await using folder = await new TemporaryFiles().directory('judgments-file-');

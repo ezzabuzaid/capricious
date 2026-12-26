@@ -1,4 +1,8 @@
-import type { JudgedReply } from './judged-reply.ts';
+import {
+  type JudgedReply,
+  type ReplyUsage,
+  usageParts,
+} from './judged-reply.ts';
 import type { Judgments } from './judgments.ts';
 import type { Graded } from './rubric-judge.ts';
 
@@ -35,15 +39,10 @@ function grades<G extends number>(
 ): Omit<Judgments<G>, 'id' | 'judge'> {
   const qrels = new Map<string, Map<string, Graded<G>>>();
   const failed: Judgments<G>['failed'][number][] = [];
-  const usage = { calls: 0, inputTokens: 0, outputTokens: 0, cost: 0 };
+  const paid: ReplyUsage[] = [];
   for (const reply of replies) {
     const { query, document, request } = reply;
-    if (reply.usage !== undefined) {
-      usage.calls += 1;
-      usage.inputTokens += reply.usage.inputTokens;
-      usage.outputTokens += reply.usage.outputTokens;
-      usage.cost += reply.usage.cost;
-    }
+    if (reply.usage !== undefined) paid.push(reply.usage);
     if (reply.kind === 'failed') {
       failed.push({ query, document, request, reason: reply.reason });
       continue;
@@ -53,5 +52,23 @@ function grades<G extends number>(
       .getOrInsertComputed(query, () => new Map())
       .set(document, { grade, request, rationale });
   }
-  return { qrels, failed, usage };
+  return { qrels, failed, usage: spent(paid) };
+}
+
+// The sum of each part over the calls that know it, and how many do not. No
+// call at all is a sum of 0: nothing was spent.
+function spent(paid: readonly ReplyUsage[]): Judgments<number>['usage'] {
+  const sums: Partial<Record<keyof ReplyUsage, number>> = {};
+  const unknown: Partial<Record<keyof ReplyUsage, number>> = {};
+  for (const part of usageParts) {
+    const known = paid
+      .map((usage) => usage[part])
+      .filter((value) => value !== undefined);
+    const lacking = paid.length - known.length;
+    if (lacking > 0) unknown[part] = lacking;
+    if (lacking === 0 || known.length > 0)
+      sums[part] = known.reduce((sum, value) => sum + value, 0);
+  }
+  const usage = { calls: paid.length, ...sums };
+  return Object.keys(unknown).length === 0 ? usage : { ...usage, unknown };
 }
