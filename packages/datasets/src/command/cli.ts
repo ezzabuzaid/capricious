@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { CompositeDataset } from '@eltjs/elt';
@@ -7,22 +6,28 @@ import { report } from '@zukhruf/errors';
 import { isErrno, isMissingFileError } from '@zukhruf/fs';
 import { Shutdown } from '@zukhruf/shutdown';
 import plur from 'plur';
-import z from 'zod';
 
-import { type HfServer, hfUpload } from '../release/hf-upload.ts';
-import { InvalidReleaseLock } from '../release/invalid-release-lock.ts';
-import { type ReleaseLock, parseReleaseLock } from '../release/release-lock.ts';
+import { readDraft } from '../release/draft.ts';
+import { hfUpload } from '../release/hf-upload.ts';
+import type { ReleaseLock } from '../release/release-lock.ts';
 import {
   type CommandLine,
   UsageError,
   parseCommandLine,
   usage,
 } from './command-line.ts';
+import { countsText } from './counts-text.ts';
 import { endProcess, watchForLeftovers } from './end-of-process.ts';
 import { type Project, loadProject } from './project.ts';
+import { publish } from './publish.ts';
 import { RefreshMark, hashSources } from './refresh-mark.ts';
 import { refresh } from './refresh.ts';
-import { hasCommit, startTrialServer } from './trial-server.ts';
+import {
+  type HfServer,
+  hasCommit,
+  serverEnvironment,
+  startTrialServer,
+} from './trial-server.ts';
 
 const exit = { done: 0, failed: 1, usage: 2 } as const;
 type ExitCode = (typeof exit)[keyof typeof exit];
@@ -67,6 +72,8 @@ async function main(args: readonly string[]): Promise<ExitCode> {
         return await build(commandLine, shutdown.signal);
       case 'stage':
         return await stage(commandLine, shutdown.signal);
+      case 'publish':
+        return await publishOne(commandLine, shutdown.signal);
     }
   } catch (error) {
     if (error instanceof UsageError) {
@@ -140,22 +147,23 @@ async function stage(
   for (const { value: dataset } of wanted) {
     const { name, repo } = dataset;
     const folder = join('output', name);
-    const lock = await readDraftLock(folder);
-    if (typeof lock === 'string') {
-      printError(`${name}: ${lock}: run capricious-datasets build first`);
+    const draft = await readDraft(folder);
+    if (typeof draft === 'string') {
+      printError(`${name}: ${draft}: run capricious-datasets build first`);
       continue;
     }
     server ??= await startTrialServer(signal);
-    const { release, digest } = lock;
+    const { release, digest } = draft.lock;
     try {
       const url = await hfUpload(
-        server,
         {
           repo,
           folder,
           message: release,
-          replace: await hasCommit(server, repo, signal),
+          // The trial then holds this draft alone.
+          deletes: (await hasCommit(server, repo, signal)) ? ['*'] : [],
         },
+        serverEnvironment(server),
         signal,
       );
       staged += 1;
@@ -170,18 +178,23 @@ async function stage(
   return failed === 0 ? exit.done : exit.failed;
 }
 
-/** The lock of a draft, or why there is none to upload. */
-async function readDraftLock(folder: string): Promise<ReleaseLock | string> {
-  const path = join(folder, 'release.lock.json');
+async function publishOne(
+  { root, envFile, name, yes }: Extract<CommandLine, { kind: 'publish' }>,
+  signal: AbortSignal,
+): Promise<ExitCode> {
+  if (envFile !== undefined) process.loadEnvFile(envFile);
+  enter(root);
+
+  const project = await untilAborted(loadProject(), signal);
+  const wanted = pick(project, new Set([name]));
   try {
-    return parseReleaseLock(path, JSON.parse(await readFile(path, 'utf8')));
+    for (const { value: dataset } of wanted)
+      await publish(dataset, { yes }, signal);
+    return exit.done;
   } catch (error) {
-    if (isMissingFileError(error)) return 'it is not built';
-    if (error instanceof SyntaxError || error instanceof z.ZodError)
-      return `${path} is no release lock of this version`;
-    if (error instanceof InvalidReleaseLock)
-      return `${path} is not as the build wrote it`;
-    throw error;
+    signal.throwIfAborted();
+    printError(`${name}: ${errorText(error)}`);
+    return exit.failed;
   }
 }
 
@@ -250,12 +263,6 @@ function resultText(
     output,
   ];
   return [name, ...lines.map((line) => `  ${line}`)].join('\n');
-}
-
-function countsText(counts: Readonly<Record<string, number>>): string {
-  return Object.entries(counts)
-    .map(([key, count]) => `${key} ${count}`)
-    .join(', ');
 }
 
 function errorText(error: unknown): string {

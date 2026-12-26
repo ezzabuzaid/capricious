@@ -303,6 +303,31 @@ void test('two declarations of one name are refused, and both files are named', 
   await missing(join(project.path, 'output'));
 });
 
+void test('two datasets of one repo are refused, and both files are named', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    ...goldFolder('second'),
+  });
+  const second = join(project.path, 'src/gold/second/second.ts');
+  const text = await readFile(second, 'utf8');
+  await writeFile(
+    second,
+    text.replace(
+      "repo: 'example/help-desk-second'",
+      "repo: 'example/help-desk-faq'",
+    ),
+  );
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.match(
+    run.stderr,
+    /src\/gold\/second\/second\.ts has 1 problem:\n- the repo "example\/help-desk-faq" is the repo of src\/gold\/faq\/faq\.ts too/,
+  );
+  await missing(join(project.path, 'output'));
+});
+
 void test('groups that no file declares are refused, as no refresh would make them', async () => {
   await using project = await datasetProject({
     ...faqProject,

@@ -1,5 +1,7 @@
 # stage uploads a draft to a trial server that the command starts itself
 
+Amended on 2026-12-27 (#11454): `publish` is a third command, and it uploads to huggingface.co alone. A trial still goes through `stage` ([ADR 0013](./0013-publish-uploads-a-draft-with-hf-and-writes-its-record.md)).
+
 Status: Accepted 2026-12-26 (backlog #11456). It supersedes in part ADR 0011: `build` is no longer the one verb.
 
 Decision-makers: Ezz, 2026-12-26. He approved the command ("Build it"), and then decided that the server belongs to it: no project has a compose file for it.

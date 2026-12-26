@@ -97,30 +97,32 @@ In a project that also has `@capricious/cli`, `npx capricious datasets build` st
 | `src/silver/<name>.ts`        | a derived dataset of elt, such as a `View` or a `ComputedDataset` |
 | `src/gold/<folder>/<name>.ts` | the same, or a `DatasetBuilder` with `card.md` beside its file    |
 
-A file one folder deeper is a helper, and the command never loads it. A file directly in `src/gold` is refused, with the place to move it to. A folder of `src/gold` can be a symbolic link; Node then finds the imports of its files from their real place. The view that a dataset takes its groups from is default-exported by a file too, as the refresh would not make it otherwise. Every declaration writes one SQLite file, whose folder the command closes to other users (mode 0700). elt puts each table after what it reads.
+A file one folder deeper is a helper, and the command never loads it. A file directly in `src/gold` is refused, with the place to move it to. Two datasets with one name or one `repo` are refused, since they would replace each other. A folder of `src/gold` can be a symbolic link; Node then finds the imports of its files from their real place. The view that a dataset takes its groups from is default-exported by a file too, as the refresh would not make it otherwise. Every declaration writes one SQLite file, whose folder the command closes to other users (mode 0700). elt puts each table after what it reads.
 
-| Command | What it does                                                                                         |
-| ------- | ---------------------------------------------------------------------------------------------------- |
-| `build` | refreshes every table and writes the draft of each dataset                                           |
-| `stage` | uploads each draft to a trial server on this machine ([Try a draft](#try-a-draft-on-a-trial-server)) |
+| Command   | What it does                                                                                         |
+| --------- | ---------------------------------------------------------------------------------------------------- |
+| `build`   | refreshes every table and writes the draft of each dataset                                           |
+| `stage`   | uploads each draft to a trial server on this machine ([Try a draft](#try-a-draft-on-a-trial-server)) |
+| `publish` | uploads one draft to Hugging Face and writes its record ([Publish a draft](#publish-a-draft))        |
 
-| Argument            | What it does                                                                                   |
-| ------------------- | ---------------------------------------------------------------------------------------------- |
-| `[dataset...]`      | `build` and `stage` take only the datasets of these names; `build` still refreshes every table |
-| `--no-refresh`      | `build` alone: builds again from the tables of the last refresh, and reads no source           |
-| `--root <folder>`   | the folder of the project (default: the working directory)                                     |
-| `--env-file <file>` | loads the variables of a file before the declarations load; relative to the working directory  |
+| Argument            | What it does                                                                                                                |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `[dataset...]`      | `build` and `stage` take only the datasets of these names; `build` still refreshes every table. `publish` takes exactly one |
+| `--no-refresh`      | `build` alone: builds again from the tables of the last refresh, and reads no source                                        |
+| `--yes`             | `publish` alone: uploads. Without it, `publish` shows what it would do                                                      |
+| `--root <folder>`   | the folder of the project (default: the working directory)                                                                  |
+| `--env-file <file>` | loads the variables of a file before the declarations load; relative to the working directory                               |
 
 A dataset goes to `output/<dataset>`, and its upload records are in `releases/<dataset>`, a folder that must be there. Results are on stdout and errors on stderr.
 
 `--no-refresh` is refused when the last refresh did not finish, or when a `.ts` file of `src` changed since; `card.md` can change. The command keeps what it refreshed in `<warehouse>.refreshed.json`. It does not see a change of a package, of an environment variable or of any other file, so run without `--no-refresh` after one.
 
-| Exit code | When                                                                                                                                                                                                                                                                                                                                                           |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0         | every dataset is built, or staged                                                                                                                                                                                                                                                                                                                              |
-| 1         | nothing is built, as a file does not declare what its folder holds, the refresh failed, or `--no-refresh` is refused; or a dataset failed, which does not stop the others. For `stage`: a file is wrong, the trial server did not start, or a dataset is not built, its lock is not as the build wrote it or its upload failed, which does not stop the others |
-| 2         | a wrong command line, such as a name that no dataset has, or `stage --no-refresh`                                                                                                                                                                                                                                                                              |
-| 9         | Node cannot read the file of `--env-file`, which it reads itself before the command starts                                                                                                                                                                                                                                                                     |
+| Exit code | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | every dataset is built, or staged. For `publish`: the dataset is published, was published before, or its plan is shown                                                                                                                                                                                                                                                                                                                                                                          |
+| 1         | nothing is built, as a file does not declare what its folder holds, the refresh failed, or `--no-refresh` is refused; or a dataset failed, which does not stop the others. For `stage`: a file is wrong, the trial server did not start, or a dataset is not built, its lock is not as the build wrote it or its upload failed, which does not stop the others. For `publish`: the draft or the repository is refused, or the upload failed or cannot be read back; the message says what to do |
+| 2         | a wrong command line, such as a name that no dataset has, `stage --no-refresh`, or `publish` with no name                                                                                                                                                                                                                                                                                                                                                                                       |
+| 9         | Node cannot read the file of `--env-file`, which it reads itself before the command starts                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 Ctrl-C stops the run and ends the command by SIGINT. When a declaration leaves something open, such as a server, the command names it on stderr one second after the work, and ends. The decisions are in [ADR 0011](./docs/adr/0011-one-command-finds-the-declarations-by-their-folder-refreshes-every-table-and-builds-the-datasets.md).
 
@@ -165,13 +167,68 @@ After the upload, the repo on the server holds the files of the draft and no oth
 
 To remove the server, run `docker rm --force capricious-dataset-hub`; its data is in the volume of the same name. The decisions are in [ADR 0012](./docs/adr/0012-stage-uploads-a-draft-to-a-trial-server-that-the-command-starts-itself.md).
 
+## Publish a draft
+
+```sh
+npx capricious-datasets publish ticket-duplicates
+```
+
+It shows what it would do, and uploads nothing:
+
+```
+ticket-duplicates 2026-12-26 -> example/ticket-duplicates (private)
+  duplicate: dev 26, test 22
+  digest <the digest of the lock>
+  7 files to upload, 0 to delete
+Nothing is uploaded. Run it again with --yes to publish.
+```
+
+The plan also names each file that the upload deletes. For a first release it names each file that the repository has already and that the upload replaces. For a later one it names `README.md` when someone changed it after the last release, such as on the website.
+
+With `--yes` it prints the same plan, uploads the draft with the `hf` CLI, downloads the commit again, compares each file, and writes the record:
+
+```
+  published https://huggingface.co/datasets/example/ticket-duplicates/commit/<commit>
+  wrote releases/ticket-duplicates/2026-12-26.json: commit it to git
+  a consumer reads example/ticket-duplicates@<commit>
+```
+
+Commit the record. A machine that does not have it cannot publish the next release.
+
+The `hf` CLI must be on the PATH and logged in, or have its token in `HF_TOKEN`. The repository must exist. Make it once, private: `hf repos create <repo> --repo-type dataset --private`.
+
+`publish` refuses, before it uploads:
+
+- a draft that is not as the build wrote it: a changed or missing file
+- a draft that was built without the newest release, such as one that another machine published, or from older data than it
+- a repository that holds a release with no record in `releases/<dataset>`, or that has another name now
+- `HF_ENDPOINT` or `HUGGINGFACE_CO_STAGING` that names another server
+
+It uploads a copy of the files that the lock names, and nothing else that is in `output/<dataset>`. It deletes only the files that the last release had and the new one does not have. Other files in the repository stay.
+
+When a run stops or fails, run the same command again. It uploads only what is missing, and writes the record.
+
+### A release that no record names
+
+A run that stopped after the upload leaves a release with no record. The same command writes it. After another `build` the draft is gone, so `publish` refuses, and no machine has the record. Take the published files back as the draft, with the commit that the message names, and publish again:
+
+```sh
+rm -r output/ticket-duplicates
+hf download example/ticket-duplicates --repo-type dataset --revision <commit> \
+  --include README.md --include release.lock.json --include '*.parquet' \
+  --local-dir output/ticket-duplicates
+npx capricious-datasets publish ticket-duplicates --yes
+```
+
+It uploads nothing new, and writes the record. Then build again.
+
+The decisions are in [ADR 0013](./docs/adr/0013-publish-uploads-a-draft-with-hf-and-writes-its-record.md).
+
 ## Freeze a release
 
-An upload of `output` to Hugging Face freezes the draft. `stage` uploads to a trial server, leaves no record and freezes nothing. The upload to Hugging Face leaves one record in the `releases` folder, `<release>.json`: `{ "commit": "<the commit on Hugging Face>", "lock": <release.lock.json> }`. From then on, `build` reads that release at its commit with the `hf` CLI, which must be on the PATH and logged in, compares each file with the record, and keeps each of its queries with its text, side, group, features and answers. A feature that the frozen release does not have is null for its queries.
+An upload to Hugging Face freezes the draft. `stage` uploads to a trial server, leaves no record and freezes nothing. `publish` leaves one record in the `releases` folder, `<release>.json`: `{ "commit": "<the commit on Hugging Face>", "lock": <release.lock.json> }`. From then on, `build` reads that release at its commit with the `hf` CLI, which must be on the PATH and logged in, compares each file with the record, and keeps each of its queries with its text, side, group, features and answers. A feature that the frozen release does not have is null for its queries.
 
 The lock says what was declared, so a later declaration can add a subset, add a feature or drop one, and nothing else. A frozen subset stays declared under its name, with answers or without them as it was frozen, and its features keep their types. Another shape is another dataset with its own `repo`. Only a query that no frozen release holds gets a side, and it follows its group when the group has a frozen query. A second draft on the day of a frozen release is `<date>.2`.
-
-The upload to Hugging Face is no part of this package: the `hf` CLI does it.
 
 ## The checks
 
@@ -210,8 +267,8 @@ Two builds from one point of the warehouse give one digest and the same bytes. E
 
 - **It does not copy, derive tables, read as of a point or redact.** elt does these ([ADR 0002](./docs/adr/0002-a-dataset-builder-composes-an-elt-pipeline-and-owns-no-sql-engine.md)).
 - **It does not write the Hugging Face layout or card.** `@zukhruf/evals` writes the layout and `@zukhruf/hugging-face` the card (card metadata fields: zukhruf #9389).
-- **It does not upload to Hugging Face, and it does not judge.** `stage` uploads to a trial server alone. The `hf` CLI uploads a release, and the evaluation judges.
-- **It does not look for secrets yet** (#9395). No dataset is uploaded to Hugging Face before it does.
+- **It has no client of Hugging Face, and it does not judge.** `stage` and `publish` start the `hf` CLI, and the evaluation judges.
+- **It does not look for secrets yet** (#9395). `publish` does not stop for one, so do not publish a dataset whose data can hold a secret before it does.
 
 ## Who uses it
 
@@ -348,10 +405,11 @@ A split takes the queries of its role from `all` releases, from the frozen ones 
 - [ADR 0006](./docs/adr/0006-a-query-joins-the-first-release-whose-build-saw-it.md): a query joins the first release whose build saw it.
 - [ADR 0007](./docs/adr/0007-a-closed-release-is-its-published-copy-and-the-next-build-reads-its-roles-from-there.md): a closed release is its published copy, and the next build reads its roles from there.
 - [ADR 0008](./docs/adr/0008-a-builder-describes-one-dataset-and-each-subset-holds-its-own-splits.md): a builder describes one dataset, and each subset holds its own splits (superseded in part by ADR 0009, and on 2026-12-26: `build` gets the output, the releases folder and the card).
-- [ADR 0009](./docs/adr/0009-build-makes-the-release-and-the-upload-freezes-it.md): build makes the release, and the upload freezes it (superseded in part on 2026-12-23: the builder has no `warehouse` option, and on 2026-12-26: `build` gets the output, the releases folder and the card).
+- [ADR 0009](./docs/adr/0009-build-makes-the-release-and-the-upload-freezes-it.md): build makes the release, and the upload freezes it (superseded in part on 2026-12-23: the builder has no `warehouse` option, and on 2026-12-26: `build` gets the output, the releases folder and the card; amended by ADR 0013: `publish` uploads and writes the record).
 - [ADR 0010](./docs/adr/0010-a-subset-declares-the-extra-fields-of-its-queries-as-features.md): a subset declares the extra fields of its queries as features.
 - [ADR 0011](./docs/adr/0011-one-command-finds-the-declarations-by-their-folder-refreshes-every-table-and-builds-the-datasets.md): one command finds the declarations by their folder, refreshes every table and builds the datasets (superseded in part by ADR 0012: `build` is not the one verb).
 - [ADR 0012](./docs/adr/0012-stage-uploads-a-draft-to-a-trial-server-that-the-command-starts-itself.md): stage uploads a draft to a trial server that the command starts itself.
+- [ADR 0013](./docs/adr/0013-publish-uploads-a-draft-with-hf-and-writes-its-record.md): publish uploads a draft with hf and writes its record.
 
 **Copied code**
 

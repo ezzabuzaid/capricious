@@ -1,27 +1,26 @@
-import { Command, ExitError } from '@zukhruf/process';
-
-/** A server that speaks the API of Hugging Face, and is not Hugging Face. */
-export type HfServer = {
-  readonly endpoint: string;
-  readonly token: string;
-};
+import { Command, type Environment, ExitError } from '@zukhruf/process';
 
 /**
- * Uploads the files of the folder to the repo on the server, and gives the URL
- * of the commit. With replace, the repo then holds no other file. hf refuses it
- * for a repo with no commit.
+ * Uploads the files of the folder to the repo, in the environment that names
+ * the server, and gives what hf prints: the URL of the commit. A file of the
+ * repo that matches a glob of `deletes` and is not in the folder is deleted. hf
+ * refuses a glob for a repo with no commit.
  */
 export async function hfUpload(
-  { endpoint, token }: HfServer,
   {
     repo,
     folder,
     message,
-    replace,
-  }: { repo: string; folder: string; message: string; replace: boolean },
+    deletes,
+  }: {
+    repo: string;
+    folder: string;
+    message: string;
+    deletes: readonly string[];
+  },
+  env: Environment,
   signal: AbortSignal,
 ): Promise<string> {
-  const { hostname } = new URL(endpoint);
   const upload = await new Command(
     'hf',
     [
@@ -31,29 +30,13 @@ export async function hfUpload(
       '.',
       '--repo-type',
       'dataset',
-      ...(replace ? ['--delete', '*'] : []),
+      ...deletes.flatMap((glob) => ['--delete', glob]),
       '--commit-message',
       message,
       '--format',
       'quiet',
     ],
-    {
-      env: {
-        ...process.env,
-        HF_ENDPOINT: endpoint,
-        HF_TOKEN: token,
-        // With 1, hf ignores HF_ENDPOINT.
-        HUGGINGFACE_CO_STAGING: '0',
-        // The server has no Xet, which hf takes for a file over 10 MiB.
-        HF_HUB_DISABLE_XET: '1',
-        HF_HUB_OFFLINE: '0',
-        HF_HUB_DISABLE_IMPLICIT_TOKEN: '0',
-        // A proxy of the shell would get the files. hf reads both names.
-        NO_PROXY: hostname,
-        no_proxy: hostname,
-      },
-      clock: globalThis,
-    },
+    { env, clock: globalThis },
   ).run({ signal });
   if (upload.exitCode !== 0) throw new ExitError('hf upload', upload);
   return upload.stdout.trim();

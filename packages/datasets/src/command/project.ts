@@ -99,6 +99,7 @@ export async function loadProject(): Promise<Project> {
       })),
     ),
     ...sameNames(derivedNames(derived, listed)),
+    ...sameRepos(datasets),
     ...otherWarehouses(connections, derived),
     ...undeclaredGroups(datasets, derived),
   ];
@@ -250,6 +251,26 @@ function sameNames(named: readonly Named[]): DeclarationError[] {
       problems.push(
         new DeclarationError(broughtBy, [
           `it brings "${name}", which ${other.broughtBy} brings too: keep it in one of the two`,
+        ]),
+      );
+  }
+  return problems;
+}
+
+/** Two datasets of one repo would replace the release of each other there. */
+function sameRepos(
+  datasets: readonly Declared<DatasetBuilder>[],
+): DeclarationError[] {
+  const problems: DeclarationError[] = [];
+  const first = new Map<string, Declared<DatasetBuilder>>();
+  for (const each of datasets) {
+    const { repo } = each.value;
+    const other = first.get(repo);
+    if (other === undefined) first.set(repo, each);
+    else if (other.value !== each.value)
+      problems.push(
+        new DeclarationError(each.file, [
+          `the repo "${repo}" is the repo of ${other.file} too`,
         ]),
       );
   }

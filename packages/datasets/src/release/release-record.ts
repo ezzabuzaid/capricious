@@ -21,8 +21,10 @@ export type ReleaseRecord = {
   readonly lock: ReleaseLock;
 };
 
-// `2026-12-22.10` comes after `2026-12-22.9`.
-const { compare: byName } = new Intl.Collator('en', { numeric: true });
+/** The order of the names of releases: `2026-12-22.10` comes after `2026-12-22.9`. */
+export const { compare: compareReleases } = new Intl.Collator('en', {
+  numeric: true,
+});
 
 async function readRecord(
   path: string,
@@ -56,7 +58,7 @@ export async function readRecords(folder: string): Promise<ReleaseRecord[]> {
   const releases = (await readdir(folder))
     .filter((file) => file.endsWith('.json'))
     .map((file) => basename(file, '.json'))
-    .sort(byName);
+    .sort(compareReleases);
   return await Promise.all(
     releases.map((release) =>
       readRecord(join(folder, `${release}.json`), release),

@@ -348,4 +348,4 @@ help-desk-faq
 - **A side can be empty.** With few groups, all of them can land on one side. That side then has no file, and the lock counts 0 for it.
 - **A dataset with no answers** leaves `qrels` out of its `Subset`, as `agent-backlog-search` does ([search.ts](https://github.com/ezzabuzaid/agent-backlog/blob/main/apps/eval/dataset-builder/src/gold/search/search.ts)). A judge grades it later.
 - **A draft can be tried before it is published.** `capricious-datasets stage` uploads it to a trial server on this machine, which it starts in Docker. It freezes nothing.
-- **The upload to Hugging Face is not in this package.** Until a secret scan exists (#9395), nothing is uploaded to Hugging Face.
+- **A good draft is published with one command.** `capricious-datasets publish help-desk-faq` shows what it would upload to Hugging Face, and with `--yes` it uploads and writes the record. It does not look for secrets yet (#9395).

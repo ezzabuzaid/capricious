@@ -5,8 +5,8 @@ import {
   DockerError,
   ImageNotFoundError,
 } from '@zukhruf/docker';
+import type { Environment } from '@zukhruf/process';
 
-import type { HfServer } from '../release/hf-upload.ts';
 import { TrialServerError } from './trial-server-error.ts';
 
 const name = 'capricious-dataset-hub';
@@ -15,6 +15,12 @@ const port = 8080;
 // No secret: the port is published on loopback alone, and a read needs no token.
 const token = 'dataset-hub-local';
 const answerWithin = 30_000;
+
+/** A server that speaks the API of Hugging Face, and is not Hugging Face. */
+export type HfServer = {
+  readonly endpoint: string;
+  readonly token: string;
+};
 
 /** Starts the trial server, or finds the one that runs, and waits for its answer. */
 export async function startTrialServer(signal: AbortSignal): Promise<HfServer> {
@@ -44,6 +50,25 @@ export async function startTrialServer(signal: AbortSignal): Promise<HfServer> {
       );
     throw error;
   }
+}
+
+/** The environment in which hf reaches the server, whatever server or proxy the shell names. */
+export function serverEnvironment({ endpoint, token }: HfServer): Environment {
+  const { hostname } = new URL(endpoint);
+  return {
+    ...process.env,
+    HF_ENDPOINT: endpoint,
+    HF_TOKEN: token,
+    // With 1, hf ignores HF_ENDPOINT.
+    HUGGINGFACE_CO_STAGING: '0',
+    // The server has no Xet, which hf takes for a file over 10 MiB.
+    HF_HUB_DISABLE_XET: '1',
+    HF_HUB_OFFLINE: '0',
+    HF_HUB_DISABLE_IMPLICIT_TOKEN: '0',
+    // A proxy of the shell would get the files. hf reads both names.
+    NO_PROXY: hostname,
+    no_proxy: hostname,
+  };
 }
 
 /** Whether the server holds a commit of the repo. */
