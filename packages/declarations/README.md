@@ -32,7 +32,7 @@ A root imports these types and loaders from `@capricious/cli` and `@capricious/c
 
 ## API
 
-The API reports are [etc/declarations.api.md](./etc/declarations.api.md), [etc/declarations.loaders.api.md](./etc/declarations.loaders.api.md), [etc/declarations.collection.api.md](./etc/declarations.collection.api.md) and [etc/declarations.declared-files.api.md](./etc/declarations.declared-files.api.md).
+The API reports are [etc/declarations.api.md](./etc/declarations.api.md), [etc/declarations.loaders.api.md](./etc/declarations.loaders.api.md), [etc/declarations.collection.api.md](./etc/declarations.collection.api.md) and [etc/declarations.folder-loader.api.md](./etc/declarations.folder-loader.api.md).
 
 ## Documentation
 

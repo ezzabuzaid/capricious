@@ -4,6 +4,6 @@
 export const exit = { done: 0, failed: 1, usage: 2, no: 3 } as const;
 
 // A command that did its work ends with one of these; the others come only
-// from a thrown error, through exitCode in cli.ts.
+// from a thrown error, through failure in commands.ts.
 export type Ended = typeof exit.done | typeof exit.no;
 export type Refused = typeof exit.failed | typeof exit.usage;
