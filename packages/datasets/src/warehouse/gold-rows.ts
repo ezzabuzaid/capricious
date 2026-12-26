@@ -1,12 +1,9 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync, StatementSync } from 'node:sqlite';
 
 import type { SQLiteTable, View } from '@eltjs/elt-sqlite';
 import z from 'zod';
 
-import {
-  type Features,
-  storedFeatures,
-} from '../declaration/query-features.ts';
+import { storedFeatures } from '../declaration/query-features.ts';
 import type { Subset } from '../declaration/subset.ts';
 
 const documentRow = z.object({
@@ -16,27 +13,12 @@ const documentRow = z.object({
 });
 
 const keptRow = z.object({
-  kept: z.literal(1),
   _id: z.string(),
   text: z.string(),
   at: z.iso.datetime({ offset: true }),
 });
 
-const leftOutRow = z.object({
-  kept: z.literal(0),
-  _id: z.string(),
-  reason: z.string(),
-});
-
-function queryRow(features: Features) {
-  return z.preprocess(
-    (row: object) => ({ ...row, features: row }),
-    z.discriminatedUnion('kept', [
-      keptRow.extend({ features: storedFeatures(features) }),
-      leftOutRow,
-    ]),
-  );
-}
+const leftOutRow = z.object({ _id: z.string(), reason: z.string().min(1) });
 
 const answerRow = z.object({
   'query-id': z.string(),
@@ -51,24 +33,29 @@ export type LeftOutRow = z.infer<typeof leftOutRow>;
 export type AnswerRow = z.infer<typeof answerRow>;
 export type GroupRow = z.infer<typeof groupRow>;
 
+function parse<Row>(
+  { name }: View | SQLiteTable,
+  rows: ReturnType<StatementSync['all']>,
+  schema: z.ZodType<Row>,
+): readonly Row[] {
+  return rows.map((row) => {
+    const result = schema.safeParse(row);
+    if (!result.success)
+      throw new TypeError(
+        `${name} gives the row ${JSON.stringify(row)}, which is not what a build reads: ${z.prettifyError(result.error)}`,
+        { cause: result.error },
+      );
+    return result.data;
+  });
+}
+
 function read<Row>(
   sql: DatabaseSync,
-  { name }: View | SQLiteTable,
+  view: View | SQLiteTable,
   statement: string,
   schema: z.ZodType<Row>,
 ): readonly Row[] {
-  return sql
-    .prepare(statement)
-    .all()
-    .map((row) => {
-      const result = schema.safeParse(row);
-      if (!result.success)
-        throw new TypeError(
-          `${name} gives the row ${JSON.stringify(row)}, which is not what a build reads: ${z.prettifyError(result.error)}`,
-          { cause: result.error },
-        );
-      return result.data;
-    });
+  return parse(view, sql.prepare(statement).all(), schema);
 }
 
 export function readDocuments(sql: DatabaseSync, view: View) {
@@ -85,12 +72,26 @@ export function readQueries(sql: DatabaseSync, { queries, features }: Subset) {
   const columns = Object.keys(features).map(
     (name) => `, "${name}" AS "${name}"`,
   );
-  return read(
-    sql,
-    queries,
-    `SELECT _id, text, at, kept, reason${columns.join('')} FROM "${queries.name}" ORDER BY _id`,
-    queryRow(features),
-  );
+  const rows = sql
+    .prepare(
+      `SELECT _id, text, at, reason${columns.join('')} FROM "${queries.name}" ORDER BY _id`,
+    )
+    .all();
+  return {
+    kept: parse(
+      queries,
+      rows.filter(({ reason }) => reason === null),
+      z.preprocess(
+        (row: object) => ({ ...row, features: row }),
+        keptRow.extend({ features: storedFeatures(features) }),
+      ),
+    ),
+    leftOut: parse(
+      queries,
+      rows.filter(({ reason }) => reason !== null),
+      leftOutRow,
+    ),
+  };
 }
 
 export function readAnswers(sql: DatabaseSync, view: View) {

@@ -42,7 +42,6 @@ type QueryRow = {
   _id: string;
   text: string;
   at: string;
-  kept: 0 | 1;
   reason: string | null;
   group_key: string;
 };
@@ -74,7 +73,6 @@ function query(id: string, changes: Partial<QueryRow> = {}): QueryRow {
     _id: id,
     text: `words of ${id}`,
     at: '2026-12-01T10:00:00.000Z',
-    kept: 1,
     reason: null,
     group_key: `group-${id}`,
     ...changes,
@@ -128,10 +126,9 @@ function declareIn(path: string, destination: SQLiteDestination) {
         _id: 'The id.',
         text: 'The text.',
         at: 'The time.',
-        kept: 'Whether the query is published.',
         reason: 'Why not.',
       },
-      sql: `SELECT _id, text, at, kept, reason FROM queries WHERE _id LIKE '${prefix}%'`,
+      sql: `SELECT _id, text, at, reason FROM queries WHERE _id LIKE '${prefix}%'`,
     });
   const qrels = new View({
     into: destination,
@@ -196,11 +193,10 @@ async function load(
             _id: text,
             text,
             at: text,
-            kept: integer,
             reason: nullableText,
             group_key: text,
           },
-          required: ['_id', 'text', 'at', 'kept', 'reason', 'group_key'],
+          required: ['_id', 'text', 'at', 'reason', 'group_key'],
         },
         primaryKey: ['_id'],
         snapshot: () => queries,
@@ -453,7 +449,7 @@ test('a dataset with qrels keeps both answers of one query and drops the answers
     destination,
     {
       documents: [document('d1'), document('d2')],
-      queries: [...queries, query('q-out', { kept: 0, reason: 'empty' })],
+      queries: [...queries, query('q-out', { reason: 'empty' })],
       answers: [
         ...queries.map(({ _id }) => ({
           query_id: _id,
@@ -534,7 +530,7 @@ test('the queries of one group are on one side', async () => {
   assert.ok(dev.isDisjointFrom(held));
 });
 
-test('a query with kept 0 is left out and counted by its reason', async () => {
+test('a query with a reason is left out and counted by its reason', async () => {
   await using scratch = await scratchFolder();
   const { destination, groups, corpus, queriesView, options } = datasetIn(
     scratch.path,
@@ -556,9 +552,9 @@ test('a query with kept 0 is left out and counted by its reason', async () => {
       documents: [document('d1')],
       queries: [
         ...manyQueries('k'),
-        query('k-out-1', { kept: 0, reason: 'too short' }),
-        query('k-out-2', { kept: 0, reason: 'a ticket number' }),
-        query('k-out-3', { kept: 0, reason: 'too short' }),
+        query('k-out-1', { reason: 'too short' }),
+        query('k-out-2', { reason: 'a ticket number' }),
+        query('k-out-3', { reason: 'too short' }),
       ],
       answers: [],
     },
@@ -582,6 +578,78 @@ test('a query with kept 0 is left out and counted by its reason', async () => {
   });
 });
 
+test('a query with a reason is left out whatever the reason says, and its text and time are not read', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, options } = datasetIn(
+    scratch.path,
+  );
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    {
+      documents: [document('d1')],
+      queries: [
+        ...manyQueries('k'),
+        query('k-out-1', { reason: '0', text: '', at: 'never' }),
+        query('k-out-2', { reason: 'NULL', text: '', at: 'never' }),
+        query('k-out-3', { reason: 'kept', text: '', at: 'never' }),
+      ],
+      answers: [],
+    },
+    [groups, builder],
+  );
+
+  const lock = await builder.build();
+
+  const { published } = await readSides(options.output, 'keyword');
+  assert.deepEqual(published, publishedRows('k', lock.release));
+  assert.deepEqual(lock.funnel, {
+    gold_keyword: { '0': 1, NULL: 1, kept: 1 },
+  });
+});
+
+test('a query with an empty reason is refused, and the error names the View and the column', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, options } = datasetIn(
+    scratch.path,
+  );
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    {
+      documents: [document('d1')],
+      queries: [...manyQueries('k'), query('k-out', { reason: '' })],
+      answers: [],
+    },
+    [groups, builder],
+  );
+
+  await assert.rejects(builder.build(), {
+    name: 'TypeError',
+    message: /^gold_keyword gives the row .*"k-out".*at reason/s,
+  });
+});
+
 test('a kept query that no split takes is counted as no_split', async () => {
   await using scratch = await scratchFolder();
   const { destination, groups, corpus, queriesView, options } = datasetIn(
@@ -602,10 +670,7 @@ test('a kept query that no split takes is counted as no_split', async () => {
     destination,
     {
       documents: [document('d1')],
-      queries: [
-        ...manyQueries('k'),
-        query('k-out', { kept: 0, reason: 'too short' }),
-      ],
+      queries: [...manyQueries('k'), query('k-out', { reason: 'too short' })],
       answers: [],
     },
     [groups, builder],
@@ -1019,11 +1084,10 @@ function cleanedDatasetIn(
       _id: 'The id.',
       text: 'The text.',
       at: 'The time.',
-      kept: 'Whether the query is published.',
       reason: 'Why not.',
     },
     sql: `
-      SELECT queries._id, silver_clean.clean AS text, at, kept, reason
+      SELECT queries._id, silver_clean.clean AS text, at, reason
       FROM queries JOIN silver_clean ON silver_clean.query_id = queries._id
       WHERE silver_clean.status = 'computed'`,
   });
@@ -1461,13 +1525,12 @@ test('a subset publishes a column for each of its features, and a subset without
       _id: 'The id.',
       text: 'The text.',
       at: 'The time.',
-      kept: 'Whether the query is published.',
       reason: 'Why not.',
       automated: 'Whether no person asked.',
       project: 'The project.',
     },
     sql: `
-      SELECT _id, text, at, kept, reason,
+      SELECT _id, text, at, reason,
         CASE _id WHEN 'k0' THEN NULL WHEN 'k1' THEN 0 ELSE 1 END AS automated,
         CASE _id WHEN 'k1' THEN NULL ELSE 'project of ' || _id END AS project
       FROM queries WHERE _id LIKE 'k%'`,
@@ -1527,6 +1590,54 @@ test('a subset publishes a column for each of its features, and a subset without
   assert.deepEqual(similar.published, publishedRows('s', lock.release));
 });
 
+test('a feature can be named kept, and the build publishes it and leaves out no query for it', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, options } = datasetIn(scratch.path);
+  const queries = new View({
+    into: destination,
+    name: 'gold_keyword',
+    description: 'The queries.',
+    columns: {
+      _id: 'The id.',
+      text: 'The text.',
+      at: 'The time.',
+      reason: 'Why not.',
+      kept: 'Whether the customer kept the answer.',
+    },
+    sql: "SELECT _id, text, at, reason, _id <> 'k0' AS kept FROM queries",
+  });
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries,
+        features: { kept: 'bool' },
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
+    [groups, builder],
+  );
+
+  const lock = await builder.build();
+
+  const { published } = await readSides(options.output, 'keyword');
+  assert.deepEqual(
+    published,
+    Object.fromEntries(
+      Object.entries(publishedRows('k', lock.release)).map(([id, row]) => [
+        id,
+        { ...row, kept: id !== 'k0' },
+      ]),
+    ),
+  );
+});
+
 test('a bool feature with a value other than 0, 1 or NULL is refused, and the error names the View', async () => {
   await using scratch = await scratchFolder();
   const { destination, groups, corpus, options } = datasetIn(scratch.path);
@@ -1538,11 +1649,10 @@ test('a bool feature with a value other than 0, 1 or NULL is refused, and the er
       _id: 'The id.',
       text: 'The text.',
       at: 'The time.',
-      kept: 'Whether the query is published.',
       reason: 'Why not.',
       automated: 'Whether no person asked.',
     },
-    sql: 'SELECT _id, text, at, kept, reason, 2 AS automated FROM queries',
+    sql: 'SELECT _id, text, at, reason, 2 AS automated FROM queries',
   });
   const builder = new DatasetBuilder({
     ...options,

@@ -175,11 +175,10 @@ export default new View({
     _id: 'The question.',
     text: 'What the customer typed.',
     at: 'When it was asked, in UTC.',
-    kept: '1 when the question counts, else 0.',
     reason: 'Why it does not count; NULL when it does.',
   },
   sql: `
-    SELECT question_id AS _id, text, asked_at AS at, reason IS NULL AS kept, reason
+    SELECT question_id AS _id, text, asked_at AS at, reason
     FROM "${askedQuestions.name}"
   `,
 });

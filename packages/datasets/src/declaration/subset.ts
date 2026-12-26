@@ -20,7 +20,6 @@ const reservedNames: ReadonlySet<string> = new Set([
   'release',
   'role',
   'group',
-  'kept',
   'reason',
 ]);
 

@@ -117,9 +117,8 @@ function draftSubset(
     readonly assignments: ReadonlyMap<string, readonly Assignment[]>;
   },
 ): DraftSubset {
-  const rows = readQueries(sql, subset).filter(
-    ({ _id }) => !frozen.queries.has(_id),
-  );
+  const rows = readQueries(sql, subset);
+  const isNew = ({ _id }: { readonly _id: string }) => !frozen.queries.has(_id);
   const kept = [
     ...[...frozen.queries].map(([id, { text, at, release, features }]) => ({
       id,
@@ -128,15 +127,13 @@ function draftSubset(
       release,
       features,
     })),
-    ...rows
-      .filter((row) => row.kept === 1)
-      .map(({ _id, text, at, features }) => ({
-        id: _id,
-        text,
-        at,
-        release: names.draft,
-        features,
-      })),
+    ...rows.kept.filter(isNew).map(({ _id, text, at, features }) => ({
+      id: _id,
+      text,
+      at,
+      release: names.draft,
+      features,
+    })),
   ].map((query) => ({ ...query, groups: assignments.get(query.id) ?? [] }));
   return {
     name: subset.name,
@@ -145,7 +142,7 @@ function draftSubset(
     queries: {
       table: subset.queries.name,
       kept,
-      leftOut: rows.filter((row) => row.kept === 0),
+      leftOut: rows.leftOut.filter(isNew),
     },
     answers: subset.qrels && {
       table: subset.qrels.name,

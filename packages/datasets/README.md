@@ -68,12 +68,12 @@ export default new Pipeline({
 
 A view gives these columns, by name:
 
-| View    | Columns                                                                                         |
-| ------- | ----------------------------------------------------------------------------------------------- |
-| corpus  | `_id`, `title` (or NULL), `text`                                                                |
-| queries | `_id`, `text`, `at` (ISO time), `kept` (0 or 1), `reason` (why a row with `kept` 0 is left out) |
-| qrels   | `query-id`, `corpus-id`, `score`                                                                |
-| groups  | `query_id`, `group_key`                                                                         |
+| View    | Columns                                                                       |
+| ------- | ----------------------------------------------------------------------------- |
+| corpus  | `_id`, `title` (or NULL), `text`                                              |
+| queries | `_id`, `text`, `at` (ISO time), `reason` (NULL, or why the query is left out) |
+| qrels   | `query-id`, `corpus-id`, `score`                                              |
+| groups  | `query_id`, `group_key`                                                       |
 
 ### Publish more facts of each query
 
@@ -91,7 +91,7 @@ new Subset({
 
 The queries view gives one column for each feature: text for `string`, 0 or 1 for `bool`, and NULL when the fact is not known. The build publishes them as columns that can be null, in the order of the declaration, and gives them no meaning of its own.
 
-A name has letters, digits and `_`, and starts with no digit. `id` and the columns of a query (`_id`, `text`, `at`, `release`, `role`, `group`, `kept` and `reason`) are taken, in upper case too.
+A name has letters, digits and `_`, and starts with no digit. `id` and the columns of a query (`_id`, `text`, `at`, `release`, `role`, `group` and `reason`) are taken, in upper case too.
 
 ## Build a draft
 

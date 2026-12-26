@@ -167,7 +167,6 @@ async function builderOver(
         _id: "value ->> 'id'",
         text: "value ->> 'text'",
         at: "value ->> 'at'",
-        kept: "value ->> 'reason' IS NULL",
         reason: "value ->> 'reason'",
         ...Object.fromEntries(
           Object.keys(features).map((feature) => [

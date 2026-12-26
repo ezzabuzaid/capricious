@@ -147,10 +147,9 @@ async function builderOver(
           _id: 'The id.',
           text: 'The text.',
           at: 'The time.',
-          kept: 'Whether the query is published.',
           reason: 'Why not.',
         },
-        sql: `SELECT id AS _id, text, '2026-12-01T10:00:00.000Z' AS at, reason IS NULL AS kept, reason FROM queries WHERE subset = '${name}'`,
+        sql: `SELECT id AS _id, text, '2026-12-01T10:00:00.000Z' AS at, reason FROM queries WHERE subset = '${name}'`,
       });
       if (answers === undefined)
         return new Subset({ name, corpus, queries, splits });
