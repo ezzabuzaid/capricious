@@ -188,7 +188,7 @@ Two builds from one point of the warehouse give one digest and the same bytes. E
 
 | Consumer                                          | How                            | Record |
 | ------------------------------------------------- | ------------------------------ | ------ |
-| agent-backlog `apps/eval/dataset-builder` (first) | everything but the command     | #8990  |
+| agent-backlog `apps/eval/dataset-builder` (first) | everything, with the command   | #8990  |
 | agent-plugin memory-curator eval (later)          | `DatasetBuilder`, `GroupRoles` | #10136 |
 
 ## The same concepts in other systems
