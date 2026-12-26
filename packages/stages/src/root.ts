@@ -1,14 +1,18 @@
 import { EventEmitter, on } from 'node:events';
 import { join } from 'node:path';
 
+import { report } from '@zukhruf/errors';
 import { ComparisonDesign, type Qrels } from '@zukhruf/evals/ranking';
 import {
+  type KeepGoingEvent,
   Pipeline,
   type PlanStep,
   type PruneStep,
   type RunEvent,
   type Selection,
+  type StageFailedError,
   type StageGraph,
+  StagesFailedError,
   UnknownTargetError,
 } from '@zukhruf/incremental';
 
@@ -394,13 +398,15 @@ class Root {
   }
 
   // The stages of the target, and their stale upstream stages. Only a judge
-  // stage's own target sends its batch.
+  // stage's own target sends its batch. A stage that fails stops only the
+  // stages that read it, and the call rejects at the end, with each failure; a
+  // bug ends it at once.
   run(
     target: Target,
     parallelism: Parallelism,
     signal: AbortSignal,
   ): AsyncIterable<StagesEvent> {
-    return streamed(async (send, runStages) => {
+    return streamed(signal, async (send, { runPass, throwFailures }) => {
       const declared = await this.#settled();
       const emit = this.#tellingRecords(declared, send);
       const passes = this.#targets(declared, target);
@@ -425,7 +431,7 @@ class Root {
       for (const [first, ...rest] of passes) {
         // An evaluation with no system has no run to target.
         if (first === undefined) continue;
-        await runStages(
+        await runPass(
           pipeline,
           { targets: [first, ...rest], signal },
           (event) => {
@@ -451,17 +457,23 @@ class Root {
             ),
           ),
         );
+      // As for a compare stage: a check stage that ran gave its verdict, and one
+      // up to date gives it here, before the failures.
+      const verdictHere =
+        check !== undefined && upToDate.has(stageNames.check(check.name));
+      if (!verdictHere) throwFailures();
       if (check === undefined) return;
       const { outDir } = this.#config;
       const result = await decide(check, outDir, loadCollection);
-      // As for a compare stage: one that ran gave its verdict.
-      if (upToDate.has(stageNames.check(check.name)))
+      if (verdictHere)
         emit({
           type: 'checked',
           check: check.name,
           result,
           path: checkFile(outDir, check),
         });
+      // Before NoVerdictError: the part that failed is why there is no verdict.
+      throwFailures();
       if (result.kind === 'undecided')
         throw new NoVerdictError(check.name, result.checked, result.pairs);
     });
@@ -474,10 +486,10 @@ class Root {
     parallelism: Parallelism,
     signal: AbortSignal,
   ): AsyncIterable<StagesEvent> {
-    return streamed(async (send, runStages) => {
+    return streamed(signal, async (send, engine) => {
       const declared = await this.#settled();
       const emit = this.#tellingRecords(declared, send);
-      const run = { signal, runStages, emit };
+      const run = { signal, engine, emit };
       await (selection.kind === 'every'
         ? this.#reproduceEvery(declared, parallelism, run)
         : this.#reproduceStage(declared, selection.stage, parallelism, run));
@@ -494,7 +506,7 @@ class Root {
     declared: Declared,
     stage: string,
     parallelism: Parallelism,
-    { signal, runStages, emit }: Reproducing,
+    { signal, engine, emit }: Reproducing,
   ): Promise<void> {
     const config = this.#config;
     const confirmed = declared.confirmed.named(stage);
@@ -531,21 +543,28 @@ class Root {
         refusePending(each.stage, each.stage.files(paths), requests);
       }
     }
+    let whole: boolean;
     try {
-      await runStages(pipeline, { targets: [stage], signal }, emit);
+      whole = await engine.runPass(
+        pipeline,
+        { targets: [stage], signal },
+        emit,
+      );
     } catch (error) {
       if (error instanceof UnknownTargetError)
         throw new UnknownStageError(stage);
       throw error;
     }
-    await judgeWhatSendsNothing(config, declared, {
-      pipeline,
-      selection: { targets: [stage] },
-      loadCollection,
-      signal,
-      runStages,
-      emit,
-    });
+    if (whole)
+      await judgeWhatSendsNothing(config, declared, {
+        pipeline,
+        selection: { targets: [stage] },
+        loadCollection,
+        signal,
+        engine,
+        emit,
+      });
+    engine.throwFailures();
   }
 
   // Every stale automatic stage, then each stale judge and judge-check stage
@@ -556,7 +575,7 @@ class Root {
   async #reproduceEvery(
     declared: Declared,
     parallelism: Parallelism,
-    { signal, runStages, emit }: Reproducing,
+    { signal, engine, emit }: Reproducing,
   ): Promise<void> {
     const loadCollection = loadEachCollectionOnce();
     const { pipeline, blocked } = await this.#pipeline(declared, parallelism, {
@@ -564,21 +583,23 @@ class Root {
       judging: 'no-send',
       emit,
     });
-    await runStages(pipeline, { signal }, emit);
-    await judgeWhatSendsNothing(this.#config, declared, {
-      pipeline,
-      selection: {},
-      loadCollection,
-      signal,
-      runStages,
-      emit,
-    });
+    const whole = await engine.runPass(pipeline, { signal }, emit);
+    if (whole)
+      await judgeWhatSendsNothing(this.#config, declared, {
+        pipeline,
+        selection: {},
+        loadCollection,
+        signal,
+        engine,
+        emit,
+      });
     const [firstHeld, ...held] = (await pipeline.plan()).steps
       .filter((step) => step.action === 'hold' && step.status.state === 'stale')
       .map(({ stage }) => stage);
     if (firstHeld !== undefined)
       emit({ type: 'held', stages: [firstHeld, ...held] });
     for (const each of blocked) emit({ type: 'blocked', blocked: each });
+    engine.throwFailures();
     const [first, ...rest] = blocked.filter(
       ({ trigger }) => trigger === 'automatic',
     );
@@ -598,7 +619,7 @@ class Root {
     parallelism: Parallelism,
     signal: AbortSignal,
   ): AsyncIterable<StagesEvent | Decided> {
-    return streamed<StagesEvent | Decided>(async (emit, runStages) => {
+    return streamed<StagesEvent | Decided>(signal, async (emit, engine) => {
       const loaded = this.#decisionNamed(decision);
       const declared = await this.#settled();
       const paths = DecisionPaths.from(this.#config.outDir, loaded);
@@ -624,7 +645,11 @@ class Root {
           },
         );
         refuseBlocked(blocked, [first, ...rest]);
-        await runStages(pipeline, { targets: [first, ...rest], signal }, emit);
+        await engine.runStages(
+          pipeline,
+          { targets: [first, ...rest], signal },
+          emit,
+        );
       }
       const { collection } = loaded.evaluation.evaluation;
       const records: ConfirmationRecord[] = [];
@@ -663,7 +688,7 @@ class Root {
     parallelism: Parallelism,
     signal: AbortSignal,
   ): AsyncIterable<StagesEvent> {
-    return streamed(async (emit, runStages) => {
+    return streamed(signal, async (emit, { runStages }) => {
       const loaded = this.#comparisonNamed(comparison);
       const systems = new Set(
         ComparisonDesign.from(loaded.comparison.design).systems.filter(
@@ -707,7 +732,7 @@ class Root {
     parallelism: Parallelism,
     signal: AbortSignal,
   ): AsyncIterable<SmokeEvent> {
-    return streamed<SmokeEvent>(async (emit, _runStages, left) => {
+    return streamed<SmokeEvent>(signal, async (emit, _engine, left) => {
       const loaded = this.#evaluationNamed(evaluation);
       // An evaluation with no system has no run to target.
       if (Object.keys(loaded.evaluation.systems).length === 0) return;
@@ -858,7 +883,7 @@ class Root {
   }
 
   // The stages that the target names, in the passes that run them: a pass
-  // starts once the one before it is done.
+  // starts once the one before it has ended, also with a failure.
   #targets(declared: Declared, target: Target): string[][] {
     switch (target.stage) {
       case 'compare':
@@ -892,7 +917,9 @@ class Root {
         if (loaded.judge === undefined) throw new NoJudgeError(evaluation);
         // The stages of each split and the evaluation's judge, which every
         // evaluation that declares both shares; the judge stage of a held-out
-        // split pools the runs of the decision's baseline and change.
+        // split pools the runs of the decision's baseline and change. Each
+        // split has a budget of its own, so one that fails keeps no other from
+        // being judged.
         return [
           groupCollectionJudges(splitRuns(declared))
             .filter(({ evaluations }) =>
@@ -933,7 +960,8 @@ class Root {
         const splits = evaluationSplits(loaded, declared.heldOut);
         // An agreement that ranks its systems reads their runs, so the checks
         // are a pass of their own: a system that fails keeps no judge from
-        // being checked.
+        // being checked, and the agreement reads the grades there are after a
+        // check that failed.
         return (['judge-check', 'agreement'] as const).map((stage) =>
           splits.map((split) =>
             stageNames[stage](collection.name, split, judge.name),
@@ -1026,11 +1054,8 @@ function declaredNamed<Loaded extends { readonly name: string }>(
 // Every other later error is dropped: emitted with no listener, it would end
 // the process.
 function streamed<Event>(
-  body: (
-    emit: Emit<Event>,
-    runStages: RunStages,
-    left: AbortSignal,
-  ) => Promise<void>,
+  signal: AbortSignal,
+  body: (emit: Emit<Event>, engine: Engine, left: AbortSignal) => Promise<void>,
 ): AsyncGenerator<Event> {
   const channel = new EventEmitter();
   const left = new AbortController();
@@ -1041,18 +1066,58 @@ function streamed<Event>(
   const runStages: RunStages = async (pipeline, selection, each) => {
     for await (const event of runs.use(pipeline.run(selection))) each(event);
   };
+  const failures: StageFailedError[] = [];
+  const throwFailures = () => {
+    const [first, ...rest] = failures;
+    if (first === undefined) return;
+    if (rest.length === 0) throw first;
+    throw new StagesFailedError([first, ...rest]);
+  };
+  // An error of the engine's own work, such as a lock that cannot be written,
+  // comes with the failures before it, as nothing else tells their reasons; an
+  // abort is the host's own, and ends the command with its reason alone.
+  const withFailures = (error: unknown) =>
+    failures.length === 0 ||
+    error === signal.reason ||
+    error instanceof StagesFailedError ||
+    failures.some((each) => each === error)
+      ? error
+      : new AggregateError(
+          [...failures, error],
+          'A stage failed, and then the pipeline could not go on',
+        );
+  const runPass: Engine['runPass'] = async (pipeline, selection, each) => {
+    const before = failures.length;
+    let isBug = false;
+    try {
+      for await (const event of runs.use(
+        pipeline.run({ ...selection, failurePolicy: 'keep-going' }),
+      )) {
+        each(event);
+        if (event.type !== 'failed') continue;
+        failures.push(event.error);
+        isBug = report(event.error).kind === 'unexpected';
+        if (isBug) break;
+      }
+    } catch (error) {
+      // Each failure of a StagesFailedError came as an event.
+      if (!(error instanceof StagesFailedError)) throw error;
+    }
+    if (isBug) throwFailures();
+    return failures.length === before;
+  };
   const read = async function* (): AsyncGenerator<Event> {
     const events = on(channel, 'event', { close: ['end'] });
     body(
       (event) => {
         channel.emit('event', event);
       },
-      runStages,
+      { runStages, runPass, throwFailures },
       left.signal,
     ).then(
       () => channel.emit('end'),
       (error: unknown) => {
-        if (!left.signal.aborted) channel.emit('error', error);
+        if (!left.signal.aborted) channel.emit('error', withFailures(error));
       },
     );
     try {
@@ -1092,17 +1157,35 @@ function streamed<Event>(
   };
 }
 
-// Runs the selected stages, and gives each event of the engine.
+// Runs the selected stages, and gives each event of the engine. Rejects at the
+// first stage that fails.
 type RunStages = (
   pipeline: Pipeline,
   selection: Selection & { readonly signal: AbortSignal },
   each: (event: RunEvent) => void,
 ) => Promise<void>;
 
+// The runs of the engine that one command makes.
+type Engine = {
+  readonly runStages: RunStages;
+  // Runs the selected stages as one pass of a command, and says whether each of
+  // them succeeded. A failure is kept for the end of the command, so another
+  // pass can start. A bug rejects at once, with the failures before it, and so
+  // does an error of the engine's own work, which streamed gives with them.
+  readonly runPass: (
+    pipeline: Pipeline,
+    selection: Selection & { readonly signal: AbortSignal },
+    each: (event: KeepGoingEvent) => void,
+  ) => Promise<boolean>;
+  // Throws what the passes kept: one failure as itself, more as one error with
+  // their count.
+  readonly throwFailures: () => void;
+};
+
 // What each run of the engine in a reproduction shares.
 type Reproducing = {
   readonly signal: AbortSignal;
-  readonly runStages: RunStages;
+  readonly engine: Engine;
   readonly emit: Emit<StagesEvent>;
 };
 
@@ -1369,7 +1452,8 @@ async function buildPipeline(
 // date, so the stale runs that it pools run first: through it, they are
 // upstream of the selection too. A stage that runs can write grades that were
 // paid before its process stopped, so the selection then runs once more, with
-// no event for a stage that is still up to date.
+// no event for a stage that is still up to date. Nothing runs after a pass with
+// a failure: a system that failed would be asked again, and paid again.
 async function judgeWhatSendsNothing(
   { outDir }: ResolvedConfig,
   declared: Declared,
@@ -1378,7 +1462,7 @@ async function judgeWhatSendsNothing(
     selection,
     loadCollection,
     signal,
-    runStages,
+    engine,
     emit,
   }: Reproducing & {
     readonly pipeline: Pipeline;
@@ -1395,8 +1479,15 @@ async function judgeWhatSendsNothing(
       .filter(({ runsUpToDate }) => !runsUpToDate)
       .flatMap(({ pooledRuns }) => pooledRuns),
   );
-  if (firstRun !== undefined)
-    await runStages(pipeline, { targets: [firstRun, ...runs], signal }, emit);
+  if (
+    firstRun !== undefined &&
+    !(await engine.runPass(
+      pipeline,
+      { targets: [firstRun, ...runs], signal },
+      emit,
+    ))
+  )
+    return;
   const free: string[] = [];
   for (const { stage, name } of stale)
     if (
@@ -1410,8 +1501,13 @@ async function judgeWhatSendsNothing(
       free.push(name);
   const [first, ...rest] = free;
   if (first === undefined) return;
-  await runStages(pipeline, { targets: [first, ...rest], signal }, emit);
-  await runStages(pipeline, { ...selection, signal }, (event) => {
+  const judged = await engine.runPass(
+    pipeline,
+    { targets: [first, ...rest], signal },
+    emit,
+  );
+  if (!judged) return;
+  await engine.runPass(pipeline, { ...selection, signal }, (event) => {
     if (event.type !== 'skip') emit(event);
   });
 }

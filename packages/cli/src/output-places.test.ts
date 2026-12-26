@@ -304,9 +304,24 @@ void test.each(confirmRows, ({ entry, make, reason, place, holds }) =>
   }),
 );
 
-// A command that runs the stale run stages of a split.
-const running = { args: ['run', 'tiny-eval'], split: 'dev' };
-const confirming = { args: ['confirm', 'pick'], split: 'test' };
+// A command that runs the stale run stages of a split, and its stderr when each
+// of them fails for the same reason: run asks both systems, and confirm stops at
+// the first one.
+const running = {
+  args: ['run', 'tiny-eval'],
+  refusal: (reason: string) =>
+    [
+      'capricious: 2 stages failed',
+      `The stage "run:tiny@dev/first" failed: ${reason}`,
+      `The stage "run:tiny@dev/second" failed: ${reason}`,
+      '',
+    ].join('\n'),
+};
+const confirming = {
+  args: ['confirm', 'pick'],
+  refusal: (reason: string) =>
+    `capricious: The stage "run:tiny@test/first" failed: ${reason}\n`,
+};
 
 const runRows: readonly (Row & typeof running)[] = [
   // The engine looks at the file of each run before the stage starts, and a
@@ -344,27 +359,33 @@ const runRows: readonly (Row & typeof running)[] = [
   ).map((at) => ({ ...unwritable, ...at, ...confirming })),
 ];
 
-void test.each(runRows, ({ entry, make, reason, place, holds, args, split }) =>
-  test(`${args.join(' ')} says no in one line before a system runs, when ${entry} is in place of ${place}`, async (t) => {
-    // Arrange
-    await using resources = new AsyncDisposableStack();
-    const root = resources.use(await markedRoot());
-    const path = join(root.path, place);
-    await obstruct(resources, path, make);
+void test.each(
+  runRows,
+  ({ entry, make, reason, place, holds, args, refusal }) =>
+    test(`${args.join(' ')} says no in one line for each system that it asks, before a system runs, when ${entry} is in place of ${place}`, async (t) => {
+      // Arrange
+      await using resources = new AsyncDisposableStack();
+      const root = resources.use(await markedRoot());
+      const path = join(root.path, place);
+      await obstruct(resources, path, make);
 
-    // Act
-    const { exitCode, stderr, ran } = await seen(t.signal, root.path, ...args);
+      // Act
+      const { exitCode, stderr, ran } = await seen(
+        t.signal,
+        root.path,
+        ...args,
+      );
 
-    // Assert
-    assert.deepEqual(
-      { exitCode, stderr, ran },
-      {
-        exitCode: 1,
-        stderr: `capricious: The stage "run:tiny@${split}/first" failed: ${relative(process.cwd(), path)}: ${reason(holds)}\n`,
-        ran: false,
-      },
-    );
-  }),
+      // Assert
+      assert.deepEqual(
+        { exitCode, stderr, ran },
+        {
+          exitCode: 1,
+          stderr: refusal(`${relative(process.cwd(), path)}: ${reason(holds)}`),
+          ran: false,
+        },
+      );
+    }),
 );
 
 void test.each(
@@ -922,7 +943,7 @@ void test('the line of a run stage names the current folder by a dot when the us
     { exitCode, stderr },
     {
       exitCode: 1,
-      stderr: `capricious: The stage "run:tiny@dev/first" failed: .: ${cannotWrite()}\n`,
+      stderr: running.refusal(`.: ${cannotWrite()}`),
     },
   );
 });

@@ -13,6 +13,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { FileNotFoundError, TemporaryFiles } from '@zukhruf/fs';
+import { StageFailedError, StagesFailedError } from '@zukhruf/incremental';
 import { test } from '@zukhruf/parameterized-test';
 import { Command, ExitError } from '@zukhruf/process';
 import { waitFor } from '@zukhruf/testing/async';
@@ -627,7 +628,7 @@ void test('each path that an event of a run names is absolute', async () => {
   for (const { path } of paths) assert.ok(isAbsolute(path), path);
 });
 
-void test('a run stage whose queries fail gives them all in its last event, with how many its error leaves out, and then the run rejects', async () => {
+void test('a run stage whose queries fail gives them all in one event, with how many its error leaves out, then the event of its failure, and then the run rejects', async () => {
   // Arrange
   await using folder = await root();
   const ids = Array.from({ length: 21 }, (_, at) => `q${at + 1}`);
@@ -653,7 +654,7 @@ void test('a run stage whose queries fail gives them all in its last event, with
 `,
   );
   const loaded = await openRoot(folder.path);
-  let last: StagesEvent | undefined;
+  const told: StagesEvent[] = [];
 
   // Act
   const reading = (async () => {
@@ -662,14 +663,18 @@ void test('a run stage whose queries fail gives them all in its last event, with
       parallelism,
       new AbortController().signal,
     ))
-      last = event;
+      if (event.type === 'queries-failed' || event.type === 'failed')
+        told.push(event);
   })();
 
   // Assert
   await assert.rejects(reading, {
     message: 'The stage "run:tiny@test/words" failed',
   });
-  assert.deepEqual(last, {
+  const [queriesFailed, failed, ...others] = told;
+  assert.equal(failed?.type, 'failed');
+  assert.deepEqual(others, []);
+  assert.deepEqual(queriesFailed, {
     type: 'queries-failed',
     stage: 'run:tiny@test/words',
     queries: new Map(
@@ -680,6 +685,233 @@ void test('a run stage whose queries fail gives them all in its last event, with
     ),
     unlisted: 1,
   });
+});
+
+// The root with the systems in place of its one system, each as the statements
+// that its module runs before it returns, in the order of the declaration.
+async function systemsRoot(systems: Readonly<Record<string, string>>) {
+  const folder = await root();
+  const names = Object.keys(systems);
+  for (const [name, statements] of Object.entries(systems))
+    await writeFile(
+      join(folder.path, `src/systems/${name}.ts`),
+      `import { setTimeout } from 'node:timers/promises';
+import { DirFileSystem } from '@zukhruf/fs';
+
+export default async function ${name}() {
+  ${statements}
+  return {
+    retrieve: async () => ({
+      passages: [{ passage: { id: 'd1', source: 'd1', content: '' }, score: 1 }],
+      failures: new Map(),
+    }),
+  };
+}
+`,
+    );
+  await writeFile(
+    join(folder.path, 'src/evaluations/tiny-eval.ts'),
+    `import { NormalizedDcg } from '@zukhruf/evals/ranking';
+import tiny from '../collections/tiny.ts';
+${names.map((name) => `import ${name} from '../systems/${name}.ts';`).join('\n')}
+
+export default {
+  collection: tiny,
+  systems: { ${names.join(', ')} },
+  depth: 2,
+  measures: [new NormalizedDcg({ k: 10 })],
+};
+`,
+  );
+  return folder;
+}
+
+const readsMissingFile =
+  "await new DirFileSystem('/none').open('missing.txt');";
+
+// What a host sees of the stages of a run, and the error that ends it.
+async function outcome(events: AsyncIterable<StagesEvent>) {
+  const seen: string[] = [];
+  try {
+    for await (const event of events)
+      if (
+        event.type === 'start' ||
+        event.type === 'done' ||
+        event.type === 'failed' ||
+        event.type === 'upstream-failed'
+      )
+        seen.push(`${event.type} ${event.stage}`);
+  } catch (error) {
+    return { seen, error };
+  }
+  return { seen, error: undefined };
+}
+
+void test('a score with one system that cannot run runs the other system, names the stage that did not start and rejects at the end with the one failure', async () => {
+  // Arrange
+  await using folder = await systemsRoot({ bad: readsMissingFile, fine: '' });
+  const loaded = await openRoot(folder.path);
+
+  // Act
+  const { seen, error } = await outcome(
+    loaded.run(
+      { stage: 'score', evaluation: 'tiny-eval' },
+      parallelism,
+      new AbortController().signal,
+    ),
+  );
+
+  // Assert
+  assert.deepEqual(seen, [
+    'start run:tiny@test/bad',
+    'failed run:tiny@test/bad',
+    'start run:tiny@test/fine',
+    'done run:tiny@test/fine',
+    'upstream-failed score:tiny-eval@test',
+  ]);
+  assert.ok(error instanceof StageFailedError);
+  assert.equal(error.stage, 'run:tiny@test/bad');
+});
+
+void test('a run with two systems that cannot run rejects with their count and each failure, in run order', async () => {
+  // Arrange
+  await using folder = await systemsRoot({
+    bad: readsMissingFile,
+    fine: '',
+    worse: readsMissingFile,
+  });
+  const loaded = await openRoot(folder.path);
+
+  // Act
+  const { error } = await outcome(
+    loaded.run(
+      { stage: 'run', evaluation: 'tiny-eval' },
+      parallelism,
+      new AbortController().signal,
+    ),
+  );
+
+  // Assert
+  assert.ok(error instanceof StagesFailedError);
+  assert.equal(error.message, '2 stages failed');
+  assert.deepEqual(
+    error.errors.map(({ stage }) => stage),
+    ['run:tiny@test/bad', 'run:tiny@test/worse'],
+  );
+});
+
+void test('a repro of every stage that cannot read the lock again after a failure rejects with the failure and the error of the lock', async () => {
+  // Arrange
+  await using folder = await systemsRoot({
+    bad: `const { writeFile } = await import('node:fs/promises');
+  await writeFile(new URL('../../capricious.lock.json', import.meta.url), 'spoiled');
+  ${readsMissingFile}`,
+  });
+  const loaded = await openRoot(folder.path);
+
+  // Act
+  const { error } = await outcome(
+    loaded.reproduce(
+      { kind: 'every' },
+      parallelism,
+      new AbortController().signal,
+    ),
+  );
+
+  // Assert
+  assert.ok(error instanceof AggregateError);
+  const errors: readonly unknown[] = error.errors;
+  const [failure, unreadable, ...others] = errors;
+  assert.ok(failure instanceof StageFailedError);
+  assert.equal(failure.stage, 'run:tiny@test/bad');
+  assert.ok(Error.isError(unreadable));
+  assert.match(unreadable.message, /capricious\.lock\.json is not JSON/);
+  assert.deepEqual(others, []);
+});
+
+void test('a bug in a system ends the run at once, with the failure before it, and no later system starts', async () => {
+  // Arrange
+  await using folder = await systemsRoot({
+    bad: readsMissingFile,
+    buggy: "throw new TypeError('a bug');",
+    fine: '',
+  });
+  const loaded = await openRoot(folder.path);
+
+  // Act
+  const { seen, error } = await outcome(
+    loaded.run(
+      { stage: 'run', evaluation: 'tiny-eval' },
+      parallelism,
+      new AbortController().signal,
+    ),
+  );
+
+  // Assert
+  assert.deepEqual(seen, [
+    'start run:tiny@test/bad',
+    'failed run:tiny@test/bad',
+    'start run:tiny@test/buggy',
+    'failed run:tiny@test/buggy',
+  ]);
+  assert.ok(error instanceof StagesFailedError);
+  assert.deepEqual(
+    error.errors.map(({ stage }) => stage),
+    ['run:tiny@test/bad', 'run:tiny@test/buggy'],
+  );
+});
+
+void test('an abort after a failure ends the run with the reason of the signal, and no later system starts', async () => {
+  // Arrange
+  await using folder = await systemsRoot({
+    bad: readsMissingFile,
+    slow: 'await setTimeout(200);',
+    fine: '',
+  });
+  const loaded = await openRoot(folder.path);
+  const controller = new AbortController();
+  const reason = new Error('mine');
+  const seen: string[] = [];
+
+  // Act
+  const read = async () => {
+    for await (const event of loaded.run(
+      { stage: 'run', evaluation: 'tiny-eval' },
+      parallelism,
+      controller.signal,
+    )) {
+      if (event.type !== 'start') continue;
+      seen.push(event.stage);
+      if (event.stage === 'run:tiny@test/slow') controller.abort(reason);
+    }
+  };
+
+  // Assert
+  await assert.rejects(read, (error) => error === reason);
+  assert.deepEqual(seen, ['run:tiny@test/bad', 'run:tiny@test/slow']);
+});
+
+void test('a host that breaks out of a run at a failure gets no error, and the next run starts the later system', async () => {
+  // Arrange
+  await using folder = await systemsRoot({
+    bad: readsMissingFile,
+    slow: 'await setTimeout(200);',
+    fine: '',
+  });
+  const loaded = await openRoot(folder.path);
+  const events = () =>
+    loaded.run(
+      { stage: 'run', evaluation: 'tiny-eval' },
+      parallelism,
+      new AbortController().signal,
+    );
+
+  // Act: an error of the break fails the test.
+  for await (const { type } of events()) if (type === 'failed') break;
+
+  // Assert
+  const { seen } = await outcome(events());
+  assert.ok(seen.includes('start run:tiny@test/fine'), seen.join('\n'));
 });
 
 void test.each<{
@@ -716,7 +948,7 @@ void test.each<{
     },
   ],
   ({ of, events, expected, error }) =>
-    test(`a ${of} whose system answers with the query's own document gives the failed query in its last event`, async () => {
+    test(`a ${of} whose system answers with the query's own document gives the failed query in one event`, async () => {
       // Arrange
       await using folder = await root();
       const collection = join(folder.path, 'src/collections/tiny.ts');
@@ -736,27 +968,33 @@ void test.each<{
         '{"d1":{"d2":2}}\n',
       );
       const loaded = await openRoot(folder.path);
-      let last: StagesEvent | SmokeEvent | undefined;
+      const told: (StagesEvent | SmokeEvent)[] = [];
 
       // Act
       const reading = (async () => {
         for await (const event of events(loaded, new AbortController().signal))
-          last = event;
+          if (
+            event.type === 'queries-failed' ||
+            event.type === 'smoke-queries-failed'
+          )
+            told.push(event);
       })();
 
       // Assert
       await assert.rejects(reading, error);
-      assert.deepEqual(last, {
-        ...expected,
-        stage: 'run:tiny@test/words',
-        queries: new Map([
-          [
-            'd1',
-            'the answer holds the query\'s own document "d1", which the filter of the retrieve options leaves out: give the filter to each retriever, or leave the document out before any cut, fusion or rerank',
-          ],
-        ]),
-        unlisted: 0,
-      });
+      assert.deepEqual(told, [
+        {
+          ...expected,
+          stage: 'run:tiny@test/words',
+          queries: new Map([
+            [
+              'd1',
+              'the answer holds the query\'s own document "d1", which the filter of the retrieve options leaves out: give the filter to each retriever, or leave the document out before any cut, fusion or rerank',
+            ],
+          ]),
+          unlisted: 0,
+        },
+      ]);
     }),
 );
 
@@ -932,6 +1170,50 @@ const started = (events: readonly StagesEvent[]) =>
 
 // Root writes in a folder of any mode.
 const unwritable = { skip: process.getuid?.() === 0 };
+
+void test(
+  'a run whose lock cannot be written after a failure rejects with the failure and the error of the lock',
+  unwritable,
+  async () => {
+    // Arrange: the lock is in the root, and the runs go to output.
+    await using folder = await systemsRoot({
+      bad: readsMissingFile,
+      closing: `const { chmod } = await import('node:fs/promises');
+  await chmod(new URL('../..', import.meta.url), 0o555);`,
+      fine: '',
+    });
+    await mkdir(join(folder.path, 'output'));
+    const loaded = await openRoot(folder.path);
+
+    try {
+      // Act
+      const { seen, error } = await outcome(
+        loaded.run(
+          { stage: 'run', evaluation: 'tiny-eval' },
+          parallelism,
+          new AbortController().signal,
+        ),
+      );
+
+      // Assert
+      assert.deepEqual(seen, [
+        'start run:tiny@test/bad',
+        'failed run:tiny@test/bad',
+        'start run:tiny@test/closing',
+      ]);
+      assert.ok(error instanceof AggregateError);
+      const errors: readonly unknown[] = error.errors;
+      const [failure, refused, ...others] = errors;
+      assert.ok(failure instanceof StageFailedError);
+      assert.equal(failure.stage, 'run:tiny@test/bad');
+      assert.ok(Error.isError(refused));
+      assert.match(refused.message, /^EACCES: .*capricious\.lock\.json/);
+      assert.deepEqual(others, []);
+    } finally {
+      await chmod(folder.path, 0o755);
+    }
+  },
+);
 
 void test(
   'a host that breaks out of a run during a stage gets the error of a lock that cannot be written after it, and the next run starts that stage again',

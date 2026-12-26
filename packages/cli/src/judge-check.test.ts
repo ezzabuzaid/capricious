@@ -180,6 +180,85 @@ export default new CollectionLoader(
   );
 });
 
+// People graded q1 and q2 on dev and q3 on test. A batch of dev costs more than
+// the budget of the evaluation, and one of test, whose query is cherry, does
+// not.
+async function dearDevRoot() {
+  return root({
+    'data/qrels/dev.tsv': 'query-id\tcorpus-id\tscore\nq1\td1\t2\nq2\td2\t0\n',
+    'data/qrels/test.tsv': 'query-id\tcorpus-id\tscore\nq3\td3\t1\n',
+    'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
+import { BeirLayout } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
+
+export default new CollectionLoader(
+  new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
+  (split) => new BeirLayout({ split }),
+  new HumanGrades({ relevance: 'graded' }),
+  { ignoreIdenticalIds: false, splits: ['dev', 'test'] },
+);
+`,
+    'src/judges/judge.ts': judge({ batches: [[2], [2]] }).replace(
+      "model: 'claude-haiku-5-5'",
+      "model: 'claude-haiku-5-5', counter: { count: async ({ requests }) => new Map(requests.map(({ id }) => [id, { inputTokens: JSON.stringify(requests).includes('cherry') ? 10 : 1_000_000, maxOutputTokens: 1 }])) }",
+    ),
+    'src/evaluations/tiny-eval.ts': evaluation('{ only }').replace(
+      '  judge,\n',
+      '  judge,\n  budget: 0.01,\n',
+    ),
+  });
+}
+
+void test('judge whose first split is over its budget sends the batch of the second split, within its own budget, once, and exits 1 with the one failure', async () => {
+  // Arrange
+  await using folder = await dearDevRoot();
+
+  // Act
+  const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.match(
+    result.stderr,
+    /^capricious: The stage "judge:tiny@dev\/judge" failed: .* above the budget of \$0\.0100 .*; nothing was sent\n$/,
+  );
+  assert.equal(await startedBatches(folder.path), 1);
+  assert.deepEqual(
+    await judgedPairs(folder.path, 'output/judgments/tiny/test/judge'),
+    ['q3 d1'],
+  );
+});
+
+void test('judge-check whose first split is over its budget sends the batch of the second split, within its own budget, once, writes the agreement of both splits and exits 1 with the one failure', async () => {
+  // Arrange
+  await using folder = await dearDevRoot();
+
+  // Act
+  const result = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.match(
+    result.stderr,
+    /^capricious: The stage "judge-check:tiny@dev\/judge" failed: .* above the budget of \$0\.0100 .*; nothing was sent\n$/,
+  );
+  assert.equal(await startedBatches(folder.path), 1);
+  assert.deepEqual(
+    await judgedPairs(folder.path, 'output/judge-checks/tiny/test/judge'),
+    ['q3 d3'],
+  );
+  assert.deepEqual(
+    result.lines.filter((line) => /^agreement:.*: done$/.test(line)),
+    ['agreement:tiny@dev/judge: done', 'agreement:tiny@test/judge: done'],
+  );
+});
+
 void test('judge-check of a root whose system throws checks the judge and writes its agreement with people', async () => {
   // Arrange
   await using folder = await root({ 'src/systems/only.ts': throws });

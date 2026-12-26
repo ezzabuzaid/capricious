@@ -13,6 +13,7 @@ import { Evaluation } from '@capricious/declarations';
 import { HumanAgreement } from '@capricious/assessor';
 import type { JsonValue } from '@zukhruf/incremental';
 import type { Judgments } from '@capricious/assessor';
+import type { KeepGoingEvent } from '@zukhruf/incremental';
 import { LoadedCheck } from '@capricious/declarations/loaders';
 import { LoadedComparison } from '@capricious/declarations/loaders';
 import { LoadedDecision } from '@capricious/declarations/loaders';
@@ -27,7 +28,6 @@ import type { QueryType } from '@zukhruf/retrieval';
 import { ResolvedConfig } from '@capricious/declarations/loaders';
 import type { Route } from '@zukhruf/batch';
 import type { RunEvaluation } from '@zukhruf/evals/ranking';
-import type { RunEvent } from '@zukhruf/incremental';
 import type { Stage } from '@zukhruf/incremental';
 import { StageGraph } from '@zukhruf/incremental';
 import { z } from 'zod';
@@ -508,7 +508,7 @@ export class SpentSplitError extends Error {
 }
 
 // @public (undocumented)
-export type StagesEvent = RunEvent | {
+export type StagesEvent = KeepGoingEvent | {
     readonly type: 'resumed';
     readonly system: string;
     readonly answered: number;

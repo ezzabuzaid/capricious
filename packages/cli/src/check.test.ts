@@ -814,7 +814,7 @@ void test('a check and an evaluation that ask one judge for one split send its p
   assert.equal(await startedBatches(folder.path), 2);
 });
 
-void test('the lower budget of a check stops the batch of a split that it shares with an evaluation of no budget', async () => {
+void test('the lower budget of a check stops the batch of a split that it shares with an evaluation of no budget, and the batch of the other split, which has no budget, is sent', async () => {
   // Arrange
   await using folder = await root({
     ...evaluationFiles,
@@ -837,9 +837,55 @@ void test('the lower budget of a check stops the batch of a split that it shares
   assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
-    /above the budget of \$0\.0001 that \S*src\/checks\/same-work\.ts declares; nothing was sent\n$/,
+    /^capricious: The stage "judge-check:tiny@dev\/judge" failed: .* above the budget of \$0\.0001 that \S*src\/checks\/same-work\.ts declares; nothing was sent\n$/,
   );
-  assert.equal(await startedBatches(folder.path), 0);
+  // The one batch has the two pairs of test; one of dev has five.
+  assert.equal(await startedBatches(folder.path), 1);
+  const batch = z
+    .array(z.unknown())
+    .parse(
+      JSON.parse(
+        await readFile(join(folder.path, 'provider/batch-1.json'), 'utf8'),
+      ),
+    );
+  assert.equal(batch.length, 2);
+});
+
+void test('judge-check of a check whose first split is over its budget says that it has no verdict both times, and sends the second split once', async () => {
+  // Arrange: a batch of dev has five pairs, and one of test has two.
+  await using folder = await root({
+    'src/judges/judge.ts': fakeJudge({ batches: [[2, 0]] }).replace(
+      "model: 'claude-haiku-5-5'",
+      "model: 'claude-haiku-5-5', counter: { count: async ({ requests }) => new Map(requests.map(({ id }) => [id, { inputTokens: requests.length > 2 ? 1_000_000 : 10, maxOutputTokens: 1 }])) }",
+    ),
+    'src/checks/same-work.ts': check(
+      `${devPart(2, 1)}, { collection: tiny, split: 'test' }`,
+      ', budget: 0.01',
+    ),
+  });
+  const judgeCheck = () =>
+    capricious('judge-check', 'same-work', '--root', folder.path);
+
+  // Act
+  const first = await judgeCheck();
+  const second = await judgeCheck();
+
+  // Assert
+  assert.deepEqual([first.exitCode, second.exitCode], [1, 1]);
+  assert.deepEqual(
+    [first, second].map(({ lines }) =>
+      lines.filter((line) => line.startsWith('same-work: ')),
+    ),
+    [
+      ['same-work: no verdict: 2 of 7 pairs hold a grade'],
+      ['same-work: no verdict: 2 of 7 pairs hold a grade'],
+    ],
+  );
+  assert.match(
+    second.stderr,
+    /^capricious: The stage "judge-check:tiny@dev\/judge" failed: .* above the budget of \$0\.0100 .*; nothing was sent\n$/,
+  );
+  assert.equal(await startedBatches(folder.path), 1);
 });
 
 void test.each(

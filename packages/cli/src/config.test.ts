@@ -1004,6 +1004,88 @@ void test('a system that throws an error whose stack is no string prints its mes
   assert.ok(!result.stderr.includes('a secret'), result.stderr);
 });
 
+// The system words writes a line into builds at the root each time that it is
+// built, and then reads a file that is not there.
+const countedFailure = `import { appendFile } from 'node:fs/promises';
+import { DirFileSystem } from '@zukhruf/fs';
+
+export default async function words() {
+  await appendFile(new URL('../../builds', import.meta.url), 'built\\n');
+  await new DirFileSystem('/none').open('missing.txt');
+}
+`;
+
+const wordsFailure =
+  'capricious: The stage "run:tiny@test/words" failed: /none has no file "missing.txt": put it there, or correct the name\n';
+
+void test('score of an evaluation with a system that cannot run runs its other system, names the score that did not run and exits 1 with one line', async () => {
+  // Arrange
+  await using folder = await temporaryRoot({
+    ...declarations('src'),
+    'src/systems/words.ts': countedFailure,
+  });
+
+  // Act
+  const result = await capricious('score', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.equal(result.stderr, wordsFailure);
+  for (const line of [
+    'run:tiny@test/words: failed',
+    'run:tiny@test/reverse: done',
+    'score:tiny-eval@test: not run, as run:tiny@test/words failed',
+  ])
+    assert.ok(result.lines.includes(line), result.stdout);
+});
+
+void test('run of an evaluation whose two systems cannot run prints their count, then a line for each, and exits 1', async () => {
+  // Arrange
+  await using folder = await temporaryRoot({
+    ...declarations('src'),
+    'src/systems/words.ts': countedFailure,
+    'src/systems/reverse.ts': countedFailure,
+  });
+
+  // Act
+  const result = await capricious('run', 'tiny-eval', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.equal(
+    result.stderr,
+    [
+      'capricious: 2 stages failed',
+      'The stage "run:tiny@test/words" failed: /none has no file "missing.txt": put it there, or correct the name',
+      'The stage "run:tiny@test/reverse" failed: /none has no file "missing.txt": put it there, or correct the name',
+      '',
+    ].join('\n'),
+  );
+});
+
+void test('repro of a root with a system that cannot run builds that system once, names the held stages and exits 1', async () => {
+  // Arrange: the judge pools the system, so a repro that went on to the judge
+  // stages would build it again.
+  await using folder = await temporaryRoot({
+    ...declarations('src'),
+    'src/systems/words.ts': countedFailure,
+  });
+
+  // Act
+  const result = await capricious('repro', '--root', folder.path);
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.equal(result.stderr, wordsFailure);
+  assert.equal(await readFile(join(folder.path, 'builds'), 'utf8'), 'built\n');
+  assert.ok(
+    result.lines.includes(
+      'manual stages held: judge:tiny@test/judge, judge-check:tiny@test/judge',
+    ),
+    result.stdout,
+  );
+});
+
 void test('a system that reads a missing file prints one line, as a person can put the file there', async () => {
   // Arrange
   await using folder = await temporaryRoot({
@@ -1159,13 +1241,16 @@ void test.each<{
     }),
 );
 
-void test.each<{ readonly args: readonly string[] }>(
+void test.each<{ readonly args: readonly string[]; readonly held: string }>(
   [
-    { args: ['run', 'tiny-eval'] },
-    { args: ['repro', 'run:tiny@test/words'] },
-    { args: ['repro'] },
+    { args: ['run', 'tiny-eval'], held: '' },
+    { args: ['repro', 'run:tiny@test/words'], held: '' },
+    {
+      args: ['repro'],
+      held: 'manual stages held: judge:tiny@test/judge, judge-check:tiny@test/judge\n',
+    },
   ],
-  ({ args }) =>
+  ({ args, held }) =>
     test(`${args.join(' ')} --json with 300 failed queries prints one JSON document with every reason, the error on stderr, and exits 1`, async () => {
       // Arrange
       await using folder = await failingRoot(300);
@@ -1180,11 +1265,9 @@ void test.each<{ readonly args: readonly string[] }>(
           { stage: 'run:tiny@test/words', queries: foreignReasons(300) },
         ],
       });
-      assert.ok(
-        result.stderr.startsWith(
-          'capricious: The stage "run:tiny@test/words" failed: words failed on 300 queries:\n',
-        ),
+      assert.equal(
         result.stderr,
+        `${held}capricious: The stage "run:tiny@test/words" failed: words failed on 300 queries:\n${reasonLines(20)}... and 280 more\n`,
       );
     }),
 );

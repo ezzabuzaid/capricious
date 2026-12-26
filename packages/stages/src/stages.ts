@@ -427,8 +427,7 @@ export const Stages = {
       });
     }
 
-    // Last: a run ends at its first stage that fails, and a check fails when a
-    // mark no longer fits the data, which no other stage reads.
+    // Last, as no other stage reads the verdict of a check.
     for (const loaded of declared.checks)
       stages.push(
         await checkStage(loaded, {

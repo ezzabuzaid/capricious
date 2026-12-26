@@ -4,7 +4,11 @@ import type {
   Pool,
   RunEvaluation,
 } from '@zukhruf/evals/ranking';
-import type { PruneEvent, PruneStep, RunEvent } from '@zukhruf/incremental';
+import type {
+  KeepGoingEvent,
+  PruneEvent,
+  PruneStep,
+} from '@zukhruf/incremental';
 
 import type { Agreement, Judgments } from '@capricious/assessor';
 
@@ -17,7 +21,7 @@ import type { JudgeEstimate } from './judge-stage.ts';
 // Data only: the engine prints nothing, and a host renders each event. Every
 // path is absolute.
 export type StagesEvent =
-  | RunEvent
+  | KeepGoingEvent
   | {
       readonly type: 'resumed';
       readonly system: string;

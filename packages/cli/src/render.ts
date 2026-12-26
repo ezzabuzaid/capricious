@@ -14,7 +14,7 @@ import {
   type RunEvaluation,
   Unjudged,
 } from '@zukhruf/evals/ranking';
-import { Plan, PrunePlan, type RunEvent } from '@zukhruf/incremental';
+import { type KeepGoingEvent, Plan, PrunePlan } from '@zukhruf/incremental';
 import type { Experimental_BatchStatus } from 'ai';
 import plur from 'plur';
 
@@ -107,6 +107,8 @@ export function renderer(): (event: StagesEvent | SmokeEvent) => void {
       case 'done':
       case 'skip':
       case 'cutoff':
+      case 'failed':
+      case 'upstream-failed':
         console.log(eventLine(event));
         return;
       case 'resumed':
@@ -257,7 +259,7 @@ export function renderer(): (event: StagesEvent | SmokeEvent) => void {
   };
 }
 
-function eventLine(event: RunEvent): string {
+function eventLine(event: KeepGoingEvent): string {
   switch (event.type) {
     case 'start':
       return `${event.stage}: running`;
@@ -267,6 +269,10 @@ function eventLine(event: RunEvent): string {
       return `${event.stage}: up to date`;
     case 'cutoff':
       return `${event.stage}: up to date, its inputs did not change`;
+    case 'failed':
+      return `${event.stage}: failed`;
+    case 'upstream-failed':
+      return `${event.stage}: not run, as ${event.failed.join(', ')} failed`;
   }
 }
 
