@@ -227,6 +227,47 @@ void test('two loads of one evaluation that start together, and a later one, rej
   for (const other of others) assert.equal(other, first);
 });
 
+void test.each(
+  [
+    {
+      name: 'an error that a person can fix gives every line of its message',
+      thrown: `new ExitError('hf download', { exitCode: 1, stderr: 'Hint: install the skill\\nError: offline mode is enabled\\n' })`,
+      problem:
+        'does not load: hf download ended (exit code 1): Hint: install the skill\nError: offline mode is enabled',
+    },
+    {
+      name: 'any other error gives its first line',
+      thrown: `new Error('boom\\nsecond line')`,
+      problem: 'does not load: Error: boom',
+    },
+  ],
+  ({ name, thrown, problem }) =>
+    test(`load of an evaluation whose collection file throws: ${name}`, async () => {
+      // Arrange
+      await using root = await new TemporaryFiles().directory('throws-', {
+        files: {
+          'package.json': '{ "type": "module" }',
+          'collections/tiny.ts': `import { ExitError } from '${import.meta.resolve('@zukhruf/process')}';
+
+throw ${thrown};
+`,
+          'evaluations/a.ts': "import '../collections/tiny.ts';\n",
+        },
+      });
+
+      // Act
+      const loaded = openEvaluations(root.path).load('a');
+
+      // Assert
+      await assert.rejects(loaded, (error) => {
+        assert.ok(error instanceof DeclarationError);
+        assert.equal(error.file, join(root.path, 'evaluations/a.ts'));
+        assert.deepEqual(error.problems, [problem]);
+        return true;
+      });
+    }),
+);
+
 void test('loadConfig of a root that lists no config gives src and output', async () => {
   // Arrange
   await using root = await new TemporaryFiles().directory('no-config-', {

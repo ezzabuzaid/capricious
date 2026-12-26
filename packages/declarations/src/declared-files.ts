@@ -1,6 +1,7 @@
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { report } from '@zukhruf/errors';
 import { DirFileSystem, glob } from '@zukhruf/fs';
 import type { z } from 'zod';
 
@@ -85,14 +86,22 @@ async function defaultExport(file: string): Promise<unknown> {
     module = await import(pathToFileURL(file).href);
   } catch (error) {
     if (isNotFound(error, file)) throw error;
-    const [first = ''] = String(error).split('\n', 1);
-    throw new DeclarationError(file, [`does not load: ${first}`], {
+    throw new DeclarationError(file, [`does not load: ${loadFailure(error)}`], {
       cause: error,
     });
   }
   return typeof module === 'object' && module !== null && 'default' in module
     ? module.default
     : undefined;
+}
+
+// The whole message of an error that a person can fix, as the reason can be on
+// any line of it: hf prints a hint before its error.
+function loadFailure(error: unknown): string {
+  const reported = report(error);
+  return reported.kind === 'operational'
+    ? reported.message
+    : String(error).replace(/\n.*/s, '');
 }
 
 // The problems of a DeclarationError, one per issue of the file's schema.

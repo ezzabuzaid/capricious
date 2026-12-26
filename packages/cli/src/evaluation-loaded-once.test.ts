@@ -219,6 +219,50 @@ void test('list of a root whose evaluation throws prints the problem of each fil
   );
 });
 
+void test.each(
+  [
+    { args: ['list'] },
+    { args: ['list', '--json'] },
+    { args: ['plan', '--check'] },
+    { args: ['plan', '--json'] },
+  ],
+  ({ args }) =>
+    test(`${args.join(' ')} of a root whose collection file throws the ExitError of a process prints every line of its stderr`, async () => {
+      // Arrange
+      await using folder = await root({
+        'src/collections/tiny.ts': `import { ExitError } from '@zukhruf/process';
+
+throw new ExitError('hf download', { exitCode: 1, stderr: 'Hint: install the skill\\nError: offline mode is enabled\\n' });
+
+export default {};
+`,
+      });
+
+      // Act
+      const result = await capricious(...args, '--root', folder.path);
+
+      // Assert
+      assert.equal(result.exitCode, 1, result.stdout);
+      assert.equal(
+        result.stderr,
+        [
+          ...[
+            'src/evaluations/tiny-eval.ts',
+            'src/comparisons/first-vs-second.ts',
+            'src/comparisons/second-vs-first.ts',
+            'src/decisions/pick.ts',
+          ].flatMap((file) => [
+            `${join(folder.path, file)} has 1 problem:`,
+            '- does not load: hf download ended (exit code 1): Hint: install the skill',
+            'Error: offline mode is enabled',
+          ]),
+          'capricious: 1 of 1 evaluations and 2 of 2 comparisons and 1 of 1 decisions do not load',
+          '',
+        ].join('\n'),
+      );
+    }),
+);
+
 void test('list names each comparison of a sound evaluation whose file imports a helper that throws, beside a broken evaluation that imports it too', async () => {
   // Arrange
   const importsHelper = "import '../helper.ts';\n";
