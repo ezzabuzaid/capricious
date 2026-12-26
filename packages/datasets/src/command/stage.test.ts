@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { poll, untilAborted } from '@zukhruf/async';
+import { poll } from '@zukhruf/async';
 import { test } from '@zukhruf/parameterized-test';
 
 import { lockFile } from '../release/release-lock.ts';
@@ -400,11 +400,13 @@ void test('SIGINT ends the wait for a trial server that does not answer, and not
     clock: globalThis,
   });
 
+  const asked = project.asked();
   command.signal('SIGINT');
-  // The wait ends by itself after 30 s.
-  const end = await untilAborted(command.ended, AbortSignal.timeout(20_000));
+  const end = await command.ended;
 
   assert.deepEqual(end, { signal: 'SIGINT' });
+  // One request can be on its way.
+  assert.ok(project.asked() <= asked + 1, `${asked}, then ${project.asked()}`);
   assert.deepEqual(await project.uploads(), []);
 });
 
