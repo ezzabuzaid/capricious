@@ -2,7 +2,7 @@
 
 **Use case.** An LLM judge grades pairs that no person graded, and your scores depend on its grades. So you want to know if the judge is good enough, and you want a command to say yes or no. `judge-check <evaluation>` prints how far the judge agrees with people, but a person must then decide if the numbers are good. When you see the numbers first, it is easy to accept them. A **check** states the rule first: this judge, these pairs that people graded, and at most this many wrong answers. `capricious judge-check <check>` asks the judge, counts the wrong answers and exits 0 for a pass or 3 for a fail ([ADR 0019](../adr/0019-a-judge-is-checked-against-a-pass-mark-that-a-check-declares.md)).
 
-**What you need.** A root with a judge in `judges/` and a collection of `HumanGrades` on a binary scale in `collections/` ([Declare an evaluation in folders](./declare-an-evaluation-in-folders.md)). You need no system and no evaluation. For a judge of a real provider, you need its API key in an env file: the first run of a check sends a paid batch.
+**What you need.** A root with a judge in `judges/` and a collection of `HumanGrades` on a binary scale in `collections/` ([Declare an evaluation in folders](./declare-an-evaluation-in-folders.md)). You need no system and no evaluation. For a judge of a real provider, you need its API key in an env file: the first run of a check sends paid requests.
 
 ## The steps
 
@@ -62,7 +62,7 @@ export default new CollectionLoader(
 );
 ```
 
-The judge of this recipe calls no model, so you can run every command below for free. Its provider is the `FakeBatches` of this repo's tests, `packages/cli/src/testing/fake-batches.ts`; copy that file to the top of the root. It gives the grades that the judge file lists. A real judge has a provider's batch API in its place, such as `anthropic.experimental_batch()`:
+The judge of this recipe calls no model, so you can run every command below for free. Its provider is the `FakeBatches` of this repo's tests, `packages/cli/src/testing/fake-batches.ts`; copy that file to the top of the root. It gives the grades that the judge file lists. A real judge has a provider's batch API in its place, such as `anthropic.experimental_batch()`, or sends [one call for each request](./declare-an-evaluation-in-folders.md#a-judge-that-sends-one-call-for-each-request) through a `LocalBatch`:
 
 ```ts title="src/judges/umbrela.ts"
 import { fileURLToPath } from 'node:url';
@@ -287,7 +287,7 @@ A missing answer is neither right nor wrong, so the first run says neither pass 
   | 3    | the judge is over a pass mark                                                                                 |
 
 - **Only `judge-check` sends the pairs of a check.** `plan` counts them. `repro` decides again from the grades on disk, holds the paid stage while it has a pair to send, and exits 0 also when the judge fails.
-- **A check and an evaluation share the paid stage.** When both name one judge and one split, each pair is sent once, and the lowest `budget` that one of them declares holds for the batch. A check takes a `budget` as an evaluation does, beside a judge whose every route has a counter.
+- **A check and an evaluation share the paid stage.** When both name one judge and one split, each pair is sent once, and the lowest `budget` that one of them declares holds for the send. A check takes a `budget` as an evaluation does, beside a judge whose every route, or whose `LocalBatch`, has a counter.
 - **A failed check blocks nothing.** `judge` still grades holes with that judge, and `score` still reads its grades. Stop your own script on exit 3.
 - **A mark can be changed after you know the grades.** Nothing refuses it. The file of the check is in git, so the change shows there. Choose the mark first.
 - **A few pairs prove little.** A judge that makes no mistake on 5 pairs can still be wrong often. The output prints the count beside each mark for this reason.
