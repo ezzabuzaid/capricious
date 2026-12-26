@@ -177,7 +177,7 @@ export function renderer(): (event: StagesEvent | SmokeEvent) => void {
         return;
       case 'agreement':
         console.log(
-          `${event.checks} checks: ${event.agreement.kind === 'no-pairs' ? 0 : event.agreement.pairs} of their grades are of pairs that people graded, with the request the judge sends now`,
+          `${event.checks} ${plur('check', event.checks)}: ${event.agreement.kind === 'no-pairs' ? 0 : event.agreement.pairs} of ${event.gradedPairs} graded ${plur('pair', event.gradedPairs)} checked with the request the judge sends now`,
         );
         for (const line of agreementLines(event.agreement)) console.log(line);
         console.log(shown(event.path));

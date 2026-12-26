@@ -2037,6 +2037,7 @@ const gradedCheck = { q1: { d1: 2 }, q2: { d2: 1 }, q3: { d3: 1 } };
 // level 1 people found every pair relevant and at level 3 none, so each holds
 // one rate and no kappa.
 const gradedAgreement = {
+  gradedPairs: 3,
   kind: 'graded',
   pairs: 3,
   matrix: {
@@ -2122,6 +2123,7 @@ void test('the agreement of a check with people who gave every pair one grade ho
   // Assert
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(await readAgreement(folder.path), {
+    gradedPairs: 3,
     kind: 'one-class',
     pairs: 3,
     humanGrade: 1,
@@ -2177,6 +2179,7 @@ void test('the agreement of a binary collection holds both rates and the kappa o
   // People [1, 1, 0] and the judge [2, 1, 1]: at level 1 the judge says
   // relevant to all three, at 2 to d1 alone, at 3 to none.
   assert.deepEqual(await readAgreement(folder.path), {
+    gradedPairs: 3,
     kind: 'binary',
     pairs: 3,
     relevanceLevel: 2,
@@ -2242,7 +2245,7 @@ void test('the agreement counts only the grades of a check that the judge would 
     result.stdout
       .split('\n')
       .includes(
-        '2 checks: 3 of their grades are of pairs that people graded, with the request the judge sends now',
+        '2 checks: 3 of 3 graded pairs checked with the request the judge sends now',
       ),
     result.stdout,
   );
@@ -2263,12 +2266,23 @@ void test('the agreement of checks that hold no grade with the request the judge
 
   // Assert
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(await readAgreement(folder.path), { kind: 'no-pairs' });
+  assert.deepEqual(await readAgreement(folder.path), {
+    gradedPairs: 3,
+    kind: 'no-pairs',
+  });
   assert.ok(
     result.stdout
       .split('\n')
       .includes(
         'no pair: no check holds a grade of a pair that people graded with the request the judge sends now',
+      ),
+    result.stdout,
+  );
+  assert.ok(
+    result.stdout
+      .split('\n')
+      .includes(
+        '1 check: 0 of 3 graded pairs checked with the request the judge sends now',
       ),
     result.stdout,
   );
@@ -2437,7 +2451,10 @@ void test('plan shows the agreement of a judge that no check ran for as a stage 
     reproduced.stdout,
   );
   assert.doesNotMatch(reproduced.stdout, /^no pair: /m);
-  assert.deepEqual(await readAgreement(folder.path), { kind: 'no-pairs' });
+  assert.deepEqual(await readAgreement(folder.path), {
+    gradedPairs: 3,
+    kind: 'no-pairs',
+  });
 });
 
 void test('repro with no stage before any judge-check writes the agreement with no pairs, and plan --check then exits 0', async () => {
@@ -2454,7 +2471,10 @@ void test('repro with no stage before any judge-check writes the agreement with 
     eventLines(reproduced.stdout).includes('agreement:tiny@test/judge: done'),
     reproduced.stdout,
   );
-  assert.deepEqual(await readAgreement(folder.path), { kind: 'no-pairs' });
+  assert.deepEqual(await readAgreement(folder.path), {
+    gradedPairs: 3,
+    kind: 'no-pairs',
+  });
   assert.equal(checked.exitCode, 0, checked.stderr);
   assert.equal(checked.stderr, '');
 });

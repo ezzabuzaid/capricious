@@ -426,13 +426,16 @@ void test('a query against itself, graded before its collection ignored identica
     'same-work: pass',
   ]);
   assert.equal(agreed.exitCode, 0, agreed.stderr);
+  assertLines(agreed, [
+    '1 check: 2 of 2 graded pairs checked with the request the judge sends now',
+  ]);
   const agreement: unknown = JSON.parse(
     await readFile(
       join(folder.path, 'output/agreements/tiny/dev/judge.json'),
       'utf8',
     ),
   );
-  assert.partialDeepStrictEqual(agreement, { pairs: 2 });
+  assert.partialDeepStrictEqual(agreement, { gradedPairs: 2, pairs: 2 });
   assert.equal(await startedBatches(folder.path), 1);
 });
 

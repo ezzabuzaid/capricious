@@ -20,6 +20,8 @@ Changed 2026-12-26 (#11095), the change of #11065 above: `FileContentError` also
 
 Changed 2026-12-26 (#10801, 1911393), point 4: with `--json`, `repro` with no stage prints the `manual stages held: …` line and the line of each blocked manual stage on stderr, and stdout is the one JSON document of the failed queries. The error at the end names the blocked automatic stages, and the exit code is the one without `--json`.
 
+Changed 2026-12-26 (#11346, Ezz approved the number in the line and the file on 2026-12-26): every agreement file holds `gradedPairs`, the number of pairs that people graded and a judge check sends, so a partial agreement no longer reads as a full one. The file of point 6, before the first judge-check, is such as `{ "gradedPairs": 5, "kind": "no-pairs" }`, and the stage loads the collection to count them. It is still never blocked.
+
 Decision-makers: Ezz, on the design of section 3 of the C5 design ("C0: before and after", 2026-12-18), on the agreement that writes no pairs before the first check in place of being blocked, and on keeping exit 1 for a blocked automatic stage in `plan --check` and `repro` (point 1 of [ADR 0010](./0010-plan-check-fails-when-an-automatic-stage-is-stale.md)), through the coordinating session; the implementer session, on the rest from the evidence below.
 
 Until this change `Stages.from` (`packages/cli/src/stages.ts`) declared every stage of a root, also one that could not run in the root's state, and kept a map from such a stage to the error it would fail with. The stage's `run` threw that error, `plan` replaced the engine's step of it by `<stage>: blocked (<trigger>): <reason>`, and `plan --check` failed on it only when the lock held it stale. Four kinds were blocked:

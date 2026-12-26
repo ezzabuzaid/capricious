@@ -572,6 +572,7 @@ export type StagesEvent = KeepGoingEvent | {
 } | {
     readonly type: 'agreement';
     readonly checks: number;
+    readonly gradedPairs: number;
     readonly agreement: Agreement;
     readonly path: string;
 } | {

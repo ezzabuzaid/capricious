@@ -258,7 +258,7 @@ export class JudgeCheck<G extends number> {
     collection: JudgedCollection,
     checks: readonly Judgments<number>[],
     ranking: Ranking,
-  ): Promise<Agreement>; // the agreement file's JSON
+  ): Promise<Agreement>; // of the pairs that a check holds, which can be a part
 }
 export const rankingFloor = 5; // fewer systems give no tau
 export type Ranking =

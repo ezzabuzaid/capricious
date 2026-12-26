@@ -45,7 +45,7 @@
         "../../packages/run/dist/runner.js": "sha256:e986582f4ac237bcafd6c732cd2dd79f6853cb48b05cadd0123bc0cf1c048ccf",
         "../../packages/run/dist/speed-record.js": "sha256:5bca7d4e2b893af6bb617ec27d81af5286c58f7336424c0f83c8d29aa8cbce3b",
         "../../packages/run/dist/system-failure.js": "sha256:236d649a3bf17952aaef898e0d3868f61b4919a51f2fc243080a5b2dcaf0cf04",
-        "../../packages/stages/dist/agreement-stage.js": "sha256:8b81d03b9b267213f4c1c389ca1d92d1b7d67676184c3f8ab7a3eb6fd11577aa",
+        "../../packages/stages/dist/agreement-stage.js": "sha256:cb8ac19ac67ab93be2752207e116332b7833c4f981585d7bfb9d4f53c3e2d936",
         "../../packages/stages/dist/check-stage.js": "sha256:c09191c5702784b428a22ba0d16694a18fcc9140dea41566e0ab933c80fce55d",
         "../../packages/stages/dist/collection-judge.js": "sha256:23f479878e8227a139610fd4589f2cfff70e19b281c9b280fad633c28ed1474b",
         "../../packages/stages/dist/compare-stage.js": "sha256:9455a138301c7783f50c66cf1eb116cf1243bc57e4b6896cf64efa54a45b3c3d",
@@ -477,7 +477,7 @@
         "output/judge-checks/scifact/test/umbrela-deepseek/f95026c0-bdd6-4737-850e-6c781ff73196.json": "sha256:a44bbdfbb0724608d109f6e42281c15e2682c105f3d59fa9a899c832e118370a"
       },
       "outputs": {
-        "output/agreements/scifact/test/umbrela-deepseek.json": "sha256:01be72eaf27ba7689f3fa50a72f8e2cc93c3c18a9f7c33dcb225ec35941dead6"
+        "output/agreements/scifact/test/umbrela-deepseek.json": "sha256:2fedf4395db484c2d1ddae10c0b5d4609e3baa526a7fd00873c6a14b68ee61ef"
       },
       "formerOutputs": {}
     },
@@ -524,7 +524,7 @@
         "../../packages/run/dist/runner.js": "sha256:e986582f4ac237bcafd6c732cd2dd79f6853cb48b05cadd0123bc0cf1c048ccf",
         "../../packages/run/dist/speed-record.js": "sha256:5bca7d4e2b893af6bb617ec27d81af5286c58f7336424c0f83c8d29aa8cbce3b",
         "../../packages/run/dist/system-failure.js": "sha256:236d649a3bf17952aaef898e0d3868f61b4919a51f2fc243080a5b2dcaf0cf04",
-        "../../packages/stages/dist/agreement-stage.js": "sha256:8b81d03b9b267213f4c1c389ca1d92d1b7d67676184c3f8ab7a3eb6fd11577aa",
+        "../../packages/stages/dist/agreement-stage.js": "sha256:cb8ac19ac67ab93be2752207e116332b7833c4f981585d7bfb9d4f53c3e2d936",
         "../../packages/stages/dist/check-stage.js": "sha256:c09191c5702784b428a22ba0d16694a18fcc9140dea41566e0ab933c80fce55d",
         "../../packages/stages/dist/collection-judge.js": "sha256:23f479878e8227a139610fd4589f2cfff70e19b281c9b280fad633c28ed1474b",
         "../../packages/stages/dist/compare-stage.js": "sha256:9455a138301c7783f50c66cf1eb116cf1243bc57e4b6896cf64efa54a45b3c3d",
@@ -1476,7 +1476,7 @@
         "../../packages/run/dist/runner.js": "sha256:e986582f4ac237bcafd6c732cd2dd79f6853cb48b05cadd0123bc0cf1c048ccf",
         "../../packages/run/dist/speed-record.js": "sha256:5bca7d4e2b893af6bb617ec27d81af5286c58f7336424c0f83c8d29aa8cbce3b",
         "../../packages/run/dist/system-failure.js": "sha256:236d649a3bf17952aaef898e0d3868f61b4919a51f2fc243080a5b2dcaf0cf04",
-        "../../packages/stages/dist/agreement-stage.js": "sha256:8b81d03b9b267213f4c1c389ca1d92d1b7d67676184c3f8ab7a3eb6fd11577aa",
+        "../../packages/stages/dist/agreement-stage.js": "sha256:cb8ac19ac67ab93be2752207e116332b7833c4f981585d7bfb9d4f53c3e2d936",
         "../../packages/stages/dist/check-stage.js": "sha256:c09191c5702784b428a22ba0d16694a18fcc9140dea41566e0ab933c80fce55d",
         "../../packages/stages/dist/collection-judge.js": "sha256:23f479878e8227a139610fd4589f2cfff70e19b281c9b280fad633c28ed1474b",
         "../../packages/stages/dist/compare-stage.js": "sha256:9455a138301c7783f50c66cf1eb116cf1243bc57e4b6896cf64efa54a45b3c3d",
@@ -1956,7 +1956,7 @@
         "../../packages/run/dist/runner.js": "sha256:e986582f4ac237bcafd6c732cd2dd79f6853cb48b05cadd0123bc0cf1c048ccf",
         "../../packages/run/dist/speed-record.js": "sha256:5bca7d4e2b893af6bb617ec27d81af5286c58f7336424c0f83c8d29aa8cbce3b",
         "../../packages/run/dist/system-failure.js": "sha256:236d649a3bf17952aaef898e0d3868f61b4919a51f2fc243080a5b2dcaf0cf04",
-        "../../packages/stages/dist/agreement-stage.js": "sha256:8b81d03b9b267213f4c1c389ca1d92d1b7d67676184c3f8ab7a3eb6fd11577aa",
+        "../../packages/stages/dist/agreement-stage.js": "sha256:cb8ac19ac67ab93be2752207e116332b7833c4f981585d7bfb9d4f53c3e2d936",
         "../../packages/stages/dist/check-stage.js": "sha256:c09191c5702784b428a22ba0d16694a18fcc9140dea41566e0ab933c80fce55d",
         "../../packages/stages/dist/collection-judge.js": "sha256:23f479878e8227a139610fd4589f2cfff70e19b281c9b280fad633c28ed1474b",
         "../../packages/stages/dist/compare-stage.js": "sha256:9455a138301c7783f50c66cf1eb116cf1243bc57e4b6896cf64efa54a45b3c3d",
@@ -2382,16 +2382,16 @@
         "zwitch": "sha256:85b75fa32afb1e5332addc68e9df6ff79e674a13d7f362e68e70d7c119e6f276"
       },
       "inputs": {
-        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:8d2c42c468040986a2f5aba5f54ee71f500d527953d44a11297791991bb06989",
+        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:14fda11aaf723dea5966d3f7f8286e0817c4407bcee4124e4b5540841b81353c",
         "output/runs/scifact/test/sqlite-bm25-unicode61.txt": "sha256:a91af8e94824de528f37f22766d91d92ae0cb0eebc5c105d81dc6c04ac96d70a",
-        "output/runs/scifact/test/sqlite-bm25.json": "sha256:54a2ff2b1454ac4fd12141fae3a3c4467ac97b8f0bf1257fdad2bd4def371e17",
+        "output/runs/scifact/test/sqlite-bm25.json": "sha256:3d24c368136c395cb2beeb08849b0c2aae60655fc5f729879df77cec22560f11",
         "output/runs/scifact/test/sqlite-bm25.txt": "sha256:a17fea03dfa1894ceb9d28d724968d81803cae414f18f741756d596b56dc45b8",
         "output/scores/scifact-bm25/test/sqlite-bm25-unicode61.txt": "sha256:afada64873e243f2bc486c5b41be6ef9ecfcf65518784b5462cfb4876d662136",
         "output/scores/scifact-bm25/test/sqlite-bm25.txt": "sha256:f7233e3d98158adedc6c423d47e7a49734d7c9dbc0f8ff49fc3e17b44272d712",
         "output/verdicts/porter-vs-unicode61.json": "sha256:6ffd6a90875efcb89a53c6ebf33be8db8f43900487d56f422120cf218dd8116a"
       },
       "outputs": {
-        "output/reports/porter-vs-unicode61.html": "sha256:186cb6d72a21c51cd4b03919f594737420832e8e41f2b6589daaf880de2bb4b3"
+        "output/reports/porter-vs-unicode61.html": "sha256:ff0473110530cc93a6a0ac74477a6a0c8835f7b00b02503fe41f3f719afe8956"
       },
       "formerOutputs": {}
     },
@@ -2440,7 +2440,7 @@
         "../../packages/run/dist/serve.js": "sha256:f36bc4cd85289320ddbfec8a98840990680118a0a94e4422d4a16d5165889f21",
         "../../packages/run/dist/speed-record.js": "sha256:5bca7d4e2b893af6bb617ec27d81af5286c58f7336424c0f83c8d29aa8cbce3b",
         "../../packages/run/dist/system-failure.js": "sha256:236d649a3bf17952aaef898e0d3868f61b4919a51f2fc243080a5b2dcaf0cf04",
-        "../../packages/stages/dist/agreement-stage.js": "sha256:8b81d03b9b267213f4c1c389ca1d92d1b7d67676184c3f8ab7a3eb6fd11577aa",
+        "../../packages/stages/dist/agreement-stage.js": "sha256:cb8ac19ac67ab93be2752207e116332b7833c4f981585d7bfb9d4f53c3e2d936",
         "../../packages/stages/dist/check-stage.js": "sha256:c09191c5702784b428a22ba0d16694a18fcc9140dea41566e0ab933c80fce55d",
         "../../packages/stages/dist/collection-judge.js": "sha256:23f479878e8227a139610fd4589f2cfff70e19b281c9b280fad633c28ed1474b",
         "../../packages/stages/dist/compare-stage.js": "sha256:9455a138301c7783f50c66cf1eb116cf1243bc57e4b6896cf64efa54a45b3c3d",
@@ -2871,7 +2871,7 @@
       },
       "inputs": {},
       "outputs": {
-        "output/runs/scifact/test/sqlite-bm25.json": "sha256:54a2ff2b1454ac4fd12141fae3a3c4467ac97b8f0bf1257fdad2bd4def371e17",
+        "output/runs/scifact/test/sqlite-bm25.json": "sha256:3d24c368136c395cb2beeb08849b0c2aae60655fc5f729879df77cec22560f11",
         "output/runs/scifact/test/sqlite-bm25.txt": "sha256:a17fea03dfa1894ceb9d28d724968d81803cae414f18f741756d596b56dc45b8"
       },
       "formerOutputs": {}
@@ -2921,7 +2921,7 @@
         "../../packages/run/dist/serve.js": "sha256:f36bc4cd85289320ddbfec8a98840990680118a0a94e4422d4a16d5165889f21",
         "../../packages/run/dist/speed-record.js": "sha256:5bca7d4e2b893af6bb617ec27d81af5286c58f7336424c0f83c8d29aa8cbce3b",
         "../../packages/run/dist/system-failure.js": "sha256:236d649a3bf17952aaef898e0d3868f61b4919a51f2fc243080a5b2dcaf0cf04",
-        "../../packages/stages/dist/agreement-stage.js": "sha256:8b81d03b9b267213f4c1c389ca1d92d1b7d67676184c3f8ab7a3eb6fd11577aa",
+        "../../packages/stages/dist/agreement-stage.js": "sha256:cb8ac19ac67ab93be2752207e116332b7833c4f981585d7bfb9d4f53c3e2d936",
         "../../packages/stages/dist/check-stage.js": "sha256:c09191c5702784b428a22ba0d16694a18fcc9140dea41566e0ab933c80fce55d",
         "../../packages/stages/dist/collection-judge.js": "sha256:23f479878e8227a139610fd4589f2cfff70e19b281c9b280fad633c28ed1474b",
         "../../packages/stages/dist/compare-stage.js": "sha256:9455a138301c7783f50c66cf1eb116cf1243bc57e4b6896cf64efa54a45b3c3d",
@@ -3352,7 +3352,7 @@
       },
       "inputs": {},
       "outputs": {
-        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:8d2c42c468040986a2f5aba5f54ee71f500d527953d44a11297791991bb06989",
+        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:14fda11aaf723dea5966d3f7f8286e0817c4407bcee4124e4b5540841b81353c",
         "output/runs/scifact/test/sqlite-bm25-unicode61.txt": "sha256:a91af8e94824de528f37f22766d91d92ae0cb0eebc5c105d81dc6c04ac96d70a"
       },
       "formerOutputs": {}
@@ -3401,7 +3401,7 @@
         "../../packages/run/dist/runner.js": "sha256:e986582f4ac237bcafd6c732cd2dd79f6853cb48b05cadd0123bc0cf1c048ccf",
         "../../packages/run/dist/speed-record.js": "sha256:5bca7d4e2b893af6bb617ec27d81af5286c58f7336424c0f83c8d29aa8cbce3b",
         "../../packages/run/dist/system-failure.js": "sha256:236d649a3bf17952aaef898e0d3868f61b4919a51f2fc243080a5b2dcaf0cf04",
-        "../../packages/stages/dist/agreement-stage.js": "sha256:8b81d03b9b267213f4c1c389ca1d92d1b7d67676184c3f8ab7a3eb6fd11577aa",
+        "../../packages/stages/dist/agreement-stage.js": "sha256:cb8ac19ac67ab93be2752207e116332b7833c4f981585d7bfb9d4f53c3e2d936",
         "../../packages/stages/dist/check-stage.js": "sha256:c09191c5702784b428a22ba0d16694a18fcc9140dea41566e0ab933c80fce55d",
         "../../packages/stages/dist/collection-judge.js": "sha256:23f479878e8227a139610fd4589f2cfff70e19b281c9b280fad633c28ed1474b",
         "../../packages/stages/dist/compare-stage.js": "sha256:9455a138301c7783f50c66cf1eb116cf1243bc57e4b6896cf64efa54a45b3c3d",

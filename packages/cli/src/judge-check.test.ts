@@ -283,6 +283,97 @@ void test('judge-check of a root whose system throws checks the judge and writes
   assert.partialDeepStrictEqual(agreement, { kind: 'graded', pairs: 3 });
 });
 
+const fiveGradedPairs =
+  '{"q1":{"d1":2,"d2":0},"q2":{"d2":0,"d3":0},"q3":{"d3":1}}\n';
+
+async function readAgreement(root: string): Promise<unknown> {
+  return JSON.parse(
+    await readFile(
+      join(root, 'output/agreements/tiny/test/judge.json'),
+      'utf8',
+    ),
+  );
+}
+
+void test('the agreement after a complete judge-check says that every graded pair holds a grade', async () => {
+  // Arrange
+  await using folder = await root({
+    'data/qrels.json': fiveGradedPairs,
+    'src/judges/judge.ts': judge({ batches: [[2, 0, 0, 0, 1]] }),
+  });
+
+  // Act
+  const result = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.ok(
+    result.lines.includes(
+      '1 check: 5 of 5 graded pairs checked with the request the judge sends now',
+    ),
+    result.stdout,
+  );
+  assert.partialDeepStrictEqual(await readAgreement(folder.path), {
+    gradedPairs: 5,
+    pairs: 5,
+  });
+});
+
+void test('the agreement after a judge-check that was refused for its budget says how many of the graded pairs hold a grade', async () => {
+  // Arrange: two pairs are checked, then people grade three more, whose batch
+  // costs more than the budget.
+  await using folder = await root({
+    'data/qrels.json': '{"q1":{"d1":2},"q2":{"d2":0}}\n',
+    'src/judges/judge.ts': judge({ batches: [[2, 0]] }),
+  });
+  const checked = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+  assert.equal(checked.exitCode, 0, checked.stderr);
+  await writeFile(join(folder.path, 'data/qrels.json'), fiveGradedPairs);
+  await writeFile(
+    join(folder.path, 'src/judges/judge.ts'),
+    judge({ batches: [[2, 0]] }).replace(
+      "model: 'claude-haiku-5-5'",
+      "model: 'claude-haiku-5-5', counter: { count: async ({ requests }) => new Map(requests.map(({ id }) => [id, { inputTokens: 1_000_000, maxOutputTokens: 1 }])) }",
+    ),
+  );
+  await writeFile(
+    join(folder.path, 'src/evaluations/tiny-eval.ts'),
+    evaluation('{ only }').replace('  judge,\n', '  judge,\n  budget: 0.01,\n'),
+  );
+
+  // Act
+  const result = await capricious(
+    'judge-check',
+    'tiny-eval',
+    '--root',
+    folder.path,
+  );
+
+  // Assert
+  assert.equal(result.exitCode, 1, result.stdout);
+  assert.match(result.stderr, /above the budget of \$0\.0100/);
+  assert.ok(
+    result.lines.includes(
+      '1 check: 2 of 5 graded pairs checked with the request the judge sends now',
+    ),
+    result.stdout,
+  );
+  assert.partialDeepStrictEqual(await readAgreement(folder.path), {
+    gradedPairs: 5,
+    pairs: 2,
+  });
+});
+
 void test('judge-check of a root with five systems that throw, whose ranking the agreement needs, keeps the check before it fails, and the next one sends nothing', async () => {
   // Arrange
   await using folder = await root({

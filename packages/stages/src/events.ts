@@ -102,6 +102,9 @@ export type StagesEvent =
   | {
       readonly type: 'agreement';
       readonly checks: number;
+      // The pairs that people graded and a judge check sends: the agreement is
+      // partial while it holds fewer.
+      readonly gradedPairs: number;
       readonly agreement: Agreement;
       readonly path: string;
     }
