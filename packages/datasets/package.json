@@ -33,15 +33,15 @@
   },
   "dependencies": {
     "@capricious/declarations": "^0.1.0",
-    "@zukhruf/async": "^0.8.814",
-    "@zukhruf/docker": "^0.8.814",
-    "@zukhruf/errors": "^0.8.814",
-    "@zukhruf/evals": "^0.8.814",
-    "@zukhruf/fs": "^0.8.814",
-    "@zukhruf/hugging-face": "^0.8.814",
-    "@zukhruf/process": "^0.8.814",
-    "@zukhruf/shutdown": "^0.8.814",
-    "@zukhruf/sqlite-open": "^0.8.814",
+    "@zukhruf/async": "^0.8.817",
+    "@zukhruf/docker": "^0.8.817",
+    "@zukhruf/errors": "^0.8.817",
+    "@zukhruf/evals": "^0.8.817",
+    "@zukhruf/fs": "^0.8.817",
+    "@zukhruf/hugging-face": "^0.8.817",
+    "@zukhruf/process": "^0.8.817",
+    "@zukhruf/shutdown": "^0.8.817",
+    "@zukhruf/sqlite-open": "^0.8.817",
     "plur": "7.0.0",
     "zod": "^4.6.7"
   },
@@ -50,9 +50,9 @@
     "@eltjs/elt-sqlite": "^0.24.91"
   },
   "devDependencies": {
-    "@eltjs/elt": "^0.24.94",
-    "@eltjs/elt-sqlite": "^0.24.94",
+    "@eltjs/elt": "^0.24.95",
+    "@eltjs/elt-sqlite": "^0.24.95",
     "@types/node": "26.6.11",
-    "@zukhruf/parameterized-test": "^0.8.814"
+    "@zukhruf/parameterized-test": "^0.8.817"
   }
 }
