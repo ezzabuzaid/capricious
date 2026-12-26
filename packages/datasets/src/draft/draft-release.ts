@@ -8,6 +8,7 @@ import type { Split } from '../declaration/split.ts';
 import type { Subset } from '../declaration/subset.ts';
 import type { FrozenSubset } from '../release/frozen-subset.ts';
 import type { PublishedQuery } from '../release/published-query.ts';
+import type { ReleaseLock } from '../release/release-lock.ts';
 import {
   type AnswerRow,
   type GroupRow,
@@ -52,6 +53,7 @@ export type DraftSubset = {
 
 export type DraftRelease = {
   readonly name: string;
+  readonly previous: ReleaseLock['previous'];
   readonly asOf: string;
   readonly rules: Readonly<Record<string, string>>;
   readonly funnel: Readonly<Record<string, Readonly<Record<string, number>>>>;
@@ -166,15 +168,17 @@ export function assembleRelease(
     rules,
     roles,
     subsets,
-    frozenNames,
+    locks,
   }: {
     readonly rules: Readonly<Record<string, string>>;
     readonly roles: GroupRoles;
     readonly subsets: ReadonlyMap<Subset, FrozenSubset>;
-    readonly frozenNames: readonly string[];
+    // One for each frozen release, the oldest first.
+    readonly locks: readonly ReleaseLock[];
   },
 ): DraftRelease {
   const date = at.toZonedDateTimeISO('UTC').toPlainDate().toString();
+  const frozenNames = locks.map(({ release }) => release);
   const names = { draft: nameRelease(date, frozenNames), frozen: frozenNames };
   const groups = readGroups(sql, roles.groups);
   const assignments = assignSides(roles, groups, subsets.values());
@@ -187,6 +191,7 @@ export function assembleRelease(
   });
   return {
     name: names.draft,
+    previous: locks.at(-1)?.digest ?? null,
     asOf: position,
     rules: { ...rules, roles: roles.rule },
     funnel: Object.fromEntries(

@@ -9,6 +9,7 @@ import { ReleaseLock } from './release-lock.ts';
 
 const content = {
   release: '2026-12',
+  previous: null,
   asOf: '2026-12-31T23:59:59.999Z',
   rules: { gold_qrels: 'rule-a', gold_queries: 'rule-b' },
   card: 'cc',
@@ -56,6 +57,7 @@ test('the digest does not depend on the order of object keys', () => {
     card: 'cc',
     rules: { gold_queries: 'rule-b', gold_qrels: 'rule-a' },
     asOf: content.asOf,
+    previous: content.previous,
     release: content.release,
   } as const;
 
@@ -69,6 +71,14 @@ test('the digest changes when release changes', () => {
   const lock = new ReleaseLock(content);
 
   const changed = new ReleaseLock({ ...content, release: '2027-01' });
+
+  assert.notEqual(changed.digest, lock.digest);
+});
+
+test('the digest changes when previous changes', () => {
+  const lock = new ReleaseLock(content);
+
+  const changed = new ReleaseLock({ ...content, previous: 'ee' });
 
   assert.notEqual(changed.digest, lock.digest);
 });

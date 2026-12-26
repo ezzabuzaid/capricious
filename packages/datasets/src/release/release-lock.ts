@@ -4,9 +4,11 @@ import { writeFile } from 'node:fs/promises';
 import z from 'zod';
 
 import { type Features, featureType } from '../declaration/query-features.ts';
+import { InvalidReleaseLock } from './invalid-release-lock.ts';
 
 export type ReleaseLockContent = {
   release: string;
+  previous: string | null;
   asOf: string;
   rules: Readonly<Record<string, string>>;
   card: string;
@@ -25,6 +27,7 @@ const count = z.number().int().nonnegative();
 
 export const lockFile = z.strictObject({
   release: z.string(),
+  previous: z.string().nullable(),
   asOf: z.string(),
   rules: z.record(z.string(), z.string()),
   card: z.string(),
@@ -76,6 +79,8 @@ function deepFreeze<T>(value: T): T {
 
 export class ReleaseLock {
   readonly release: ReleaseLockContent['release'];
+  // The digest of the newest frozen release, null when the dataset has none.
+  readonly previous: ReleaseLockContent['previous'];
   // The bronze as-of point the build read.
   readonly asOf: ReleaseLockContent['asOf'];
   // Table → rule fingerprint.
@@ -95,6 +100,7 @@ export class ReleaseLock {
   constructor(content: ReleaseLockContent) {
     const {
       release,
+      previous,
       asOf,
       rules,
       card,
@@ -105,6 +111,7 @@ export class ReleaseLock {
       checks,
     } = deepFreeze(structuredClone(content));
     this.release = release;
+    this.previous = previous;
     this.asOf = asOf;
     this.rules = rules;
     this.card = card;
@@ -117,6 +124,7 @@ export class ReleaseLock {
       'sha256',
       canonicalJson({
         release,
+        previous,
         asOf,
         rules,
         card,
@@ -133,6 +141,7 @@ export class ReleaseLock {
   toJSON() {
     return {
       release: this.release,
+      previous: this.previous,
       asOf: this.asOf,
       rules: this.rules,
       card: this.card,
@@ -148,4 +157,15 @@ export class ReleaseLock {
   async write(path: string) {
     await writeFile(path, `${JSON.stringify(this, null, 2)}\n`);
   }
+}
+
+/** The lock in the JSON of the file at `path`, whose content hashes to its digest. */
+export function parseReleaseLock(path: string, json: unknown): ReleaseLock {
+  const { digest, ...content } = lockFile.parse(json);
+  const lock = new ReleaseLock(content);
+  if (lock.digest !== digest)
+    throw new InvalidReleaseLock(
+      `${path} stores digest ${digest}, but its content hashes to ${lock.digest}.`,
+    );
+  return lock;
 }

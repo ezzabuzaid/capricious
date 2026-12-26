@@ -235,6 +235,21 @@ test('the drafts on the day of a frozen release are .2 and then .3, and a query 
   );
 });
 
+test('the lock of a first release follows none, and each later one follows the newest frozen release', async () => {
+  await using scratch = await scratchFolder();
+  const first = await build(scratch.path, keyword([q1, q2]));
+  await freeze(scratch.path, first);
+  const second = await build(scratch.path, keyword([q1, q2]));
+  await freeze(scratch.path, second);
+
+  const third = await build(scratch.path, keyword([q1, q2]));
+
+  assert.deepEqual(
+    [first.previous, second.previous, third.previous],
+    [null, first.digest, second.digest],
+  );
+});
+
 test('a new query takes the side of the frozen query of its group, although its salt hashes the group to the other side', async () => {
   await using scratch = await scratchFolder();
   await freeze(scratch.path, await build(scratch.path, keyword([q1, q2])));
@@ -684,7 +699,7 @@ test('two frozen releases that give one query two sides are refused', async () =
   ]);
 });
 
-test('the tenth release of a day comes after the ninth, so a query of both has the text of the ninth', async () => {
+test('the tenth release of a day comes after the ninth, so a query of both has the text of the ninth, and a new lock follows the tenth', async () => {
   await using scratch = await scratchFolder();
   const nine = await build(scratch.path, keyword([q1, q2]));
   await rename(join(scratch.path, 'output'), join(scratch.path, 'nine'));
@@ -692,20 +707,19 @@ test('the tenth release of a day comes after the ninth, so a query of both has t
     scratch.path,
     keyword([{ ...q1, text: 'the tenth' }, q2]),
   );
-  await freeze(
-    scratch.path,
-    new ReleaseLock({ ...ten, release: '2020-01-01.10' }).toJSON(),
-  );
+  const tenth = new ReleaseLock({ ...ten, release: '2020-01-01.10' }).toJSON();
+  await freeze(scratch.path, tenth);
   await rename(join(scratch.path, 'nine'), join(scratch.path, 'output'));
   await freeze(
     scratch.path,
     new ReleaseLock({ ...nine, release: '2020-01-01.9' }).toJSON(),
   );
 
-  await build(scratch.path, keyword([]));
+  const { previous } = await build(scratch.path, keyword([]));
 
   const dev = await readSplit(join(scratch.path, 'output'), 'keyword', 'dev');
   assert.equal(dev['q1']?.['text'], 'q1 alone');
+  assert.equal(previous, tenth.digest);
 });
 
 test('a record with a wrong name, commit, digest or field, or that is not JSON, is refused and named', async () => {
@@ -731,6 +745,13 @@ test('a record with a wrong name, commit, digest or field, or that is not JSON, 
     [
       record,
       await refuseRecord(record, JSON.stringify({ commit: 'main', lock })),
+    ],
+    [
+      record,
+      await refuseRecord(
+        record,
+        JSON.stringify({ commit: `${commit}0`, lock }),
+      ),
     ],
     [
       record,
@@ -774,6 +795,25 @@ test('a record with a wrong name, commit, digest or field, or that is not JSON, 
     ]),
     refusals.map(() => ['InvalidReleaseLock', true]),
   );
+});
+
+test('a release at a SHA-256 commit is read as one at a SHA-1 commit is', async () => {
+  await using scratch = await scratchFolder();
+  const lock = await build(scratch.path, keyword([q1, q2]));
+  const { folder, record } = await freeze(scratch.path, lock);
+  const commit = hash('sha256', JSON.stringify(lock));
+  await rename(folder, join(dirname(folder), commit));
+  await writeFile(record, JSON.stringify({ commit, lock }));
+  // Offline, hf 2.7.0 takes only 40 characters for a commit, and looks up any
+  // other revision in the refs of its cache.
+  const refs = join(scratch.path, 'cache/datasets--owner--gold/refs');
+  await mkdir(refs);
+  await writeFile(join(refs, commit), commit);
+
+  await build(scratch.path, keyword([]));
+
+  const dev = await readSplit(join(scratch.path, 'output'), 'keyword', 'dev');
+  assert.deepEqual(Object.keys(dev), ['q1']);
 });
 
 test('a release that Hugging Face does not have stops the build with the words of hf', async () => {

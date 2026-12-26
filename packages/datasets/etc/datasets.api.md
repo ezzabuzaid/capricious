@@ -86,6 +86,8 @@ export class ReleaseLock {
     // (undocumented)
     readonly funnel: ReleaseLockContent['funnel'];
     // (undocumented)
+    readonly previous: ReleaseLockContent['previous'];
+    // (undocumented)
     readonly release: ReleaseLockContent['release'];
     // (undocumented)
     readonly rules: ReleaseLockContent['rules'];
@@ -98,6 +100,7 @@ export class ReleaseLock {
     // (undocumented)
     toJSON(): {
         release: string;
+        previous: string | null;
         asOf: string;
         rules: Readonly<Record<string, string>>;
         card: string;
@@ -125,6 +128,7 @@ export class ReleaseLock {
 // @public (undocumented)
 export type ReleaseLockContent = {
     release: string;
+    previous: string | null;
     asOf: string;
     rules: Readonly<Record<string, string>>;
     card: string;

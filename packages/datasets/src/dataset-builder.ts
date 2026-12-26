@@ -117,11 +117,8 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
           `Dataset ${this.name} has the output ${output}, which is or holds ${what}, and a build replaces its output.`,
         );
     const records = await readRecords(releases);
-    checkFrozenDeclarations(
-      this.name,
-      this.#subsets,
-      records.map(({ lock }) => lock),
-    );
+    const locks = records.map(({ lock }) => lock);
+    checkFrozenDeclarations(this.name, this.#subsets, locks);
     const prose = await readFile(card.prose, 'utf8');
     const copies = await Promise.all(
       records.map((record) => downloadCopy(this.repo, record)),
@@ -147,7 +144,7 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
       rules: readRules(this.#warehouse.path),
       roles: this.roles,
       subsets,
-      frozenNames: records.map(({ lock }) => lock.release),
+      locks,
     });
     const checks = checkRelease(this.name, release, copies);
     return await replaceFolder(output, (folder) =>

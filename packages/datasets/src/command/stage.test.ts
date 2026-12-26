@@ -377,6 +377,28 @@ void test('a draft whose lock is cut short is named, and the others are staged',
   assert.match(run.stdout, /\n1 staged, 1 failed\n$/);
 });
 
+void test('a draft whose lock was edited is named and not uploaded, and the others are staged', async () => {
+  await using project = await trialProject(twoDatasets);
+  await build(project);
+  const lock = 'output/help-desk-faq/release.lock.json';
+  const path = join(project.path, lock);
+  const built = lockFile.parse(JSON.parse(await readFile(path, 'utf8')));
+  await writeFile(path, JSON.stringify({ ...built, release: '2020-01-01' }));
+
+  const run = await project.command(['stage']).run();
+
+  assert.equal(run.exitCode, 1);
+  assert.equal(
+    run.stderr,
+    `capricious-datasets: help-desk-faq: ${lock} is not as the build wrote it: run capricious-datasets build first\n`,
+  );
+  assert.match(run.stdout, /\n1 staged, 1 failed\n$/);
+  assert.deepEqual(
+    (await project.uploads()).map(({ args }) => args[1]),
+    ['example/help-desk-second'],
+  );
+});
+
 void test('a trial server of another image that another run removes at the same time is made again', async () => {
   await using project = await trialProject(faqProject, {
     container: { id: 'old', image: 'example/other:1', running: true },

@@ -115,12 +115,12 @@ A dataset goes to `output/<dataset>`, and its upload records are in `releases/<d
 
 `--no-refresh` is refused when the last refresh did not finish, or when a `.ts` file of `src` changed since; `card.md` can change. The command keeps what it refreshed in `<warehouse>.refreshed.json`. It does not see a change of a package, of an environment variable or of any other file, so run without `--no-refresh` after one.
 
-| Exit code | When                                                                                                                                                                                                                                                                                                                    |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0         | every dataset is built, or staged                                                                                                                                                                                                                                                                                       |
-| 1         | nothing is built, as a file does not declare what its folder holds, the refresh failed, or `--no-refresh` is refused; or a dataset failed, which does not stop the others. For `stage`: a file is wrong, the trial server did not start, or a dataset is not built or its upload failed, which does not stop the others |
-| 2         | a wrong command line, such as a name that no dataset has, or `stage --no-refresh`                                                                                                                                                                                                                                       |
-| 9         | Node cannot read the file of `--env-file`, which it reads itself before the command starts                                                                                                                                                                                                                              |
+| Exit code | When                                                                                                                                                                                                                                                                                                                                                           |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | every dataset is built, or staged                                                                                                                                                                                                                                                                                                                              |
+| 1         | nothing is built, as a file does not declare what its folder holds, the refresh failed, or `--no-refresh` is refused; or a dataset failed, which does not stop the others. For `stage`: a file is wrong, the trial server did not start, or a dataset is not built, its lock is not as the build wrote it or its upload failed, which does not stop the others |
+| 2         | a wrong command line, such as a name that no dataset has, or `stage --no-refresh`                                                                                                                                                                                                                                                                              |
+| 9         | Node cannot read the file of `--env-file`, which it reads itself before the command starts                                                                                                                                                                                                                                                                     |
 
 Ctrl-C stops the run and ends the command by SIGINT. When a declaration leaves something open, such as a server, the command names it on stderr one second after the work, and ends. The decisions are in [ADR 0011](./docs/adr/0011-one-command-finds-the-declarations-by-their-folder-refreshes-every-table-and-builds-the-datasets.md).
 
@@ -303,6 +303,7 @@ export type FeatureType = 'string' | 'bool';
 
 export type ReleaseLockContent = {
   release: string;
+  previous: string | null; // the digest of the newest frozen release, null when there is none
   asOf: string; // the point of the warehouse that was read
   rules: Readonly<Record<string, string>>; // table → rule fingerprint, and roles → GroupRoles.rule
   card: string; // the sha256 of README.md
