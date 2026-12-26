@@ -947,6 +947,47 @@ void test('a host that aborts a run and breaks out of it once it has ended gets 
   ]);
 });
 
+void test('a host that aborts a run during a stage and breaks out of it at once gets no error, and the next run starts that stage again', async () => {
+  // Arrange
+  await using host = await leavingRoot('ends well');
+  const stopping = new AbortController();
+
+  // Act: an error of the break fails the test.
+  for await (const { type } of host.events(stopping.signal)) {
+    if (type !== 'start') continue;
+    stopping.abort(new Error('stopped by the host'));
+    await host.leaving();
+    break;
+  }
+
+  // Assert
+  assert.deepEqual(started(await Array.fromAsync(host.events())), [
+    'run:tiny@test/words',
+    'score:tiny-eval@test',
+  ]);
+});
+
+void test('a host that aborts a run while its leave waits for the stage in flight gets no error, and the next run starts that stage again', async () => {
+  // Arrange
+  await using host = await leavingRoot('ends well');
+  const stopping = new AbortController();
+  const events = host.events(stopping.signal)[Symbol.asyncIterator]();
+  await events.next();
+
+  // Act
+  const leave = events.return?.();
+  stopping.abort(new Error('stopped by the host'));
+  await host.leaving();
+  const left = await leave;
+
+  // Assert
+  assert.deepEqual(left, { done: true, value: undefined });
+  assert.deepEqual(started(await Array.fromAsync(host.events())), [
+    'run:tiny@test/words',
+    'score:tiny-eval@test',
+  ]);
+});
+
 // A root whose system takes the given ms for each of 8 queries, or less when
 // its signal aborts, and logs each query and its own disposal.
 async function smokingRoot(ms: number) {

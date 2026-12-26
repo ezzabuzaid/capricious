@@ -1,6 +1,5 @@
 import { EventEmitter, on } from 'node:events';
 import { join } from 'node:path';
-import { type Readable, addAbortSignal } from 'node:stream';
 
 import { ComparisonDesign, type Qrels } from '@zukhruf/evals/ranking';
 import {
@@ -9,7 +8,6 @@ import {
   type PruneStep,
   type RunEvent,
   type Selection,
-  StageFailedError,
   type StageGraph,
   UnknownTargetError,
 } from '@zukhruf/incremental';
@@ -1035,29 +1033,12 @@ function streamed<Event>(
 ): AsyncGenerator<Event> {
   const channel = new EventEmitter();
   const left = new AbortController();
-  // Rejects with an error of the engine's own work only, and only until the
-  // host is told: the stream's end and a leave each replace it, so that a
-  // second leave does not throw the same error again.
-  let engine = Promise.resolve();
-  const runStages: RunStages = (pipeline, selection, each) => {
-    const run = async () => {
-      const stream = pipeline.run(selection);
-      const readable: Readable = stream;
-      addAbortSignal(left.signal, readable);
-      for await (const event of stream) each(event);
-    };
-    const running = run();
-    engine = running.catch((error: unknown) => {
-      const stopped =
-        error === selection.signal.reason ||
-        (left.signal.aborted &&
-          Error.isError(error) &&
-          error.cause === left.signal.reason);
-      if (!stopped && !(error instanceof StageFailedError)) throw error;
-    });
-    // The body has the error too; only a host that left reads it from here.
-    engine.catch(() => undefined);
-    return running;
+  const runs = new AsyncDisposableStack();
+  // What a second leave waits for: the same runs, without the error that the
+  // first leave throws.
+  let stopped = Promise.resolve();
+  const runStages: RunStages = async (pipeline, selection, each) => {
+    for await (const event of runs.use(pipeline.run(selection))) each(event);
   };
   const read = async function* (): AsyncGenerator<Event> {
     const events = on(channel, 'event', { close: ['end'] });
@@ -1076,7 +1057,9 @@ function streamed<Event>(
     try {
       for await (const [event] of events) yield event;
     } finally {
-      engine = engine.catch(() => undefined);
+      // The stream ended by itself: each run has ended, and the host has its
+      // error, so a later leave has nothing to dispose of.
+      if (!runs.disposed) runs.move();
     }
   };
   const reading = read();
@@ -1085,9 +1068,9 @@ function streamed<Event>(
   const leave = async (value: unknown) => {
     left.abort();
     channel.emit('end');
-    // Read before the generator closes: its finally replaces engine.
-    const inFlight = engine;
-    engine = inFlight.catch(() => undefined);
+    // Before the generator closes: its finally lets go of the runs.
+    const inFlight = runs.disposed ? stopped : runs.disposeAsync();
+    stopped = inFlight.catch(() => undefined);
     const last = await reading.return(value);
     await inFlight;
     return last;
