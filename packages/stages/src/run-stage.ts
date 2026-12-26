@@ -30,6 +30,7 @@ import {
 } from '@capricious/run';
 
 import type { Emit, StagesEvent } from './events.ts';
+import { OutputPlace, firstRefusal, runFolders, shown } from './files.ts';
 import { type JournalPaths, Paths } from './paths.ts';
 import { declaredSystemModule } from './system-module.ts';
 
@@ -56,6 +57,9 @@ export async function runSystem(
     readonly emit: Emit<StagesEvent>;
   },
 ): Promise<void> {
+  // Before the system is built, as its answers can cost money.
+  const refusal = await firstRefusal(runFolders(paths, name), shown);
+  if (refusal !== undefined) throw refusal;
   const { evaluation } = loaded;
   const { topics, snapshot } = await systemTopics(
     evaluation.collection,
@@ -152,17 +156,27 @@ export async function runSystem(
     answers.map(({ outcome }) => outcome),
     first.wallMs,
   );
-  const path = paths.run(name);
-  // Durable for the same reason as in runJournal: an untracked run keeps no
-  // journal, so this can be what makes the outDir.
-  await makeDurableFolder(dirname(path));
   // A second Ctrl-C takes Node's default exit during this write, so one
   // rename puts the whole run file at the path, or nothing. This file and the
   // speed record are durable, as the journal is deleted next and is the only
-  // other copy of what they hold.
-  await durableWrite(path, new TrecRun().stringify(run), {
-    clock: globalThis,
-  });
+  // other copy of what they hold: while a write fails, the journal stays.
+  const write = async (at: string, text: string) => {
+    try {
+      // Durable for the same reason as in runJournal: an untracked run keeps no
+      // journal, so this can be what makes the outDir.
+      await makeDurableFolder(dirname(at));
+      await durableWrite(at, text, { clock: globalThis });
+    } catch (error) {
+      throw await new OutputPlace({
+        path: at,
+        kind: 'file',
+        use: 'write',
+        holds: 'run',
+      }).unwritten(error);
+    }
+  };
+  const path = paths.run(name);
+  await write(path, new TrecRun().stringify(run));
   emit({ type: 'run-written', path, queries: run.queries.size });
   const perQuery = {
     latencyMs: Object.fromEntries(latencyMs),
@@ -186,9 +200,7 @@ export async function runSystem(
         }
       : { kind: 'resumed', segments: [first, second, ...more], ...perQuery };
   const speedPath = paths.speed(name);
-  await durableWrite(speedPath, new SpeedRecord().stringify(speed), {
-    clock: globalThis,
-  });
+  await write(speedPath, new SpeedRecord().stringify(speed));
   emit({ type: 'speed-written', path: speedPath, times: latencyMs.size });
   await journal?.ended();
 }

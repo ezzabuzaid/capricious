@@ -1,5 +1,14 @@
-import { glob, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { type Stats, constants } from 'node:fs';
+import {
+  access,
+  glob,
+  lstat,
+  mkdir,
+  readFile,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
+import { dirname, join, parse, relative, resolve, sep } from 'node:path';
 
 import {
   type ComparisonResult,
@@ -11,7 +20,7 @@ import {
   TrecRes,
   TrecRun,
 } from '@zukhruf/evals/ranking';
-import { isErrno } from '@zukhruf/fs';
+import { isErrno, isMissingFileError } from '@zukhruf/fs';
 import type { JsonValue } from '@zukhruf/incremental';
 import { z } from 'zod';
 
@@ -19,7 +28,9 @@ import { type Judgments, JudgmentsFile } from '@capricious/assessor';
 import { timedLog } from '@capricious/report';
 import { type RunSpeed, SpeedRecord } from '@capricious/run';
 
+import type { HiddenFolder } from './confirmation-ledger.ts';
 import { FileContentError, MissingSpeedRecordError } from './errors.ts';
+import type { Paths } from './paths.ts';
 
 // An error class that a format refuses its text with.
 type Refusal = abstract new (...args: never[]) => Error;
@@ -43,12 +54,327 @@ function fromFile<T>(
   }
 }
 
+// What an output holds, as a refusal names it.
+type Held = 'record' | 'run' | 'journal' | 'scores' | 'judgments';
+
+// Why an output cannot be read or written: what hides a folder of records, or
+// something that is no folder where one goes, a folder, or a pipe or a socket,
+// where a file goes, or a folder that the user has no permission to write in.
+type Obstruction = {
+  readonly path: string;
+  readonly why:
+    HiddenFolder['why'] | 'no-folder' | 'folder' | 'no-file' | 'unwritable';
+};
+
+// A file or a folder under the outDir that a stage reads or writes, and the one
+// question whether it can. It looks before the act, as the systems of a stage
+// run, and can cost money, before their first output is written. Renew: a stage
+// reads the file, and the stage before it writes it again when it is stale.
+export class OutputPlace {
+  readonly #path: string;
+  readonly #kind: 'file' | 'folder';
+  readonly #use: 'read' | 'write' | 'renew';
+  readonly #holds: Held;
+
+  constructor({
+    path,
+    kind,
+    use,
+    holds,
+  }: {
+    readonly path: string;
+    readonly kind: 'file' | 'folder';
+    readonly use: 'read' | 'write' | 'renew';
+    readonly holds: Held;
+  }) {
+    this.#path = resolve(path);
+    this.#kind = kind;
+    this.#use = use;
+    this.#holds = holds;
+  }
+
+  noFolder(): string {
+    return `is no folder, so it can hold no ${this.#holds}: move it away`;
+  }
+
+  // What hides the entries at some paths, and what brings them into sight.
+  hiding(
+    why: HiddenFolder['why'],
+    paths: string,
+  ): { readonly state: string; readonly way: string } {
+    switch (why) {
+      case 'no-permission':
+        return {
+          state: `you have no permission to read ${paths}`,
+          way: 'give yourself the permission',
+        };
+      case 'link-loop':
+        return {
+          state: `a link that leads to itself, or through too many links, is in place of ${paths}`,
+          way: 'correct the link',
+        };
+      case 'link-to-nothing': {
+        const holds = this.#holds;
+        const were =
+          holds === 'scores' || holds === 'judgments' ? 'were' : 'was';
+        return {
+          state: `a link that leads to nothing is in place of ${paths}`,
+          way: `bring back what the link leads to, or delete the link when no ${holds} ${were} behind it`,
+        };
+      }
+      case 'too-long':
+        return {
+          state: `a name or a path that is too long for the system leads to ${paths}`,
+          way: 'make it shorter',
+        };
+      case 'no-answer':
+        return {
+          state: `the disk does not answer for ${paths}`,
+          way: 'connect or repair the disk',
+        };
+      case 'replaced':
+        return {
+          state: `during the read, something else took the place of ${paths}`,
+          way: 'run the command again',
+        };
+      default:
+        return {
+          state: `the system gives ${why} for ${paths}`,
+          way: 'put its cause right',
+        };
+    }
+  }
+
+  // Undefined when nothing is in the way, and when nothing is there. Named
+  // gives the path that the line begins with.
+  async refusal(
+    named: (path: string) => string,
+  ): Promise<FileContentError | undefined> {
+    const now = await this.#onTheWay();
+    return typeof now === 'object' ? this.#refused(now, named) : undefined;
+  }
+
+  // The error of a read that failed: as it is when nothing is there, which only
+  // an ENOENT with nothing in the way says, else one line with its cause.
+  async unread(error: unknown): Promise<unknown> {
+    const now = await this.#onTheWay();
+    if (isErrno(error, 'ENOENT') && now === 'nothing') return error;
+    return this.#refused(
+      typeof now === 'object'
+        ? now
+        : { path: this.#path, why: whyHidden(error) },
+      shown,
+      error,
+    );
+  }
+
+  // The error of a write that failed: one line when something is in the way,
+  // else as it is.
+  async unwritten(error: unknown): Promise<unknown> {
+    return (await this.refusal(shown)) ?? error;
+  }
+
+  // What is on the way to the place now: the first obstruction, nothing from
+  // some point on, or an entry at its path.
+  async #onTheWay(): Promise<Obstruction | 'nothing' | 'an-entry'> {
+    let above = parse(this.#path).root;
+    for (const path of entriesTo(this.#path)) {
+      const there = await entryAt(path);
+      const isFile = this.#kind === 'file' && path === this.#path;
+      // The write of a run file replaces the link. The write of a scores file
+      // goes through it, so its failure stays as it is (#11118).
+      const isReplaced =
+        isFile &&
+        this.#use !== 'read' &&
+        there.kind === 'hidden' &&
+        there.why === 'link-to-nothing';
+      if (there.kind === 'nothing' || isReplaced)
+        return this.#use === 'write'
+          ? ((await unpermitted(above, 'unwritable')) ?? 'nothing')
+          : 'nothing';
+      if (there.kind === 'hidden') return { path, why: there.why };
+      if (isFile) {
+        if (there.kind === 'folder') return { path, why: 'folder' };
+        // The read of a journal waits for the writer of a pipe.
+        if (there.kind === 'other' && this.#holds === 'journal')
+          return { path, why: 'no-file' };
+        break;
+      }
+      if (there.kind !== 'folder') return { path, why: 'no-folder' };
+      above = path;
+    }
+    return (
+      (this.#use === 'write'
+        ? await unpermitted(above, 'unwritable')
+        : await unpermitted(this.#path, 'no-permission')) ?? 'an-entry'
+    );
+  }
+
+  #refused(
+    { path, why }: Obstruction,
+    named: (path: string) => string,
+    cause?: unknown,
+  ): FileContentError {
+    return new FileContentError(named(path), {
+      cause: new Error(this.#reason(path, why), { cause }),
+    });
+  }
+
+  #reason(path: string, why: Obstruction['why']): string {
+    switch (why) {
+      case 'no-folder':
+        return this.noFolder();
+      case 'no-file':
+        return `is no regular file, so it can hold no ${this.#holds}: move it away`;
+      case 'folder':
+        return `is a folder, where a ${this.#holds} file goes: move it away`;
+      case 'unwritable':
+        return 'you have no permission to write in this folder: give yourself the permission';
+      default: {
+        const isFile = this.#kind === 'file' && path === this.#path;
+        const { state, way } = this.hiding(
+          why,
+          isFile ? 'this file' : 'this folder',
+        );
+        return `${state}: ${way}`;
+      }
+    }
+  }
+}
+
+export async function firstRefusal(
+  places: Iterable<OutputPlace>,
+  named: (path: string) => string,
+): Promise<FileContentError | undefined> {
+  for (const place of places) {
+    const refusal = await place.refusal(named);
+    if (refusal !== undefined) return refusal;
+  }
+  return undefined;
+}
+
+export function runFolders(
+  { run, journals }: Pick<Paths, 'run' | 'journals'>,
+  system: string,
+): readonly OutputPlace[] {
+  return [
+    new OutputPlace({
+      path: dirname(run(system)),
+      kind: 'folder',
+      use: 'write',
+      holds: 'run',
+    }),
+    new OutputPlace({
+      path: journals.folder,
+      kind: 'folder',
+      use: 'write',
+      holds: 'journal',
+    }),
+  ];
+}
+
+// Each entry on the way from the root of the disk to a path, and the path.
+function entriesTo(path: string): string[] {
+  const { root } = parse(path);
+  const names = path.slice(root.length).split(sep);
+  return names.map((_, at) => join(root, ...names.slice(0, at + 1)));
+}
+
+type Entry =
+  | { readonly kind: 'nothing' | 'folder' | 'file' | 'other' }
+  | { readonly kind: 'hidden'; readonly why: HiddenFolder['why'] };
+
+// What is at a path, a link as what it leads to.
+async function entryAt(path: string): Promise<Entry> {
+  let entry: Stats;
+  try {
+    entry = await lstat(path);
+  } catch (error) {
+    if (isErrno(error, 'ENOENT')) return { kind: 'nothing' };
+    return { kind: 'hidden', why: whyHidden(error) };
+  }
+  if (entry.isSymbolicLink())
+    try {
+      entry = await stat(path);
+    } catch (error) {
+      const why = isMissingFileError(error)
+        ? 'link-to-nothing'
+        : whyHidden(error);
+      return { kind: 'hidden', why };
+    }
+  if (entry.isDirectory()) return { kind: 'folder' };
+  return { kind: entry.isFile() ? 'file' : 'other' };
+}
+
+async function unpermitted(
+  path: string,
+  why: 'unwritable' | 'no-permission',
+): Promise<Obstruction | undefined> {
+  try {
+    await access(
+      path,
+      why === 'unwritable' ? constants.W_OK | constants.X_OK : constants.R_OK,
+    );
+    return undefined;
+  } catch (error) {
+    const hidden = whyHidden(error);
+    return { path, why: hidden === 'no-permission' ? why : hidden };
+  }
+}
+
+// The codes of unwrittenCodes in confirmation-ledger.ts, so that one cause has
+// one line wherever a command meets it.
+const hiddenCodes: ReadonlyMap<string, HiddenFolder['why']> = new Map([
+  ['EACCES', 'no-permission'],
+  ['EPERM', 'no-permission'],
+  ['ELOOP', 'link-loop'],
+  ['ENAMETOOLONG', 'too-long'],
+  ['EIO', 'no-answer'],
+  ['ESTALE', 'no-answer'],
+  ['ENOTCONN', 'no-answer'],
+  ['ETIMEDOUT', 'no-answer'],
+  ['EHOSTDOWN', 'no-answer'],
+]);
+
+// Why an error of the file system leaves open what is at its path. ENOENT,
+// ENOTDIR and EISDIR say that it is not what it was a moment ago.
+function whyHidden(error: unknown): HiddenFolder['why'] {
+  if (isMissingFileError(error) || isErrno(error, 'EISDIR')) return 'replaced';
+  for (const [code, why] of hiddenCodes) if (isErrno(error, code)) return why;
+  if (Error.isError(error) && 'syscall' in error && 'code' in error) {
+    const { code } = error;
+    if (typeof code === 'string' && isSystemCode(code)) return code;
+  }
+  throw error;
+}
+
+function isSystemCode(code: string): code is `E${string}` {
+  return code.startsWith('E');
+}
+
+// O_NONBLOCK: the open of a pipe waits for no writer.
+async function readText(path: string, holds: Held): Promise<string> {
+  try {
+    return await readFile(path, {
+      encoding: 'utf8',
+      flag: constants.O_RDONLY | constants.O_NONBLOCK,
+    });
+  } catch (error) {
+    throw await new OutputPlace({
+      path,
+      kind: 'file',
+      use: 'read',
+      holds,
+    }).unread(error);
+  }
+}
+
 export function shown(path: string): string {
-  return relative(process.cwd(), path);
+  return relative(process.cwd(), path) || '.';
 }
 
 export async function readRun(path: string, system: string): Promise<Run> {
-  return parseRun(shown(path), await readFile(path, 'utf8'), system);
+  return parseRun(shown(path), await readText(path, 'run'), system);
 }
 
 // The run stage tags each line with the system's key, so TrecRun refuses a
@@ -67,12 +393,21 @@ export async function writeScores(
   path: string,
   scores: RunScores,
 ): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, new TrecRes().stringify(scores));
+  try {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, new TrecRes().stringify(scores));
+  } catch (error) {
+    throw await new OutputPlace({
+      path,
+      kind: 'file',
+      use: 'write',
+      holds: 'scores',
+    }).unwritten(error);
+  }
 }
 
 export async function readScores(path: string): Promise<RunScores> {
-  const text = await readFile(path, 'utf8');
+  const text = await readText(path, 'scores');
   return fromFile(shown(path), () => new TrecRes().parse(text), RangeError);
 }
 
@@ -124,7 +459,7 @@ export async function readSpeed(
   const file = shown(path);
   let text: string;
   try {
-    text = await readFile(path, 'utf8');
+    text = await readText(path, 'run');
   } catch (error) {
     if (isErrno(error, 'ENOENT'))
       throw new MissingSpeedRecordError([`${file} does not exist`], evaluation);

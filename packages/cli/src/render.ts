@@ -50,7 +50,7 @@ import { blockedLine } from './errors.ts';
 // A path as the cwd names it. A copy of the engine's, which names a file in
 // its errors (docs/copied-code.md).
 function shown(path: string): string {
-  return relative(process.cwd(), path);
+  return relative(process.cwd(), path) || '.';
 }
 
 // US dollars as every line of the bin prints them. A copy of the engine's,

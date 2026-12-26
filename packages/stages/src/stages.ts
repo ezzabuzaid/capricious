@@ -237,6 +237,16 @@ export const Stages = {
         },
       };
       if (splitRun.kind === 'confirmation') {
+        const { decision, change } = splitRun;
+        const obstruction = declared.confirmed.obstruction(decision, split);
+        if (obstruction !== undefined) {
+          blocked.push({
+            stage: stageNames.confirm(decision.name, split),
+            trigger: 'manual',
+            reason: obstruction,
+          });
+          continue;
+        }
         stages.push(
           confirmStage(splitRun, {
             root,
@@ -248,11 +258,7 @@ export const Stages = {
             runFiles,
             scoring,
             collectionKey,
-            declaration: declarationHash(
-              splitRun.decision,
-              splitRun.change,
-              split,
-            ),
+            declaration: declarationHash(decision, change, split),
             loadCollection,
             emit,
           }),

@@ -12,7 +12,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { TemporaryFiles } from '@zukhruf/fs';
@@ -595,7 +595,7 @@ async function racing(
     path,
     run,
   }: {
-    readonly before: 'mkdir' | 'open' | 'readFile' | 'readdir';
+    readonly before: 'mkdir' | 'open' | 'readFile' | 'readdir' | 'stat';
     readonly nth: number;
     readonly path: string;
     readonly run: string;
@@ -1087,23 +1087,70 @@ void test(
 );
 
 void test(
-  'confirm ends in one line when the user has no permission to write in the folder of its record',
+  'no permission to write in the folder of its record blocks the confirm stage in one line, before a system runs',
   withinLimit,
   async (t) => {
     // Arrange
     await using folder = await decisionRoot();
+    await writeFile(join(folder.path, 'src/systems/first.ts'), tellsItsBuild);
     const own = join(folder.path, 'output/decisions/pick');
     await mkdir(own, { recursive: true });
     await chmod(own, 0o555);
 
     // Act
-    const confirmed = await runPick(t.signal, 'confirm', folder.path);
+    const read = await planAndConfirm(t.signal, folder.path);
 
     // Assert
-    assert.equal(confirmed.exitCode, 1);
-    assert.equal(
-      confirmed.stderr.replace(/test\.[\da-f]{16}\.json/, 'record'),
-      `capricious: The stage "confirm:pick@test" failed: output/decisions/pick/record: this split's record cannot be written, as you have no permission to write in its folder or in one above it: give yourself the permission\n`,
+    assert.deepEqual(
+      read,
+      outcome(
+        'output/decisions/pick: you have no permission to write in this folder: give yourself the permission',
+      ),
+    );
+    assert.equal(await isBuilt(folder.path), false);
+  },
+);
+
+void test(
+  'confirm ends in one line and writes no record when a scores file appears between its failed look and the search for the cause',
+  withinLimit,
+  async (t) => {
+    // Arrange
+    await using resources = new AsyncDisposableStack();
+    const folder = resources.use(await decisionRoot());
+    const { path: store } = resources.use(
+      await new TemporaryFiles().directory('capricious-store-'),
+    );
+    const scores = 'output/scores/tiny-eval/dev/first.txt';
+    const environment = await racing(store, {
+      before: 'stat',
+      nth: 1,
+      path: scores,
+      run: `const missing = await call(path, ...rest).catch((error) => error);
+      fs.mkdirSync(at.slice(0, at.lastIndexOf('/')), { recursive: true });
+      fs.writeFileSync(at, '');
+      throw missing;`,
+    });
+
+    // Act
+    const confirmed = await runDecision(
+      t.signal,
+      'confirm',
+      'pick',
+      folder.path,
+      environment,
+    );
+
+    // Assert
+    assert.deepEqual(
+      [confirmed.exitCode, confirmed.stderr],
+      [
+        1,
+        `capricious: The stage "confirm:pick@test" failed: ${relative(process.cwd(), join(folder.path, scores))}: during the read, something else took the place of this file: run the command again\n`,
+      ],
+    );
+    assert.ok(
+      !(await readdir(join(folder.path, 'output'))).includes('decisions'),
     );
   },
 );

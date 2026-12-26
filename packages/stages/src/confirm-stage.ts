@@ -1,4 +1,6 @@
+import { existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 import {
   type DecisionResult,
@@ -35,10 +37,12 @@ import {
   digest,
   shortDigest,
 } from './confirmation-ledger.ts';
+import { CorruptJudgingError } from './corrupt-judging-error.ts';
 import {
   Confirmations,
   type Confirmed,
   type Confirming,
+  type Obstructed,
   type Unconfirmable,
 } from './declared.ts';
 import {
@@ -51,10 +55,13 @@ import {
 import type { Emit, StagesEvent } from './events.ts';
 import {
   type ConfirmationRecord,
+  OutputPlace,
+  firstRefusal,
   parseConfirmation,
+  readRuns,
   readScores,
+  shown,
 } from './files.ts';
-import { readRuns } from './files.ts';
 import { git } from './git.ts';
 import type { DecisionSplit, HeldOut } from './held-out.ts';
 import {
@@ -64,13 +71,124 @@ import {
   pendingRequests,
   settleEarlier,
 } from './judge-stage.ts';
-import { CollectionJudgePaths, Paths } from './paths.ts';
+import {
+  CollectionJudgePaths,
+  DecisionPaths,
+  Paths,
+  posixPath,
+} from './paths.ts';
 import {
   evaluateRuns,
   filledCollection,
   unjudgedWarnings,
 } from './score-stage.ts';
 import { stageNames } from './stage-names.ts';
+
+// The places that a confirm stage itself acts on: it writes its record, reads
+// the runs of its baseline and change, the scores of its evaluation that
+// foreknowledge looks for, and the grades of its judge, those in the journal
+// and in a recorded batch too, and settles a stopped judge. A run stage asks
+// for the folders that it writes in, as one that is up to date writes nothing.
+// Each command that opens the root asks for these places, so none of their
+// files is read here.
+function* confirmPlaces(
+  outDir: string,
+  { name, evaluation: loaded, decision }: LoadedDecision,
+  { split, change }: { readonly split: string; readonly change: string },
+): Generator<OutputPlace> {
+  yield new OutputPlace({
+    path: join(DecisionPaths.folder(outDir), name),
+    kind: 'folder',
+    use: 'write',
+    holds: 'record',
+  });
+  const { collection, systems } = loaded.evaluation;
+  const runs = Paths.from(outDir, loaded, split);
+  for (const system of [decision.confirm.baseline, change])
+    for (const path of [runs.run(system), runs.speed(system)])
+      yield new OutputPlace({ path, kind: 'file', use: 'renew', holds: 'run' });
+  for (const each of collection.splits) {
+    const paths = Paths.from(outDir, loaded, each);
+    for (const system of Object.keys(systems))
+      yield scoresPlace(paths.scores(system));
+  }
+  if (loaded.judge === undefined) return;
+  const paths = CollectionJudgePaths.from(outDir, {
+    collection: loaded.collection,
+    split,
+    judge: loaded.judge,
+  });
+  yield* gradePlaces(paths);
+  if (
+    existsSync(paths.judgmentsJournal) &&
+    !existsSync(paths.pendingBatch) &&
+    !existsSync(paths.formerPendingBatch)
+  )
+    yield* settledFolders(paths);
+}
+
+// Where the paid grades of a judge are: its judgments files, its journal, and
+// the record of its batch, in its place of now or in that of an earlier
+// version.
+function gradePlaces({
+  judgments,
+  judgmentsJournal,
+  pendingBatch,
+  formerPendingBatch,
+}: CollectionJudgePaths): readonly OutputPlace[] {
+  return [
+    new OutputPlace({
+      path: judgments,
+      kind: 'folder',
+      use: 'read',
+      holds: 'judgments',
+    }),
+    ...[judgmentsJournal, pendingBatch, formerPendingBatch].map(
+      (path) =>
+        new OutputPlace({ path, kind: 'file', use: 'read', holds: 'journal' }),
+    ),
+  ];
+}
+
+// The folders that a settle writes in: the replies go to judgments files, and
+// then their journal is deleted.
+function settledFolders({
+  judgments,
+  judgmentsJournal,
+}: CollectionJudgePaths): readonly OutputPlace[] {
+  return [
+    new OutputPlace({
+      path: judgments,
+      kind: 'folder',
+      use: 'write',
+      holds: 'judgments',
+    }),
+    new OutputPlace({
+      path: dirname(judgmentsJournal),
+      kind: 'folder',
+      use: 'write',
+      holds: 'journal',
+    }),
+  ];
+}
+
+// Asks for the grades again, as the systems ran since the command began: a
+// folder or a journal behind a dead link reads as none, so the final record
+// would lack its paid grades, and the read of a pipe waits for a writer.
+async function settleStopped(
+  stage: JudgeStage,
+  paths: CollectionJudgePaths,
+  emit: Emit<StagesEvent>,
+): Promise<void> {
+  const refusal = await firstRefusal(gradePlaces(paths), shown);
+  if (refusal !== undefined) throw refusal;
+  try {
+    await settleEarlier(stage, stage.files(paths), emit);
+  } catch (error) {
+    if (error instanceof CorruptJudgingError) throw error;
+    throw (await firstRefusal(settledFolders(paths), shown)) ?? error;
+  }
+}
 
 // Settles the journal of the split's judge, scores the baseline's and the
 // change's runs of the split, decides with evals' decideRuns, and writes the
@@ -136,7 +254,8 @@ export async function confirmSplit(
   refuseSpent(whole, spending);
   const refusal =
     unconfirmable(records, heldOut, { decision, split }) ??
-    (await sharingCut(cut, heldOut, spending, loadCollection));
+    (await sharingCut(cut, heldOut, spending, loadCollection)) ??
+    misplacedError(records.misplaced, decision.name);
   if (refusal !== undefined) throw refusal;
   // The record is final and its split then has no judge stage, so a grade that
   // is paid already counts now or never. Here, as the engine holds the root's
@@ -149,8 +268,7 @@ export async function confirmSplit(
   if (collectionJudge !== undefined) {
     const stage = grading(collectionJudge);
     const judgePaths = CollectionJudgePaths.from(outDir, collectionJudge);
-    const files = stage.files(judgePaths);
-    if (files.recorded) {
+    if (stage.files(judgePaths).recorded) {
       const requests = await waitingPairs(stage, judgePaths, loadCollection);
       if (requests !== 0)
         throw new PendingRequestsError(
@@ -159,7 +277,7 @@ export async function confirmSplit(
           { command: stage.command, name: stage.on.askedBy },
         );
     }
-    await settleEarlier(stage, files, emit);
+    await settleStopped(stage, judgePaths, emit);
   }
   const collection = await filledCollection(
     loaded,
@@ -283,6 +401,7 @@ async function headCommit(root: string): Promise<string | null> {
 // declaration, so one of other data confirmed the split only when they share a
 // query.
 type Declaring = DecisionSplit & {
+  readonly obstruction: Obstructed['obstruction'] | undefined;
   readonly ofItsKey: WholeRecord | undefined;
   readonly ofOtherData: readonly WholeRecord[];
 };
@@ -300,6 +419,7 @@ export async function findConfirmations(
     return splits.map((split) => ({
       decision,
       split,
+      change,
       declaration: declarationHash(decision, change, split),
       key: heldOut.recordKey(decision.evaluation.evaluation.collection, split),
     }));
@@ -308,21 +428,27 @@ export async function findConfirmations(
     declared.length === 0
       ? { whole: [], cut: [], shallow: false, hidden: [], misplaced: [] }
       : await new ConfirmationLedger(folders).read();
-  return new DeclaredConfirmations(
-    declared.map(({ decision, split, declaration, key }) => {
-      const own = records.whole.filter(
-        (each) => each.confirmation.declaration === declaration,
-      );
-      return {
-        decision,
-        split,
-        ofItsKey: own.find((each) => each.key === key),
-        ofOtherData: own.filter((each) => each.key !== key),
-      };
-    }),
-    records,
-    heldOut,
-  );
+  const declaring: Declaring[] = [];
+  for (const { decision, split, change, declaration, key } of declared) {
+    const own = records.whole.filter(
+      (each) => each.confirmation.declaration === declaration,
+    );
+    const ofItsKey = own.find((each) => each.key === key);
+    declaring.push({
+      decision,
+      split,
+      ofItsKey,
+      ofOtherData: own.filter((each) => each.key !== key),
+      obstruction:
+        ofItsKey === undefined
+          ? await firstRefusal(
+              confirmPlaces(folders.outDir, decision, { split, change }),
+              (path) => posixPath(folders.root, path) || '.',
+            )
+          : undefined,
+    });
+  }
+  return new DeclaredConfirmations(declaring, records, heldOut);
 }
 
 // What the records tell of each held-out split (ADR 0007).
@@ -371,16 +497,24 @@ export class DeclaredConfirmations {
   ): Confirmations {
     const confirmed: Confirmed[] = [];
     const blocked: Unconfirmable[] = [];
+    const obstructed: Obstructed[] = [];
     for (const { split: each, found } of told) {
       const { decision, split } = each;
+      // The records' look at the folder goes first, as it names the path from
+      // the top of the repository.
+      const obstruction =
+        misplacedError(this.#records.misplaced, decision.name) ??
+        each.obstruction;
       if (found !== undefined && !(found instanceof FileContentError)) {
         confirmed.push(confirmedBy(decision, split, found));
         continue;
       }
       const reason = found ?? unconfirmable(this.#records, this.#heldOut, each);
       if (reason !== undefined) blocked.push({ decision, split, reason });
+      else if (obstruction !== undefined)
+        obstructed.push({ decision, split, obstruction });
     }
-    return new Confirmations(confirmed, blocked, unread);
+    return new Confirmations(confirmed, blocked, unread, obstructed);
   }
 }
 
@@ -427,23 +561,21 @@ function sharing(
 }
 
 // Why a split that no whole record of its declaration confirmed cannot be
-// confirmed: a record that is out of sight, or a cut one, can have spent it, or
-// its own record has no place, which a write would tell only after the systems
-// ran.
+// confirmed: a record that is out of sight, or a cut one, spent it or can have
+// spent it.
 function unconfirmable(
-  { cut, shallow, hidden, misplaced }: Records,
+  { cut, shallow, hidden }: Records,
   heldOut: HeldOut,
   split: DecisionSplit,
 ): Unconfirmable['reason'] | undefined {
   if (shallow) return new ShallowRepositoryError();
   const [first, ...others] = hidden;
   if (first !== undefined) return hiddenError(first, others);
-  return (
-    blockingCut(cut, heldOut, split) ??
-    misplacedError(misplaced, split.decision.name)
-  );
+  return blockingCut(cut, heldOut, split);
 }
 
+// Why the record has no place: what is there is no folder, so it hides no
+// record and spends nothing, and a write would tell only after the systems ran.
 function misplacedError(
   misplaced: readonly Misplaced[],
   name: string,
@@ -453,8 +585,21 @@ function misplacedError(
   );
   if (own === undefined) return undefined;
   return new FileContentError(own.path, {
-    cause: new Error('is no folder, so it can hold no record: move it away'),
+    cause: new Error(recordPlace(own.path).noFolder()),
   });
+}
+
+function recordPlace(path: string): OutputPlace {
+  return new OutputPlace({
+    path,
+    kind: 'folder',
+    use: 'read',
+    holds: 'record',
+  });
+}
+
+function scoresPlace(path: string): OutputPlace {
+  return new OutputPlace({ path, kind: 'file', use: 'read', holds: 'scores' });
 }
 
 // One line for all the folders: it begins with the path of the first.
@@ -467,7 +612,10 @@ function hiddenError(
     ({ why }) => why,
   );
   const hidings = [...byWhy].map(([why, folders]) =>
-    hiding(why, folders.map(({ path }) => path).join(' and ')),
+    recordPlace(first.path).hiding(
+      why,
+      folders.map(({ path }) => path).join(' and '),
+    ),
   );
   const states = hidings.map(({ state }) => state).join(', and ');
   const ways = hidings.map(({ way }) => way).join('; and ');
@@ -477,50 +625,6 @@ function hiddenError(
       `${states}, which can hold the record of a spent split: ${ways}, or commit every record and confirm in a git worktree outside ${them}`,
     ),
   });
-}
-
-// What hides the records of folders, and what brings them into sight.
-function hiding(
-  why: Records['hidden'][number]['why'],
-  folders: string,
-): { readonly state: string; readonly way: string } {
-  switch (why) {
-    case 'no-permission':
-      return {
-        state: `you have no permission to read ${folders}`,
-        way: 'give yourself the permission',
-      };
-    case 'link-loop':
-      return {
-        state: `a link that leads to itself, or through too many links, is in place of ${folders}`,
-        way: 'correct the link',
-      };
-    case 'link-to-nothing':
-      return {
-        state: `a link that leads to nothing is in place of ${folders}`,
-        way: 'bring back what the link leads to, or delete the link when no record was behind it',
-      };
-    case 'too-long':
-      return {
-        state: `a name or a path that is too long for the system leads to ${folders}`,
-        way: 'make it shorter',
-      };
-    case 'no-answer':
-      return {
-        state: `the disk does not answer for ${folders}`,
-        way: 'connect or repair the disk',
-      };
-    case 'replaced':
-      return {
-        state: `during the read, something else took the place of ${folders}`,
-        way: 'run the command again',
-      };
-    default:
-      return {
-        state: `the system gives ${why} for ${folders}`,
-        way: 'put its cause right',
-      };
-  }
 }
 
 // Why a cut key blocks a split. The key is the split's: the split is spent,
@@ -685,8 +789,9 @@ async function exists(path: string): Promise<boolean> {
     await stat(path);
     return true;
   } catch (error) {
-    if (isErrno(error, 'ENOENT')) return false;
-    throw error;
+    const unread = await scoresPlace(path).unread(error);
+    if (isErrno(unread, 'ENOENT')) return false;
+    throw unread;
   }
 }
 
@@ -719,7 +824,7 @@ export function declarationHash(
 export async function changeNotSet(
   outDir: string,
   { name, evaluation: loaded, decision }: LoadedDecision,
-): Promise<ChangeNotSetError> {
+): Promise<ChangeNotSetError | FileContentError> {
   const { selection, confirm } = decision;
   const measure =
     confirm.rule.success.at(0) ?? confirm.rule.guardrails.at(0)?.measure;
@@ -733,9 +838,12 @@ export async function changeNotSet(
   const paths = Paths.from(outDir, loaded, selection);
   const means: { readonly system: string; readonly mean: number }[] = [];
   for (const system of Object.keys(loaded.evaluation.systems)) {
+    const path = paths.scores(system);
+    const refusal = await scoresPlace(path).refusal(shown);
+    if (refusal !== undefined) return refusal;
     let scores: RunScores;
     try {
-      scores = await readScores(paths.scores(system));
+      scores = await readScores(path);
     } catch (error) {
       if (isErrno(error, 'ENOENT')) continue;
       throw error;

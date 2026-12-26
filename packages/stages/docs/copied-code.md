@@ -44,9 +44,16 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 **Three lines of the engine that the bin renders (source code).**
 
 - Places: `shown` in `src/files.ts`, which names a file in an error, and `usd` and `blockedLine` in `src/errors.ts`, which `OverBudgetError` and `BlockedStageError` print; and their copies in `@capricious/cli`, `shown` and `usd` in `packages/cli/src/render.ts` and `blockedLine` in `packages/cli/src/errors.ts`, with which the bin prints the events, the plans and `StaleStagesError` (#9220 step C5, 2026-12-18, when the engine left the cli; none of them is part of this package's API).
-- Same: a path relative to the current folder, `relative(process.cwd(), path)`; dollars to 4 decimals, `amount.toFixed(4)` after a `$`; a blocked stage as `<stage>: blocked (<trigger>): <reason's message>`.
+- Same: a path relative to the current folder, `relative(process.cwd(), path)`, and `.` for that folder; dollars to 4 decimals, `amount.toFixed(4)` after a `$`; a blocked stage as `<stage>: blocked (<trigger>): <reason's message>`.
 - Changed: nothing.
 - A fix to one copy is made in both, and the commit names both files. A third place that prints one of them moves it into one module, designed from what each line prints, not from these copies.
+
+**What hides an entry on disk, and the walk that finds it (source code).**
+
+- Places: `unwrittenCodes`, `whyUnwritten`, `whyHidden` and `DiskEntry.#onTheWay` in `src/confirmation-ledger.ts`, the source, and their copies `hiddenCodes`, `whyHidden` and `OutputPlace.#onTheWay`, with `entryAt`, in `src/files.ts` (#11095, 2026-12-26).
+- Same: nine codes of the system with four causes: no permission, a link that leads to itself, a name that is too long, a disk that does not answer; `ENOENT`, `ENOTDIR` and `EISDIR` outside the table, as another entry took the place; any other code by its name. The walk asks each entry down to the path with `lstat`, then a link with `stat`, and gives the first that is in the way, that nothing is there, or that an entry is. Only an `ENOENT` with nothing there says that nothing is there.
+- Changed: the ledger acts first and walks only after a failure, from the root's folder, over names in bytes, as it lists them from the disk; its cause is that of the act when the walk gives another. `OutputPlace` walks before a stage runs too, from the root of the disk, over names that the declarations give; it also asks for the permission to read or to write, tells a folder in place of a file, refuses a pipe or a socket where a journal or a batch's record goes, lets a write replace a link that leads to nothing, and after a failure its cause is that of the walk. For a file that is at the path after an `ENOENT`, the ledger gives that it is no folder, which it prints nowhere, and `OutputPlace` that another entry took the place.
+- A fix to one copy is made in both, and the commit names both files. A third place that asks what hides an entry moves the table and the walk into one module, designed from what a path can hold, not from these copies (#11105).
 
 **A temporary root of declared files (test code).**
 

@@ -100,7 +100,8 @@ export class NoVerdictError extends Error {
 // full only to be printed, so a record that this version cannot read leaves
 // its split final. A confirm stage is blocked with it too, by a record or a
 // folder of records that does not tell whether the split is spent, and by what
-// leaves its own record no place.
+// keeps the stage from one of its outputs: its record, the runs, the scores or
+// the grades.
 export class FileContentError extends Error {
   override readonly name = 'FileContentError';
   static {
@@ -305,7 +306,6 @@ export class ShallowRepositoryError extends Error {
   }
 }
 
-// A judge or judge-check stage that `repro` gets: it sends a paid batch, so
 // A GIT_DIR that names another repository than the root's folder is in: the
 // records that its user means can be there, where the engine does not look.
 export class OtherRepositoryError extends Error {
@@ -337,6 +337,7 @@ export class MissingRepositoryError extends Error {
   }
 }
 
+// A judge or judge-check stage that `repro` gets: it sends a paid batch, so
 // only its own command runs it.
 export class PaidStageError extends Error {
   override readonly name = 'PaidStageError';

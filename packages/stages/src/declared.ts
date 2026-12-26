@@ -38,32 +38,44 @@ export type Confirmed = {
 // A held-out split that a record spent or can have spent and that no record
 // tells to be confirmed: a cut record, one in a folder that cannot be read, one
 // that a shallow clone lacks, or one of other data while the split does not
-// load; or one whose own record has no place. It has no stage and its confirm is
-// blocked.
+// load. It has no stage and its confirm is blocked.
 export type Unconfirmable = {
   readonly decision: LoadedDecision;
   readonly split: string;
   readonly reason: FileContentError | ShallowRepositoryError;
 };
 
+// A held-out split that no record spent, and what keeps its confirm from an
+// output that it reads or writes. Its confirm is blocked, and its run and judge
+// stages are not: what they make, the confirm reads once nothing is in the way.
+export type Obstructed = {
+  readonly decision: LoadedDecision;
+  readonly split: string;
+  readonly obstruction: FileContentError;
+};
+
 // The confirmed splits that a command knows: those found when it declared its
 // stages, and each that a confirm stage found of its own declaration when it
-// ran; the splits that could not be confirmed when it declared its stages; and,
-// for a command that loads no split, the unread ones: a record of other data
-// has their declaration, and only their queries tell whether it confirmed them.
+// ran; the splits that could not be confirmed when it declared its stages, and
+// the obstructed ones; and, for a command that loads no split, the unread ones:
+// a record of other data has their declaration, and only their queries tell
+// whether it confirmed them.
 export class Confirmations {
   readonly #each: Confirmed[];
   readonly unconfirmable: readonly Unconfirmable[];
   readonly unread: readonly DecisionSplit[];
+  readonly #obstructed: readonly Obstructed[];
 
   constructor(
     each: readonly Confirmed[],
     unconfirmable: readonly Unconfirmable[],
     unread: readonly DecisionSplit[],
+    obstructed: readonly Obstructed[],
   ) {
     this.#each = [...each];
     this.unconfirmable = unconfirmable;
     this.unread = unread;
+    this.#obstructed = obstructed;
   }
 
   add(confirmed: Confirmed): void {
@@ -93,9 +105,24 @@ export class Confirmations {
     );
   }
 
+  // What is in the way of the confirm of an open split.
+  obstruction(
+    decision: LoadedDecision,
+    split: string,
+  ): FileContentError | undefined {
+    return this.#obstructed.find(
+      (each) => each.decision === decision && each.split === split,
+    )?.obstruction;
+  }
+
   // With each unread split open: the stages that the root can have.
   withUnreadOpen(): Confirmations {
-    return new Confirmations(this.#each, this.unconfirmable, []);
+    return new Confirmations(
+      this.#each,
+      this.unconfirmable,
+      [],
+      this.#obstructed,
+    );
   }
 
   // The confirmed split whose confirm stage the name would be.

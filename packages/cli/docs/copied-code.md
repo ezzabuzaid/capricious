@@ -29,6 +29,13 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Changed: the source has a fake judge, a pool and a third system with no run. In the other two people graded each pair, so they have no judge and no pool. `decisionRoot` takes no files, has a second decision, `twin`, of the other change on the same split, and ignores `node_modules` in git. The third is in no git repository, and has two documents, two queries, graded relevance and two comparisons.
 - With three places, its move into `src/testing` is due. Until then a fix to one copy is made in all, and the commit names the files.
 
+**The makers of a pipe, a socket and a link in place of an output (test code).**
+
+- Places: `pipe`, `socket` and `linkTo`, with the type `Make`, in `src/decision-record-entries.test.ts`, the source, and their copies `pipe`, `socket`, `linkToNothing` and `linkToItself` in `src/output-places.test.ts` (#11095, 2026-12-26).
+- Same: a pipe made with `mkfifo` through `Command` of `@zukhruf/process`; a socket that listens at a short path in a store and is then renamed to its place, as the path of a socket has at most 104 bytes on macOS; a link to nothing and one to itself.
+- Changed: the source has one `linkTo` that takes the target, for links to files, folders and pipes too; the copy has a maker for each of its two links.
+- A fix to one copy is made in both, and the commit names both files. A third test file that needs them moves them into `src/testing` (#11105).
+
 **The engine's copies.**
 
 - The git helper, the test of an error of another copy of the package, the choice of a declared system's Answering and the file named in a refusal of a text format moved with the engine into `@capricious/stages` (#9220 step C5); their entries are in [its ledger](../../stages/docs/copied-code.md).
