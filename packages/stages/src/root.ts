@@ -589,9 +589,10 @@ class Root {
   // confirmed, then the record of each split, read back: the record of a
   // confirmed split, from git when it is not on disk, is given and counts
   // too, and nothing runs for it; when its file is cut, the whole text is
-  // written over it. Each confirm stage is the target, so the engine holds a
-  // judge stage upstream, as for reproduce: confirm never sends a paid batch.
-  // Ends with the decision.
+  // written over it, but never over a file that the user has no permission to
+  // read: the call then rejects and names that file. Each confirm stage is the
+  // target, so the engine holds a judge stage upstream, as for reproduce:
+  // confirm never sends a paid batch. Ends with the decision.
   confirm(
     decision: string,
     parallelism: Parallelism,
