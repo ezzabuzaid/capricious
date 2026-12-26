@@ -58,16 +58,19 @@ void test.each(
       name: 'a folder without corpus.jsonl',
       missing: 'corpus.jsonl',
       problems: ['corpus.jsonl is missing'],
+      cause: FileNotFoundError,
     },
     {
       name: 'a folder without queries.jsonl',
       missing: 'queries.jsonl',
       problems: ['queries.jsonl is missing'],
+      cause: FileNotFoundError,
     },
     {
       name: 'a folder without qrels.json',
       missing: 'qrels.json',
       problems: ['qrels.json is missing'],
+      cause: FileNotFoundError,
     },
     {
       name: 'judged documents that corpus.jsonl lacks',
@@ -77,16 +80,19 @@ void test.each(
       problems: [
         'The qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks',
       ],
+      cause: RefusedDataError,
     },
     {
       name: 'a row that is no JSON',
       files: { 'corpus.jsonl': '{"_id":"d1"\n' },
       problems: ['Line 1 of corpus.jsonl is not JSON: "{\\"_id\\":\\"d1\\""'],
+      cause: RefusedDataError,
     },
     {
       name: 'a text of the wrong kind',
       files: { 'corpus.jsonl': jsonl([{ _id: 'd1', title: '', text: 7 }]) },
       problems: ['Line 1 of corpus.jsonl: text is a string, not 7'],
+      cause: RefusedDataError,
     },
     {
       name: 'a qrels.json that is cut short',
@@ -94,11 +100,13 @@ void test.each(
       problems: [
         "qrels.json is not JSON: Expected ',' or '}' after property value in JSON at position 13 (line 1 column 14)",
       ],
+      cause: RefusedDataError,
     },
     {
       name: 'a grade that is not a whole number',
       files: { 'qrels.json': '{"q1":{"d1":1.5}}' },
       problems: ['The grade of "d1" is a whole number, not 1.5'],
+      cause: RefusedDataError,
     },
     {
       name: 'a corpus of no document',
@@ -106,14 +114,16 @@ void test.each(
       problems: [
         'The corpus of a test collection holds one document or more, not none',
       ],
+      cause: RefusedDataError,
     },
   ] satisfies readonly {
     name: string;
     files?: Readonly<Record<string, string>>;
     missing?: keyof typeof valid;
     problems: readonly string[];
+    cause: typeof FileNotFoundError | typeof RefusedDataError;
   }[],
-  ({ name, files, missing, problems }) =>
+  ({ name, files, missing, problems, cause }) =>
     test(`load refuses ${name}, and names it`, async () => {
       // Arrange
       await using folder = await new TemporaryFiles().directory('collection-', {
@@ -136,6 +146,7 @@ void test.each(
       await assert.rejects(opened, (error) => {
         assert.ok(error instanceof TestCollectionError);
         assert.deepEqual(error.problems, problems);
+        assert.ok(error.cause instanceof cause);
         return true;
       });
     }),

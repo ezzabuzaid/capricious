@@ -1240,6 +1240,24 @@ void test(
   },
 );
 
+void test('a host that calls throw() on a run during a stage gets its own error once that stage is recorded, and no later stage starts', async () => {
+  // Arrange
+  await using host = await leavingRoot('ends well');
+  const events = host.events()[Symbol.asyncIterator]();
+  await events.next();
+  await host.leaving();
+  const mine = new Error('mine');
+
+  // Act
+  const thrown = async () => events.throw?.(mine);
+
+  // Assert: a stage still in flight holds the file lock, and refuses this run.
+  await assert.rejects(thrown, (error) => error === mine);
+  assert.deepEqual(started(await Array.fromAsync(host.events())), [
+    'score:tiny-eval@test',
+  ]);
+});
+
 void test('a host that leaves a run twice during a stage has left it, by its second leave alone, only once that stage is recorded', async () => {
   // Arrange
   await using host = await leavingRoot('ends well');
@@ -1291,6 +1309,20 @@ void test('a host that leaves a smoke run before its first next() starts nothing
   // Assert
   assert.deepEqual(await events.next(), { done: true, value: undefined });
   assert.equal(await host.asked(), 0);
+});
+
+void test('a smoke run that a host made and did not read yet asks no query while the host reads another to its end', async () => {
+  // Arrange: a run that started when it was made has a head start, and the
+  // queries of the other one take 800 ms after its own start.
+  await using host = await smokingRoot(100);
+  const { signal } = new AbortController();
+  host.events(signal);
+
+  // Act
+  await Array.fromAsync(host.events(signal));
+
+  // Assert
+  assert.equal(await host.asked(), 8);
 });
 
 void test("qrels of a collection whose folder is not there rejects with the DeclarationError of the collection's file, whose cause is the FileNotFoundError", async () => {
