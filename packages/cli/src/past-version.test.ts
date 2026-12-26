@@ -1260,6 +1260,61 @@ void test.each(
     }),
 );
 
+void test.each(
+  [
+    {
+      name: 'whole on one line when a person can fix it',
+      counter: `{
+      async count() {
+        const { Command } = await import('@zukhruf/process');
+        const options = { env: { PATH: '/usr/bin' }, clock: globalThis };
+        await Promise.any(
+          ['no-helper-a', 'no-helper-b'].map((helper) =>
+            new Command(helper, [], options).run(),
+          ),
+        );
+      },
+    }`,
+      reason:
+        'All promises were rejected; no-helper-a could not start: no-helper-a is not on the PATH. Install it, or add its folder to the PATH.; no-helper-b could not start: no-helper-b is not on the PATH. Install it, or add its folder to the PATH.',
+    },
+    {
+      name: 'cut at 200 characters when it is an error of the AI SDK',
+      counter: `{
+      async count() {
+        const { UnsupportedFunctionalityError } = await import('ai');
+        throw new UnsupportedFunctionalityError({
+          functionality: 'a count',
+          message: 'w'.repeat(201),
+        });
+      },
+    }`,
+      reason: `${'w'.repeat(199)}…`,
+    },
+  ],
+  ({ name, counter, reason }) =>
+    test(`plan prints the reason why it could not count the pairs of a judge ${name}`, async () => {
+      // Arrange
+      await using folder = await root();
+      await declareCounter(folder.path, counter, { status: 200, body: '{}' });
+      const ran = await capricious('run', 'tiny-eval', '--root', folder.path);
+      assert.equal(ran.exitCode, 0, ran.stderr);
+
+      // Act
+      const result = await capricious('plan', '--root', folder.path);
+
+      // Assert
+      assert.equal(result.exitCode, 0, result.stderr);
+      const line = result.lines.find((each) =>
+        each.startsWith('judge:tiny@test/judge: hold (manual): '),
+      );
+      assert.ok(
+        line?.endsWith(`; 6 pairs, not counted: ${reason}`),
+        result.stdout,
+      );
+    }),
+);
+
 void test('plan fails with the stack of a bug in the counter of a judge', async () => {
   // Arrange
   await using folder = await root();
@@ -2457,7 +2512,7 @@ void test('judge whose rubric changed after a kill that left no recorded batch k
   assert.equal(new Set(files.map(({ judge }) => judge.prompt)).size, 2);
 });
 
-void test('judge whose rubric changed while its batch is recorded refuses, and leaves the journal and the record as they were; the earlier rubric then gets every answer with no new batch', async () => {
+void test('judge whose rubric changed while its batch is recorded refuses, plan names the whole refusal, and both leave the journal and the record as they were; the earlier rubric then gets every answer with no new batch', async () => {
   // Arrange
   await using folder = await root();
   await declareBatches(folder.path, {
@@ -2476,6 +2531,8 @@ void test('judge whose rubric changed while its batch is recorded refuses, and l
 
   // Act
   const refused = await capricious('judge', 'tiny-eval', '--root', folder.path);
+  const planned = await capricious('plan', '--root', folder.path);
+  const json = await capricious('plan', '--json', '--root', folder.path);
   const leftByRefusal = await Promise.all([
     readFile(join(folder.path, judging.journal), 'utf8'),
     readFile(record, 'utf8'),
@@ -2484,10 +2541,28 @@ void test('judge whose rubric changed while its batch is recorded refuses, and l
   const result = await capricious('judge', 'tiny-eval', '--root', folder.path);
 
   // Assert
+  const { message } = new BatchMismatchError(record);
   assert.equal(refused.exitCode, 1, refused.stdout);
+  assert.ok(refused.stderr.includes(message), refused.stderr);
+  assert.equal(planned.exitCode, 0, planned.stderr);
+  const line = planned.lines.find((each) =>
+    each.startsWith('judge:tiny@test/judge: hold (manual): '),
+  );
   assert.ok(
-    refused.stderr.includes(new BatchMismatchError(record).message),
-    refused.stderr,
+    line?.endsWith(`; 6 pairs, not counted: ${message}`),
+    planned.stdout,
+  );
+  assert.equal(json.exitCode, 0, json.stderr);
+  const { steps } = z
+    .object({
+      steps: z.array(
+        z.object({ stage: z.string(), estimate: z.unknown().optional() }),
+      ),
+    })
+    .parse(JSON.parse(json.stdout));
+  assert.deepEqual(
+    steps.find(({ stage }) => stage === 'judge:tiny@test/judge')?.estimate,
+    { status: 'mismatched-batch', pairs: 6, reason: message },
   );
   assert.deepEqual(leftByRefusal, left);
   assert.equal(result.exitCode, 0, result.stderr);

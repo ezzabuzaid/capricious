@@ -200,7 +200,15 @@ export type JudgeEstimate = {
     readonly pairs: number;
     readonly reason: string;
 } | {
+    readonly status: 'mismatched-batch';
+    readonly pairs: number;
+    readonly reason: string;
+} | {
     readonly status: 'not-counted';
+    readonly pairs: number;
+    readonly reason: string;
+} | {
+    readonly status: 'sdk-error';
     readonly pairs: number;
     readonly reason: string;
 };

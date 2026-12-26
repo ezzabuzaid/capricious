@@ -14,6 +14,32 @@ renderer()(JSON.parse(process.argv[1]));`;
 // first 10,000.
 const codes = '\u001B[0m'.repeat(2499);
 
+void test('a reason that a person can fix prints whole on one line, with no control code and with its lines joined', async () => {
+  // Arrange
+  const event = {
+    type: 'estimated',
+    estimate: {
+      status: 'not-counted',
+      pairs: 6,
+      reason: `\u001B[31mNo key was read\u001B[0m\r\n\n  one\thelper\u0007is \u202Emissing\n\u0007\n${'w'.repeat(201)}\n`,
+    },
+  } satisfies StagesEvent;
+
+  // Act
+  const result = await new Command(
+    process.execPath,
+    ['--input-type=module', '--eval', printEvent, JSON.stringify(event)],
+    { env: process.env, clock: globalThis },
+  ).run();
+
+  // Assert
+  assert.equal(result.stderr, '');
+  assert.equal(
+    result.stdout,
+    `6 pairs, not counted: No key was read; one helper is missing; ${'w'.repeat(201)}\n`,
+  );
+});
+
 void test.each(
   [
     ...[
@@ -122,7 +148,7 @@ void test.each(
       // Arrange
       const event = {
         type: 'estimated',
-        estimate: { status: 'not-counted', pairs: 6, reason: words },
+        estimate: { status: 'sdk-error', pairs: 6, reason: words },
       } satisfies StagesEvent;
 
       // Act

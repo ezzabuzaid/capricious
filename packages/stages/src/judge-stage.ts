@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 
 import {
   type BatchEstimate,
+  BatchMismatchError,
   BatchSdkError,
   ProviderBatch,
   UnknownStartError,
@@ -545,8 +546,23 @@ export type JudgeEstimate =
       readonly pairs: number;
       readonly reason: string;
     }
+  // The stage's batch was started for other requests, such as before the judge
+  // changed, which judge refuses too.
+  | {
+      readonly status: 'mismatched-batch';
+      readonly pairs: number;
+      readonly reason: string;
+    }
+  // The reason is what a person can fix: a reader needs it whole.
   | {
       readonly status: 'not-counted';
+      readonly pairs: number;
+      readonly reason: string;
+    }
+  // The reason is the message of an AI SDK error, of any length, and no person
+  // can fix it by a setting.
+  | {
+      readonly status: 'sdk-error';
       readonly pairs: number;
       readonly reason: string;
     };
@@ -588,10 +604,12 @@ export async function estimateJudging(
     const pairs = sending.prompts.length;
     if (error instanceof UnknownStartError)
       return { status: 'unknown-start', pairs, reason: error.message };
+    if (error instanceof BatchMismatchError)
+      return { status: 'mismatched-batch', pairs, reason: error.message };
     // An error of the AI SDK, such as for a count that cannot be read, is no
     // fault that a person can fix, but it stops nothing else, as below.
     if (error instanceof BatchSdkError)
-      return { status: 'not-counted', pairs, reason: error.message };
+      return { status: 'sdk-error', pairs, reason: error.message };
     // What a person can fix, such as no key to count with or what judge would
     // refuse with: the plan names it and goes on.
     const reported = report(error);

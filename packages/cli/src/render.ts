@@ -73,12 +73,27 @@ const readLimit = 10_000;
 // whole: its remedy is at its end. The same rule is in @zukhruf/model-middleware
 // (docs/copied-code.md).
 function foreign(text: string): string {
-  return stripVTControlCharacters(text.slice(0, readLimit))
-    .replace(/[\u202A-\u202E\u2066-\u2069]/g, '')
-    .replace(/[\p{Cc}--[\r\n]]+/gv, ' ')
+  return withoutControls(text.slice(0, readLimit))
     .trim()
     .replace(/[\r\n].*/s, '…')
     .replace(/^(.{199}).{2,}$/su, '$1…');
+}
+
+// The message of an error that a person can fix, whole, as a part of one line
+// of the bin: what to do is often at its end or on a later line.
+function advice(message: string): string {
+  return withoutControls(message)
+    .split(/[\r\n]+/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .join('; ');
+}
+
+// Keeps the line breaks, which each caller treats in its own way.
+function withoutControls(text: string): string {
+  return stripVTControlCharacters(text)
+    .replace(/[\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/[\p{Cc}--[\r\n]]+/gv, ' ');
 }
 
 // Each event of a run as the lines it prints: a warning on stderr, as
@@ -523,7 +538,10 @@ function estimateLine(estimate: JudgeEstimate): string {
       return `${estimate.pairs} ${plur('pair', estimate.pairs)} ${attemptsLine(estimate.attempts)}, cost unknown: a route of the judge has no counter`;
     case 'unknown-start':
       return `${estimate.pairs} ${plur('pair', estimate.pairs)}, not counted: ${estimate.reason}`;
+    case 'mismatched-batch':
     case 'not-counted':
+      return `${estimate.pairs} ${plur('pair', estimate.pairs)}, not counted: ${advice(estimate.reason)}`;
+    case 'sdk-error':
       return `${estimate.pairs} ${plur('pair', estimate.pairs)}, not counted: ${foreign(estimate.reason)}`;
   }
 }
