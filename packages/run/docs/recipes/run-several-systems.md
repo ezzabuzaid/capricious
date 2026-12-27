@@ -15,8 +15,9 @@
 SciFact declares each system as a file of `apps/scifact/src/systems/`, a function that indexes the collection on a scope and gives a ready retriever (`apps/scifact/src/systems/sqlite-bm25.ts`):
 
 ```ts
-import type { Topics } from '@zukhruf/evals/ranking';
 import { OrMatch, SqliteBM25Retriever } from '@zukhruf/retrieval/sqlite';
+
+import type { Topics } from '@capricious/collections';
 
 import { Fts5Indexer } from '../indexing/fts5-indexer.ts';
 

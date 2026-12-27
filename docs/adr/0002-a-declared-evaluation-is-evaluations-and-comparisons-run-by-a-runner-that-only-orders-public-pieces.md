@@ -1,5 +1,7 @@
 # A declared evaluation is evaluations and comparisons, run by a runner that only orders public pieces
 
+Superseded in part on 2026-12-27 (zukhruf #11270) for the package of some public pieces, in the entries below of #7866, #7893, #8014 and #8128. The layouts, `Topics`, `TestCollection` and `DepthPool` are classes of `@capricious/collections` now, not of `@zukhruf/evals/ranking`, and a hand script scores a collection with `RetrievalEvaluator` of that package, where it used `RelevanceEvaluator` ([ADR 0010 of collections](../../packages/collections/docs/adr/0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md)). `TestCollection` still refuses a judged query that its queries lack. `TrecRes`, `Unjudged`, `TrecRun` and the comparison stay in `@zukhruf/evals/ranking`.
+
 Moved 2026-12-13 (#8014) from the retrieval-eval repo at a057a68, where it was recorded, with the packages of the framework: the package `retrieval-eval` is now `@capricious/cli`, its bin `retrieval-eval` is now `capricious`, and `@retrieval-eval/judge` is now `@capricious/assessor`. The commits, the backlog items and the `apps/` paths below are those of the retrieval-eval repo, where SciFact stays as a consumer of these packages. The commands below use the new name of the bin.
 
 Status: Accepted 2026-12-10 (backlog #7756).

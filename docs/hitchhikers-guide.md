@@ -64,7 +64,7 @@ All four kinds of file are declarations: none runs by itself. The bin derives st
 
 ## Your first root (the towel)
 
-A hitchhiker always knows where the towel is. This root is the towel: four documents, four queries, two systems, no judge and no cost. Make the folder anywhere that can import `@capricious/cli`, `@zukhruf/evals` and `@zukhruf/fs`.
+A hitchhiker always knows where the towel is. This root is the towel: four documents, four queries, two systems, no judge and no cost. Make the folder anywhere that can import `@capricious/cli`, `@capricious/collections`, `@zukhruf/evals` and `@zukhruf/fs`.
 
 The data, in BEIR's layout:
 
@@ -89,15 +89,15 @@ q3	d4	1
 q4	d3	1
 ```
 
-**The collection.** Where the files are, how a split reads them, and what the grades mean. Import it from `@capricious/cli/collection`, not from `@capricious/cli`:
+**The collection.** Where the files are, how a split reads them, and what the grades mean. Import `CollectionLoader` from `@capricious/cli/collection`, not from `@capricious/cli`. Import the layouts, the query formats, `Topics`, `TestCollection` and `DepthPool` from `@capricious/collections`, not from `@zukhruf/evals/ranking`. The classes tell each other by `instanceof`, so a layout or a `DepthPool` of `@capricious/collections` takes a `TestCollection` of `@zukhruf/evals/ranking` as one with no grades, with no error ([Move from `@zukhruf/evals/ranking`](../packages/collections/README.md#move-from-zukhrufevalsranking)).
 
 ```ts title="src/collections/guide.ts"
 import { fileURLToPath } from 'node:url';
 
-import { BeirLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
 
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
+import { BeirLayout } from '@capricious/collections';
 
 export default new CollectionLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
@@ -110,7 +110,7 @@ export default new CollectionLoader(
 **A system.** A function from the collection's topics (corpus and queries, never the grades) to a `Retriever`: a query in, passages out, best first. Each passage's `source` is the document id that the run records:
 
 ```ts title="src/systems/word-overlap.ts"
-import type { Topics } from '@zukhruf/evals/ranking';
+import type { Topics } from '@capricious/collections';
 
 // Ranks each document by how many words of the query it holds.
 export default async function wordOverlap(collection: Topics) {
@@ -137,14 +137,14 @@ export default async function wordOverlap(collection: Topics) {
 ```
 
 ```ts title="src/systems/by-id.ts"
-import type { Topics } from '@zukhruf/evals/ranking';
+import type { Topics } from '@capricious/collections';
 
 // Ignores the query: every document, by id. A floor to beat.
 export default async function byId(collection: Topics) {
-  const passages = [];
-  for await (const [id, { text }] of collection.corpus) {
-    passages.push({ passage: { id, source: id, text, metadata: {} } });
-  }
+  const passages = await Array.fromAsync(
+    collection.corpus,
+    ([id, { text }]) => ({ passage: { id, source: id, text, metadata: {} } }),
+  );
   return {
     async retrieve() {
       return { passages, failures: new Map() };

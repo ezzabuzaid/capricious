@@ -2,7 +2,7 @@
 
 **Use case.** You want to score retrieval systems on a test collection, and compare them. You do not write a script for each stage. You write down what exists: the collection, the systems, the judge when one grades the pool, the evaluation and the comparisons, one file for each. The `capricious` bin finds the files, checks them, and derives the stages and their files ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)). This recipe uses SciFact's root as the example: `apps/scifact`, this repo's example root.
 
-**What you need.** The `@capricious/cli` package for the types, the collection's `CollectionLoader` and the bin, `@capricious/assessor` for the judge's prompt, `@zukhruf/evals` for the measures, and a `Retriever` of `@zukhruf/retrieval` for each system. The judge needs a provider's batch API, such as `OpenRouterBatch` of `@zukhruf/batch/openrouter` with `@openrouter/ai-sdk-provider` beside it, which SciFact uses, or `anthropic.experimental_batch()` of `@ai-sdk/anthropic`; or any provider of the AI SDK, for [one call for each request](#a-judge-that-sends-one-call-for-each-request). The bin runs from `packages/cli/dist`, so build it first with `npx nx run cli:build`.
+**What you need.** The `@capricious/cli` package for the types, the collection's `CollectionLoader` and the bin, `@capricious/collections` for the collection's layout, `@capricious/assessor` for the judge's prompt, `@zukhruf/evals` for the measures, and a `Retriever` of `@zukhruf/retrieval` for each system. The judge needs a provider's batch API, such as `OpenRouterBatch` of `@zukhruf/batch/openrouter` with `@openrouter/ai-sdk-provider` beside it, which SciFact uses, or `anthropic.experimental_batch()` of `@ai-sdk/anthropic`; or any provider of the AI SDK, for [one call for each request](#a-judge-that-sends-one-call-for-each-request). The bin runs from `packages/cli/dist`, so build it first with `npx nx run cli:build`.
 
 ## The steps
 
@@ -38,11 +38,11 @@ export default {
 A collection file default-exports a `CollectionLoader`: the file system, the collection layout of each split, its grades (`new HumanGrades(scale)` with the grade scale of its qrels, [GLOSSARY.md](../../GLOSSARY.md), or `new NoGrades()`), whether its queries are documents of its corpus and its splits. SciFact reads the test split of `mteb/scifact`'s Hugging Face dataset card at one commit, from the folder that `hf download` of Python's huggingface_hub prints (`@zukhruf/fs` ADR 0018). Its qrels are binary at relevance level 2, and its queries are not documents of its corpus:
 
 ```ts title="apps/scifact/src/collections/scifact.ts"
-import { HfDatasetLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
 import { Command, ExitError } from '@zukhruf/process';
 
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
+import { MtebLayout } from '@capricious/collections';
 
 // mteb/scifact at one commit, every file of it, in the cache of Python's
 // huggingface_hub: hf download prints the folder of the commit there (fs ADR
@@ -68,17 +68,17 @@ if (download.exitCode !== 0) throw new ExitError('hf download', download);
 // counts as that 1: TREC DL's relevance level for UMBRELA's 0 to 3.
 export default new CollectionLoader(
   new DirFileSystem(download.stdout.trim()),
-  (split) => new HfDatasetLayout({ split }),
+  (split) => new MtebLayout({ split }),
   new HumanGrades({ relevance: 'binary', relevanceLevel: 2 }),
   { ignoreIdenticalIds: false, splits: ['test'] },
 );
 ```
 
-A collection declares its splits, each of which is run, judged and scored apart ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)): a dataset with a dev and a test split is one file, `(split) => new HfDatasetLayout({ subset, split })` with `splits: ['dev', 'test']`, not a file per split.
+A collection declares its splits, each of which is run, judged and scored apart ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)): a dataset with a dev and a test split is one file, `(split) => new MtebLayout({ subset, split })` with `splits: ['dev', 'test']`, not a file per split.
 
 A collection that no one graded yet, with a corpus and queries and no qrels file, default-exports a `CollectionLoader` whose grades are `new NoGrades()`: it reads no qrels file and gives no grade scale. Its runs are pooled first and judged, and the judge's grades are its only grades ([Load a test collection](../../packages/cli/docs/recipes/load-a-test-collection.md#a-collection-that-no-one-graded-yet)).
 
-The file systems and the layouts are in [Load a test collection](../../packages/cli/docs/recipes/load-a-test-collection.md).
+The file systems and the layouts are in [Load a test collection](../../packages/cli/docs/recipes/load-a-test-collection.md). Import the layouts, the query formats, `Topics`, `TestCollection` and `DepthPool` from `@capricious/collections`, not from `@zukhruf/evals/ranking`. The classes tell each other by `instanceof`, so a layout or a `DepthPool` of `@capricious/collections` takes a `TestCollection` of `@zukhruf/evals/ranking` as one with no grades, with no error ([Move from `@zukhruf/evals/ranking`](../../packages/collections/README.md#move-from-zukhrufevalsranking)).
 
 ### A system
 
@@ -93,13 +93,14 @@ export type System<Q extends QueryType = string> = (
 ) => Promise<Retriever<Q>>;
 ```
 
-`Q` is the collection's query: a string, as SciFact's, or a record that the collection's layout reads with a `QueryFormat` of `@zukhruf/evals/ranking` ([A collection whose queries are records](../../packages/cli/docs/recipes/load-a-test-collection.md#a-collection-whose-queries-are-records)). The retriever gets each query as the layout read it, so a record that is a `QueryBundle` of `@zukhruf/retrieval` (`query`, `keywords`, `customEmbeddings`) reaches it whole: a keyword retriever matches its `keywords`, and the judge's `{query}` is its `query`, or that of the collection's [`judgeLayout`](#a-text-that-only-the-judge-reads) ([ADR 0005](../adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md)). Such an evaluation writes `satisfies Evaluation<ItsRecord>`.
+`Q` is the collection's query: a string, as SciFact's, or a record that the collection's layout reads with a `QueryFormat` of `@capricious/collections` ([A collection whose queries are records](../../packages/cli/docs/recipes/load-a-test-collection.md#a-collection-whose-queries-are-records)). The retriever gets each query as the layout read it, so a record that is a `QueryBundle` of `@zukhruf/retrieval` (`query`, `keywords`, `customEmbeddings`) reaches it whole: a keyword retriever matches its `keywords`, and the judge's `{query}` is its `query`, or that of the collection's [`judgeLayout`](#a-text-that-only-the-judge-reads) ([ADR 0005](../adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md)). Such an evaluation writes `satisfies Evaluation<ItsRecord>`.
 
-The function gets the topics of the loaded collection, a `Topics` of `@zukhruf/evals/ranking` (its corpus, its queries and `ignoreIdenticalIds`, with no qrels on them, of a graded collection too, so a system never reads a grade), and gives a ready `Retriever`. Its answer is a list of passages, best first; the run file keeps that order, tied documents too, and scores each document by its place, so a scored answer fits and its scores are not read. The snapshot names the collection's files, so a system that keeps its index between runs, as agent-backlog's systems do, keeps one for each snapshot; SciFact's systems leave it out. It indexes the corpus itself. It puts what it holds, such as an index, on `scope`. The run stage disposes the scope after the run (`InThread` of `@capricious/run`, `packages/run/src/in-thread.ts`); with `--workers` above 1, `OnWorkers` runs the system on each worker, which builds it on its own scope and disposes it before it exits (`serve`, `packages/run/src/serve.ts`). Give `signal` to what the build waits for, such as a `fetch`: it aborts when the run is aborted, and the run does not wait for the build after that ([ADR 0004](../adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md)). The evaluation never sees how a system indexes. A system over a search API or over an index that already exists does not read the corpus. It only gives a retriever.
+The function gets the topics of the loaded collection, a `Topics` of `@capricious/collections` (its corpus, its queries and `ignoreIdenticalIds`, with no qrels on them, of a graded collection too, so a system never reads a grade), and gives a ready `Retriever`. Its answer is a list of passages, best first; the run file keeps that order, tied documents too, and scores each document by its place, so a scored answer fits and its scores are not read. The snapshot names the collection's files, so a system that keeps its index between runs, as agent-backlog's systems do, keeps one for each snapshot; SciFact's systems leave it out. It indexes the corpus itself. It puts what it holds, such as an index, on `scope`. The run stage disposes the scope after the run (`InThread` of `@capricious/run`, `packages/run/src/in-thread.ts`); with `--workers` above 1, `OnWorkers` runs the system on each worker, which builds it on its own scope and disposes it before it exits (`serve`, `packages/run/src/serve.ts`). Give `signal` to what the build waits for, such as a `fetch`: it aborts when the run is aborted, and the run does not wait for the build after that ([ADR 0004](../adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md)). The evaluation never sees how a system indexes. A system over a search API or over an index that already exists does not read the corpus. It only gives a retriever.
 
 ```ts title="apps/scifact/src/systems/sqlite-bm25.ts"
-import type { Topics } from '@zukhruf/evals/ranking';
 import { OrMatch, SqliteBM25Retriever } from '@zukhruf/retrieval/sqlite';
+
+import type { Topics } from '@capricious/collections';
 
 import { Fts5Indexer } from '../indexing/fts5-indexer.ts';
 
@@ -205,27 +206,28 @@ export default {
 
 ### A text that only the judge reads
 
-A document can say what the judge should decide alone. A ticket that someone closed as a duplicate names its twin, and the judge that reads the note grades the note. The systems search the ticket as it stands, and the judge should read it as it was filed. Give the collection a `judgeLayout`, any layout of `@zukhruf/evals/ranking` over the same file system, as a TREC topic has a title that systems search and a narrative that assessors read:
+A document can say what the judge should decide alone. A ticket that someone closed as a duplicate names its twin, and the judge that reads the note grades the note. The systems search the ticket as it stands, and the judge should read it as it was filed. Give the collection a `judgeLayout`, any layout of `@capricious/collections` over the same file system, as a TREC topic has a title that systems search and a narrative that assessors read:
 
 ```ts
-import { HfDatasetLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
 
 import { CollectionLoader, NoGrades } from '@capricious/cli/collection';
+import { MtebLayout } from '@capricious/collections';
 
 export default new CollectionLoader(
   new DirFileSystem('/data/tickets'),
-  (split) => new HfDatasetLayout({ subset: 'duplicate', split }),
+  (split) => new MtebLayout({ subset: 'duplicate', split }),
   new NoGrades(),
   {
     ignoreIdenticalIds: true,
     splits: ['dev', 'test'],
     judgeLayout: (split) =>
-      new HfDatasetLayout({ subset: 'duplicate-as-filed', split }),
+      new MtebLayout<string>({ subset: 'duplicate-as-filed', split }),
   },
 );
 ```
 
+- The queries of the file are strings, so the layout is an `MtebLayout<string>`: without `<string>`, TypeScript takes the query type from the option, `JudgedQuery`, and asks for a `QueryFormat` in `queries`.
 - Every prompt of the judge holds the texts of `judgeLayout`: those of `judge` and `judge-check`, and those that `score`, `confirm` and a check render to find the grades that hold. A system never gets them. With no `judgeLayout`, the judge reads what the systems read.
 - `layout` alone says which queries and documents the collection has. So `judgeLayout` has to read each of them, under the same ids; what it reads beyond them is left out. One that lacks a text is refused by `plan` and by each command that reads the judge's grades, such as `judge`, `score`, `compare`, `confirm` and `repro`, before a system runs or a request is sent: `judgeLayout of the split dev reads no document "3887", which layout reads; a judge layout reads every query and document of its split (1 document, 0 queries missing)`.
 - To add or edit it makes the runs of the collection stale once, as the collection's file is in their code. Each grade whose text changed is a hole again, and the judge is paid for it again.
@@ -283,9 +285,10 @@ To score the system that the product runs, keep the product's window in the syst
 A system of SciFact's root that fuses two BM25 retrievers, one for each tokenizer, as a product that shows 10 would pin the `topK` so (SciFact does not declare it):
 
 ```ts title="src/systems/bm25-fusion.ts"
-import type { Topics } from '@zukhruf/evals/ranking';
 import { FusionRetriever } from '@zukhruf/retrieval';
 import { OrMatch, SqliteBM25Retriever } from '@zukhruf/retrieval/sqlite';
+
+import type { Topics } from '@capricious/collections';
 
 import { Fts5Indexer } from '../indexing/fts5-indexer.ts';
 
@@ -544,6 +547,6 @@ So two evaluations of one collection and one judge read one folder of judgments 
 ## Things to know
 
 - **The bin reads only the `*.ts` files directly in each folder.** It reads `evaluations/`, `comparisons/`, `decisions/` and `checks/` to find the declarations, and `collections/`, `systems/` and `judges/` to find the file that declares each piece, by identity (`declaredFiles` and `findOwners`, `packages/declarations/src/declared-files.ts`). Other folders of the srcDir, such as SciFact's `indexing/`, are plain modules.
-- **A file holds data and instances only.** A system file holds one function. The behaviour stays in the public pieces, which a script can also call: `Runner`, `DepthPool`, `RelevanceEvaluator` and `compareRuns` of `@zukhruf/evals/ranking`, the judge, `HoleFilling`, `timedLog` and `ReportPage` ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
+- **A file holds data and instances only.** A system file holds one function. The behaviour stays in the public pieces, which a script can also call: `Runner`, `DepthPool` and `RetrievalEvaluator` of `@capricious/collections`, `compareRuns` of `@zukhruf/evals/ranking`, the judge, `HoleFilling`, `timedLog` and `ReportPage` ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
 - **One evaluation serves many comparisons.** A third system adds one run file. A new question about the scores is a new comparison file, with its own baseline.
 - **Run the stages with the bin.** `plan`, `run`, `score`, `compare`, `report` and `repro [<stage>]` are in [Run a declared evaluation](./run-a-declared-evaluation.md) and [Compare declared evaluations](./compare-declared-evaluations.md), `confirm <decision>` is in [Confirm a decision](./confirm-a-decision.md), and `judge-check <check>` is in [Check a judge against a pass mark](./check-a-judge-against-a-pass-mark.md). `judge` and `judge-check` send paid calls, and no other command runs them. `plan` shows each stale judge stage with its pairs and their estimated cost when the judge has a counter and the runs are up to date, and only counts: the count calls are free.

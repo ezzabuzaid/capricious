@@ -1,5 +1,7 @@
 # A system gets each query of its collection as the layout read it
 
+Superseded in part on 2026-12-27 (zukhruf #11270) for the package that decision 6 names. `DepthPool`, `Topics`, `TestCollection`, `Layout` and `QueryFormat` are of `@capricious/collections` now, not of `@zukhruf/evals`, and the scorer that takes a `TestCollection<unknown>` is its `RetrievalEvaluator`, in place of `RelevanceEvaluator` ([ADR 0010 of collections](../../packages/collections/docs/adr/0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md)). The pool and the scorer still read ids only.
+
 Status: Accepted 2026-12-14 (backlog #8168, step 2; step 1 is `@zukhruf/evals` ranking ADR 0019, zukhruf 703fbf91).
 
 Changed 2026-12-27 (#10429, [ADR 0021](./0021-a-collection-declares-the-layout-that-only-its-judge-reads.md)): the `{query}` of decision 4 is the information need of the query as the judge's layout reads it, when the collection declares a `judgeLayout`. The systems still get the query of `layout`.

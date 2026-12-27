@@ -44,15 +44,15 @@ q2	d1	0
 q3	d1	0
 ```
 
-The collection says that a judge's grade of 2 or more counts as relevant:
+The collection says that a judge's grade of 2 or more counts as relevant. Import the layouts, the query formats, `Topics`, `TestCollection` and `DepthPool` from `@capricious/collections`, not from `@zukhruf/evals/ranking`. The classes tell each other by `instanceof`, so a layout or a `DepthPool` of `@capricious/collections` takes a `TestCollection` of `@zukhruf/evals/ranking` as one with no grades, with no error ([Move from `@zukhruf/evals/ranking`](../../packages/collections/README.md#move-from-zukhrufevalsranking)).
 
 ```ts title="src/collections/help.ts"
 import { fileURLToPath } from 'node:url';
 
-import { BeirLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
 
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
+import { BeirLayout } from '@capricious/collections';
 
 export default new CollectionLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),

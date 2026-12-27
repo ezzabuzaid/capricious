@@ -2,7 +2,7 @@
 
 **Use case.** You have an app with real questions in its database, and you want an evaluation dataset of them: the articles that a search can find, the questions that people typed, and the article that solved each one. This recipe builds one from the source to the Hugging Face folder. The words bronze, silver, gold, release and side have the meanings of the glossary in [GLOSSARY.md](../../GLOSSARY.md).
 
-**What you need.** `@capricious/datasets` for the dataset, `@eltjs/elt`, `@eltjs/elt-sqlite` and a source of elt for the tables, and one folder for each layer.
+**What you need.** `@capricious/datasets` for the dataset, `@eltjs/elt`, `@eltjs/elt-sqlite` and a source of elt for the tables, `@capricious/collections` to read the dataset back, and one folder for each layer.
 
 ## The steps
 
@@ -23,7 +23,7 @@ Make an empty folder and, in it, install the packages that the program imports, 
 ```sh
 npm init -y
 npm pkg set type=module
-npm install @capricious/datasets @eltjs/elt @eltjs/elt-sqlite @eltjs/source-sqlite-database @zukhruf/evals @zukhruf/fs
+npm install @capricious/datasets @capricious/collections @eltjs/elt @eltjs/elt-sqlite @eltjs/source-sqlite-database @zukhruf/fs
 mkdir -p releases/help-desk-faq
 ```
 
@@ -270,12 +270,13 @@ Questions of customers, and the article that solved each one.
 `read.ts` reads the finished folder, as an evaluation does:
 
 ```ts title="read.ts"
-import { HfDatasetLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
+
+import { MtebLayout } from '@capricious/collections';
 
 const folder = new DirFileSystem('output/help-desk-faq');
 for (const split of ['dev', 'test']) {
-  const layout = new HfDatasetLayout({ subset: 'faq', split });
+  const layout = new MtebLayout({ subset: 'faq', split });
   const { queries, qrels } = await layout.read(folder);
   for (const [id, text] of queries)
     console.log(split, id, text, '=>', [...qrels.case(id).expected.keys()]);

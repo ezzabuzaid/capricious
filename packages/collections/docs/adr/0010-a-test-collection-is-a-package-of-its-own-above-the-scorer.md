@@ -1,5 +1,7 @@
 # A test collection is a package of its own, above the scorer
 
+Changed 2026-12-27 (zukhruf #11270, capricious cc24bfc): the switch that the last entry of "The rulings that this changes" gives as future is done. Since that commit, `@capricious/assessor`, `@capricious/datasets`, `@capricious/declarations`, `@capricious/run` and `@capricious/stages` import this package, and `@capricious/cli` imports it in its tests only. `@capricious/holdout` and `@capricious/report` do not import it. The same commit changed [capricious ADR 0017](../../../../docs/adr/0017-the-dataset-framework-is-capricious-datasets-and-no-other-package-imports-it.md) and its lint constraint: `scope:datasets` may now depend on `scope:collections`.
+
 Status: Accepted 2026-12-26 (backlog zukhruf #11270).
 
 Decision-makers: Ezz, on 2026-12-26 (zukhruf #11270), on five splits that the evidence did not decide. The zukhruf session of #11270 decided the rest from the facts below.

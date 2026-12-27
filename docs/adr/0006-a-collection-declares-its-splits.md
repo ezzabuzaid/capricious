@@ -1,5 +1,7 @@
 # A collection declares its splits
 
+Superseded in part on 2026-12-27 (zukhruf #11270) for the names of the layouts. They are of `@capricious/collections` now, not of `@zukhruf/evals`, and `HfDatasetLayout` is `MtebLayout` ([ADR 0010 of collections](../../packages/collections/docs/adr/0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md)). Still no layout lists its splits, so the option "The splits read from the dataset" stays rejected.
+
 Superseded in part on 2026-12-17 (#8252) for decision 1's two classes. One `CollectionLoader(fileSystem, layout, grades, { ignoreIdenticalIds, splits })` declares every collection, and its grades part, `new HumanGrades(scale)` or `new NoGrades()`, says what each split holds; `TopicsLoader` is deleted ([ADR 0012](./0012-a-collection-loader-composes-its-file-system-its-layout-and-its-grades.md)). The splits, `load(split)`, `snapshot()` and the rest of this decision stay true.
 
 Status: Accepted 2026-12-15 (backlog #8014, plan step D1).

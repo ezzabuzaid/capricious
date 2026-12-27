@@ -1,5 +1,7 @@
 # A collection declares the layout that only its judge reads
 
+Superseded in part on 2026-12-27 (zukhruf #11270) for the name of a layout in the consequences. `HfDatasetLayout` of `@zukhruf/evals` is `MtebLayout` of `@capricious/collections` now ([ADR 0010 of collections](../../packages/collections/docs/adr/0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md)). Its `toJSON()` still does not name the columns that it reads.
+
 Status: Accepted 2026-12-27 (backlog #10429).
 
 Decision-makers: Ezz, on the declaration, its name and its place (2026-12-27, by dialog through the coordinating session of agent-backlog); the implementer session, on where the refusal is and on the types.

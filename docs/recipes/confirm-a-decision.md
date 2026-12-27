@@ -14,15 +14,15 @@
 
 ## The program
 
-The root is a scratch folder of eight one-word queries, `q1` to `q8`, each with one relevant document, `d1` to `d8` (`apple pie`, `banana pie`, …). The collection reads them with `BeirLayout`, whose `qrels/dev.tsv` grades `q1` to `q3` and whose `qrels/test.tsv` grades `q4` to `q8`. Three free systems rank every document: `exact` ranks first the document that holds the query's word, `by-id` ranks the documents by id whatever the query, and `reverse` ranks last the document that holds the query's word. The qrels are complete, so the evaluation declares no pool and no judge ([ADR 0011](../adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md)): its score and confirm stages read the qrels as they are.
+The root is a scratch folder of eight one-word queries, `q1` to `q8`, each with one relevant document, `d1` to `d8` (`apple pie`, `banana pie`, …). The collection reads them with `BeirLayout`, whose `qrels/dev.tsv` grades `q1` to `q3` and whose `qrels/test.tsv` grades `q4` to `q8`. Three free systems rank every document: `exact` ranks first the document that holds the query's word, `by-id` ranks the documents by id whatever the query, and `reverse` ranks last the document that holds the query's word. The qrels are complete, so the evaluation declares no pool and no judge ([ADR 0011](../adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md)): its score and confirm stages read the qrels as they are. Import the layouts, the query formats, `Topics`, `TestCollection` and `DepthPool` from `@capricious/collections`, not from `@zukhruf/evals/ranking`. The classes tell each other by `instanceof`, so a layout or a `DepthPool` of `@capricious/collections` takes a `TestCollection` of `@zukhruf/evals/ranking` as one with no grades, with no error ([Move from `@zukhruf/evals/ranking`](../../packages/collections/README.md#move-from-zukhrufevalsranking)).
 
 ```ts title="src/collections/fruit.ts"
 import { fileURLToPath } from 'node:url';
 
-import { BeirLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
 
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
+import { BeirLayout } from '@capricious/collections';
 
 export default new CollectionLoader(
   new DirFileSystem(fileURLToPath(new URL('../../data', import.meta.url))),
