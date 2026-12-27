@@ -28,18 +28,18 @@
     "access": "public"
   },
   "dependencies": {
-    "@zukhruf/evals": "^0.8.838",
-    "@zukhruf/fs": "^0.8.838",
-    "@zukhruf/hugging-face": "^0.8.838",
+    "@zukhruf/evals": "^0.8.839",
+    "@zukhruf/fs": "^0.8.839",
+    "@zukhruf/hugging-face": "^0.8.839",
     "hyparquet": "^1.35.3",
     "hyparquet-compressors": "^1.1.5",
     "hyparquet-writer": "^0.18.12"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
-    "@zukhruf/errors": "^0.8.838",
-    "@zukhruf/parameterized-test": "^0.8.838",
-    "@zukhruf/process": "^0.8.838",
+    "@zukhruf/errors": "^0.8.839",
+    "@zukhruf/parameterized-test": "^0.8.839",
+    "@zukhruf/process": "^0.8.839",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   }
