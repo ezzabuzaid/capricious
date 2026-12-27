@@ -71,6 +71,13 @@ The entries below moved here with their code from the [ledger of evals](https://
 
 ## Copies in test files
 
+**The second copy of a package's error class (test code).**
+
+- Places: `otherCopy` and `isErrors` of `src/errors.test.ts` of `@capricious/stages` (source) and of `@capricious/declarations`, and their copy in `src/empty-slice-error.test.ts` of this package (#11597, 2026-12-27, when `EmptySliceError` got its own `ErrorScope('@capricious/collections')`).
+- Same: `otherCopy`, a second module record of the file of the errors through a `?copy` query, and `isErrors`, the type guard that checks what this record exports.
+- Changed: `isErrors` looks for `EmptySliceError` alone, the one export of `empty-slice-error.ts`, where the others look for every export of `errors.ts`; the `TypeError` of `otherCopy` names that class. The tests are written for one class, with no list of cases, and `RefusedDataError` of `@zukhruf/evals` is the other class that they check.
+- A fix to one copy is made in all three, and the commit names the three files. The move into one test helper is due (zukhruf #10254). [The ledger of `@capricious/declarations`](../../declarations/docs/copied-code.md) has the entry of the other two.
+
 **The parts that a test builds from one query and one document (test code).**
 
 - Places: `Parts`, `idsIn` and the ids of evals' `src/ranking/empty-id.test.ts` (source) and their copy in `src/empty-id.test.ts` of this package, since the tests of that file are split between the two packages (zukhruf #11270).
