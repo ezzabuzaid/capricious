@@ -654,6 +654,123 @@ test('a query with an empty reason is refused, and the error names the View and 
   });
 });
 
+test.each<{
+  readonly name: string;
+  readonly rows: Partial<Rows>;
+  readonly message: RegExp;
+}>(
+  [
+    {
+      name: 'a document',
+      rows: { documents: [document('d1'), document('')] },
+      message: /^gold_corpus gives the row \{"_id":"",.*at _id$/s,
+    },
+    {
+      name: 'the query of an answer',
+      rows: { answers: [{ query_id: '', corpus_id: 'd1', score: 1 }] },
+      message:
+        /^gold_qrels gives the row \{"query-id":"","corpus-id":"d1",.*at \["query-id"\]$/s,
+    },
+    {
+      name: 'the document of an answer',
+      rows: { answers: [{ query_id: 'k0', corpus_id: '', score: 1 }] },
+      message:
+        /^gold_qrels gives the row \{"query-id":"k0","corpus-id":"",.*at \["corpus-id"\]$/s,
+    },
+    {
+      name: 'the query of a group',
+      rows: { queries: [...manyQueries('k'), query('')] },
+      message: /^silver_groups gives the row \{"query_id":"",.*at query_id$/s,
+    },
+  ],
+  ({ name, rows, message }) =>
+    test(`${name} with an empty id is refused, and the error names the View, the row and the column`, async () => {
+      await using scratch = await scratchFolder();
+      const {
+        destination,
+        groups,
+        corpus,
+        queriesView,
+        qrels,
+        options,
+        paths,
+      } = datasetIn(scratch.path);
+      const builder = new DatasetBuilder({
+        ...options,
+        subsets: [
+          new Subset({
+            name: 'keyword',
+            corpus,
+            queries: queriesView('gold_keyword', 'k'),
+            qrels,
+            splits: bothRoles,
+          }),
+        ],
+      });
+      await load(
+        destination,
+        {
+          documents: [document('d1')],
+          queries: manyQueries('k'),
+          answers: [],
+          ...rows,
+        },
+        [groups, builder],
+      );
+
+      await assert.rejects(builder.build(paths), {
+        name: 'TypeError',
+        message,
+      });
+    }),
+);
+
+test.each(
+  [
+    { name: 'a kept query', reason: null },
+    { name: 'a query left out', reason: 'spam' },
+  ],
+  ({ name, reason }) =>
+    test(`${name} with an empty id is refused, and the error names the View, the row and the column`, async () => {
+      await using scratch = await scratchFolder();
+      const { destination, groups, corpus, options, paths } = datasetIn(
+        scratch.path,
+      );
+      const queries = new View({
+        into: destination,
+        name: 'gold_keyword',
+        description: 'The queries.',
+        columns: {
+          _id: 'The id.',
+          text: 'The text.',
+          at: 'The time.',
+          reason: 'Why not.',
+        },
+        sql: "SELECT iif(_id = 'k-lost', '', _id) AS _id, text, at, reason FROM queries",
+      });
+      const builder = new DatasetBuilder({
+        ...options,
+        subsets: [
+          new Subset({ name: 'keyword', corpus, queries, splits: bothRoles }),
+        ],
+      });
+      await load(
+        destination,
+        {
+          documents: [document('d1')],
+          queries: [...manyQueries('k'), query('k-lost', { reason })],
+          answers: [],
+        },
+        [groups, builder],
+      );
+
+      await assert.rejects(builder.build(paths), {
+        name: 'TypeError',
+        message: /^gold_keyword gives the row \{"_id":"",.*at _id$/s,
+      });
+    }),
+);
+
 test('a kept query that no split takes is counted as no_split', async () => {
   await using scratch = await scratchFolder();
   const { destination, groups, corpus, queriesView, options, paths } =

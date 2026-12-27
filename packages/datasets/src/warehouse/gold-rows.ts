@@ -7,26 +7,32 @@ import { storedFeatures } from '../declaration/query-features.ts';
 import type { Subset } from '../declaration/subset.ts';
 
 const documentRow = z.object({
-  _id: z.string(),
+  _id: z.string().min(1),
   title: z.string().nullable(),
   text: z.string(),
 });
 
 const keptRow = z.object({
-  _id: z.string(),
+  _id: z.string().min(1),
   text: z.string(),
   at: z.iso.datetime({ offset: true }),
 });
 
-const leftOutRow = z.object({ _id: z.string(), reason: z.string().min(1) });
+const leftOutRow = z.object({
+  _id: z.string().min(1),
+  reason: z.string().min(1),
+});
 
 const answerRow = z.object({
-  'query-id': z.string(),
-  'corpus-id': z.string(),
+  'query-id': z.string().min(1),
+  'corpus-id': z.string().min(1),
   score: z.int(),
 });
 
-const groupRow = z.object({ query_id: z.string(), group_key: z.string() });
+const groupRow = z.object({
+  query_id: z.string().min(1),
+  group_key: z.string(),
+});
 
 export type DocumentRow = z.infer<typeof documentRow>;
 export type LeftOutRow = z.infer<typeof leftOutRow>;
