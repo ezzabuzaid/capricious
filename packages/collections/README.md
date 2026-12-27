@@ -707,9 +707,9 @@ The name is that of MTEB. MTEB's `RetrievalEvaluator` also runs the search, and 
 
 ## Move from `@zukhruf/evals/ranking`
 
-The classes of this package, but for `RetrievalEvaluator`, were in `@zukhruf/evals/ranking`. [ADR 0010](./docs/adr/0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md) lists the names that changed. The layout of MTEB described itself with `format: 'hf'` there and with `format: 'mteb'` here, so each key that holds its `toJSON()` is new.
+The classes of this package, but for `RetrievalEvaluator`, were in `@zukhruf/evals/ranking` up to `@zukhruf/evals` 0.8.827. Version 0.8.828 has none of them. [ADR 0010](./docs/adr/0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md) lists the names that changed. The layout of MTEB described itself with `format: 'hf'` there and with `format: 'mteb'` here, so each key that holds its `toJSON()` is new.
 
-Move all imports of a program at once. The classes tell each other by `instanceof`, so this package takes a `TestCollection` of evals for plain `Topics`, with no error: `write` of each layout writes no qrels, and `DepthPool` gives each graded pair -1, so a judge is paid to grade it again.
+Move all imports of a program at once. With evals 0.8.827 or older, a program can still mix the two packages. The classes tell each other by `instanceof`, so this package takes a `TestCollection` of evals for plain `Topics`, with no error: `write` of each layout writes no qrels, and `DepthPool` gives each graded pair -1, so a judge is paid to grade it again.
 
 **Do not answer a cut decision record of before the move with `lost`.** `capricious confirm` writes one record for each held-out split, under a key that holds the `toJSON()` of the layout. A whole record is still matched by its queries, so a spent split stays spent. When a record from before the move is cut, such as by a merge, only its old key is left, and no split of `MtebLayout` has that key. `confirm` then blocks and offers to accept the record as lost. If you accept, a split that is spent can be confirmed a second time. Restore the file from git or from a backup ([Confirm a decision](../../docs/recipes/confirm-a-decision.md)).
 

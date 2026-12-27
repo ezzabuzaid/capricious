@@ -1,6 +1,6 @@
 # Copied code
 
-This package keeps the copies below, each with its places, until the Rule of Three moves it. The files that moved here from `@zukhruf/evals/ranking` are no such copies: evals deletes its own (zukhruf #11270). Until it does, a fix to a moved file is made in both repos.
+This package keeps the copies below, each with its places, until the Rule of Three moves it. The files that moved here from `@zukhruf/evals/ranking` are no such copies: evals deleted its own in 0.8.828 (zukhruf #11270), so a fix to a moved file is made here alone.
 
 In each entry, evals is `packages/evals` of the [zukhruf repo](https://github.com/JanuaryLabs/zukhruf).
 
@@ -22,7 +22,7 @@ In each entry, evals is `packages/evals` of the [zukhruf repo](https://github.co
 - `@zukhruf/evals/ranking` does not export it. zukhruf #10963 is a public function of `@zukhruf/errors` for this text; when it is released, both places use it and this copy goes.
 - A fix to one copy is made in both, and the commit names both files.
 
-The entries below moved here with their code from the [ledger of evals](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/copied-code.md) (zukhruf #11270). evals keeps its own until it deletes the code. Each place in this package was a place in evals.
+The entries below moved here with their code from the [ledger of evals](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/copied-code.md) (zukhruf #11270). evals deleted the code and its entries. Each place in this package was a place in evals.
 
 **The set of the errors of a read, so that a decoder does not call one a bad file (source code).**
 
@@ -63,13 +63,6 @@ The entries below moved here with their code from the [ledger of evals](https://
 
 ## Copies in test files
 
-**The text of a JSON Lines file (test code).**
-
-- Places: `lines` of evals' `src/testing/lines.ts` (source) and its copy in `src/testing/lines.ts` of this package (zukhruf #11270).
-- Same: the whole function.
-- Changed: nothing.
-- A test helper stays copied across packages. A fix to one copy is made in both, and the commit names both files.
-
 **The parts that a test builds from one query and one document (test code).**
 
 - Places: `Parts`, `idsIn` and the ids of evals' `src/ranking/empty-id.test.ts` (source) and their copy in `src/empty-id.test.ts` of this package, since the tests of that file are split between the two packages (zukhruf #11270).
@@ -80,7 +73,8 @@ The entries below moved here with their code from the [ledger of evals](https://
 **The files that BEIR, ranx and pytrec_eval read, and the script that records what they read (test data).**
 
 - Places: `src/fixtures/test-collections` of evals (source), which its golden tests of `Qrels` and `Run` read, and its copy in `src/fixtures/test-collections` of this package (zukhruf #11270), which `src/test-collection.golden.test.ts` reads.
-- Same: the content of each file.
+- Same: each file of `inputs` and each file of `written` but those of `written/json`; the values of `ranx/qrels.json`; in `expected.json`, the value of each key but `written/json`; and the code of `generate.py` but `json_layout`.
+- Only here: the folder `written/json`, `json_layout` in `generate.py`, which reads it, and the key `written/json` in `expected.json`. evals deleted its own with `JsonQrelsLayout`.
 - Changed: Prettier formats `expected.json` and `ranx/qrels.json` here, since this repo ignores no fixture; run `npx nx run collections:format` after the script. The comments of `generate.py` name its path in this package, and no `./ranking`; they say which golden tests are in evals, and that ranking ADR 0010 is one of `@zukhruf/evals`.
 - The test here reads `expected.json`, `inputs/beir`, `written/beir` and `written/json`; the script reads the other files.
-- A change to the script is made in both, and each `expected.json` is made again by its script.
+- A change to a part that both folders have is made in both, and each `expected.json` is made again by its script. A change to `written/json` or `json_layout` is made here alone.
