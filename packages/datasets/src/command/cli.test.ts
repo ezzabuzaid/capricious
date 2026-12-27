@@ -103,6 +103,29 @@ void test('a dataset whose queries are all published prints no line of what was 
   ]);
 });
 
+void test('a declaration that gives a View as the corpus of a subset is refused with one line that says what to write, and nothing is refreshed', async () => {
+  await using project = await datasetProject(faqProject);
+  const faq = join(project.path, 'src/gold/faq/faq.ts');
+  await writeFile(
+    faq,
+    (await readFile(faq, 'utf8')).replace(
+      'new Corpus({ view: corpus })',
+      'corpus',
+    ),
+  );
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.ok(
+    run.stderr.includes(
+      'src/gold/faq/faq.ts has 1 problem:\n- does not load: Subset asked has a corpus that is not a Corpus: write new Corpus({ view }).\n',
+    ),
+    run.stderr,
+  );
+  await missing(join(project.path, 'output'));
+});
+
 void test('the folder of the warehouse is closed to other users, also one that was open', async () => {
   await using project = await datasetProject(faqProject);
   const folder = join(project.path, 'output');

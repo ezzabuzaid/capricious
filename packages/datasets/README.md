@@ -20,6 +20,7 @@ One file declares one dataset and default-exports it. It imports the SQL views t
 
 ```ts
 import {
+  Corpus,
   DatasetBuilder,
   GroupRoles,
   Split,
@@ -41,7 +42,7 @@ export default new DatasetBuilder({
   subsets: [
     new Subset({
       name: 'duplicate',
-      corpus,
+      corpus: new Corpus({ view: corpus }),
       queries,
       qrels, // leave it out when the dataset ships no answers
       splits: [
@@ -72,7 +73,7 @@ A published query has `_id`, `text`, `at`, `release`, `role` and `group`. A subs
 ```ts
 new Subset({
   name: 'search',
-  corpus,
+  corpus: new Corpus({ view: corpus }),
   queries, // the view also gives the columns project and automated
   features: { project: 'string', automated: 'bool' },
   splits,
@@ -81,7 +82,32 @@ new Subset({
 
 The queries view gives one column for each feature: text for `string`, 0 or 1 for `bool`, and NULL when the fact is not known. The build publishes them as columns that can be null, in the order of the declaration, and gives them no meaning of its own.
 
-A name has letters, digits and `_`, and starts with no digit. `id` and the columns of a query (`_id`, `text`, `at`, `release`, `role`, `group` and `reason`) are taken, in upper case too.
+A name has letters, digits and `_`, and starts with no digit. `id` and the columns of a query (`_id`, `text`, `at`, `release`, `role`, `group` and `reason`) are taken, in upper case too, and `__proto__` is refused.
+
+### Publish more facts of each document
+
+A published document has `_id`, `title` and `text`. Its corpus can add facts, so that an evaluation can show its judge another text than the one that the systems search:
+
+```ts
+const tickets = new Corpus({
+  view: corpus, // the view also gives the columns filed and proven
+  features: { filed: 'string', proven: 'bool' },
+});
+const subsets = [
+  new Subset({ name: 'duplicate', corpus: tickets, queries, qrels, splits }),
+  new Subset({
+    name: 'merged-later',
+    corpus: tickets,
+    queries: laterQueries,
+    qrels: laterQrels,
+    splits,
+  }),
+];
+```
+
+The rules of a feature are those of a query's. Here the taken names are `_id`, `id`, `title` and `text`. Subsets that share a corpus have one corpus file, so they name one `Corpus`: two corpora over one view are refused, unless they give the same features with the same types in the same order.
+
+An evaluation reads the columns with a `documents` format of [`MtebLayout`](../collections), such as `new TextDocument({ text: 'filed' })`, which refuses a document whose `filed` is null.
 
 ## Build the datasets of a project
 
@@ -228,7 +254,9 @@ The decisions are in [ADR 0013](./docs/adr/0013-publish-uploads-a-draft-with-hf-
 
 An upload to Hugging Face freezes the draft. `stage` uploads to a trial server, leaves no record and freezes nothing. `publish` leaves one record in the `releases` folder, `<release>.json`: `{ "commit": "<the commit on Hugging Face>", "lock": <release.lock.json> }`. From then on, `build` reads that release at its commit with the `hf` CLI, which must be on the PATH and logged in, compares each file with the record, and keeps each of its queries with its text, side, group, features and answers. A feature that the frozen release does not have is null for its queries.
 
-The lock says what was declared, so a later declaration can add a subset, add a feature or drop one, and nothing else. A frozen subset stays declared under its name, with answers or without them as it was frozen, and its features keep their types. Another shape is another dataset with its own `repo`. Only a query that no frozen release holds gets a side, and it follows its group when the group has a frozen query. A second draft on the day of a frozen release is `<date>.2`.
+A document that only a frozen answer still names stays in the corpus. Its title, text and features are those of the newest release that holds it, in any subset of the corpus. That release can hold it in two corpora, when it was in two views whose subsets share a corpus now: the corpus that the release declared first gives the row, and when that one does not hold it, the others follow by the name of the first subset of each. So a column that this release does not have is null for it, also when an older release had the column. A query is different: it keeps the values of its first release, since its answers were given to that text. A document is not frozen, and each release publishes it as the view has it on that day. The newest release is then the last state of a deleted one.
+
+The lock says what was declared, so a later declaration can add a subset, add a feature or drop one, and nothing else. A frozen subset stays declared under its name, with answers or without them as it was frozen, and its features and those of its corpus keep their types and the spelling of their names. Another shape is another dataset with its own `repo`. Only a query that no frozen release holds gets a side, and it follows its group when the group has a frozen query. A second draft on the day of a frozen release is `<date>.2`.
 
 ## The checks
 
@@ -244,12 +272,12 @@ One warns, and the lock counts it: `near-duplicates-on-two-sides`, two queries w
 
 ## Errors
 
-| Error                | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ReleaseRefused`     | a check found rows that must not be in a release. `failures` names each check and its rows. Fix the data or the rule that made it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `InvalidDeclaration` | a declaration makes no sense: a name that is no plain folder name (letters, digits, dots, `_` and `-`, and not `.` or `..`), no subset, two subsets of one name, views of two warehouse files, a repo that is not `owner/name`, a dev share outside 0 to 1, a split or subset name that Hugging Face refuses, a feature name that is taken, a split that names a release that does not exist, a declaration that a frozen release rules out, or `build` got an `output` that is empty, or that is or holds the working directory, the warehouse, the `releases` folder or the prose file, since a build replaces its output. Fix the declaration, or the path that `build` gets. |
-| `InvalidReleaseLock` | the record of an upload in the `releases` folder is not one, or the content of its lock does not hash to its digest. Take the file from git.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `WarehouseNotReady`  | the warehouse cannot be built from: nothing was loaded into it, a derived table or view is not complete, or a computed table has no rule on record. Run the pipeline to the end; for a table with no rule, drop it first.                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Error                | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ReleaseRefused`     | a check found rows that must not be in a release. `failures` names each check and its rows. Fix the data or the rule that made it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `InvalidDeclaration` | a declaration makes no sense: a name that is no plain folder name (letters, digits, dots, `_` and `-`, and not `.` or `..`), no subset, two subsets of one name, views of two warehouse files, a repo that is not `owner/name`, a dev share outside 0 to 1, a split or subset name that Hugging Face refuses, a feature name that is taken or that no column can have, a view that lacks a column that `build` reads, of the package or of a feature, two corpora over one view with other features, a split that names a release that does not exist, a declaration that a frozen release rules out, or `build` got an `output` that is empty, or that is or holds the working directory, the warehouse, the `releases` folder or the prose file, since a build replaces its output. Fix the declaration, or the path that `build` gets. |
+| `InvalidReleaseLock` | the record of an upload in the `releases` folder is not one, or the content of its lock does not hash to its digest. Take the file from git.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `WarehouseNotReady`  | the warehouse cannot be built from: nothing was loaded into it, a derived table or view is not complete, or a computed table has no rule on record. Run the pipeline to the end; for a table with no rule, drop it first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 `build` rejects with Node's `ENOENT` when `card.md` or the `releases` folder is not there. A person can fix each error of the table, so `report` of `@zukhruf/errors` gives its message and no stack.
 
@@ -345,10 +373,17 @@ export class Split {
 }
 export type SplitReleases = 'all' | 'closed' | 'newest' | readonly string[];
 
+export class Corpus {
+  constructor(options: {
+    view: View;
+    features?: Features; // more facts of each document
+  });
+}
+
 export class Subset {
   constructor(options: {
     name: string;
-    corpus: View;
+    corpus: Corpus; // one object for the subsets that share it
     queries: View;
     qrels?: View; // absent when the dataset ships no answers
     features?: Features; // more facts of each query
@@ -365,7 +400,13 @@ export type ReleaseLockContent = {
   rules: Readonly<Record<string, string>>; // table → rule fingerprint, and roles → GroupRoles.rule
   card: string; // the sha256 of README.md
   tables: Readonly<Record<string, { rows: number; sha256: string }>>; // by file
-  subsets: Readonly<Record<string, { features: Features; answers: boolean }>>; // what was declared
+  // what was declared: features of the queries, documentFeatures of the corpus
+  subsets: Readonly<
+    Record<
+      string,
+      { features: Features; documentFeatures: Features; answers: boolean }
+    >
+  >;
   splits: Readonly<Record<string, Readonly<Record<string, number>>>>; // subset → split → queries
   funnel: Readonly<Record<string, Readonly<Record<string, number>>>>; // view → reason → rows left out
   checks: readonly {
@@ -406,10 +447,11 @@ A split takes the queries of its role from `all` releases, from the frozen ones 
 - [ADR 0007](./docs/adr/0007-a-closed-release-is-its-published-copy-and-the-next-build-reads-its-roles-from-there.md): a closed release is its published copy, and the next build reads its roles from there.
 - [ADR 0008](./docs/adr/0008-a-builder-describes-one-dataset-and-each-subset-holds-its-own-splits.md): a builder describes one dataset, and each subset holds its own splits (superseded in part by ADR 0009, and on 2026-12-26: `build` gets the output, the releases folder and the card).
 - [ADR 0009](./docs/adr/0009-build-makes-the-release-and-the-upload-freezes-it.md): build makes the release, and the upload freezes it (superseded in part on 2026-12-23: the builder has no `warehouse` option, and on 2026-12-26: `build` gets the output, the releases folder and the card; amended by ADR 0013: `publish` uploads and writes the record).
-- [ADR 0010](./docs/adr/0010-a-subset-declares-the-extra-fields-of-its-queries-as-features.md): a subset declares the extra fields of its queries as features.
+- [ADR 0010](./docs/adr/0010-a-subset-declares-the-extra-fields-of-its-queries-as-features.md): a subset declares the extra fields of its queries as features (amended by ADR 0014: `build` refuses a feature that its view has no column for).
 - [ADR 0011](./docs/adr/0011-one-command-finds-the-declarations-by-their-folder-refreshes-every-table-and-builds-the-datasets.md): one command finds the declarations by their folder, refreshes every table and builds the datasets (superseded in part by ADR 0012: `build` is not the one verb).
 - [ADR 0012](./docs/adr/0012-stage-uploads-a-draft-to-a-trial-server-that-the-command-starts-itself.md): stage uploads a draft to a trial server that the command starts itself.
 - [ADR 0013](./docs/adr/0013-publish-uploads-a-draft-with-hf-and-writes-its-record.md): publish uploads a draft with hf and writes its record.
+- [ADR 0014](./docs/adr/0014-a-corpus-declares-the-extra-columns-of-its-documents-once-for-the-subsets-that-share-it.md): a corpus declares the extra columns of its documents, once for the subsets that share it.
 
 **Copied code**
 

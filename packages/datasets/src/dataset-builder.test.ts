@@ -27,10 +27,16 @@ import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { open } from '@zukhruf/sqlite-open';
 
-import { MtebLayout, type RowFormat } from '@capricious/collections';
+import {
+  type Document,
+  MtebLayout,
+  type RowFormat,
+} from '@capricious/collections';
 
 import {
+  Corpus,
   DatasetBuilder,
+  type Features,
   GroupRoles,
   InvalidDeclaration,
   Split,
@@ -58,6 +64,12 @@ const everyField: RowFormat<Published> = {
   fields: [],
   parse: (fields) => ({ ...fields }),
   stringify: (query) => query,
+};
+// Copied to frozen-releases.test.ts, with readDocuments. A fix goes to both (docs/copied-code.md).
+const everyColumn: RowFormat<Document & { readonly row: Published }> = {
+  fields: [],
+  parse: (row) => ({ title: undefined, text: '', row }),
+  stringify: ({ row }) => row,
 };
 
 const bothRoles = [
@@ -150,7 +162,7 @@ function declareIn(path: string, destination: SQLiteDestination) {
   return {
     destination,
     groups,
-    corpus: corpusView('gold_corpus'),
+    corpus: new Corpus({ view: corpusView('gold_corpus') }),
     corpusView,
     queriesView,
     qrels,
@@ -166,6 +178,26 @@ function declareIn(path: string, destination: SQLiteDestination) {
       card: { prose: join(path, 'card.md') },
     },
   };
+}
+
+function ticketsView(destination: SQLiteDestination) {
+  return new View({
+    into: destination,
+    name: 'gold_tickets',
+    description: 'The tickets.',
+    columns: {
+      _id: 'The id.',
+      proven: 'Whether the filed text is proven.',
+      filed: 'The text on the day of the filing.',
+      title: 'The title.',
+      text: 'The text.',
+    },
+    sql: `
+      SELECT _id, title, text,
+        CASE _id WHEN 'd1' THEN 0 WHEN 'd2' THEN 1 END AS proven,
+        CASE _id WHEN 'd2' THEN NULL ELSE 'filed text of ' || _id END AS filed
+      FROM documents`,
+  });
 }
 
 async function load(
@@ -269,6 +301,17 @@ async function readQueries(folder: string, subset: string, split: string) {
   return queries;
 }
 
+async function readDocuments(folder: string, subset: string) {
+  const { corpus } = await new MtebLayout({
+    subset,
+    split: 'dev',
+    documents: everyColumn,
+  }).readTopics(new DirFileSystem(folder));
+  return Object.fromEntries(
+    await Array.fromAsync(corpus, ([id, { row }]) => [id, row] as const),
+  );
+}
+
 // Each query of the subset, with the split it was read from as its role.
 async function readSides(folder: string, subset: string) {
   const dev = await readQueries(folder, subset, 'dev');
@@ -294,6 +337,13 @@ function publishedRows(prefix: string, release: string) {
   );
 }
 
+async function writeOldOutput(folder: string) {
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'README.md'), 'The last good draft.');
+  return await hashFiles(folder);
+}
+
+// Copied to checks/release-checks.test.ts. A fix goes to both (docs/copied-code.md).
 async function hashFiles(folder: string): Promise<Record<string, string>> {
   const entries = await readdir(folder, {
     recursive: true,
@@ -408,7 +458,7 @@ test('a second corpus goes to a file with the name of its subset', async () => {
       }),
       new Subset({
         name: 'similar',
-        corpus: corpusView('gold_other_corpus'),
+        corpus: new Corpus({ view: corpusView('gold_other_corpus') }),
         queries: queriesView('gold_similar', 's'),
         splits: bothRoles,
       }),
@@ -1755,6 +1805,453 @@ test('a feature can be named kept, and the build publishes it and leaves out no 
         { ...row, kept: id !== 'k0' },
       ]),
     ),
+  );
+});
+
+test('two subsets that share a corpus publish its features once, as typed columns of one file that the lock names with them', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, queriesView, options, paths } = datasetIn(
+    scratch.path,
+  );
+  const tickets = new Corpus({
+    view: ticketsView(destination),
+    features: { filed: 'string', proven: 'bool' },
+  });
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus: tickets,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+      new Subset({
+        name: 'similar',
+        corpus: tickets,
+        queries: queriesView('gold_similar', 's'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    {
+      documents: [document('d1'), document('d2'), document('d3')],
+      queries: [...manyQueries('k'), ...manyQueries('s')],
+      answers: [],
+    },
+    [groups, builder],
+  );
+
+  const lock = await builder.build(paths);
+
+  const keyword = await readDocuments(paths.output, 'keyword');
+  assert.deepEqual(Object.keys(keyword['d1'] ?? {}), [
+    'title',
+    'text',
+    'filed',
+    'proven',
+  ]);
+  // MtebLayout gives a row without its null fields.
+  assert.deepEqual(keyword, {
+    d1: {
+      title: 'Title d1',
+      text: 'The text of d1',
+      filed: 'filed text of d1',
+      proven: false,
+    },
+    d2: { title: 'Title d2', text: 'The text of d2', proven: true },
+    d3: {
+      title: 'Title d3',
+      text: 'The text of d3',
+      filed: 'filed text of d3',
+    },
+  });
+  assert.deepEqual(await readDocuments(paths.output, 'similar'), keyword);
+  const declared = {
+    features: {},
+    documentFeatures: { filed: 'string', proven: 'bool' },
+    answers: false,
+  };
+  assert.deepEqual(lock.subsets, { keyword: declared, similar: declared });
+  assert.deepEqual(
+    Object.keys(await hashFiles(paths.output)),
+    ['README.md', 'release.lock.json', ...Object.keys(lock.tables)].sort(),
+  );
+  assert.deepEqual(
+    Object.keys(lock.tables).filter((path) => path.startsWith('corpus')),
+    ['corpus.parquet'],
+  );
+});
+
+test('a corpus without features publishes the title and the text alone, whatever else its View gives', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, queriesView, options, paths } = datasetIn(
+    scratch.path,
+  );
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus: new Corpus({ view: ticketsView(destination) }),
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
+    [groups, builder],
+  );
+
+  await builder.build(paths);
+
+  assert.deepEqual(await readDocuments(paths.output, 'keyword'), {
+    d1: { title: 'Title d1', text: 'The text of d1' },
+  });
+});
+
+test('a corpus feature that its View has no column for is refused with one line that names the dataset, the View and the column, and nothing is written', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, queriesView, options, paths } = datasetIn(
+    scratch.path,
+  );
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus: new Corpus({
+          view: ticketsView(destination),
+          features: { filed: 'string', closed: 'bool' },
+        }),
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
+    [groups, builder],
+  );
+
+  await assert.rejects(builder.build(paths), {
+    name: InvalidDeclaration.name,
+    message:
+      'Dataset gold declares features that the view gold_tickets has no column for: closed.',
+  });
+
+  await assert.rejects(readdir(paths.output), { code: 'ENOENT' });
+});
+
+test('a query feature that its View has no column for is refused with one line that names the dataset, the View and the column, and the old output stays', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, options, paths } =
+    datasetIn(scratch.path);
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        features: { project: 'string' },
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
+    [groups, builder],
+  );
+  const before = await writeOldOutput(paths.output);
+
+  await assert.rejects(builder.build(paths), {
+    name: InvalidDeclaration.name,
+    message:
+      'Dataset gold declares features that the view gold_keyword has no column for: project.',
+  });
+
+  assert.deepEqual(await hashFiles(paths.output), before);
+});
+
+test.each(
+  [
+    {
+      view: 'corpus',
+      columns: ['_id', 'text'],
+      sql: 'SELECT _id, text FROM documents',
+      missing: 'title',
+    },
+    {
+      view: 'queries',
+      columns: ['_id', 'text'],
+      sql: 'SELECT _id, text FROM queries',
+      missing: 'at, reason',
+    },
+    {
+      view: 'qrels',
+      columns: ['query-id', 'corpus-id'],
+      sql: 'SELECT query_id AS "query-id", corpus_id AS "corpus-id" FROM answers',
+      missing: 'score',
+    },
+    {
+      view: 'groups',
+      columns: ['query_id'],
+      sql: 'SELECT _id AS query_id FROM queries',
+      missing: 'group_key',
+    },
+  ],
+  ({ view, columns, sql, missing }) =>
+    test(`a ${view} View without a column that a build reads is refused with one line that names the dataset, the View and the column, and the old output stays`, async () => {
+      await using scratch = await scratchFolder();
+      const {
+        destination,
+        groups,
+        corpus,
+        queriesView,
+        qrels,
+        options,
+        paths,
+      } = datasetIn(scratch.path);
+      const narrow = new View({
+        into: destination,
+        name: 'gold_narrow',
+        description: 'A View that lacks a column.',
+        columns: Object.fromEntries(columns.map((name) => [name, 'A column.'])),
+        sql,
+      });
+      const builder = new DatasetBuilder({
+        ...options,
+        roles: new GroupRoles({
+          salt: 'builder-test',
+          devShare: 0.5,
+          groups: view === 'groups' ? narrow : groups,
+        }),
+        subsets: [
+          new Subset({
+            name: 'keyword',
+            corpus: view === 'corpus' ? new Corpus({ view: narrow }) : corpus,
+            queries:
+              view === 'queries' ? narrow : queriesView('gold_keyword', 'k'),
+            qrels: view === 'qrels' ? narrow : qrels,
+            splits: bothRoles,
+          }),
+        ],
+      });
+      await load(
+        destination,
+        { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
+        view === 'groups' ? [narrow, builder] : [groups, builder],
+      );
+      const before = await writeOldOutput(paths.output);
+
+      await assert.rejects(builder.build(paths), {
+        name: InvalidDeclaration.name,
+        message: `Dataset gold reads columns that the view gold_narrow does not have: ${missing}.`,
+      });
+
+      assert.deepEqual(await hashFiles(paths.output), before);
+    }),
+);
+
+test('a corpus View that spells its columns in another case than a build does is read, and each feature is published as it is declared', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, queriesView, options, paths } = datasetIn(
+    scratch.path,
+  );
+  const upper = new View({
+    into: destination,
+    name: 'gold_upper',
+    description: 'The documents.',
+    columns: {
+      _ID: 'The id.',
+      TITLE: 'The title.',
+      TEXT: 'The text.',
+      Filed: 'The text on the day of the filing.',
+      author: 'Who filed it.',
+    },
+    sql: "SELECT _id AS _ID, title AS TITLE, text AS TEXT, 'filed ' || _id AS Filed, 'ann' AS author FROM documents",
+  });
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus: new Corpus({
+          view: upper,
+          features: { filed: 'string', Author: 'string' },
+        }),
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
+    [groups, builder],
+  );
+
+  await builder.build(paths);
+
+  assert.deepEqual(await readDocuments(paths.output, 'keyword'), {
+    d1: {
+      title: 'Title d1',
+      text: 'The text of d1',
+      filed: 'filed d1',
+      Author: 'ann',
+    },
+  });
+});
+
+test('a table of groups without the columns that a build reads is refused with one line that calls it a table and names the columns', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, corpus, queriesView, options, paths } = datasetIn(
+    scratch.path,
+  );
+  const builder = new DatasetBuilder({
+    ...options,
+    roles: new GroupRoles({
+      salt: 'builder-test',
+      devShare: 0.5,
+      groups: destination.table('queries'),
+    }),
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
+    [builder],
+  );
+
+  await assert.rejects(builder.build(paths), {
+    name: InvalidDeclaration.name,
+    message:
+      'Dataset gold reads columns that the table queries does not have: query_id.',
+  });
+});
+
+test('a corpus feature named __proto__ is refused with one line that names the dataset, the View and the column', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, queriesView, options } = datasetIn(scratch.path);
+  const subset = new Subset({
+    name: 'keyword',
+    corpus: new Corpus({
+      view: ticketsView(destination),
+      features: { ['__proto__']: 'string' },
+    }),
+    queries: queriesView('gold_keyword', 'k'),
+    splits: bothRoles,
+  });
+
+  assert.throws(() => new DatasetBuilder({ ...options, subsets: [subset] }), {
+    name: InvalidDeclaration.name,
+    message:
+      'Dataset gold: the corpus gold_tickets has the feature __proto__, a name that the object of a row cannot hold.',
+  });
+});
+
+test.each(
+  ['_id', 'id', 'title', 'text', 'Title'].map((name) => ({ name })),
+  ({ name }) =>
+    test(`a corpus feature named ${name} is refused with one line that names the dataset, the View and the column`, async () => {
+      await using scratch = await scratchFolder();
+      const { destination, queriesView, options } = datasetIn(scratch.path);
+      const subset = new Subset({
+        name: 'keyword',
+        corpus: new Corpus({
+          view: ticketsView(destination),
+          features: { [name]: 'string' },
+        }),
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      });
+
+      assert.throws(
+        () => new DatasetBuilder({ ...options, subsets: [subset] }),
+        {
+          name: InvalidDeclaration.name,
+          message: `Dataset gold: the corpus gold_tickets has the feature ${name}, but a build gives the column ${name.toLowerCase()} its own meaning.`,
+        },
+      );
+    }),
+);
+
+test.each<{ how: string; other: Features; column: string }>(
+  [
+    { how: 'none', other: {}, column: 'proven' },
+    {
+      how: 'one more',
+      other: { filed: 'string', proven: 'bool' },
+      column: 'filed',
+    },
+    { how: 'another type', other: { proven: 'string' }, column: 'proven' },
+  ],
+  ({ how, other, column }) =>
+    test(`two corpora over one View, of which the second has ${how} of the features, are refused with one line that names the dataset, the View and the column`, async () => {
+      await using scratch = await scratchFolder();
+      const { destination, queriesView, options } = datasetIn(scratch.path);
+      const view = ticketsView(destination);
+      const keyword = new Subset({
+        name: 'keyword',
+        corpus: new Corpus({ view, features: { proven: 'bool' } }),
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      });
+      const similar = new Subset({
+        name: 'similar',
+        corpus: new Corpus({ view, features: other }),
+        queries: queriesView('gold_similar', 's'),
+        splits: bothRoles,
+      });
+
+      assert.throws(
+        () => new DatasetBuilder({ ...options, subsets: [keyword, similar] }),
+        {
+          name: InvalidDeclaration.name,
+          message: `Dataset gold has two corpora over the view gold_tickets that differ on the feature ${column}: declare one Corpus, and give it to each subset.`,
+        },
+      );
+    }),
+);
+
+test('two corpora over one View that give the same features in another order are refused with one line that names the dataset, the View and the first column that moved', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, queriesView, options } = datasetIn(scratch.path);
+  const view = ticketsView(destination);
+  const keyword = new Subset({
+    name: 'keyword',
+    corpus: new Corpus({ view, features: { filed: 'string', proven: 'bool' } }),
+    queries: queriesView('gold_keyword', 'k'),
+    splits: bothRoles,
+  });
+  const similar = new Subset({
+    name: 'similar',
+    corpus: new Corpus({ view, features: { proven: 'bool', filed: 'string' } }),
+    queries: queriesView('gold_similar', 's'),
+    splits: bothRoles,
+  });
+
+  assert.throws(
+    () => new DatasetBuilder({ ...options, subsets: [keyword, similar] }),
+    {
+      name: InvalidDeclaration.name,
+      message:
+        'Dataset gold has two corpora over the view gold_tickets that differ on the feature proven: declare one Corpus, and give it to each subset.',
+    },
   );
 });
 

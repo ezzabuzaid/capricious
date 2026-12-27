@@ -2,6 +2,8 @@
 
 Amended on 2026-12-22 (#9662): a frozen feature keeps its type, and `build` refuses another one.
 
+Amended on 2026-12-27 (#10430) by [ADR 0014](./0014-a-corpus-declares-the-extra-columns-of-its-documents-once-for-the-subsets-that-share-it.md): a document has features too, which its corpus declares, and `build` refuses a view that lacks a column that it reads. A frozen feature keeps the spelling of its name too, and the name `__proto__` is refused.
+
 Status: Accepted 2026-12-22 (backlog #9622).
 
 Decision-makers: Ezz (the owner). He ruled that which searches count is a choice of the evaluation and not of the dataset, then picked "Add both" for the project and the automated mark of each search, and "Yes, build it" for this option.

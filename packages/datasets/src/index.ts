@@ -1,7 +1,8 @@
+export { Corpus } from './declaration/corpus.ts';
 export { DatasetBuilder } from './dataset-builder.ts';
 export { GroupRoles, type Role } from './declaration/group-roles.ts';
 export { InvalidDeclaration } from './declaration/invalid-declaration.ts';
-export type { FeatureType, Features } from './declaration/query-features.ts';
+export type { FeatureType, Features } from './declaration/features.ts';
 export { InvalidReleaseLock } from './release/invalid-release-lock.ts';
 export {
   ReleaseLock,

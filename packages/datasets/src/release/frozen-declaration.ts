@@ -1,5 +1,5 @@
 import { InvalidDeclaration } from '../declaration/invalid-declaration.ts';
-import type { Subset } from '../declaration/subset.ts';
+import type { DeclaredSubset } from '../declaration/subset.ts';
 import type { ReleaseLock } from './release-lock.ts';
 
 type FrozenDeclaration = ReleaseLock['subsets'][string];
@@ -7,7 +7,7 @@ type FrozenDeclaration = ReleaseLock['subsets'][string];
 function findChanges(
   name: string,
   frozen: FrozenDeclaration,
-  declared: Subset | undefined,
+  declared: DeclaredSubset | undefined,
 ): string[] {
   if (declared === undefined)
     return [
@@ -20,15 +20,14 @@ function findChanges(
         ? `its subset ${name} is frozen with answers, and the declaration has no qrels.`
         : `its subset ${name} is frozen without answers, and the declaration has qrels.`,
     );
-  const types = new Map(Object.entries(declared.features));
-  for (const [feature, type] of Object.entries(frozen.features)) {
-    const now = types.get(feature);
-    if (now !== undefined && now !== type)
-      changes.push(
-        `its subset ${name} has the feature ${feature} as ${type}, and the declaration has it as ${now}.`,
-      );
-  }
-  return changes;
+  return [
+    ...changes,
+    ...declared.features.findChanges(`its subset ${name}`, frozen.features),
+    ...declared.corpus.features.findChanges(
+      `the corpus of its subset ${name}`,
+      frozen.documentFeatures,
+    ),
+  ];
 }
 
 /**
@@ -37,7 +36,7 @@ function findChanges(
  */
 export function checkFrozenDeclarations(
   dataset: string,
-  subsets: readonly Subset[],
+  subsets: readonly DeclaredSubset[],
   locks: readonly ReleaseLock[],
 ): void {
   const declared = new Map(subsets.map((subset) => [subset.name, subset]));

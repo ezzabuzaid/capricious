@@ -15,3 +15,18 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Same: an `EPIPE` error of stdout ends the process with no text, and any other error of stdout is thrown.
 - Changed: this copy ends with 1, as a build with a cut report is not said to be done. The source ends with the exit code that is set.
 - A fix to one copy is made in both, and the commit names both files. A third bin moves it into one place.
+
+**The hash of each file of a folder (test code).**
+
+- Places: `hashFiles` in `src/dataset-builder.test.ts`, the source, and its copy in `src/checks/release-checks.test.ts` (2026-12-22, agent-backlog 4a787ab, before this package moved here).
+- Same: the sha256 of every file under a folder, by its path in the folder, in the order of the paths.
+- Changed: nothing.
+- Third place: `files`, inline in one test of `packages/collections/src/document-format.test.ts`. It takes the paths that have a dot and gives pairs, not a record.
+- A fix to the same part is made in every place, and the commit names each file. Three places are strike 3, so the extraction is due.
+
+**The documents of a written dataset with every column (test code).**
+
+- Places: `everyColumn` and `readDocuments` in `src/dataset-builder.test.ts`, the source, and their copy in `src/frozen-releases.test.ts` (#10430, 2026-12-27).
+- Same: a `RowFormat` that keeps the whole row of a document, and the rows of the corpus of one subset by id, as its `dev` split reads them.
+- Changed: the name of the row type only, `Published` in the source and `Row` in the copy, since each file has its own.
+- Why: these two files are all, so it waits for a third place. A fix to one copy is made in both, and the commit names both files. A third test file moves it into `src/testing`.

@@ -1,52 +1,53 @@
-import type { DatabaseSync } from 'node:sqlite';
-
 import type { View } from '@eltjs/elt-sqlite';
 
 import { MemoryCorpus } from '@capricious/collections';
 
-import type { Subset } from '../declaration/subset.ts';
-import type { FrozenSubset } from '../release/frozen-subset.ts';
-import { type DocumentRow, readDocuments } from '../warehouse/gold-rows.ts';
+import type { DeclaredFeatures } from '../declaration/features.ts';
+import type { DeclaredSubset } from '../declaration/subset.ts';
+import type { PublishedDocument } from '../release/published-document.ts';
+import type { DocumentRow, GoldRows } from '../warehouse/gold-rows.ts';
 
 export type DraftCorpus = {
   readonly table: string;
   readonly path: string;
+  readonly features: DeclaredFeatures;
   readonly documents: readonly DocumentRow[];
 };
 
 /** One corpus for each corpus View, with the documents that only a frozen answer still has. */
 export function readCorpora(
-  sql: DatabaseSync,
-  subsets: ReadonlyMap<Subset, FrozenSubset>,
+  gold: GoldRows,
+  subsets: Iterable<DeclaredSubset>,
+  frozenDocuments: ReadonlyMap<View, readonly DocumentRow[]>,
 ): Map<View, DraftCorpus> {
   const corpora = new Map<View, DraftCorpus>();
-  for (const { name, corpus: view } of subsets.keys())
+  for (const { name, corpus } of subsets) {
+    const { view, features } = corpus;
     corpora.getOrInsertComputed(view, () => {
-      const documents = readDocuments(sql, view);
+      const documents = gold.documents(corpus);
       const present = new Set(documents.map(({ _id }) => _id));
-      const removed = new Map(
-        [...subsets]
-          .filter(
-            ([{ corpus, qrels }]) => corpus === view && qrels !== undefined,
-          )
-          .flatMap(([, frozen]) => [...frozen.documents])
-          .filter(([id]) => !present.has(id)),
+      const removed = (frozenDocuments.get(view) ?? []).filter(
+        ({ _id }) => !present.has(_id),
       );
       return {
         table: view.name,
         path: corpora.size === 0 ? 'corpus.parquet' : `corpus/${name}.parquet`,
-        documents: [...documents, ...removed.values()],
+        features,
+        documents: [...documents, ...removed],
       };
     });
+  }
   return corpora;
 }
 
-export function loadCorpus({ documents }: DraftCorpus): MemoryCorpus {
+export function loadCorpus({
+  documents,
+}: DraftCorpus): MemoryCorpus<PublishedDocument> {
   return new MemoryCorpus(
     new Map(
-      documents.map(({ _id, title, text }) => [
+      documents.map(({ _id, title, text, features }) => [
         _id,
-        { title: title ?? undefined, text },
+        { title: title ?? undefined, text, features },
       ]),
     ),
   );

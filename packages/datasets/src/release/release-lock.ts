@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 
 import z from 'zod';
 
-import { type Features, featureType } from '../declaration/query-features.ts';
+import { type Features, featureType } from '../declaration/features.ts';
 import { InvalidReleaseLock } from './invalid-release-lock.ts';
 
 export type ReleaseLockContent = {
@@ -13,7 +13,12 @@ export type ReleaseLockContent = {
   rules: Readonly<Record<string, string>>;
   card: string;
   tables: Readonly<Record<string, { rows: number; sha256: string }>>;
-  subsets: Readonly<Record<string, { features: Features; answers: boolean }>>;
+  subsets: Readonly<
+    Record<
+      string,
+      { features: Features; documentFeatures: Features; answers: boolean }
+    >
+  >;
   splits: Readonly<Record<string, Readonly<Record<string, number>>>>;
   funnel: Readonly<Record<string, Readonly<Record<string, number>>>>;
   checks: readonly {
@@ -39,6 +44,7 @@ export const lockFile = z.strictObject({
     z.string(),
     z.strictObject({
       features: z.record(z.string(), featureType),
+      documentFeatures: z.record(z.string(), featureType),
       answers: z.boolean(),
     }),
   ),

@@ -9,6 +9,7 @@ import { DatasetCard, DatasetRepository } from '@zukhruf/hugging-face';
 import { MtebLayout, TestCollection, Topics } from '@capricious/collections';
 
 import { card } from '../release/published-copy.ts';
+import { PublishedDocumentFormat } from '../release/published-document.ts';
 import { PublishedQueryFormat } from '../release/published-query.ts';
 import { ReleaseLock } from '../release/release-lock.ts';
 import { gradeAnswers } from './draft-answers.ts';
@@ -56,6 +57,7 @@ async function writeSubset(
       subset: name,
       split: split.name,
       queries: new PublishedQueryFormat(features),
+      documents: new PublishedDocumentFormat(corpus.features),
     });
     rows.set(queriesPath(name, split.name), queries.size);
     if (answers === undefined) {
@@ -134,7 +136,11 @@ export async function writeRelease(
     subsets: Object.fromEntries(
       subsets.map((subset) => [
         subset.name,
-        { features: subset.features, answers: subset.answers !== undefined },
+        {
+          features: subset.features.types,
+          documentFeatures: subset.corpus.features.types,
+          answers: subset.answers !== undefined,
+        },
       ]),
     ),
     splits: Object.fromEntries(

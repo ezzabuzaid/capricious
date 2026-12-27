@@ -5,17 +5,19 @@ import test from 'node:test';
 import { SQLiteDestination, View } from '@eltjs/elt-sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 
-import { InvalidDeclaration, Split, Subset } from '../index.ts';
+import { Corpus, InvalidDeclaration, Split, Subset } from '../index.ts';
 
 function viewsIn(path: string) {
   const into = new SQLiteDestination({ path });
   return {
-    corpus: new View({
-      into,
-      name: 'gold_corpus',
-      description: 'The documents a query is searched against.',
-      columns: { _id: 'The document id.', text: 'The document text.' },
-      sql: "SELECT 'd1' AS _id, 'a document' AS text",
+    corpus: new Corpus({
+      view: new View({
+        into,
+        name: 'gold_corpus',
+        description: 'The documents a query is searched against.',
+        columns: { _id: 'The document id.', text: 'The document text.' },
+        sql: "SELECT 'd1' AS _id, 'a document' AS text",
+      }),
     }),
     queries: new View({
       into,
@@ -38,7 +40,7 @@ function viewsIn(path: string) {
   };
 }
 
-test('a subset keeps its name and its corpus, queries and qrels views', async () => {
+test('a subset keeps its name, its corpus and its queries and qrels views', async () => {
   await using scratch = await new TemporaryFiles().directory('subset-');
   const views = viewsIn(join(scratch.path, 'warehouse.sqlite'));
 
@@ -207,6 +209,54 @@ test('a subset without qrels is accepted and has none', async () => {
   assert.equal(subset.qrels, undefined);
 });
 
+test('a View in the place of the corpus is refused with one line that names the subset and says what to write', async () => {
+  await using scratch = await new TemporaryFiles().directory('subset-');
+  const views = viewsIn(join(scratch.path, 'warehouse.sqlite'));
+
+  assert.throws(
+    () =>
+      Reflect.construct(Subset, [
+        {
+          name: 'search',
+          ...views,
+          corpus: views.corpus.view,
+          splits: [new Split({ name: 'dev', role: 'dev' })],
+        },
+      ]),
+    {
+      name: InvalidDeclaration.name,
+      message:
+        'Subset search has a corpus that is not a Corpus: write new Corpus({ view }).',
+    },
+  );
+});
+
+test('a plain object with the fields of a Corpus is refused as a View is', async () => {
+  await using scratch = await new TemporaryFiles().directory('subset-');
+  const views = viewsIn(join(scratch.path, 'warehouse.sqlite'));
+  const { view, features } = views.corpus;
+  const corpus = { view, features };
+  // The typecheck proves that the types refuse it too.
+  true satisfies typeof corpus extends Corpus ? false : true;
+
+  assert.throws(
+    () =>
+      Reflect.construct(Subset, [
+        {
+          name: 'search',
+          ...views,
+          corpus,
+          splits: [new Split({ name: 'dev', role: 'dev' })],
+        },
+      ]),
+    {
+      name: InvalidDeclaration.name,
+      message:
+        'Subset search has a corpus that is not a Corpus: write new Corpus({ view }).',
+    },
+  );
+});
+
 test('a feature name that starts with a digit is refused with InvalidDeclaration', async () => {
   await using scratch = await new TemporaryFiles().directory('subset-');
   const views = viewsIn(join(scratch.path, 'warehouse.sqlite'));
@@ -236,6 +286,26 @@ test('a feature name with a dash is refused with InvalidDeclaration', async () =
         splits: [new Split({ name: 'dev', role: 'dev' })],
       }),
     InvalidDeclaration,
+  );
+});
+
+test('a feature named __proto__, which the object of a row cannot hold, is refused with InvalidDeclaration', async () => {
+  await using scratch = await new TemporaryFiles().directory('subset-');
+  const views = viewsIn(join(scratch.path, 'warehouse.sqlite'));
+
+  assert.throws(
+    () =>
+      new Subset({
+        name: 'search',
+        ...views,
+        features: { ['__proto__']: 'string' },
+        splits: [new Split({ name: 'dev', role: 'dev' })],
+      }),
+    {
+      name: InvalidDeclaration.name,
+      message:
+        'Subset search has the feature __proto__, a name that the object of a row cannot hold.',
+    },
   );
 });
 

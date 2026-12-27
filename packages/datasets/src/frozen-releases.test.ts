@@ -9,7 +9,11 @@ import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { Command } from '@zukhruf/process';
 import z from 'zod';
 
-import { MtebLayout, type RowFormat } from '@capricious/collections';
+import {
+  type Document,
+  MtebLayout,
+  type RowFormat,
+} from '@capricious/collections';
 
 import { GroupRoles, ReleaseLock } from './index.ts';
 import { lockFile } from './release/release-lock.ts';
@@ -117,6 +121,25 @@ async function readAnswered(folder: string, subset: string, split: string) {
       [...qrels.queries].map((id) => [id, [...qrels.case(id).expected.keys()]]),
     ),
   };
+}
+
+type Row = Readonly<Record<string, unknown>>;
+// Copied from dataset-builder.test.ts, with readDocuments. A fix goes to both (docs/copied-code.md).
+const everyColumn: RowFormat<Document & { readonly row: Row }> = {
+  fields: [],
+  parse: (row) => ({ title: undefined, text: '', row }),
+  stringify: ({ row }) => row,
+};
+
+async function readDocuments(folder: string, subset: string) {
+  const { corpus } = await new MtebLayout({
+    subset,
+    split: 'dev',
+    documents: everyColumn,
+  }).readTopics(new DirFileSystem(folder));
+  return Object.fromEntries(
+    await Array.fromAsync(corpus, ([id, { row }]) => [id, row] as const),
+  );
 }
 
 function snapshot(folder: string): Promise<string> {
@@ -611,6 +634,556 @@ test('a frozen query keeps its answers, and a removed document that one names st
     text: 'The first',
   });
   assert.equal((await dev.corpus.get('d2'))?.text, 'The second, changed');
+});
+
+// Each query of the tickets has the answer that the next release deletes or keeps.
+function tickets(
+  documents: Declaration['documents'],
+  corpus?: Declaration['corpus'],
+): Declaration {
+  return {
+    ...answered(
+      [q1, q2],
+      [
+        ['q1', 'd1'],
+        ['q2', 'd2'],
+      ],
+      documents,
+    ),
+    corpus,
+  };
+}
+
+const ticketFeatures = { filed: 'string', proven: 'bool' } as const;
+
+test('a document that was answered and is then deleted from the source stays in the next draft with every declared column', async () => {
+  await using scratch = await scratchFolder();
+  await freeze(
+    scratch.path,
+    await build(
+      scratch.path,
+      tickets(
+        { d1: 'The first', d2: 'The second', d3: 'The third' },
+        {
+          features: ticketFeatures,
+          values: {
+            d1: { filed: 'The first, as filed', proven: 1 },
+            d2: { filed: null, proven: 0 },
+            d3: { filed: 'The third, as filed', proven: 1 },
+          },
+        },
+      ),
+    ),
+  );
+
+  await build(
+    scratch.path,
+    tickets(
+      { d3: 'The third, changed' },
+      {
+        features: ticketFeatures,
+        values: { d3: { filed: 'The third', proven: 0 } },
+      },
+    ),
+  );
+
+  // MtebLayout gives a row without its null fields.
+  assert.deepEqual(
+    await readDocuments(join(scratch.path, 'output'), 'duplicates'),
+    {
+      d1: { text: 'The first', filed: 'The first, as filed', proven: true },
+      d2: { text: 'The second', proven: false },
+      d3: { text: 'The third, changed', filed: 'The third', proven: false },
+    },
+  );
+});
+
+test('a deleted document of a release that lacks a new column has no value for it, and a document of the View has the value of the View', async () => {
+  await using scratch = await scratchFolder();
+  await freeze(
+    scratch.path,
+    await build(scratch.path, tickets({ d1: 'The first', d2: 'The second' })),
+  );
+
+  await build(
+    scratch.path,
+    tickets(
+      { d2: 'The second' },
+      {
+        features: ticketFeatures,
+        values: { d2: { filed: 'The second, as filed', proven: 1 } },
+      },
+    ),
+  );
+
+  assert.deepEqual(
+    await readDocuments(join(scratch.path, 'output'), 'duplicates'),
+    {
+      d1: { text: 'The first' },
+      d2: { text: 'The second', filed: 'The second, as filed', proven: true },
+    },
+  );
+});
+
+test('a corpus feature that is no longer declared is left out of the next release, also of a deleted document', async () => {
+  await using scratch = await scratchFolder();
+  const values = { d1: { filed: 'As filed' }, d2: { filed: 'As filed' } };
+  await freeze(
+    scratch.path,
+    await build(
+      scratch.path,
+      tickets(
+        { d1: 'The first', d2: 'The second' },
+        { features: { filed: 'string' }, values },
+      ),
+    ),
+  );
+
+  await build(scratch.path, tickets({ d2: 'The second' }));
+
+  assert.deepEqual(
+    await readDocuments(join(scratch.path, 'output'), 'duplicates'),
+    { d1: { text: 'The first' }, d2: { text: 'The second' } },
+  );
+});
+
+test('a frozen corpus feature that has another type now is refused with InvalidDeclaration, and the old output stays', async () => {
+  const documents = { d1: 'The first', d2: 'The second' };
+
+  await assertDeclarationRefused(
+    tickets(documents, {
+      features: { proven: 'string' },
+      values: { d1: { proven: 'yes' } },
+    }),
+    tickets(documents, {
+      features: { proven: 'bool' },
+      values: { d1: { proven: 1 } },
+    }),
+    [
+      /corpus of its subset duplicates\b/,
+      /feature proven\b/,
+      /\bstring\b/,
+      /\bbool\b/,
+    ],
+  );
+});
+
+const newestSplits = [
+  { name: 'dev', role: 'dev', releases: 'newest' },
+  { name: 'test', role: 'test', releases: 'newest' },
+] as const;
+
+const newestRow = {
+  documents: { d1: 'The first, changed', d2: 'The second, changed' },
+  values: {
+    d1: { filed: 'The first, as filed', proven: 1 },
+    d2: { filed: 'The second, as filed', proven: 0 },
+  },
+};
+const newestRows = {
+  d1: {
+    text: 'The first, changed',
+    filed: 'The first, as filed',
+    proven: true,
+  },
+  d2: {
+    text: 'The second, changed',
+    filed: 'The second, as filed',
+    proven: false,
+  },
+};
+
+test('a deleted document has the row of the newest release that holds it, in the same bytes for each order of the subsets that share the corpus', async () => {
+  const q3 = query('q3', devGroup);
+  const q4 = query('q4', testGroup);
+  const oldQueries = [q1, q2];
+  const newQueries = [q1, q2, q3, q4];
+  // The first release alone answers a query of `fresh` with d1 and d2.
+  const fresh = (queries: readonly QueryRow[]): SubsetRows => ({
+    queries,
+    answers: [
+      ['q1', 'd2'],
+      ['q2', 'd1'],
+      ['q3', 'd3'],
+      ['q4', 'd3'],
+    ].flatMap(([id = '', document = '']) =>
+      queries.some((row) => row.id === id) ? [[id, document] as const] : [],
+    ),
+    splits: newestSplits,
+  });
+  const steady: SubsetRows = {
+    queries: oldQueries,
+    answers: [
+      ['q1', 'd1'],
+      ['q2', 'd2'],
+    ],
+    splits: bothRoles,
+  };
+  const draftCorpus = async (
+    order: (queries: readonly QueryRow[]) => Declaration['subsets'],
+  ) => {
+    await using scratch = await scratchFolder();
+    await freeze(
+      scratch.path,
+      await build(scratch.path, {
+        salt,
+        documents: { d1: 'The first', d2: 'The second' },
+        subsets: order(oldQueries),
+      }),
+    );
+    await freeze(
+      scratch.path,
+      await build(scratch.path, {
+        salt,
+        documents: { ...newestRow.documents, d3: 'The third' },
+        corpus: { features: ticketFeatures, values: newestRow.values },
+        subsets: order(newQueries),
+      }),
+    );
+
+    await build(scratch.path, {
+      salt,
+      documents: { d3: 'The third' },
+      corpus: { features: ticketFeatures, values: {} },
+      subsets: order(newQueries),
+    });
+
+    const output = join(scratch.path, 'output');
+    return {
+      documents: await readDocuments(output, 'steady'),
+      sha256: hash('sha256', await readFile(join(output, 'corpus.parquet'))),
+    };
+  };
+
+  const steadyFirst = await draftCorpus((queries) => ({
+    steady,
+    fresh: fresh(queries),
+  }));
+  const freshFirst = await draftCorpus((queries) => ({
+    fresh: fresh(queries),
+    steady,
+  }));
+
+  const expected = { ...newestRows, d3: { text: 'The third' } };
+  assert.deepEqual(steadyFirst.documents, expected);
+  assert.deepEqual(freshFirst.documents, expected);
+  assert.equal(steadyFirst.sha256, freshFirst.sha256);
+});
+
+test('a deleted document that only an older release answers with has the row of the newest release that holds it', async () => {
+  await using scratch = await scratchFolder();
+  const declare = (
+    queries: readonly QueryRow[],
+    answers: NonNullable<SubsetRows['answers']>,
+    documents: Declaration['documents'],
+    corpus?: Declaration['corpus'],
+  ): Declaration => ({
+    salt,
+    documents,
+    corpus,
+    subsets: { duplicates: { queries, answers, splits: newestSplits } },
+  });
+  await freeze(
+    scratch.path,
+    await build(
+      scratch.path,
+      declare(
+        [q1, q2],
+        [
+          ['q1', 'd1'],
+          ['q2', 'd2'],
+        ],
+        { d1: 'The first', d2: 'The second' },
+      ),
+    ),
+  );
+  await freeze(
+    scratch.path,
+    await build(
+      scratch.path,
+      declare(
+        [query('q3', devGroup), query('q4', testGroup)],
+        [
+          ['q3', 'd3'],
+          ['q4', 'd3'],
+        ],
+        { ...newestRow.documents, d3: 'The third' },
+        { features: ticketFeatures, values: newestRow.values },
+      ),
+    ),
+  );
+
+  await build(
+    scratch.path,
+    declare(
+      [query('q5', devGroup), query('q6', testGroup)],
+      [
+        ['q5', 'd3'],
+        ['q6', 'd3'],
+      ],
+      { d3: 'The third' },
+      { features: ticketFeatures, values: {} },
+    ),
+  );
+
+  assert.deepEqual(
+    await readDocuments(join(scratch.path, 'output'), 'duplicates'),
+    { ...newestRows, d3: { text: 'The third' } },
+  );
+});
+
+test('a deleted document has the row of the release before the newest one when the newest has no corpus of its subset', async () => {
+  await using scratch = await scratchFolder();
+  const declare = (
+    [dev, held]: readonly [string, string],
+    answer: Readonly<Record<string, string>>,
+    documents: Declaration['documents'],
+    corpus?: Declaration['corpus'],
+  ): Declaration => ({
+    salt,
+    documents,
+    corpus,
+    otherCorpora: { articles: { a1: 'An article' } },
+    subsets: {
+      duplicates: {
+        queries: [query(dev, devGroup), query(held, testGroup)],
+        answers: Object.entries(answer),
+        splits: newestSplits,
+      },
+      steady: {
+        corpus: 'articles',
+        queries: [query('s1', devGroup), query('s2', testGroup)],
+        answers: [
+          ['s1', 'a1'],
+          ['s2', 'a1'],
+        ],
+        splits: bothRoles,
+      },
+    },
+  });
+  await freeze(
+    scratch.path,
+    await build(
+      scratch.path,
+      declare(
+        ['q1', 'q2'],
+        { q1: 'd1', q2: 'd2' },
+        { d1: 'The first', d2: 'The second' },
+      ),
+    ),
+  );
+  const second = declare(
+    ['q3', 'q4'],
+    { q3: 'd3', q4: 'd3' },
+    { ...newestRow.documents, d3: 'The third' },
+    { features: ticketFeatures, values: newestRow.values },
+  );
+  await freeze(scratch.path, await build(scratch.path, second));
+  // No query is new, so the splits over `newest` are empty.
+  const third = await freeze(scratch.path, await build(scratch.path, second));
+  const card = await readFile(join(third.folder, 'README.md'), 'utf8');
+  assert.doesNotMatch(card, /duplicates-corpus/);
+
+  await build(
+    scratch.path,
+    declare(
+      ['q5', 'q6'],
+      { q5: 'd3', q6: 'd3' },
+      { d3: 'The third' },
+      { features: ticketFeatures, values: {} },
+    ),
+  );
+
+  assert.deepEqual(
+    await readDocuments(join(scratch.path, 'output'), 'duplicates'),
+    { ...newestRows, d3: { text: 'The third' } },
+  );
+});
+
+test('one document id that is deleted from two corpora has the row of its own corpus in each', async () => {
+  await using scratch = await scratchFolder();
+  const declare = (
+    documents: Declaration['documents'],
+    articles: Declaration['documents'],
+  ): Declaration => {
+    const rows: SubsetRows = {
+      queries: [q1, q2],
+      answers: [
+        ['q1', 'd1'],
+        ['q2', 'd1'],
+      ],
+      splits: bothRoles,
+    };
+    return {
+      salt,
+      documents,
+      otherCorpora: { articles },
+      subsets: { tickets: rows, articles: { ...rows, corpus: 'articles' } },
+    };
+  };
+  await freeze(
+    scratch.path,
+    await build(
+      scratch.path,
+      declare(
+        { d1: 'The first ticket', d2: 'The second ticket' },
+        { d1: 'The first article', d2: 'The second article' },
+      ),
+    ),
+  );
+
+  await build(
+    scratch.path,
+    declare({ d2: 'The second ticket' }, { d2: 'The second article' }),
+  );
+
+  const output = join(scratch.path, 'output');
+  assert.deepEqual(await readDocuments(output, 'tickets'), {
+    d1: { text: 'The first ticket' },
+    d2: { text: 'The second ticket' },
+  });
+  assert.deepEqual(await readDocuments(output, 'articles'), {
+    d1: { text: 'The first article' },
+    d2: { text: 'The second article' },
+  });
+});
+
+test('a deleted document that one release holds in several corpora, whose subsets now share one, has the row of the corpus that the release declared first, and else of the one whose first subset comes first by name', async () => {
+  const rows = (document: string): SubsetRows => ({
+    queries: [q1, q2],
+    answers: [
+      ['q1', document],
+      ['q2', document],
+    ],
+    splits: bothRoles,
+  });
+  // Each subset has a corpus of its own in the release, with d1 or without it.
+  const readDrafts = async (release: Readonly<Record<string, boolean>>) => {
+    await using scratch = await scratchFolder();
+    const frozen = Object.entries(release);
+    await freeze(
+      scratch.path,
+      await build(scratch.path, {
+        salt,
+        documents: {},
+        otherCorpora: Object.fromEntries(
+          frozen.map(([name, holds]): [string, Declaration['documents']] => [
+            name,
+            holds ? { d1: `Of ${name}`, d2: 'Kept' } : { d2: 'Kept' },
+          ]),
+        ),
+        subsets: Object.fromEntries(
+          frozen.map(([name, holds]) => [
+            name,
+            { ...rows(holds ? 'd1' : 'd2'), corpus: name },
+          ]),
+        ),
+      }),
+    );
+    const names = Object.keys(release);
+    return await Array.fromAsync([names, names.toReversed()], async (order) => {
+      await build(scratch.path, {
+        salt,
+        documents: { d2: 'Kept' },
+        subsets: Object.fromEntries(order.map((name) => [name, rows('d2')])),
+      });
+      const output = join(scratch.path, 'output');
+      return (await readDocuments(output, 'x'))['d1'];
+    });
+  };
+
+  const [ofX, ofZ, byName] = await Promise.all([
+    readDrafts({ x: true, y: true, z: true }),
+    readDrafts({ z: true, y: true, x: true }),
+    readDrafts({ z: false, y: true, x: true }),
+  ]);
+
+  assert.deepEqual(ofX, [{ text: 'Of x' }, { text: 'Of x' }]);
+  assert.deepEqual(ofZ, [{ text: 'Of z' }, { text: 'Of z' }]);
+  assert.deepEqual(byName, [{ text: 'Of x' }, { text: 'Of x' }]);
+});
+
+test('a feature that a later release dropped does not come back to a deleted document, and a query keeps the value of its first release', async () => {
+  await using scratch = await scratchFolder();
+  const withFiled = (documents: Declaration['documents']): Declaration => {
+    const features = { filed: 'As filed' };
+    return {
+      ...tickets(documents, {
+        features: { filed: 'string' },
+        values: { d1: features, d2: features },
+      }),
+      subsets: {
+        duplicates: {
+          queries: [
+            { ...q1, features },
+            { ...q2, features },
+          ],
+          features: { filed: 'string' },
+          answers: [
+            ['q1', 'd1'],
+            ['q2', 'd2'],
+          ],
+          splits: bothRoles,
+        },
+      },
+    };
+  };
+  const documents = { d1: 'The first', d2: 'The second' };
+  await freeze(scratch.path, await build(scratch.path, withFiled(documents)));
+  await freeze(scratch.path, await build(scratch.path, tickets(documents)));
+
+  await build(scratch.path, withFiled({ d2: 'The second' }));
+
+  const output = join(scratch.path, 'output');
+  assert.deepEqual(await readDocuments(output, 'duplicates'), {
+    d1: { text: 'The first' },
+    d2: { text: 'The second', filed: 'As filed' },
+  });
+  const dev = await readSplit(output, 'duplicates', 'dev');
+  assert.equal(dev['q1']?.['filed'], 'As filed');
+});
+
+test('another spelling of a frozen corpus feature is refused with InvalidDeclaration, and the old output stays', async () => {
+  const documents = { d1: 'The first', d2: 'The second' };
+
+  await assertDeclarationRefused(
+    tickets(documents, {
+      features: { filed: 'string' },
+      values: { d1: { filed: 'As filed' } },
+    }),
+    tickets(documents, {
+      features: { Filed: 'bool' },
+      values: { d1: { Filed: 1 } },
+    }),
+    [
+      /^ {2}- the corpus of its subset duplicates has the feature filed as string, and the declaration has it as bool, spelled Filed\.$/m,
+    ],
+  );
+});
+
+test('another spelling of a frozen query feature is refused with InvalidDeclaration, and the old output stays', async () => {
+  const frozen = withProject('string', 'zukhruf');
+  const features = { Project: 'zukhruf' };
+
+  await assertDeclarationRefused(
+    frozen,
+    {
+      ...frozen,
+      subsets: {
+        keyword: {
+          queries: [
+            { ...q1, features },
+            { ...q2, features },
+          ],
+          features: { Project: 'string' },
+          splits: bothRoles,
+        },
+      },
+    },
+    [
+      /^ {2}- its subset keyword has the feature project as string, and the declaration has it as string, spelled Project\.$/m,
+    ],
+  );
 });
 
 async function assertCopyRefused(

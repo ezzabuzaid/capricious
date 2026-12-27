@@ -111,7 +111,7 @@ export function goldFolder(
         FROM questions WHERE text <> ''`,
     ),
     [`src/gold/${name}/${name}.ts`]: `
-import { DatasetBuilder, GroupRoles, Split, Subset } from '@capricious/datasets';
+import { Corpus, DatasetBuilder, GroupRoles, Split, Subset } from '@capricious/datasets';
 
 import groups from '../../silver/question-groups.ts';
 import corpus from './corpus.ts';
@@ -124,7 +124,7 @@ export default new DatasetBuilder({
   subsets: [
     new Subset({
       name: 'asked',
-      corpus,
+      corpus: new Corpus({ view: corpus }),
       queries,
       qrels,
       splits: [

@@ -20,9 +20,10 @@ const content = {
   subsets: {
     search: {
       features: { project: 'string', automated: 'bool' },
+      documentFeatures: { filed: 'string' },
       answers: false,
     },
-    similar: { features: {}, answers: true },
+    similar: { features: {}, documentFeatures: {}, answers: true },
   },
   splits: {
     search: { dev: 10, test: 30 },
@@ -48,9 +49,10 @@ test('the digest does not depend on the order of object keys', () => {
       gold_qrels: { sha256: 'aa', rows: 120 },
     },
     subsets: {
-      similar: { answers: true, features: {} },
+      similar: { answers: true, documentFeatures: {}, features: {} },
       search: {
         answers: false,
+        documentFeatures: { filed: 'string' },
         features: { automated: 'bool', project: 'string' },
       },
     },
@@ -121,8 +123,25 @@ test('the digest changes when the type of a feature changes', () => {
     subsets: {
       ...content.subsets,
       search: {
+        ...content.subsets.search,
         features: { project: 'bool', automated: 'bool' },
-        answers: false,
+      },
+    },
+  });
+
+  assert.notEqual(changed.digest, lock.digest);
+});
+
+test('the digest changes when the type of a feature of the documents changes', () => {
+  const lock = new ReleaseLock(content);
+
+  const changed = new ReleaseLock({
+    ...content,
+    subsets: {
+      ...content.subsets,
+      search: {
+        ...content.subsets.search,
+        documentFeatures: { filed: 'bool' },
       },
     },
   });
@@ -135,7 +154,10 @@ test('the digest changes when a subset has answers or not', () => {
 
   const changed = new ReleaseLock({
     ...content,
-    subsets: { ...content.subsets, similar: { features: {}, answers: false } },
+    subsets: {
+      ...content.subsets,
+      similar: { ...content.subsets.similar, answers: false },
+    },
   });
 
   assert.notEqual(changed.digest, lock.digest);

@@ -15,9 +15,11 @@ import { SemaphoreSlim } from '@zukhruf/async';
 import { open } from '@zukhruf/sqlite-open';
 import z from 'zod';
 
-import { featureType } from '../declaration/query-features.ts';
+import { featureType } from '../declaration/features.ts';
 import {
+  Corpus,
   DatasetBuilder,
+  type Features,
   GroupRoles,
   type ReleaseLock,
   ReleaseRefused,
@@ -25,17 +27,21 @@ import {
   Subset,
 } from '../index.ts';
 
+const featureValues = z.record(
+  z.string(),
+  z.union([z.string(), z.number(), z.null()]),
+);
 const queryRow = z.strictObject({
   id: z.string(),
   group: z.string(),
   text: z.string(),
   at: z.string(),
   reason: z.string().nullable(),
-  features: z
-    .record(z.string(), z.union([z.string(), z.number(), z.null()]))
-    .optional(),
+  features: featureValues.optional(),
 });
 const subsetRows = z.strictObject({
+  // One of `otherCorpora`; without it, the corpus of `documents`.
+  corpus: z.string().optional(),
   queries: z.array(queryRow).readonly(),
   features: z.record(z.string(), featureType).optional(),
   answers: z
@@ -58,6 +64,17 @@ const subsetRows = z.strictObject({
 const declarationFile = z.strictObject({
   salt: z.string(),
   documents: z.record(z.string(), z.string()),
+  // The features of the corpus, and their values by document.
+  corpus: z
+    .strictObject({
+      features: z.record(z.string(), featureType),
+      values: z.record(z.string(), featureValues),
+    })
+    .optional(),
+  // The documents of each other corpus, by the name of its View.
+  otherCorpora: z
+    .record(z.string(), z.record(z.string(), z.string()))
+    .optional(),
   subsets: z.record(z.string(), subsetRows),
 });
 const request = z.strictObject({
@@ -83,7 +100,16 @@ export type Outcome =
 // Views over the rows of the declaration, in a warehouse of their own.
 async function builderOver(
   path: string,
-  { salt, documents, subsets }: Declaration,
+  {
+    salt,
+    documents,
+    corpus: { features: documentFeatures, values } = {
+      features: {},
+      values: {},
+    },
+    otherCorpora = {},
+    subsets,
+  }: Declaration,
 ): Promise<DatasetBuilder> {
   const into = new SQLiteDestination({
     path: join(path, `${crypto.randomUUID()}.sqlite`),
@@ -95,7 +121,14 @@ async function builderOver(
     documents: Object.entries(documents).map(([id, content]) => ({
       id,
       content,
+      features: values[id],
     })),
+    ...Object.fromEntries(
+      Object.entries(otherCorpora).map(([view, others]) => [
+        view,
+        Object.entries(others).map(([id, content]) => ({ id, content })),
+      ]),
+    ),
     groups: [
       ...new Map(
         Object.values(subsets)
@@ -152,28 +185,47 @@ async function builderOver(
           ', ',
         )} FROM declared, json_each(declared.rows) WHERE declared.view = '${view}'`,
     });
+  const featureColumns = (features: Features) =>
+    Object.fromEntries(
+      Object.keys(features).map((feature) => [
+        feature,
+        `value ->> '$.features.${feature}'`,
+      ]),
+    );
   const groups = declareView('groups', {
     query_id: "value ->> 'id'",
     group_key: "value ->> 'group'",
   });
-  const corpus = declareView('documents', {
-    _id: "value ->> 'id'",
-    title: 'NULL',
-    text: "value ->> 'content'",
-  });
+  const declareCorpus = (view: string, features: Features) =>
+    new Corpus({
+      view: declareView(view, {
+        _id: "value ->> 'id'",
+        title: 'NULL',
+        text: "value ->> 'content'",
+        ...featureColumns(features),
+      }),
+      features,
+    });
+  const corpora = new Map([
+    ['documents', declareCorpus('documents', documentFeatures)],
+    ...Object.keys(otherCorpora).map(
+      (view) => [view, declareCorpus(view, {})] as const,
+    ),
+  ]);
   const declared = Object.entries(subsets).map(
-    ([name, { answers, features = {}, splits }]) => {
+    ([
+      name,
+      { corpus: view = 'documents', answers, features = {}, splits },
+    ]) => {
+      const corpus = corpora.get(view);
+      if (corpus === undefined)
+        throw new Error(`The subset ${name} names no corpus: ${view}.`);
       const queries = declareView(`${name}_queries`, {
         _id: "value ->> 'id'",
         text: "value ->> 'text'",
         at: "value ->> 'at'",
         reason: "value ->> 'reason'",
-        ...Object.fromEntries(
-          Object.keys(features).map((feature) => [
-            feature,
-            `value ->> '$.features.${feature}'`,
-          ]),
-        ),
+        ...featureColumns(features),
       });
       const shared = {
         name,

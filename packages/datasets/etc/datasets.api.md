@@ -8,6 +8,18 @@ import { CompositeDataset } from '@eltjs/elt';
 import { SQLiteTable } from '@eltjs/elt-sqlite';
 import { View } from '@eltjs/elt-sqlite';
 
+// @public
+export class Corpus {
+    constructor(input: {
+        view: View;
+        features?: Features;
+    });
+    // (undocumented)
+    get features(): Features;
+    // (undocumented)
+    readonly view: View;
+}
+
 // @public (undocumented)
 export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     constructor(input: {
@@ -110,6 +122,7 @@ export class ReleaseLock {
         }>>;
         subsets: Readonly<Record<string, {
             features: Features;
+            documentFeatures: Features;
             answers: boolean;
         }>>;
         splits: Readonly<Record<string, Readonly<Record<string, number>>>>;
@@ -138,6 +151,7 @@ export type ReleaseLockContent = {
     }>>;
     subsets: Readonly<Record<string, {
         features: Features;
+        documentFeatures: Features;
         answers: boolean;
     }>>;
     splits: Readonly<Record<string, Readonly<Record<string, number>>>>;
@@ -183,14 +197,14 @@ export type SplitReleases = 'all' | 'closed' | 'newest' | readonly string[];
 export class Subset {
     constructor(input: {
         name: string;
-        corpus: View;
+        corpus: Corpus;
         queries: View;
         qrels?: View;
         features?: Features;
         splits: readonly Split[];
     });
     // (undocumented)
-    readonly corpus: View;
+    readonly corpus: Corpus;
     // (undocumented)
     readonly features: Features;
     // (undocumented)

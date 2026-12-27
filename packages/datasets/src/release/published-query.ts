@@ -2,12 +2,10 @@ import z from 'zod';
 
 import type { RowFormat } from '@capricious/collections';
 
-import {
-  type FeatureValues,
-  type Features,
-  featureFields,
-  publishedFeatures,
-} from '../declaration/query-features.ts';
+import type {
+  DeclaredFeatures,
+  FeatureValues,
+} from '../declaration/features.ts';
 
 const publishedQuery = z.object({
   text: z.string(),
@@ -37,9 +35,9 @@ export class PublishedQueryFormat implements RowFormat<PublishedQuery> {
   readonly fields: RowFormat<PublishedQuery>['fields'];
   readonly #features: z.ZodType<FeatureValues>;
 
-  constructor(features: Features) {
-    this.fields = [...ownFields, ...featureFields(features)];
-    this.#features = publishedFeatures(features);
+  constructor(features: DeclaredFeatures) {
+    this.fields = [...ownFields, ...features.fields];
+    this.#features = features.published;
   }
 
   parse(row: Readonly<Record<string, unknown>>): PublishedQuery {

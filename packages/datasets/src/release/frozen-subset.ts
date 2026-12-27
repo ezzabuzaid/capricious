@@ -1,12 +1,10 @@
 import type { Qrels } from '@zukhruf/evals/ranking';
-import type { DirFileSystem } from '@zukhruf/fs';
-import { DatasetCard } from '@zukhruf/hugging-face';
 
 import { MtebLayout } from '@capricious/collections';
 
-import type { Subset } from '../declaration/subset.ts';
-import type { AnswerRow, DocumentRow } from '../warehouse/gold-rows.ts';
-import { type PublishedCopy, card } from './published-copy.ts';
+import type { DeclaredSubset } from '../declaration/subset.ts';
+import type { AnswerRow } from '../warehouse/gold-rows.ts';
+import { type PublishedCopy, readCard } from './published-copy.ts';
 import {
   type PublishedQuery,
   PublishedQueryFormat,
@@ -19,14 +17,7 @@ export type FrozenSubset = {
   // Every reading of a query, since two releases can disagree on its role.
   readonly readings: readonly (readonly [id: string, query: PublishedQuery])[];
   readonly answers: readonly AnswerRow[];
-  // The documents that an answer names, as the last release has them.
-  readonly documents: ReadonlyMap<string, DocumentRow>;
 };
-
-async function readCard(files: DirFileSystem): Promise<DatasetCard> {
-  await using handle = await files.open(card);
-  return DatasetCard.parse(card, await handle.readFile('utf8'));
-}
 
 function listAnswers(qrels: Qrels): AnswerRow[] {
   return [...qrels.queries].flatMap((query) =>
@@ -39,10 +30,11 @@ function listAnswers(qrels: Qrels): AnswerRow[] {
 }
 
 async function readSplits(
-  { name, features, qrels: view }: Subset,
-  { files }: PublishedCopy,
+  { name, features, qrels: view }: DeclaredSubset,
+  copy: PublishedCopy,
 ) {
-  const published = await readCard(files);
+  const { files } = copy;
+  const published = await readCard(copy);
   const splits = published.config(`${name}-queries`)?.patterns?.keys() ?? [];
   return await Promise.all(
     [...splits].map(async (split) => {
@@ -53,29 +45,16 @@ async function readSplits(
       });
       if (view === undefined) {
         const { queries } = await layout.readTopics(files);
-        return { queries, answers: [], documents: [] };
+        return { queries, answers: [] };
       }
-      const { queries, corpus, qrels } = await layout.read(files);
-      const answers = listAnswers(qrels);
-      const named = new Set(answers.map((row) => row['corpus-id']));
-      const documents = await Promise.all(
-        [...named].map(async (id) => {
-          const document = await corpus.get(id);
-          if (document === undefined)
-            throw new Error(
-              `The split ${split} of ${name} in ${files.root} has an answer ${id}, which its corpus does not have.`,
-            );
-          const { title, text } = document;
-          return { _id: id, title: title ?? null, text };
-        }),
-      );
-      return { queries, answers, documents };
+      const { queries, qrels } = await layout.read(files);
+      return { queries, answers: listAnswers(qrels) };
     }),
   );
 }
 
 export async function readFrozenSubset(
-  subset: Subset,
+  subset: DeclaredSubset,
   copies: readonly PublishedCopy[],
 ): Promise<FrozenSubset> {
   const splits = (
@@ -95,10 +74,5 @@ export async function readFrozenSubset(
     queries,
     readings: splits.flatMap((split) => [...split.queries]),
     answers: [...answers.values()].flat(),
-    documents: new Map(
-      splits.flatMap(({ documents }) =>
-        documents.map((document) => [document._id, document] as const),
-      ),
-    ),
   };
 }

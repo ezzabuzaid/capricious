@@ -1,21 +1,21 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { SQLiteReading, View } from '@eltjs/elt-sqlite';
 
-import type { SQLiteReading } from '@eltjs/elt-sqlite';
-
+import type {
+  DeclaredFeatures,
+  FeatureValues,
+} from '../declaration/features.ts';
 import type { GroupRoles } from '../declaration/group-roles.ts';
-import type { FeatureValues, Features } from '../declaration/query-features.ts';
 import type { Split } from '../declaration/split.ts';
-import type { Subset } from '../declaration/subset.ts';
+import type { DeclaredSubset } from '../declaration/subset.ts';
 import type { FrozenSubset } from '../release/frozen-subset.ts';
 import type { PublishedQuery } from '../release/published-query.ts';
 import type { ReleaseLock } from '../release/release-lock.ts';
 import {
   type AnswerRow,
+  type DocumentRow,
+  GoldRows,
   type GroupRow,
   type LeftOutRow,
-  readAnswers,
-  readGroups,
-  readQueries,
 } from '../warehouse/gold-rows.ts';
 import { type DraftCorpus, readCorpora } from './draft-corpus.ts';
 import { nameRelease } from './release-name.ts';
@@ -37,7 +37,7 @@ type QueryById = readonly [id: string, query: PublishedQuery];
 export type DraftSubset = {
   readonly name: string;
   readonly corpus: DraftCorpus;
-  readonly features: Features;
+  readonly features: DeclaredFeatures;
   readonly queries: {
     readonly table: string;
     readonly kept: readonly DraftQuery[];
@@ -105,8 +105,8 @@ function takeQueries(
 }
 
 function draftSubset(
-  sql: DatabaseSync,
-  subset: Subset,
+  gold: GoldRows,
+  subset: DeclaredSubset,
   {
     names,
     corpus,
@@ -119,7 +119,7 @@ function draftSubset(
     readonly assignments: ReadonlyMap<string, readonly Assignment[]>;
   },
 ): DraftSubset {
-  const rows = readQueries(sql, subset);
+  const rows = gold.queries(subset);
   const isNew = ({ _id }: { readonly _id: string }) => !frozen.queries.has(_id);
   const kept = [
     ...[...frozen.queries].map(([id, { text, at, release, features }]) => ({
@@ -150,9 +150,9 @@ function draftSubset(
       table: subset.qrels.name,
       rows: [
         ...frozen.answers,
-        ...readAnswers(sql, subset.qrels).filter(
-          (row) => !frozen.queries.has(row['query-id']),
-        ),
+        ...gold
+          .answers(subset.qrels)
+          .filter((row) => !frozen.queries.has(row['query-id'])),
       ],
     },
     splits: subset.splits.map((split) => ({
@@ -165,14 +165,18 @@ function draftSubset(
 export function assembleRelease(
   { sql, position, at }: SQLiteReading,
   {
+    dataset,
     rules,
     roles,
     subsets,
+    frozenDocuments,
     locks,
   }: {
+    readonly dataset: string;
     readonly rules: Readonly<Record<string, string>>;
     readonly roles: GroupRoles;
-    readonly subsets: ReadonlyMap<Subset, FrozenSubset>;
+    readonly subsets: ReadonlyMap<DeclaredSubset, FrozenSubset>;
+    readonly frozenDocuments: ReadonlyMap<View, readonly DocumentRow[]>;
     // One for each frozen release, the oldest first.
     readonly locks: readonly ReleaseLock[];
   },
@@ -180,14 +184,15 @@ export function assembleRelease(
   const date = at.toZonedDateTimeISO('UTC').toPlainDate().toString();
   const frozenNames = locks.map(({ release }) => release);
   const names = { draft: nameRelease(date, frozenNames), frozen: frozenNames };
-  const groups = readGroups(sql, roles.groups);
+  const gold = new GoldRows(dataset, sql);
+  const groups = gold.groups(roles.groups);
   const assignments = assignSides(roles, groups, subsets.values());
-  const corpora = readCorpora(sql, subsets);
+  const corpora = readCorpora(gold, subsets.keys(), frozenDocuments);
   const drafts = [...subsets].map(([subset, frozen]) => {
-    const corpus = corpora.get(subset.corpus);
+    const corpus = corpora.get(subset.corpus.view);
     if (corpus === undefined)
       throw new Error(`The subset ${subset.name} has no corpus.`);
-    return draftSubset(sql, subset, { names, corpus, frozen, assignments });
+    return draftSubset(gold, subset, { names, corpus, frozen, assignments });
   });
   return {
     name: names.draft,

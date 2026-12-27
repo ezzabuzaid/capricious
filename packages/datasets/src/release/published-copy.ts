@@ -1,6 +1,7 @@
 import { hash } from 'node:crypto';
 
 import { type DirFileSystem, FileNotFoundError } from '@zukhruf/fs';
+import { DatasetCard } from '@zukhruf/hugging-face';
 
 import { hfDownload } from './hf-download.ts';
 import type { ReleaseLock } from './release-lock.ts';
@@ -14,6 +15,11 @@ export type PublishedCopy = {
   // One sentence for each file that is not the one of the record.
   readonly changes: readonly string[];
 };
+
+export async function readCard({ files }: PublishedCopy): Promise<DatasetCard> {
+  await using handle = await files.open(card);
+  return DatasetCard.parse(card, await handle.readFile('utf8'));
+}
 
 export type FileDifference = {
   readonly path: string;

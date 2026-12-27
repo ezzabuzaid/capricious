@@ -227,6 +227,7 @@ export default new View({
 
 ```ts title="src/gold/faq/faq.ts"
 import {
+  Corpus,
   DatasetBuilder,
   GroupRoles,
   Split,
@@ -248,7 +249,7 @@ export default new DatasetBuilder({
   subsets: [
     new Subset({
       name: 'faq',
-      corpus,
+      corpus: new Corpus({ view: corpus }),
       queries,
       qrels,
       splits: [
@@ -301,7 +302,7 @@ questions: 6 written, 0 deleted
 help-desk-faq
   faq: dev 2, test 2
   left out of gold_faq_queries: empty 1, not_solved 1
-  digest 17c711af409f82b5cc6a8934a37fa7ee4e1053280e9a78954a2e2fb0886520af
+  digest 36b8ebe66262c4ad10a12c1b5063857f3efed803ae94cf524660069ff89dd651
   output/help-desk-faq
 1 built, 0 failed
 output/help-desk-faq/corpus.parquet
@@ -330,7 +331,7 @@ Output:
 help-desk-faq
   faq: dev 2, test 2
   left out of gold_faq_queries: empty 1, not_solved 1
-  digest 17c711af409f82b5cc6a8934a37fa7ee4e1053280e9a78954a2e2fb0886520af
+  digest 36b8ebe66262c4ad10a12c1b5063857f3efed803ae94cf524660069ff89dd651
   output/help-desk-faq
 1 built, 0 failed
 ```

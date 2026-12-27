@@ -9,13 +9,15 @@ import {
 } from '@eltjs/elt-sqlite';
 
 import { checkCopies, checkRelease } from './checks/release-checks.ts';
+import { DeclaredCorpora } from './declaration/corpus.ts';
 import type { GroupRoles } from './declaration/group-roles.ts';
 import { InvalidDeclaration } from './declaration/invalid-declaration.ts';
-import type { Subset } from './declaration/subset.ts';
+import { DeclaredSubset, type Subset } from './declaration/subset.ts';
 import { assembleRelease } from './draft/draft-release.ts';
 import { writeRelease } from './draft/release-folder.ts';
 import { replaceFolder } from './draft/replace-folder.ts';
 import { checkFrozenDeclarations } from './release/frozen-declaration.ts';
+import { readFrozenDocuments } from './release/frozen-documents.ts';
 import { readFrozenSubset } from './release/frozen-subset.ts';
 import { downloadCopy } from './release/published-copy.ts';
 import type { ReleaseLock } from './release/release-lock.ts';
@@ -39,7 +41,7 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
   readonly roles: GroupRoles;
   readonly repo: string;
   readonly #warehouse: SQLiteDestination;
-  readonly #subsets: readonly Subset[];
+  readonly #subsets: readonly DeclaredSubset[];
 
   constructor({
     name,
@@ -59,7 +61,9 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
       );
     const [first, ...rest] = new Set(
       subsets.flatMap(({ corpus, queries, qrels }) =>
-        qrels === undefined ? [corpus, queries] : [corpus, queries, qrels],
+        qrels === undefined
+          ? [corpus.view, queries]
+          : [corpus.view, queries, qrels],
       ),
     );
     if (first === undefined)
@@ -79,6 +83,10 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
       throw new InvalidDeclaration(
         `Dataset ${name} names a subset more than once: ${subsetNames.join(', ')}.`,
       );
+    const corpora = new DeclaredCorpora(name);
+    const declared = subsets.map(
+      (subset) => new DeclaredSubset(subset, corpora),
+    );
     if (!repoId.test(repo))
       throw new InvalidDeclaration(
         `Dataset ${name} has the repo ${repo}; a Hugging Face repo is owner/name.`,
@@ -87,7 +95,7 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     this.members = Object.freeze([first, ...rest] as const);
     this.#warehouse = first.into;
     this.roles = roles;
-    this.#subsets = Object.freeze([...subsets]);
+    this.#subsets = Object.freeze(declared);
     this.repo = repo;
     Object.freeze(this);
   }
@@ -132,18 +140,22 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
         ),
       ),
     );
+    const frozenDocuments = await readFrozenDocuments(subsets, copies);
     const answer = this.#warehouse.reading();
     if ('expired' in answer)
       throw new WarehouseNotReady(
         `Dataset ${this.name} cannot read its warehouse: ${answer.expired}`,
       );
     using reading = answer;
+    // After the reading is open, so a pipeline that starts in between is seen
+    // as refreshing and refused.
+    const rules = readRules(this.#warehouse.path);
     const release = assembleRelease(reading, {
-      // After the reading is open, so a pipeline that starts in between is seen
-      // as refreshing and refused.
-      rules: readRules(this.#warehouse.path),
+      dataset: this.name,
+      rules,
       roles: this.roles,
       subsets,
+      frozenDocuments,
       locks,
     });
     const checks = checkRelease(this.name, release, copies);

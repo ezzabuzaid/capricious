@@ -17,6 +17,7 @@ import { DatasetCard } from '@zukhruf/hugging-face';
 import { open } from '@zukhruf/sqlite-open';
 
 import {
+  Corpus,
   DatasetBuilder,
   GroupRoles,
   ReleaseRefused,
@@ -124,12 +125,14 @@ async function builderOver(
     columns: { query_id: 'The query.', group_key: 'Its group.' },
     sql: 'SELECT query_id, group_key FROM groups',
   });
-  const corpus = new View({
-    into,
-    name: 'gold_corpus',
-    description: 'The documents.',
-    columns: { _id: 'The id.', title: 'The title.', text: 'The text.' },
-    sql: "SELECT id AS _id, NULL AS title, 'The text of ' || id AS text FROM documents",
+  const corpus = new Corpus({
+    view: new View({
+      into,
+      name: 'gold_corpus',
+      description: 'The documents.',
+      columns: { _id: 'The id.', title: 'The title.', text: 'The text.' },
+      sql: "SELECT id AS _id, NULL AS title, 'The text of ' || id AS text FROM documents",
+    }),
   });
   const builder = new DatasetBuilder({
     name: 'checked',
@@ -220,7 +223,7 @@ function scratchFolder() {
   });
 }
 
-// Copied from dataset-builder.test.ts. A fix goes to both.
+// Copied from dataset-builder.test.ts. A fix goes to both (docs/copied-code.md).
 async function hashFiles(folder: string): Promise<Record<string, string>> {
   const entries = await readdir(folder, {
     recursive: true,
