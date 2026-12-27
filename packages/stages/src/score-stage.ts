@@ -1,18 +1,11 @@
-import {
-  type Measure,
-  Run,
-  type RunEvaluation,
-  Unjudged,
-} from '@zukhruf/evals/ranking';
+import { dirname } from 'node:path';
+
+import type { RunEvaluation } from '@zukhruf/evals/ranking';
 import type { QueryType } from '@zukhruf/retrieval';
 
 import { HoleFilling, RoutedJudge } from '@capricious/assessor';
-import { RetrievalEvaluator, TestCollection } from '@capricious/collections';
-import {
-  type Evaluation,
-  type LoadCollection,
-  loadForJudge,
-} from '@capricious/declarations';
+import type { TestCollection } from '@capricious/collections';
+import { type LoadCollection, loadForJudge } from '@capricious/declarations';
 import type {
   FilledSplit,
   GradesName,
@@ -23,26 +16,12 @@ import type {
   LoadedEvaluation,
 } from '@capricious/declarations/loaders';
 
+import { declaredSlices, writeSliceScores } from './declared-slice.ts';
 import { UngradedTopicsError } from './errors.ts';
+import { EvaluatedRuns } from './evaluated-runs.ts';
 import type { Emit, Remedy, StagesEvent, Warning } from './events.ts';
-import { readJudgments, readRuns, shown, writeScores } from './files.ts';
+import { readJudgments, readRuns, shown, writeSliceSize } from './files.ts';
 import { CollectionJudgePaths, Paths } from './paths.ts';
-
-// The runner's own coverage of a run, Unjudged@k (trec_eval's unj): the
-// share of its top that no one graded. No evaluation declares it, and it is
-// written to no scores file: the declared measures are the user's.
-export function unjudgedCoverage(depth: number): Measure {
-  return new Unjudged({ k: depth });
-}
-
-// The top that a run's coverage reads: of a judged evaluation, its pool's
-// depth, the top that the judge grades; of one with no judge, the run's whole
-// depth, which the collection's qrels alone grade (ADR 0011).
-export function coverageDepth(evaluation: Evaluation<QueryType>): number {
-  return evaluation.judge === undefined
-    ? evaluation.depth
-    : evaluation.pool.depth;
-}
 
 export function judgmentsFolder(
   outDir: string,
@@ -74,46 +53,19 @@ export async function score(
     throw new TypeError(
       `Each run of a scoring has its own name, which names its scores file; repeated: ${[...new Set(repeated)].join(', ')}`,
     );
-  const { evaluated, coverage, unjudged } = evaluateRuns(
-    loaded.evaluation,
-    collection,
-    runs,
-  );
-  emit({ type: 'means', evaluations: [evaluated] });
-  for (const scores of evaluated) {
-    const path = paths.scores(scores.run);
-    await writeScores(path, scores);
-    emit({ type: 'scores-written', path, measures: scores.scores.size });
+  const whole = EvaluatedRuns.from(loaded.evaluation, collection, runs);
+  emit({ type: 'means', evaluations: [whole.evaluated] });
+  await whole.write(paths, emit);
+  unjudgedWarnings(whole.unjudged, scoredRemedy(loaded)).forEach(emit);
+  // After the files of the whole split, which a slice that is refused leaves
+  // written and shown.
+  for (const slice of declaredSlices(loaded, split)) {
+    const files = paths.slice(slice.name);
+    const scores = await slice.score(collection, runs);
+    await writeSliceScores(scores, names, files);
+    await writeSliceSize(files.counts, scores);
+    emit({ type: 'slice-scored', scores, folder: dirname(files.counts) });
   }
-  // Each run's coverage, in its own file, which compare puts beside the
-  // verdicts.
-  for (const scores of unjudged) {
-    const path = paths.coverage(scores.run);
-    await writeScores(path, scores);
-    emit({ type: 'coverage-written', path, measure: coverage.name });
-  }
-  unjudgedWarnings(unjudged, scoredRemedy(loaded)).forEach(emit);
-}
-
-// How score, a past operand, confirm and a smoke run score runs: each run
-// under the evaluation's measures, and its coverage.
-export function evaluateRuns(
-  evaluation: Evaluation<QueryType>,
-  collection: TestCollection<QueryType>,
-  runs: readonly Run[],
-): {
-  readonly evaluated: readonly RunEvaluation[];
-  readonly coverage: Measure;
-  readonly unjudged: readonly RunEvaluation[];
-} {
-  const evaluator = new RetrievalEvaluator(collection, evaluation.measures);
-  const coverage = unjudgedCoverage(coverageDepth(evaluation));
-  const coverageEvaluator = new RetrievalEvaluator(collection, [coverage]);
-  return {
-    evaluated: runs.map((run) => evaluator.evaluate(run)),
-    coverage,
-    unjudged: runs.map((run) => coverageEvaluator.evaluate(run)),
-  };
 }
 
 // A warning of each measure of a run's coverage above 0, not a refusal: the

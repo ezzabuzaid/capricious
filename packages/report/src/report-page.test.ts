@@ -16,6 +16,7 @@ import { HtmlRenderer } from '@zukhruf/evals/report';
 
 import {
   ReportPage,
+  type ReportedSlice,
   type ResumedSpeed,
   type TimedLog,
   type WholeSpeed,
@@ -692,4 +693,86 @@ void test('a resumed segment of exactly one second shows its wall time in second
     ['c1 run', '1 of 2', '50 ms', '2', '1', '1.00 s'],
     ['c1 run', '2 of 2', 'reused', '2', '1', '500 ms'],
   ]);
+});
+
+const provenSlice: ReportedSlice = {
+  name: 'proven',
+  kind: 'scored',
+  counts: { queries: { scored: 1, of: 4 }, pairs: { judged: 3, of: 16 } },
+  differences: [
+    { baseline: 'base', change: 'c1', measure: 'ndcg', difference: 0.36907 },
+    { baseline: 'base', change: 'c1', measure: 'recall', difference: -1 },
+  ],
+};
+
+void test('a page of a comparison with slices is the page without them, then a section for each slice: its size and each difference of the labelled runs, or why it has no score', () => {
+  // Arrange
+  const base = runScores('base', 0);
+  const c1 = runScores('c1', 0.1);
+  const result = compared(
+    {
+      kind: 'many-to-one',
+      baseline: 'base',
+      changes: ['c1'],
+      primary: 'ndcg',
+      secondaries: ['recall'],
+    },
+    [base, c1],
+    { base: 0.1, c1: 0.2 },
+  );
+  const logs = [pageLog(base, 'base run', whole), pageLog(c1, 'c1 run', whole)];
+  const render = (...slices: readonly ReportedSlice[]) =>
+    new HtmlRenderer().render(
+      new ReportPage().page(logs, result, [ndcg, recall], slices),
+    );
+
+  // Act
+  const without = render();
+  const html = render(provenSlice, {
+    name: 'other',
+    kind: 'unscored',
+    reason: '0 of 4 queries match',
+  });
+
+  // Assert
+  assert.deepEqual(sectionIds(html), [
+    ...sectionIds(without),
+    'slice-proven',
+    'slice-other',
+  ]);
+  assert.deepEqual(
+    sectionIds(without).map((id) => section(html, id)),
+    sectionIds(without).map((id) => section(without, id)),
+  );
+  assert.equal(
+    heading(section(html, 'slice-proven')),
+    'Slice proven: 1 of 4 queries, 3 of 16 judged pairs, no test',
+  );
+  assert.deepEqual(lastTable(section(html, 'slice-proven')), [
+    ['change', 'against', 'measure', 'difference'],
+    ['c1 run', 'base run', 'ndcg', '0.3691'],
+    ['c1 run', 'base run', 'recall', '-1.0000'],
+  ]);
+  assert.equal(heading(section(html, 'slice-other')), 'Slice other: no score');
+  assert.match(section(html, 'slice-other'), /0 of 4 queries match/);
+});
+
+void test('an all-pairs page shows its slices last too', () => {
+  // Arrange
+  const base = runScores('base', 0);
+  const c1 = runScores('c1', 0.1);
+  const result = compared(
+    { kind: 'all-pairs', systems: ['base', 'c1'], measures: ['ndcg'] },
+    [base, c1],
+    { base: 0.1, c1: 0.2 },
+  );
+  const logs = [pageLog(base, 'base run', whole), pageLog(c1, 'c1 run', whole)];
+
+  // Act
+  const html = new HtmlRenderer().render(
+    new ReportPage().page(logs, result, [ndcg, recall], [provenSlice]),
+  );
+
+  // Assert
+  assert.equal(sectionIds(html).at(-1), 'slice-proven');
 });

@@ -29,7 +29,20 @@ export type { CheckResult, DecidedMark, DecidedPart } from './check-stage.ts';
 export type { Place } from './confirmation-ledger.ts';
 export type { Confirmed } from './declared.ts';
 export type { JudgeEstimate, SentIn } from './judge-stage.ts';
-export type { ConfirmationRecord } from './files.ts';
+export type { ConfirmationRecord, SlicedVerdicts } from './files.ts';
+export type {
+  AgreedPairs,
+  SliceAgreement,
+  SliceScores,
+} from './declared-slice.ts';
+export type { EvaluatedRuns } from './evaluated-runs.ts';
+export type {
+  ComparedSlice,
+  ConfirmedSlice,
+  SliceDifference,
+  SliceMeans,
+  SliceSize,
+} from './slice-schemas.ts';
 export type {
   HoldingDecision,
   PaidFiles,

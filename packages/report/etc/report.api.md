@@ -17,9 +17,35 @@ import { ScoredDocument } from '@zukhruf/evals/ranking';
 import { Weighted } from '@zukhruf/evals';
 
 // @public (undocumented)
+export type ReportedSlice = {
+    readonly name: string;
+} & ({
+    readonly kind: 'scored';
+    readonly counts: {
+        readonly queries: {
+            readonly scored: number;
+            readonly of: number;
+        };
+        readonly pairs: {
+            readonly judged: number;
+            readonly of: number;
+        };
+    };
+    readonly differences: readonly {
+        readonly baseline: string;
+        readonly change: string;
+        readonly measure: string;
+        readonly difference: number;
+    }[];
+} | {
+    readonly kind: 'unscored';
+    readonly reason: string;
+});
+
+// @public (undocumented)
 export class ReportPage {
     // (undocumented)
-    page<Answer, C extends Weighted>(logs: readonly TimedLog<Answer, C>[], result: ComparisonResult, measures: readonly Score[]): Page;
+    page<Answer, C extends Weighted>(logs: readonly TimedLog<Answer, C>[], result: ComparisonResult, measures: readonly Score[], slices?: readonly ReportedSlice[]): Page;
 }
 
 // @public (undocumented)

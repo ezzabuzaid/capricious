@@ -15,6 +15,7 @@ import { test } from '@zukhruf/parameterized-test';
 import {
   type ColumnValues,
   type ColumnsData,
+  EmptySliceError,
   JsonQrelsLayout,
   MemoryCorpus,
   PairSlice,
@@ -441,14 +442,56 @@ test('columns can hold a query that the collection lacks, as the queries of a sp
   });
 });
 
-const refusedParts = [
+const emptySlices = [
   {
-    refusal: 'a slice that keeps no query',
+    empty: 'whose matching queries have no relevant pair',
     queries: { q1: NO, q2: YES },
     documents: { a: NO, b: YES, new: YES },
-    message:
-      'no query of the slice "proven" has a relevant pair in it, so no measure has a value: 1 of 2 queries match, and 2 of 3 documents',
+    counts: '1 of 2 queries match, and 2 of 3 documents',
   },
+  {
+    empty: 'whose value only a query of another split has',
+    queries: { q1: NO, q2: NO, ofAnotherSplit: YES },
+    documents: { a: YES, b: YES, new: YES },
+    counts: '0 of 2 queries match, and 3 of 3 documents',
+  },
+];
+
+void test.each(emptySlices, ({ empty, queries, documents, counts }) =>
+  test(`of refuses a slice ${empty} with an EmptySliceError, whose message counts what matches`, () => {
+    // Arrange
+    const collection = graded(['a', 'b', 'new'], {
+      q1: { a: 1 },
+      q2: { a: 1, b: 0 },
+    });
+
+    // Act
+    const slice = () => proven().of(collection, columns(queries, documents));
+
+    // Assert
+    assert.throws(slice, (error: unknown) => {
+      assert.ok(error instanceof EmptySliceError);
+      assert.ok(error instanceof RefusedDataError);
+      assert.equal(
+        error.message,
+        `no query of the slice "proven" has a relevant pair in it, so no measure has a value: ${counts}`,
+      );
+      return true;
+    });
+  }),
+);
+
+const refusedParts = [
+  ...(['query', 'document'] as const).map((side) => ({
+    refusal: `a value that no ${side} row has`,
+    queries:
+      side === 'query' ? { q1: NO, q2: NOT_KNOWN } : { q1: YES, q2: YES },
+    documents:
+      side === 'document'
+        ? { a: NO, b: NO, new: NOT_KNOWN }
+        : { a: YES, b: YES, new: YES },
+    message: `the slice "proven" names the boolean true for the column "proven" of the ${side}, and 0 of ${side === 'query' ? 2 : 3} rows have it`,
+  })),
   {
     refusal: 'columns that lack a judged query',
     queries: { q1: YES },
@@ -490,7 +533,7 @@ const refusedParts = [
 ];
 
 void test.each(refusedParts, ({ refusal, queries, documents, message }) =>
-  test(`of refuses ${refusal} with a RefusedDataError`, () => {
+  test(`of refuses ${refusal} with a RefusedDataError that is no EmptySliceError`, () => {
     const collection = graded(['a', 'b', 'new'], {
       q1: { a: 1 },
       q2: { a: 1, b: 0 },
@@ -500,6 +543,7 @@ void test.each(refusedParts, ({ refusal, queries, documents, message }) =>
       () => proven().of(collection, columns(queries, documents)),
       (error: unknown) => {
         assert.ok(error instanceof RefusedDataError);
+        assert.ok(!(error instanceof EmptySliceError));
         assert.equal(error.message, message);
         return true;
       },

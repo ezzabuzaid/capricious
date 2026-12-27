@@ -2,7 +2,7 @@ import { RefusedDataError } from '@zukhruf/evals/ranking';
 import { FileNotFoundError, type FileSystem } from '@zukhruf/fs';
 
 import type { JudgedQuery } from '@capricious/assessor';
-import type { Layout } from '@capricious/collections';
+import type { ColumnNames, ColumnsData, Layout } from '@capricious/collections';
 
 import { TestCollectionError } from './errors.ts';
 import {
@@ -101,17 +101,30 @@ export class CollectionLoader<
   // A split that the collection does not declare is refused with an
   // UnknownSplitError.
   async load(split: T[number]): Promise<LoadedSplit<Q, G>> {
-    // A declaration that skips the types can name any split.
-    const picked = pickSplit(this.splits, split);
-    if (picked.kind === 'refused') throw picked.error;
     const [read, snapshot] = await Promise.all([
-      this.grades.load(this.#files(this.layout(split))),
+      this.grades.load(this.#files(split)),
       this.snapshot(),
     ]);
     return { snapshot, ...read };
   }
 
-  #files(layout: Layout<Q>): SplitFiles<Q> {
+  // The named columns of the rows that load() reads, so of the layout that
+  // systems read: the rows of judgeLayout can be of other files, and an
+  // evaluation with no judge has none.
+  async readColumns(
+    split: T[number],
+    names: ColumnNames,
+  ): Promise<ColumnsData> {
+    return this.#files(split).read((layout, files) =>
+      layout.readColumns(files, names),
+    );
+  }
+
+  #files(split: T[number]): SplitFiles<Q> {
+    // A declaration that skips the types can name any split.
+    const picked = pickSplit(this.splits, split);
+    if (picked.kind === 'refused') throw picked.error;
+    const layout = this.layout(split);
     const fileSystem = this.#fileSystem;
     const { root } = fileSystem;
     const { ignoreIdenticalIds } = this;

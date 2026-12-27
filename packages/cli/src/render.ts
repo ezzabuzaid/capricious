@@ -30,6 +30,7 @@ import {
   type CallsProgress,
   type CheckResult,
   type CheckedPlan,
+  type ComparedSlice,
   type ConfirmationRecord,
   type Confirmed,
   type DecidedMark,
@@ -38,6 +39,8 @@ import {
   type PlannedPrune,
   type RootPruneEvent,
   type SentIn,
+  type SliceAgreement,
+  type SliceSize,
   type SmokeEvent,
   type StagesEvent,
   type Survey,
@@ -205,13 +208,29 @@ export function renderer(): (event: StagesEvent | SmokeEvent) => void {
       case 'coverage-written':
         console.log(`${shown(event.path)}: ${event.measure}`);
         return;
+      case 'slice-scored': {
+        const { scores } = event;
+        for (const line of sliceLines(scores)) console.log(line);
+        if (scores.kind === 'scored')
+          printMeans([scores.runs.evaluated, scores.runs.unjudged]);
+        console.log(shown(event.folder));
+        return;
+      }
+      case 'slice-agreement':
+        for (const slice of event.slices)
+          console.log(sliceAgreementLine(slice));
+        return;
       case 'unjudged':
       case 'pairs-outside':
       case 'holes-again':
         console.warn(warningLine(event));
         return;
       case 'verdicts':
-        for (const line of verdictLines(event.result)) console.log(line);
+        for (const line of [
+          ...verdictLines(event.result),
+          ...event.slices.flatMap(comparedSliceLines),
+        ])
+          console.log(line);
         console.log(shown(event.path));
         return;
       case 'report-written':
@@ -640,6 +659,81 @@ function sentInText(sent: SentIn): string {
     : `in up to ${sent.attempts} attempts`;
 }
 
+// How much of the split a slice holds, or why it has no score. Under 6 queries a
+// two-sided sign-flip test, whose least p is 2 in 2 to their number, gives no p
+// below 0.05 whatever the scores are, so the table ranks no two systems.
+function sliceLines(slice: { readonly name: string } & SliceSize): string[] {
+  if (slice.kind === 'unscored')
+    return [`${slice.name}: no score: ${slice.reason}`];
+  const { scored } = slice.counts.queries;
+  const least = 2 / 2 ** scored;
+  return [
+    sliceCountsLine(slice),
+    ...(least <= 0.05
+      ? []
+      : [
+          `${slice.name}: no two systems can be told apart at 0.05 on ${scored} ${plur('query', scored)}: a two-sided sign-flip test gives no p below ${least}`,
+        ]),
+  ];
+}
+
+function sliceCountsLine({
+  name,
+  counts: { queries, pairs, documents },
+}: { readonly name: string } & Extract<
+  SliceSize,
+  { readonly kind: 'scored' }
+>): string {
+  const { withoutRelevant } = queries;
+  const unknown = [
+    { count: queries.unknown, noun: 'query' },
+    { count: documents.unknown, noun: 'document' },
+  ].filter(({ count }) => count > 0);
+  return [
+    `${name}: ${queries.scored} of ${queries.of} ${plur('query', queries.of)}, ${pairs.judged} of ${pairs.of} judged ${plur('pair', pairs.of)}, ${pairs.relevant} relevant`,
+    ...(withoutRelevant === 0
+      ? []
+      : [
+          `${withoutRelevant} ${name} ${plur('query', withoutRelevant)} ${withoutRelevant === 1 ? 'has' : 'have'} no relevant pair in it`,
+        ]),
+    ...(unknown.length === 0
+      ? []
+      : [
+          `a null leaves ${unknown.map(({ count, noun }) => `${count} ${plur(noun, count)}`).join(' and ')} unknown`,
+        ]),
+  ].join('; ');
+}
+
+// Each change's differences on a slice, which no test decides.
+function comparedSliceLines(slice: ComparedSlice): string[] {
+  if (slice.kind === 'unscored') return sliceLines(slice);
+  const byChange = Map.groupBy(
+    slice.differences,
+    ({ change, baseline }) => `${change} against ${baseline}`,
+  );
+  return [
+    sliceCountsLine(slice),
+    ...byChange
+      .entries()
+      .map(
+        ([change, differences]) =>
+          `  ${change}, no test: ${differences.map(({ measure, difference }) => `${measure} difference ${difference.toFixed(4)}`).join(', ')}`,
+      ),
+  ];
+}
+
+function sliceAgreementLine({
+  name,
+  inside,
+  outside,
+  unknown,
+}: SliceAgreement): string {
+  const line = `${name}: the judge agrees with people on ${inside.agreed} of ${inside.pairs} ${plur('pair', inside.pairs)} in it and ${outside.agreed} of ${outside.pairs} outside it`;
+  return unknown.pairs === 0
+    ? line
+    : `${line}, and on ${unknown.agreed} of ${unknown.pairs} that a null leaves unknown`;
+}
+
 // The means of each run, a row each, under the measures of every evaluation
 // of it.
 function printMeans(evaluations: readonly (readonly RunEvaluation[])[]): void {
@@ -872,6 +966,19 @@ function confirmationLines({
     );
   if (confirmation.lost !== undefined)
     lines.push(`  accepted as lost: ${confirmation.lost.join(', ')}`);
+  for (const slice of confirmation.slices ?? []) {
+    if (slice.kind === 'unscored') {
+      lines.push(...sliceLines(slice).map((line) => `  ${line}`));
+      continue;
+    }
+    lines.push(
+      `  ${sliceCountsLine(slice)}`,
+      ...slice.measures.map(
+        ({ measure, baseline: before, change: after, difference }) =>
+          `    ${measure}: ${value(before)} to ${value(after)}, difference ${value(difference)}, no test`,
+      ),
+    );
+  }
   return lines;
 }
 

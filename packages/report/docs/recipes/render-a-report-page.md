@@ -8,7 +8,7 @@
 
 1. **Stage 5 writes the verdicts file**, `output/verdicts/porter-vs-unicode61.json` ([compare recipe](../../../stages/docs/recipes/compare-the-runs-of-a-comparison.md)), and `new JsonVerdicts().parse` reads it back.
 2. **`timedLog` turns each system's scores, run and speed record into its run log** (`RunLog` of `@zukhruf/evals`, the input of its report sections), named by the scores' run: one sample for each query, from `RunScorecards` of `@zukhruf/evals/ranking`, its scorecard the query's measures, its answer the documents the run returned. The run's speed record, `output/runs/<collection>/<split>/<system>.json`, which `new SpeedRecord().parse` of `@capricious/run` reads, gives each sample its `call` (the ms of the query's retrieve) and its `calls` (the model calls of the query's retrieve, #8119) and the log its speed: for a whole run, `kind: 'whole'` with its `build` and its `wall` time at its concurrency; for a resumed run, `kind: 'resumed'` with the `build`, the `wall` time and the `answers` of each segment ([ADR 0003](../../../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md), [ADR 0009](../../../../docs/adr/0009-a-run-resumes-from-a-journal-keyed-by-its-stage-fingerprint.md)).
-3. **`ReportPage` composes the page** from the logs, the evaluation's measures (for the direction of each) and the verdicts file, whose verdicts it shows as they are, each run's coverage under them: the `Verdicts` of every change first, then the speed and the cost of every run (`Build`, `Latency`, `Cost` and `Throughput` of `@zukhruf/evals/report`, one row per run; `Build` and `Throughput` hold the whole runs, and `Resumed` of this package each segment of each resumed run), then the detail of each change's pair. `HtmlRenderer` writes it as one HTML file, `output/reports/<comparison>.html`.
+3. **`ReportPage` composes the page** from the logs, the evaluation's measures (for the direction of each) and the verdicts file, whose verdicts it shows as they are, each run's coverage under them: the `Verdicts` of every change first, then the speed and the cost of every run (`Build`, `Latency`, `Cost` and `Throughput` of `@zukhruf/evals/report`, one row per run; `Build` and `Throughput` hold the whole runs, and `Resumed` of this package each segment of each resumed run), then the detail of each change's pair, and last a section for each slice of the evaluation, with the difference of each change and no test. `HtmlRenderer` writes it as one HTML file, `output/reports/<comparison>.html`.
 
 ## The program
 
@@ -19,8 +19,9 @@ export async function report(
   { evaluation }: LoadedComparison,
   paths: ComparisonPaths,
   operands: readonly RecordedOperand[],
+  emit: Emit<StagesEvent>,
 ): Promise<void> {
-  const result = await readVerdicts(paths.verdicts);
+  const { result, slices } = await readVerdicts(paths.verdicts);
   const logs = await Promise.all(
     operands.map(async (operand) => {
       const scoresPath = operand.scoresFile(paths);
@@ -32,11 +33,11 @@ export async function report(
     }),
   );
   const html = new HtmlRenderer().render(
-    new ReportPage().page(logs, result, evaluation.evaluation.measures),
+    new ReportPage().page(logs, result, evaluation.evaluation.measures, slices),
   );
   await mkdir(dirname(paths.report), { recursive: true });
   await writeFile(paths.report, html);
-  console.log(shown(paths.report));
+  emit({ type: 'report-written', path: paths.report });
 }
 ```
 
@@ -142,6 +143,18 @@ function reportedSpeed(record: RunSpeed): WholeSpeed | ResumedSpeed {
 }
 ```
 
+Output of `capricious report pair`, run from the root of `packages/cli/src/testing/sliced-root.ts` with the slice `proven`, whose judge is a fake, after `compare pair` (2026-12-27); its page ends with the section `Slice proven: 1 of 4 queries, 3 of 16 judged pairs, no test`:
+
+```text
+run:tiny@dev/first: up to date
+run:tiny@dev/second: up to date
+score:tiny-eval@dev: up to date
+compare:pair: up to date
+report:pair: running
+output/reports/pair.html
+report:pair: done
+```
+
 Output of `npx capricious report porter-vs-unicode61`, run from the root after the compare stage, so each path is under it (2026-12-12, `retrieval-eval` 0.1.0, `@zukhruf/evals` 0.8.477, on the filled qrels, which hold DeepSeek V4.1 Flash's grades since its judging `13d98323`, `d31b9ca`):
 
 ```text
@@ -220,11 +233,13 @@ class ReportPage {
   // system's key), a verdicts file of either design (ComparisonResult of
   // @zukhruf/evals/ranking), and the evaluation's measures (Score of
   // @zukhruf/evals: a Measure of @zukhruf/evals/ranking is one), each found
-  // by its name and read for its direction.
+  // by its name and read for its direction. The slices are the comparison's
+  // differences on parts of the split, none when left out.
   page<Answer, C extends Weighted>(
     logs: readonly TimedLog<Answer, C>[],
     result: ComparisonResult,
     measures: readonly Score[],
+    slices?: readonly ReportedSlice[],
   ): Page;
 }
 // A run's log with its speed and cost: each sample's call and model calls,

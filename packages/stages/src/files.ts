@@ -32,6 +32,13 @@ import { type RunSpeed, SpeedRecord } from '@capricious/run';
 import type { HiddenFolder } from './confirmation-ledger.ts';
 import { FileContentError, MissingSpeedRecordError } from './errors.ts';
 import type { Paths } from './paths.ts';
+import {
+  type ComparedSlice,
+  type SliceSize,
+  comparedSlices,
+  confirmedSlices,
+  sliceSize,
+} from './slice-schemas.ts';
 
 // An error class that a format refuses its text with.
 type Refusal = abstract new (...args: never[]) => Error;
@@ -417,12 +424,69 @@ export async function readScores(path: string): Promise<RunScores> {
   );
 }
 
-export async function readVerdicts(path: string): Promise<ComparisonResult> {
+// How much of the split a slice holds, or why it has no score, beside its
+// scores files.
+export async function writeSliceSize(
+  path: string,
+  size: SliceSize,
+): Promise<void> {
+  const held: SliceSize =
+    size.kind === 'scored'
+      ? { kind: size.kind, counts: size.counts }
+      : { kind: size.kind, reason: size.reason };
+  await writeFile(path, `${JSON.stringify(held, null, 2)}\n`);
+}
+
+export async function readSliceSize(path: string): Promise<SliceSize> {
+  const text = await readText(path, 'scores');
+  return fromFile(
+    shown(path),
+    () => parsed(sliceSize, JSON.parse(text)),
+    SyntaxError,
+  );
+}
+
+function parsed<T>(schema: z.ZodType<T>, value: unknown): T {
+  const read = schema.safeParse(value);
+  if (read.success) return read.data;
+  throw new SyntaxError(z.prettifyError(read.error), { cause: read.error });
+}
+
+// evals' result, and the slices of the comparison's evaluation, which evals'
+// JsonVerdicts leaves out of what it reads.
+export type SlicedVerdicts = {
+  readonly result: ComparisonResult;
+  readonly slices: readonly ComparedSlice[];
+};
+
+// No key with no slice, so such a comparison keeps the bytes of its file.
+export async function writeVerdicts(
+  path: string,
+  { result, slices }: SlicedVerdicts,
+): Promise<void> {
+  const text = new JsonVerdicts().stringify(result);
+  await writeFile(
+    path,
+    slices.length === 0
+      ? text
+      : `${JSON.stringify({ ...JSON.parse(text), slices }, null, 2)}\n`,
+  );
+}
+
+export async function readVerdicts(path: string): Promise<SlicedVerdicts> {
   const text = await readFile(path, 'utf8');
   return fromFile(
     shown(path),
-    () => new JsonVerdicts().parse(text),
+    () => ({
+      result: new JsonVerdicts().parse(text),
+      slices:
+        parsed(
+          z.looseObject({ slices: comparedSlices.optional() }),
+          JSON.parse(text),
+        ).slices ?? [],
+    }),
     RefusedDataError,
+    SyntaxError,
   );
 }
 
@@ -478,7 +542,8 @@ export async function readSpeed(
 // collection and the split as declared, the split's key, the declaration and
 // the queries it confirmed, the commit that HEAD was at, the splits of the
 // data that had scores before it, the keys of the lost records that the
-// decision accepted, and the digest of the record without the digest.
+// decision accepted, the slices that its evaluation declared (none in a record
+// with no such key), and the digest of the record without the digest.
 const confirmation = z.strictObject({
   collection: z.string(),
   split: z.string(),
@@ -491,6 +556,7 @@ const confirmation = z.strictObject({
   commit: z.string().nullable(),
   foreknowledge: z.array(z.string()),
   lost: z.tuple([z.string()], z.string()).readonly().optional(),
+  slices: confirmedSlices.optional(),
   digest: z.string(),
 });
 
@@ -514,14 +580,8 @@ export function parseConfirmation(
     source,
     () => {
       const result = new JsonDecision().parse(text);
-      const fields = z
-        .looseObject({ confirmation })
-        .safeParse(JSON.parse(text));
-      if (!fields.success)
-        throw new SyntaxError(z.prettifyError(fields.error), {
-          cause: fields.error,
-        });
-      return { ...result, confirmation: fields.data.confirmation };
+      const fields = parsed(z.looseObject({ confirmation }), JSON.parse(text));
+      return { ...result, confirmation: fields.confirmation };
     },
     RefusedDataError,
     SyntaxError,

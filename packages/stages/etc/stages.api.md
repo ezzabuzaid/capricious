@@ -6,7 +6,7 @@
 
 import type { Agreement } from '@capricious/assessor';
 import type { BatchProgress } from '@zukhruf/batch';
-import type { ComparisonResult } from '@zukhruf/evals/ranking';
+import { ComparisonResult } from '@zukhruf/evals/ranking';
 import type { CorruptJournalError } from '@zukhruf/journal';
 import { DecisionResult } from '@zukhruf/evals/ranking';
 import { Evaluation } from '@capricious/declarations';
@@ -19,6 +19,8 @@ import { LoadedComparison } from '@capricious/declarations/loaders';
 import { LoadedDecision } from '@capricious/declarations/loaders';
 import { LoadedEvaluation } from '@capricious/declarations/loaders';
 import type { LoadedMark } from '@capricious/declarations/loaders';
+import { Measure } from '@zukhruf/evals/ranking';
+import type { PairSlice } from '@capricious/collections';
 import { PlanStep } from '@zukhruf/incremental';
 import type { Pool } from '@capricious/collections';
 import type { PruneEvent } from '@zukhruf/incremental';
@@ -28,10 +30,19 @@ import type { QueryType } from '@zukhruf/retrieval';
 import type { RequestCounts } from '@zukhruf/batch';
 import { ResolvedConfig } from '@capricious/declarations/loaders';
 import type { Route } from '@zukhruf/batch';
-import type { RunEvaluation } from '@zukhruf/evals/ranking';
+import { Run } from '@zukhruf/evals/ranking';
+import { RunEvaluation } from '@zukhruf/evals/ranking';
+import { SliceCounts } from '@capricious/collections';
 import type { Stage } from '@zukhruf/incremental';
 import { StageGraph } from '@zukhruf/incremental';
+import { TestCollection } from '@capricious/collections';
 import { z } from 'zod';
+
+// @public (undocumented)
+export type AgreedPairs = {
+    readonly pairs: number;
+    readonly agreed: number;
+};
 
 // @public (undocumented)
 export class BatchRecordNotMovedError extends Error {
@@ -112,6 +123,16 @@ export type CheckResult = {
     readonly pairs: number;
 };
 
+// Warning: (ae-forgotten-export) The symbol "Scored" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "Unscored" needs to be exported by the entry point index.d.ts
+//
+// @public (undocumented)
+export type ComparedSlice = {
+    readonly name: string;
+} & ((Scored & {
+    readonly differences: readonly SliceDifference[];
+}) | Unscored);
+
 // @public (undocumented)
 export type ConfirmationRecord = DecisionResult & {
     readonly confirmation: z.infer<typeof confirmation>;
@@ -126,6 +147,11 @@ export type Confirmed = {
     readonly place: Place;
     readonly text: string;
 };
+
+// @public (undocumented)
+export type ConfirmedSlice = ReturnType<PairSlice['toJSON']> & ((Scored & {
+    readonly measures: readonly SliceMeans[];
+}) | Unscored);
 
 // @public (undocumented)
 export class CorruptJudgingError extends Error {
@@ -164,6 +190,22 @@ export type EstimatedPlan = {
     readonly undeclared: readonly UndeclaredJudging[];
     readonly warnings: readonly Warning[];
 };
+
+// @public (undocumented)
+export class EvaluatedRuns {
+    constructor(evaluation: Evaluation<QueryType>, evaluate: (measures: readonly Measure[]) => readonly RunEvaluation[]);
+    // (undocumented)
+    readonly evaluated: readonly RunEvaluation[];
+    // (undocumented)
+    static from(evaluation: Evaluation<QueryType>, collection: TestCollection<QueryType>, runs: readonly Run[]): EvaluatedRuns;
+    // (undocumented)
+    readonly unjudged: readonly RunEvaluation[];
+    // Warning: (ae-forgotten-export) The symbol "RunScoreFiles" needs to be exported by the entry point index.d.ts
+    // Warning: (ae-forgotten-export) The symbol "Emit" needs to be exported by the entry point index.d.ts
+    //
+    // (undocumented)
+    write(files: RunScoreFiles, emit: Emit<StagesEvent>): Promise<void>;
+}
 
 // @public (undocumented)
 export type Failing = {
@@ -496,6 +538,57 @@ export class ShallowRepositoryError extends Error {
 }
 
 // @public (undocumented)
+export type SliceAgreement = {
+    readonly name: string;
+    readonly inside: AgreedPairs;
+    readonly outside: AgreedPairs;
+    readonly unknown: AgreedPairs;
+};
+
+// @public (undocumented)
+export type SliceDifference = {
+    readonly baseline: string;
+    readonly change: string;
+    readonly measure: string;
+    readonly difference: number;
+};
+
+// @public (undocumented)
+export type SlicedVerdicts = {
+    readonly result: ComparisonResult;
+    readonly slices: readonly ComparedSlice[];
+};
+
+// @public (undocumented)
+export type SliceMeans = {
+    readonly measure: string;
+    readonly baseline: number;
+    readonly change: number;
+    readonly difference: number;
+};
+
+// @public (undocumented)
+export type SliceScores = {
+    readonly name: string;
+} & ({
+    readonly kind: 'scored';
+    readonly counts: SliceCounts;
+    readonly runs: EvaluatedRuns;
+} | {
+    readonly kind: 'unscored';
+    readonly reason: string;
+});
+
+// @public (undocumented)
+export type SliceSize = {
+    readonly kind: 'scored';
+    readonly counts: SliceCounts;
+} | {
+    readonly kind: 'unscored';
+    readonly reason: string;
+};
+
+// @public (undocumented)
 export type SmokeEvent = {
     readonly type: 'smoke';
     readonly limit: number;
@@ -615,6 +708,9 @@ export type StagesEvent = KeepGoingEvent | {
     readonly agreement: Agreement;
     readonly path: string;
 } | {
+    readonly type: 'slice-agreement';
+    readonly slices: readonly SliceAgreement[];
+} | {
     readonly type: 'checked';
     readonly check: string;
     readonly result: CheckResult;
@@ -627,11 +723,14 @@ export type StagesEvent = KeepGoingEvent | {
     readonly type: 'coverage-written';
     readonly path: string;
     readonly measure: string;
-} | Warning | {
-    readonly type: 'verdicts';
-    readonly result: ComparisonResult;
-    readonly path: string;
 } | {
+    readonly type: 'slice-scored';
+    readonly scores: SliceScores;
+    readonly folder: string;
+} | Warning | ({
+    readonly type: 'verdicts';
+    readonly path: string;
+} & SlicedVerdicts) | {
     readonly type: 'report-written';
     readonly path: string;
 } | {
@@ -793,7 +892,7 @@ export type Warning = {
 
 // Warnings were encountered during analysis:
 //
-// src/files.ts:498:3 - (ae-forgotten-export) The symbol "confirmation" needs to be exported by the entry point index.d.ts
+// src/files.ts:564:3 - (ae-forgotten-export) The symbol "confirmation" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

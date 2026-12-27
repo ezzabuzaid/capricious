@@ -14,9 +14,9 @@ import {
 } from '@capricious/run';
 
 import { UngradedTopicsError } from './errors.ts';
+import { EvaluatedRuns } from './evaluated-runs.ts';
 import type { Emit, SmokeEvent, Warning } from './events.ts';
 import {
-  evaluateRuns,
   filledCollection,
   scoredRemedy,
   unjudgedWarnings,
@@ -142,7 +142,7 @@ export async function smokeRun(
       emit({ type: 'smoke-ungraded', split, queries: queries.length });
       continue;
     }
-    const { evaluated, unjudged } = evaluateRuns(
+    const { evaluated, unjudged } = EvaluatedRuns.from(
       evaluation,
       new TestCollection<QueryType>({
         corpus: collection.corpus,

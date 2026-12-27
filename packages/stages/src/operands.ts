@@ -8,30 +8,27 @@ import type {
   LoadedEvaluation,
 } from '@capricious/declarations/loaders';
 
+import { declaredSlices, writeSliceScores } from './declared-slice.ts';
 import {
   MissingSpeedRecordError,
   type UnresolvedOperand,
   UnresolvedOperandError,
 } from './errors.ts';
+import { EvaluatedRuns, type RunScoreFiles } from './evaluated-runs.ts';
 import type { Emit, StagesEvent } from './events.ts';
-import {
-  SpeedFile,
-  parseRun,
-  readRun,
-  readSpeed,
-  writeScores,
-} from './files.ts';
+import { SpeedFile, parseRun, readRun, readSpeed } from './files.ts';
 import { git } from './git.ts';
-import { Paths } from './paths.ts';
-import { evaluateRuns, filledCollection } from './score-stage.ts';
+import type { Paths, ScorePaths } from './paths.ts';
+import { filledCollection } from './score-stage.ts';
 
 // A comparison's operand: the scores and the coverage of one system that
-// compare reads, by the label that the comparison gives it.
+// compare reads, on a split or on a slice of it, by the label that the
+// comparison gives it.
 export interface Operand {
   readonly label: string;
   readonly system: string;
-  scoresFile(paths: Paths): string;
-  coverageFile(paths: Paths): string;
+  scoresFile(paths: ScorePaths): string;
+  coverageFile(paths: ScorePaths): string;
 }
 
 // An operand whose run file and speed record a report reads beside its scores.
@@ -50,11 +47,11 @@ class Now implements RecordedOperand {
     this.system = system;
   }
 
-  scoresFile(paths: Paths): string {
+  scoresFile(paths: ScorePaths): string {
     return paths.scores(this.system);
   }
 
-  coverageFile(paths: Paths): string {
+  coverageFile(paths: ScorePaths): string {
     return paths.coverage(this.system);
   }
 
@@ -92,12 +89,19 @@ class Past implements Operand {
     this.#path = path;
   }
 
-  scoresFile(paths: Paths): string {
+  scoresFile(paths: ScorePaths): string {
     return paths.pastScores(this.system, this.blob);
   }
 
-  coverageFile(paths: Paths): string {
+  coverageFile(paths: ScorePaths): string {
     return paths.pastCoverage(this.system, this.blob);
+  }
+
+  #files(paths: ScorePaths): RunScoreFiles {
+    return {
+      scores: () => this.scoresFile(paths),
+      coverage: () => this.coverageFile(paths),
+    };
   }
 
   // The run file scored with today's judgments and measures, as score scores
@@ -117,21 +121,18 @@ class Past implements Operand {
       emit,
     );
     const run = await this.systemRun();
-    const { evaluated, coverage, unjudged } = evaluateRuns(
-      loaded.evaluation,
-      collection,
-      [run],
+    await EvaluatedRuns.from(loaded.evaluation, collection, [run]).write(
+      this.#files(paths),
+      emit,
     );
-    for (const scores of evaluated) {
-      const path = this.scoresFile(paths);
-      await writeScores(path, scores);
-      emit({ type: 'scores-written', path, measures: scores.scores.size });
-    }
-    for (const scores of unjudged) {
-      const path = this.coverageFile(paths);
-      await writeScores(path, scores);
-      emit({ type: 'coverage-written', path, measure: coverage.name });
-    }
+    // The slice's counts are the split's, whatever the run: the score stage of
+    // now writes them.
+    for (const slice of declaredSlices(loaded, split))
+      await writeSliceScores(
+        await slice.score(collection, [run]),
+        [run.name],
+        this.#files(paths.slice(slice.name)),
+      );
   }
 
   // The run named by its system, not by its label: the scores file of one

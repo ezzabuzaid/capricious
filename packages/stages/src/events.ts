@@ -1,5 +1,5 @@
 import type { BatchProgress, RequestCounts, Route } from '@zukhruf/batch';
-import type { ComparisonResult, RunEvaluation } from '@zukhruf/evals/ranking';
+import type { RunEvaluation } from '@zukhruf/evals/ranking';
 import type {
   KeepGoingEvent,
   PruneEvent,
@@ -10,9 +10,10 @@ import type { Agreement, Judgments } from '@capricious/assessor';
 import type { Pool } from '@capricious/collections';
 
 import type { CheckResult } from './check-stage.ts';
+import type { SliceAgreement, SliceScores } from './declared-slice.ts';
 import type { Confirmed } from './declared.ts';
 import type { Blocked } from './errors.ts';
-import type { ConfirmationRecord } from './files.ts';
+import type { ConfirmationRecord, SlicedVerdicts } from './files.ts';
 import type { JudgeEstimate } from './judge-stage.ts';
 
 // What a judge that sends one call for each request tells while it waits: the
@@ -126,6 +127,11 @@ export type StagesEvent =
       readonly agreement: Agreement;
       readonly path: string;
     }
+  // After the agreement, which holds each checked pair whatever its slice.
+  | {
+      readonly type: 'slice-agreement';
+      readonly slices: readonly SliceAgreement[];
+    }
   | {
       readonly type: 'checked';
       readonly check: string;
@@ -143,12 +149,14 @@ export type StagesEvent =
       readonly path: string;
       readonly measure: string;
     }
-  | Warning
+  // After the scores of the whole split. The folder holds a slice's files.
   | {
-      readonly type: 'verdicts';
-      readonly result: ComparisonResult;
-      readonly path: string;
+      readonly type: 'slice-scored';
+      readonly scores: SliceScores;
+      readonly folder: string;
     }
+  | Warning
+  | ({ readonly type: 'verdicts'; readonly path: string } & SlicedVerdicts)
   | { readonly type: 'report-written'; readonly path: string }
   | { readonly type: 'confirmed'; readonly confirmed: Confirmed }
   | {

@@ -9,7 +9,7 @@
 1. **Stage 2 runs both systems** in one eval: `SqliteBM25Retriever` with `OrMatch` over an FTS5 index with the porter tokenizer (`sqlite-bm25`), and over one with the plain `unicode61` tokenizer (`sqlite-bm25-unicode61`): retrieval ADR 0018's two SciFact forms. The ADR gives 0.689 and 0.662 because its probe removed repeated query words; the shipped `OrMatch` keeps them and scores 0.6863 and 0.6573 (#7612).
 2. **Stage 4 scores both** and writes each run's per-query scores as `new TrecRes().stringify(scores)` text into `output/scores/<evaluation>/<split>/<system>.txt`, in trec_eval's per-query format (`trec_eval -q`). It writes each run's coverage, its own `Unjudged@<pool depth>`, the same way into `output/scores/<evaluation>/<split>/unjudged/<system>.txt` ([recipe: Score the runs of an evaluation](./score-the-runs-of-an-evaluation.md)).
 3. **The comparison is declared before the scores**, in `apps/scifact/src/comparisons/porter-vs-unicode61.ts`: porter is the baseline, unicode61 the one change, nDCG@10 the primary measure, RR and R@100 the secondary measures, each named as its measure names itself, 10,000 resamples with the seed 42.
-4. **Stage 5 reads the scores files and the coverage files of the design's systems**, gives the family's verdicts with each run's coverage beside them and writes them as `new JsonVerdicts().stringify(result)` into `output/verdicts/<comparison>.json`, the file that stage 6 reads ([report recipe](../../../report/docs/recipes/render-a-report-page.md)).
+4. **Stage 5 reads the scores files and the coverage files of the design's systems**, gives the family's verdicts with each run's coverage beside them and writes them as `new JsonVerdicts().stringify(result)`, with the slices of the evaluation when it declares any, into `output/verdicts/<comparison>.json`, the file that stage 6 reads ([report recipe](../../../report/docs/recipes/render-a-report-page.md)).
 
 ## The program
 
@@ -20,6 +20,7 @@ export async function compare(
   { name, comparison, evaluation }: LoadedComparison,
   paths: ComparisonPaths,
   operands: readonly Operand[],
+  emit: Emit<StagesEvent>,
 ): Promise<void> {
   const scores = await Promise.all(
     operands.map(async (operand) => ({
@@ -38,11 +39,8 @@ export async function compare(
           const queries = (await readScores(path)).scores.get(measure);
           if (queries === undefined)
             throw new TypeError(`${shown(path)} holds no ${measure}`);
-          // The mean over the queries, as the score stage's table gives it.
-          const sum = queries
-            .values()
-            .reduce((total, value) => total + value, 0);
-          return [operand.label, sum / queries.size] as const;
+          // As the score stage's table gives it.
+          return [operand.label, meanScore(queries)] as const;
         }),
       ),
     ),
@@ -58,10 +56,37 @@ export async function compare(
     evaluation.evaluation.measures,
     coverage,
   );
+  const slices = await Promise.all(
+    (evaluation.evaluation.slices ?? []).map((slice) =>
+      compareSlice(slice.name, paths.slice(slice.name), operands, result),
+    ),
+  );
   await mkdir(dirname(paths.verdicts), { recursive: true });
-  await writeFile(paths.verdicts, new JsonVerdicts().stringify(result));
-  emit({ type: 'verdicts', result, path: paths.verdicts });
+  await writeVerdicts(paths.verdicts, { result, slices });
+  emit({ type: 'verdicts', result, slices, path: paths.verdicts });
 }
+```
+
+`coverageDepth`, `unjudgedCoverage` and `meanScore` are of `packages/stages/src/evaluated-runs.ts`, which the score stage uses too. `compareSlice`, in the same file as `compare`, gives each change's difference of the means on one slice, with no test ([ADR 0022](../../../../docs/adr/0022-a-slice-of-a-collection-is-scored-beside-the-whole-and-decides-nothing.md)).
+
+Output of `capricious compare pair`, run from the root of `packages/cli/src/testing/sliced-root.ts` with the slice `proven`, whose judge is a fake, after `score tiny-eval` (2026-12-27):
+
+```text
+run:tiny@dev/first: up to date
+run:tiny@dev/second: up to date
+score:tiny-eval@dev: up to date
+compare:pair: running
+second against first: gate closed, family of 1
+  nDCG@10: inconclusive (primary), difference -0.1049, marginal interval [-0.4531, 0.3951], p 0.7500, adjusted p 0.7500, simultaneous interval [-0.453, +0.395] at 95%
+    2 improved, 2 regressed, 0 tied of 4 queries
+    nDCG@10: this test cannot give a p below 0.1250, above this hypothesis's local level 0.0500, so it cannot reject: it needs more queries, or more resamples when its p is drawn
+  Success@1: inconclusive, difference 0.0000, marginal interval [-0.7500, 0.5063], p 1.0000, adjusted p 1.0000, simultaneous interval (−∞, ∞)
+    1 improved, 1 regressed, 2 tied of 4 queries
+  coverage Unjudged@3: second 0.0000, first 0.0000
+proven: 1 of 4 queries, 3 of 16 judged pairs, 1 relevant; 1 proven query has no relevant pair in it; a null leaves 1 query and 1 document unknown
+  second against first, no test: nDCG@10 difference 0.3691, Success@1 difference 1.0000
+output/verdicts/pair.json
+compare:pair: done
 ```
 
 Output of `npx capricious compare porter-vs-unicode61` on the filled qrels, which hold DeepSeek V4.1 Flash's grades since its judging `13d98323` (`d31b9ca`), run from the root after the score stage, so each path is under it (2026-12-12, `retrieval-eval` 0.1.0, `@zukhruf/evals` 0.8.477, p from the paired permutation test; the seed 42 gives the same file on each run):
@@ -150,13 +175,13 @@ At 119 resamples this pair is worse, with adjusted p 0.0500; at 118 it stays inc
 
 ## What happens underneath
 
-| Part              | What happens                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| the operands      | each system of the design by its label, `<system>` or `<system>@<at>`: its scores and its coverage go by that label, and `labelled` puts the labels into the design that `compareRuns` reads, so a system and its past version are two runs                                                                                                                                                                                                 |
-| the measures      | the evaluation's measures, each by its own name and in its own direction (`higherIsBetter`; `Unjudged@10` is lower-is-better); `compareRuns` reads only the design's, refuses a design measure that no measure names, a list that names one measure twice, and a system whose scores lack a design measure                                                                                                                                  |
-| the queries       | every system must hold the first system's queries for each measure (a paired test); `compareRuns` refuses a query in one and not another, naming the measure and the query                                                                                                                                                                                                                                                                  |
-| the verdicts      | `compareRuns` of `@zukhruf/evals/ranking`: one `Experiment` of `RunScorecards` for each system (each query a test, each measure a `Ratio(value, 1)`) and one `PairedComparison` (the 95% BCa interval of the paired bootstrap of the difference, evals ADR 0023, and a paired permutation test's p), each measure in its own direction; many-to-one is one `ManyToOneVerdicts` call, all-pairs one `AllPairsVerdicts` call for each measure |
-| the intervals     | each tested line prints the bootstrap interval as the marginal interval beside p, and the verdict's `simultaneous` interval from the same graph beside its adjusted p (`simultaneousNotation` of `@zukhruf/evals` in `verdictLines` of `packages/cli/src/render.ts`, #8188, evals ADR 0019), with one more line when its smallest p is above its local level: only the simultaneous one goes with the verdict                               |
-| the test          | `compareRuns` reads `resamples` and `seed` from the declaration, and each verdict draws its `resamples` from its own generator of `@zukhruf/random`, seeded by the SHA-256 of `[seed, baseline, change, measure]`, so the same scores, design and test give the same verdicts and declaring another measure or system moves no other verdict                                                                                                |
-| the coverage      | the mean `Unjudged@<pool depth>`, or `Unjudged@<depth>` of an evaluation with no judge, of each operand's coverage file, by its label; `compareRuns` keeps the design's systems, in the design's order, and refuses a system with no coverage. It is shown beside the verdicts and changes none of them                                                                                                                                     |
-| the verdicts file | `new JsonVerdicts().stringify(result)`: JSON with two spaces, `{ comparison, evaluation, design, test, coverage, verdicts }` or `{ …, families }`, with no time and no hash, so the same result gives the same bytes. `report` reads it with `new JsonVerdicts().parse`, which refuses another shape, the gate's rules included, with a `RefusedDataError` that names the JSON path; the stage's error names the file too                   |
+| Part              | What happens                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the operands      | each system of the design by its label, `<system>` or `<system>@<at>`: its scores and its coverage go by that label, and `labelled` puts the labels into the design that `compareRuns` reads, so a system and its past version are two runs                                                                                                                                                                                                                                                                                            |
+| the measures      | the evaluation's measures, each by its own name and in its own direction (`higherIsBetter`; `Unjudged@10` is lower-is-better); `compareRuns` reads only the design's, refuses a design measure that no measure names, a list that names one measure twice, and a system whose scores lack a design measure                                                                                                                                                                                                                             |
+| the queries       | every system must hold the first system's queries for each measure (a paired test); `compareRuns` refuses a query in one and not another, naming the measure and the query                                                                                                                                                                                                                                                                                                                                                             |
+| the verdicts      | `compareRuns` of `@zukhruf/evals/ranking`: one `Experiment` of `RunScorecards` for each system (each query a test, each measure a `Ratio(value, 1)`) and one `PairedComparison` (the 95% BCa interval of the paired bootstrap of the difference, evals ADR 0023, and a paired permutation test's p), each measure in its own direction; many-to-one is one `ManyToOneVerdicts` call, all-pairs one `AllPairsVerdicts` call for each measure                                                                                            |
+| the intervals     | each tested line prints the bootstrap interval as the marginal interval beside p, and the verdict's `simultaneous` interval from the same graph beside its adjusted p (`simultaneousNotation` of `@zukhruf/evals` in `verdictLines` of `packages/cli/src/render.ts`, #8188, evals ADR 0019), with one more line when its smallest p is above its local level: only the simultaneous one goes with the verdict                                                                                                                          |
+| the test          | `compareRuns` reads `resamples` and `seed` from the declaration, and each verdict draws its `resamples` from its own generator of `@zukhruf/random`, seeded by the SHA-256 of `[seed, baseline, change, measure]`, so the same scores, design and test give the same verdicts and declaring another measure or system moves no other verdict                                                                                                                                                                                           |
+| the coverage      | the mean `Unjudged@<pool depth>`, or `Unjudged@<depth>` of an evaluation with no judge, of each operand's coverage file, by its label; `compareRuns` keeps the design's systems, in the design's order, and refuses a system with no coverage. It is shown beside the verdicts and changes none of them                                                                                                                                                                                                                                |
+| the verdicts file | `writeVerdicts` of `packages/stages/src/files.ts`: the JSON of `new JsonVerdicts().stringify(result)` with two spaces, `{ comparison, evaluation, design, test, coverage, verdicts }` or `{ …, families }`, and `slices` last when the evaluation declares one, with no time and no hash, so the same result gives the same bytes. `report` reads it with `new JsonVerdicts().parse`, which refuses another shape, the gate's rules included, with a `RefusedDataError` that names the JSON path; the stage's error names the file too |

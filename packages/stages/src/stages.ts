@@ -7,7 +7,7 @@ import type { QueryType } from '@zukhruf/retrieval';
 import { z } from 'zod';
 
 import { RoutedJudge, rankingFloor } from '@capricious/assessor';
-import type { Layout } from '@capricious/collections';
+import type { Layout, PairSlice } from '@capricious/collections';
 import {
   DeclarationError,
   type Evaluation,
@@ -39,6 +39,7 @@ import {
   declarationHash,
 } from './confirm-stage.ts';
 import { confirmationKey } from './confirmation-ledger.ts';
+import { judgedSlices } from './declared-slice.ts';
 import { type Confirming, type Declared, splitRuns } from './declared.ts';
 import type { Blocked } from './errors.ts';
 import type { Emit, StagesEvent } from './events.ts';
@@ -57,6 +58,7 @@ import {
   ComparisonPaths,
   DecisionPaths,
   Paths,
+  type ScorePaths,
   checkFile,
   posixPath,
 } from './paths.ts';
@@ -236,6 +238,7 @@ export const Stages = {
         definition: {
           measures: evaluation.measures.map(({ name }) => name),
           ...coverageEntry(evaluation),
+          ...slicesEntry(evaluation.slices ?? []),
           ...evaluation.collection.grades.toJSON(),
           ignoreIdenticalIds: evaluation.collection.ignoreIdenticalIds,
           collection: splitRead(collectionKey, evaluation.collection, split),
@@ -280,10 +283,15 @@ export const Stages = {
         trigger: 'automatic',
         removalPolicy: 'delete',
         inputs: [...runFiles, ...scoring.judgments],
-        outputs: systems.flatMap((system) => [
-          under(paths.scores(system)),
-          under(paths.coverage(system)),
-        ]),
+        outputs: [
+          ...scoreFiles(paths, evaluation).flatMap((files) =>
+            systems.flatMap((system) => [
+              files.scores(system),
+              files.coverage(system),
+            ]),
+          ),
+          ...sliceNames(evaluation).map((slice) => paths.slice(slice).counts),
+        ].map(under),
         definition: scoring.definition,
         // The evaluation's file declares the measures, and imports the rest.
         code: [stagesModule, url(loaded.file)],
@@ -358,10 +366,10 @@ export const Stages = {
           trigger: 'automatic',
           removalPolicy: 'delete',
           inputs: [...scoring.judgments],
-          outputs: [
-            under(operand.scoresFile(paths)),
-            under(operand.coverageFile(paths)),
-          ],
+          outputs: scoreFiles(paths, evaluation.evaluation).flatMap((files) => [
+            under(operand.scoresFile(files)),
+            under(operand.coverageFile(files)),
+          ]),
           definition: { blob: operand.blob, ...scoring.definition },
           code: [stagesModule, url(evaluation.file)],
           run: () =>
@@ -380,6 +388,14 @@ export const Stages = {
       const coverageFiles = operands.all.map((operand) =>
         under(operand.coverageFile(paths)),
       );
+      const slices = sliceNames(evaluation.evaluation);
+      const sliceFiles = slices.flatMap((slice) => {
+        const files = paths.slice(slice);
+        return [
+          under(files.counts),
+          ...operands.all.map((operand) => under(operand.scoresFile(files))),
+        ];
+      });
       const verdicts = under(paths.verdicts);
       // Both stages compare each measure in its own direction, which the
       // evaluation's file declares and neither stage's code holds.
@@ -390,7 +406,7 @@ export const Stages = {
         name: stageNames.compare(name),
         trigger: 'automatic',
         removalPolicy: 'delete',
-        inputs: [...scoresFiles, ...coverageFiles],
+        inputs: [...scoresFiles, ...coverageFiles, ...sliceFiles],
         outputs: [verdicts],
         definition: {
           design: comparison.design,
@@ -398,6 +414,7 @@ export const Stages = {
           past: operands.pins,
           higherIsBetter,
           ...coverageEntry(evaluation.evaluation),
+          ...(slices.length === 0 ? {} : { slices }),
         },
         code: [stagesModule],
         run: () => compare(loaded, paths, operands.all, emit),
@@ -739,6 +756,7 @@ function agreementStage(
       ...request,
       ...loader.grades.toJSON(),
       systems: pooledSystems,
+      ...slicesEntry(judgedSlices(collectionJudge)),
       measures: ranked ? measures.map(({ name }) => name) : null,
     },
     code: ranked
@@ -764,6 +782,30 @@ function rankedMeasures(collectionJudge: CollectionJudge): readonly Measure[] {
     for (const measure of evaluation.measures)
       if (!firsts.has(measure.name)) firsts.set(measure.name, measure);
   return [...firsts.values()];
+}
+
+// The slices in the definition of a stage that computes them: a score, a past
+// run's score, a confirmation and a judge's agreement (ADR 0022). A run, a judge
+// and a judge check read none, so a slice asks no grade again. No key with no
+// slice, so such an evaluation keeps the definitions that its lock holds.
+function slicesEntry(slices: readonly Pick<PairSlice, 'toJSON'>[]): {
+  readonly [key: string]: JsonValue;
+} {
+  return slices.length === 0
+    ? {}
+    : { slices: slices.map((slice) => slice.toJSON()) };
+}
+
+function sliceNames({ slices }: Evaluation<QueryType>): readonly string[] {
+  return (slices ?? []).map(({ name }) => name);
+}
+
+// Where the scores of the split go, and those of each slice of it.
+function scoreFiles(
+  paths: Paths,
+  evaluation: Evaluation<QueryType>,
+): readonly ScorePaths[] {
+  return [paths, ...sliceNames(evaluation).map((slice) => paths.slice(slice))];
 }
 
 // The coverage's depth in the definition of a stage that writes or reads a

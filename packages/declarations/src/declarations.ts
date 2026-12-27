@@ -8,7 +8,7 @@ import type {
 import type { QueryType, Retriever } from '@zukhruf/retrieval';
 
 import type { Judge } from '@capricious/assessor';
-import type { Topics } from '@capricious/collections';
+import type { PairSlice, Topics } from '@capricious/collections';
 
 import type { CollectionLoader } from './collection-loader.ts';
 import type { Splits } from './splits.ts';
@@ -63,6 +63,9 @@ export type ScoredSystems<Q extends QueryType> = {
   // Each measure names itself (ir_measures' name, such as nDCG@10), and
   // that name keys its lines in a scores file and names it in a comparison.
   readonly measures: readonly Measure[];
+  // Parts of each split that score scores apart, beside the whole and under the
+  // same measures: they describe and decide nothing (ADR 0022).
+  readonly slices?: readonly PairSlice[];
 };
 
 // An evaluation whose judge grades the holes of the pool of its runs.

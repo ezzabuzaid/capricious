@@ -5,6 +5,8 @@
 ```ts
 
 import { ChangedPair } from '@capricious/assessor';
+import type { ColumnNames } from '@capricious/collections';
+import type { ColumnsData } from '@capricious/collections';
 import { FileSystem } from '@zukhruf/fs';
 import { GradeScale } from '@capricious/assessor';
 import { HoleFilling } from '@capricious/assessor';
@@ -60,6 +62,8 @@ export class CollectionLoader<Q = string, const T extends Splits = Splits, G ext
     load(split: T[number]): Promise<LoadedSplit<Q, G>>;
     // (undocumented)
     peopleGraded(): readonly CollectionLoader<Q, T, 'HumanGrades'>[];
+    // (undocumented)
+    readColumns(split: T[number], names: ColumnNames): Promise<ColumnsData>;
     // (undocumented)
     snapshot(): Promise<string>;
     // (undocumented)

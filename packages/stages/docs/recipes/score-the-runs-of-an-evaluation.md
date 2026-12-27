@@ -12,7 +12,7 @@
 
 ## The program
 
-`score` of `packages/stages/src/score-stage.ts`, the work of the `score:<evaluation>@<split>` stage, with the functions of that file that score the runs and make the warnings. It scores the run file of each system of the evaluation against the filled qrels and writes each run's per-query scores as `output/scores/<evaluation>/<split>/<system>.txt`, and each run's coverage as `output/scores/<evaluation>/<split>/unjudged/<system>.txt`. The filled qrels are computed in memory, never written: the collection's qrels filled with every judgments file of `output/judgments/<collection>/<split>/<judge>/`, each judge grade put on the collection's grade scale (`HoleFilling` of `@capricious/assessor`, `filledCollection`). The human qrels are not scored: they leave about 91% of each run's top 10 ungraded (`docs/adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md`). The measures are the evaluation's, declared in `apps/scifact/src/evaluations/scifact-bm25.ts`:
+`score` of `packages/stages/src/score-stage.ts`, the work of the `score:<evaluation>@<split>` stage, with `EvaluatedRuns` of `packages/stages/src/evaluated-runs.ts`, which scores the runs and writes their files, and the function that makes the warnings. It scores the run file of each system of the evaluation against the filled qrels and writes each run's per-query scores as `output/scores/<evaluation>/<split>/<system>.txt`, and each run's coverage as `output/scores/<evaluation>/<split>/unjudged/<system>.txt`. The filled qrels are computed in memory, never written: the collection's qrels filled with every judgments file of `output/judgments/<collection>/<split>/<judge>/`, each judge grade put on the collection's grade scale (`HoleFilling` of `@capricious/assessor`, `filledCollection`). The human qrels are not scored: they leave about 91% of each run's top 10 ungraded (`docs/adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md`). The measures are the evaluation's, declared in `apps/scifact/src/evaluations/scifact-bm25.ts`:
 
 ```ts
   measures: [
@@ -44,6 +44,51 @@ export function coverageDepth(evaluation: Evaluation<QueryType>): number {
     : evaluation.pool.depth;
 }
 
+// The scores of runs on a split, or on a slice of it, under the evaluation's
+// measures, and the coverage of each run. Score, a past operand, confirm and a
+// smoke run all score with it.
+export class EvaluatedRuns {
+  readonly evaluated: readonly RunEvaluation[];
+  readonly unjudged: readonly RunEvaluation[];
+  readonly #coverage: Measure;
+
+  // evaluate gives each run's scores under the measures that it is asked.
+  constructor(
+    evaluation: Evaluation<QueryType>,
+    evaluate: (measures: readonly Measure[]) => readonly RunEvaluation[],
+  ) {
+    this.#coverage = unjudgedCoverage(coverageDepth(evaluation));
+    this.evaluated = evaluate(evaluation.measures);
+    this.unjudged = evaluate([this.#coverage]);
+  }
+
+  static from(
+    evaluation: Evaluation<QueryType>,
+    collection: TestCollection<QueryType>,
+    runs: readonly Run[],
+  ): EvaluatedRuns {
+    return new EvaluatedRuns(evaluation, (measures) => {
+      const evaluator = new RetrievalEvaluator(collection, measures);
+      return runs.map((run) => evaluator.evaluate(run));
+    });
+  }
+
+  // Each run's coverage goes in its own file, which compare puts beside the
+  // verdicts.
+  async write(files: RunScoreFiles, emit: Emit<StagesEvent>): Promise<void> {
+    for (const scores of this.evaluated) {
+      const path = files.scores(scores.run);
+      await writeScores(path, scores);
+      emit({ type: 'scores-written', path, measures: scores.scores.size });
+    }
+    for (const scores of this.unjudged) {
+      const path = files.coverage(scores.run);
+      await writeScores(path, scores);
+      emit({ type: 'coverage-written', path, measure: this.#coverage.name });
+    }
+  }
+}
+
 export async function score(
   loaded: LoadedEvaluation,
   split: string,
@@ -65,46 +110,19 @@ export async function score(
     throw new TypeError(
       `Each run of a scoring has its own name, which names its scores file; repeated: ${[...new Set(repeated)].join(', ')}`,
     );
-  const { evaluated, coverage, unjudged } = evaluateRuns(
-    loaded.evaluation,
-    collection,
-    runs,
-  );
-  emit({ type: 'means', evaluations: [evaluated] });
-  for (const scores of evaluated) {
-    const path = paths.scores(scores.run);
-    await writeScores(path, scores);
-    emit({ type: 'scores-written', path, measures: scores.scores.size });
+  const whole = EvaluatedRuns.from(loaded.evaluation, collection, runs);
+  emit({ type: 'means', evaluations: [whole.evaluated] });
+  await whole.write(paths, emit);
+  unjudgedWarnings(whole.unjudged, scoredRemedy(loaded)).forEach(emit);
+  // After the files of the whole split, which a slice that is refused leaves
+  // written and shown.
+  for (const slice of DeclaredSlice.each(loaded, split)) {
+    const files = paths.slice(slice.name);
+    const scores = await slice.score(collection, runs);
+    await writeSliceScores(scores, names, files);
+    await writeSliceSize(files.counts, scores);
+    emit({ type: 'slice-scored', scores, folder: dirname(files.counts) });
   }
-  // Each run's coverage, in its own file, which compare puts beside the
-  // verdicts.
-  for (const scores of unjudged) {
-    const path = paths.coverage(scores.run);
-    await writeScores(path, scores);
-    emit({ type: 'coverage-written', path, measure: coverage.name });
-  }
-  unjudgedWarnings(unjudged, scoredRemedy(loaded)).forEach(emit);
-}
-
-// How score, a past operand, confirm and a smoke run score runs: each run
-// under the evaluation's measures, and its coverage.
-export function evaluateRuns(
-  evaluation: Evaluation<QueryType>,
-  collection: TestCollection<QueryType>,
-  runs: readonly Run[],
-): {
-  readonly evaluated: readonly RunEvaluation[];
-  readonly coverage: Measure;
-  readonly unjudged: readonly RunEvaluation[];
-} {
-  const evaluator = new RetrievalEvaluator(collection, evaluation.measures);
-  const coverage = unjudgedCoverage(coverageDepth(evaluation));
-  const coverageEvaluator = new RetrievalEvaluator(collection, [coverage]);
-  return {
-    evaluated: runs.map((run) => evaluator.evaluate(run)),
-    coverage,
-    unjudged: runs.map((run) => coverageEvaluator.evaluate(run)),
-  };
 }
 
 // A warning of each measure of a run's coverage above 0, not a refusal: the
@@ -153,6 +171,36 @@ export async function readScores(path: string): Promise<RunScores> {
     RefusedDataError,
   );
 }
+```
+
+Each slice that the evaluation declares is scored after the whole split, by the same class: `DeclaredSlice.score` of `packages/stages/src/declared-slice.ts` gives it the runs on the slice ([A part of the collection, scored apart](../../../../docs/recipes/declare-an-evaluation-in-folders.md#a-part-of-the-collection-scored-apart)).
+
+Output of `capricious score tiny-eval`, run from the root of `packages/cli/src/testing/sliced-root.ts` with the slice `proven`, whose judge is a fake, after `judge tiny-eval` (2026-12-27):
+
+```text
+run:tiny@dev/first: up to date
+run:tiny@dev/second: up to date
+score:tiny-eval@dev: running
+┌─────────┬─────────┬───────────┐
+│ (index) │ nDCG@10 │ Success@1 │
+├─────────┼─────────┼───────────┤
+│ first   │ 0.7627  │ 0.5       │
+│ second  │ 0.6577  │ 0.5       │
+└─────────┴─────────┴───────────┘
+output/scores/tiny-eval/dev/first.txt: 2 measures
+output/scores/tiny-eval/dev/second.txt: 2 measures
+output/scores/tiny-eval/dev/unjudged/first.txt: Unjudged@3
+output/scores/tiny-eval/dev/unjudged/second.txt: Unjudged@3
+proven: 1 of 4 queries, 3 of 16 judged pairs, 1 relevant; 1 proven query has no relevant pair in it; a null leaves 1 query and 1 document unknown
+proven: no two systems can be told apart at 0.05 on 1 query: a two-sided sign-flip test gives no p below 1
+┌─────────┬─────────┬───────────┬────────────┐
+│ (index) │ nDCG@10 │ Success@1 │ Unjudged@3 │
+├─────────┼─────────┼───────────┼────────────┤
+│ first   │ 0.6309  │ 0         │ 0          │
+│ second  │ 1       │ 1         │ 0          │
+└─────────┴─────────┴───────────┴────────────┘
+output/scores/tiny-eval/dev/slices/proven
+score:tiny-eval@dev: done
 ```
 
 Output of `capricious score scifact-bm25`, run from `apps/scifact` after `run scifact-bm25`, so each path is under it (2026-12-13, `retrieval-eval` 0.1.0, `@zukhruf/evals` 0.8.485, on DeepSeek V4.1 Flash's grades):

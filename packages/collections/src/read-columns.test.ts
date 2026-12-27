@@ -314,3 +314,59 @@ test('mtebLayout.readColumns refuses a split of which a later file lacks the col
     return true;
   });
 });
+
+const SHARDED = card('jsonl').replace('corpus.jsonl', 'corpus/*.jsonl');
+
+test('mtebLayout.readColumns reads a shard of JSON Lines with no row as no rows, as readTopics does', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('columns-', {
+    files: {
+      'corpus/0.jsonl': '',
+      'corpus/1.jsonl': lines({ _id: 'd1', text: 'one', proven: true }),
+      'queries.jsonl': lines({ _id: 'q1', text: 'one', proven: true }),
+      'README.md': SHARDED,
+    },
+  });
+  const files = new DirFileSystem(folder.path);
+  const layout = new MtebLayout({ split: 'test' });
+
+  // Act
+  const { documents } = await layout.readColumns(files, {
+    queries: ['proven'],
+    documents: ['proven'],
+  });
+
+  // Assert
+  assert.deepEqual(documents, new Map([['d1', { proven: true }]]));
+  const { corpus } = await layout.readTopics(files);
+  assert.equal(corpus.size, 1);
+});
+
+test('mtebLayout.readColumns refuses a shard of JSON Lines whose rows all lack the column, beside one with no row', async () => {
+  // Arrange
+  await using folder = await new TemporaryFiles().directory('columns-', {
+    files: {
+      'corpus/0.jsonl': '',
+      'corpus/1.jsonl': lines({ _id: 'd1', text: 'one', proven: true }),
+      'corpus/2.jsonl': lines({ _id: 'd2', text: 'two' }),
+      'queries.jsonl': lines({ _id: 'q1', text: 'one', proven: true }),
+      'README.md': SHARDED,
+    },
+  });
+
+  // Act
+  const read = new MtebLayout({ split: 'test' }).readColumns(
+    new DirFileSystem(folder.path),
+    { queries: ['proven'], documents: ['proven'] },
+  );
+
+  // Assert
+  await assert.rejects(read, (error: unknown) => {
+    assert.ok(error instanceof RefusedDataError);
+    assert.equal(
+      error.message,
+      'corpus/2.jsonl: the file has no column "proven"; its columns are _id, text',
+    );
+    return true;
+  });
+});

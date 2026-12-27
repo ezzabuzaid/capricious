@@ -10,13 +10,13 @@ The words in these documents have one meaning each. See the glossary in [GLOSSAR
 npm install @capricious/report
 ```
 
-`timedLog(scores, run, speed, createdAt)` builds each run log: the samples of the run that its scores are of (`RunScorecards` of `@zukhruf/evals/ranking`), each with its query's `call` and `calls` (the model calls of its retrieve) from the run's speed record, which `SpeedRecord` of `@capricious/run` parses, and the log's speed, a `WholeSpeed` or a `ResumedSpeed`. The log's id and label are the scores' run, the name the verdicts give it. `new ReportPage().page(logs, result, measures)` gives the page. `JsonVerdicts` reads the comparison's result from its verdicts file, and `HtmlRenderer` of `@zukhruf/evals/report` writes the page as HTML. The recipe [Render a report page](./docs/recipes/render-a-report-page.md) gives the full program.
+`timedLog(scores, run, speed, createdAt)` builds each run log: the samples of the run that its scores are of (`RunScorecards` of `@zukhruf/evals/ranking`), each with its query's `call` and `calls` (the model calls of its retrieve) from the run's speed record, which `SpeedRecord` of `@capricious/run` parses, and the log's speed, a `WholeSpeed` or a `ResumedSpeed`. The log's id and label are the scores' run, the name the verdicts give it. `new ReportPage().page(logs, result, measures, slices)` gives the page. `slices`, none when left out, are the differences on parts of the split: each is a section at the end, with its size and no test ([capricious ADR 0022](../../docs/adr/0022-a-slice-of-a-collection-is-scored-beside-the-whole-and-decides-nothing.md)). `JsonVerdicts` reads the comparison's result from its verdicts file, and `HtmlRenderer` of `@zukhruf/evals/report` writes the page as HTML. The recipe [Render a report page](./docs/recipes/render-a-report-page.md) gives the full program.
 
 ## Errors
 
 | Error        | When                                                                                                                                                                                                                                                                                                                  |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TypeError`  | The result names a system that has no run log in `logs`. It is a bug of the caller.                                                                                                                                                                                                                                   |
+| `TypeError`  | The result, or a slice, names a system that has no run log in `logs`. It is a bug of the caller.                                                                                                                                                                                                                      |
 | `TypeError`  | The design names a measure, primary or secondary, that is not in `measures`. It is a bug of the caller.                                                                                                                                                                                                               |
 | `TypeError`  | The coverage has no entry for a run the page shows. `compareRuns` and `JsonVerdicts.parse` of `@zukhruf/evals` never give such a result, so only a result the caller builds itself reaches it.                                                                                                                        |
 | `RangeError` | `timedLog`: the speed record holds no time, or no model calls, of a query that the scores hold, so the record is of another run: `the speed record of <run> holds no time of query <query>, which its scores hold: the record is of another run`. The message names no file; the caller that read the record adds it. |
@@ -46,8 +46,29 @@ export class ReportPage {
     logs: readonly TimedLog<Answer, C>[],
     result: ComparisonResult,
     measures: readonly Score[],
+    slices?: readonly ReportedSlice[],
   ): Page;
 }
+
+// A comparison on one slice of its split: how much of the split it holds, with
+// the difference of the means of each change, or why it has no score. baseline
+// and change are the ids of two of the logs.
+export type ReportedSlice = { readonly name: string } & (
+  | {
+      readonly kind: 'scored';
+      readonly counts: {
+        readonly queries: { readonly scored: number; readonly of: number };
+        readonly pairs: { readonly judged: number; readonly of: number };
+      };
+      readonly differences: readonly {
+        readonly baseline: string;
+        readonly change: string;
+        readonly measure: string;
+        readonly difference: number;
+      }[];
+    }
+  | { readonly kind: 'unscored'; readonly reason: string }
+);
 
 // A run's log with its speed and cost: each sample's call (the ms of its
 // retrieve) and calls (the model calls it made), and the build and the wall

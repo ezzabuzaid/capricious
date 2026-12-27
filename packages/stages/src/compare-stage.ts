@@ -3,7 +3,8 @@ import { dirname } from 'node:path';
 
 import {
   type AllPairsDesign,
-  JsonVerdicts,
+  ComparisonDesign,
+  type ComparisonResult,
   type ManyToOneDesign,
   compareRuns,
 } from '@zukhruf/evals/ranking';
@@ -20,15 +21,31 @@ import type {
 } from '@capricious/declarations/loaders';
 import { ReportPage } from '@capricious/report';
 
+import {
+  coverageDepth,
+  meanScore,
+  unjudgedCoverage,
+} from './evaluated-runs.ts';
 import type { Emit, StagesEvent } from './events.ts';
-import { readScores, readVerdicts, shown } from './files.ts';
+import {
+  readScores,
+  readSliceSize,
+  readVerdicts,
+  shown,
+  writeVerdicts,
+} from './files.ts';
 import {
   type Operand,
   type RecordedOperand,
   resolveOperands,
 } from './operands.ts';
-import { ComparisonPaths, DiffPaths, posixPath } from './paths.ts';
-import { coverageDepth, unjudgedCoverage } from './score-stage.ts';
+import {
+  ComparisonPaths,
+  DiffPaths,
+  type SlicePaths,
+  posixPath,
+} from './paths.ts';
+import type { ComparedSlice } from './slice-schemas.ts';
 
 // The verdicts file holds no time and no hash: the same scores give the same
 // bytes. Each operand's scores and coverage go by its label, so a system and
@@ -56,11 +73,8 @@ export async function compare(
           const queries = (await readScores(path)).scores.get(measure);
           if (queries === undefined)
             throw new TypeError(`${shown(path)} holds no ${measure}`);
-          // The mean over the queries, as the score stage's table gives it.
-          const sum = queries
-            .values()
-            .reduce((total, value) => total + value, 0);
-          return [operand.label, sum / queries.size] as const;
+          // As the score stage's table gives it.
+          return [operand.label, meanScore(queries)] as const;
         }),
       ),
     ),
@@ -76,9 +90,69 @@ export async function compare(
     evaluation.evaluation.measures,
     coverage,
   );
+  const slices = await Promise.all(
+    (evaluation.evaluation.slices ?? []).map((slice) =>
+      compareSlice(slice.name, paths.slice(slice.name), operands, result),
+    ),
+  );
   await mkdir(dirname(paths.verdicts), { recursive: true });
-  await writeFile(paths.verdicts, new JsonVerdicts().stringify(result));
-  emit({ type: 'verdicts', result, path: paths.verdicts });
+  await writeVerdicts(paths.verdicts, { result, slices });
+  emit({ type: 'verdicts', result, slices, path: paths.verdicts });
+}
+
+// Each change of the design on one slice, under the measures of the design:
+// the difference of the two means and nothing that decides, as a test of a
+// slice would join the family of tests that the design corrects (ADR 0022).
+async function compareSlice(
+  name: string,
+  files: SlicePaths,
+  operands: readonly Operand[],
+  result: ComparisonResult,
+): Promise<ComparedSlice> {
+  const size = await readSliceSize(files.counts);
+  if (size.kind === 'unscored') return { name, ...size };
+  const read = new Map(
+    await Promise.all(
+      operands.map(async (operand) => {
+        const path = operand.scoresFile(files);
+        const { scores } = await readScores(path);
+        return [operand.label, { path, scores }] as const;
+      }),
+    ),
+  );
+  const mean = (label: string, measure: string): number => {
+    const file = read.get(label);
+    if (file === undefined)
+      throw new TypeError(`${result.comparison} compares no ${label}`);
+    const queries = file.scores.get(measure);
+    if (queries === undefined)
+      throw new TypeError(`${shown(file.path)} holds no ${measure}`);
+    return meanScore(queries);
+  };
+  return {
+    name,
+    ...size,
+    differences: contrasts(result).flatMap(({ baseline, change }) =>
+      ComparisonDesign.from(result.design).measures.map((measure) => ({
+        baseline,
+        change,
+        measure,
+        difference: mean(change, measure) - mean(baseline, measure),
+      })),
+    ),
+  };
+}
+
+// The two runs of each verdict, in the order of the result.
+function contrasts(
+  result: ComparisonResult,
+): readonly { readonly baseline: string; readonly change: string }[] {
+  if ('verdicts' in result) return result.verdicts;
+  // Each measure's family holds the same pairs.
+  return (result.families[0]?.pairs ?? []).map(({ first, second }) => ({
+    baseline: first,
+    change: second,
+  }));
 }
 
 // The verdicts of a compare stage that is up to date, as its run gave them,
@@ -88,7 +162,7 @@ export async function comparedVerdicts(
 ): Promise<StagesEvent> {
   return {
     type: 'verdicts',
-    result: await readVerdicts(paths.verdicts),
+    ...(await readVerdicts(paths.verdicts)),
     path: paths.verdicts,
   };
 }
@@ -101,7 +175,7 @@ export async function report(
   operands: readonly RecordedOperand[],
   emit: Emit<StagesEvent>,
 ): Promise<void> {
-  const result = await readVerdicts(paths.verdicts);
+  const { result, slices } = await readVerdicts(paths.verdicts);
   const logs = await Promise.all(
     operands.map(async (operand) => {
       const scoresPath = operand.scoresFile(paths);
@@ -113,7 +187,7 @@ export async function report(
     }),
   );
   const html = new HtmlRenderer().render(
-    new ReportPage().page(logs, result, evaluation.evaluation.measures),
+    new ReportPage().page(logs, result, evaluation.evaluation.measures, slices),
   );
   await mkdir(dirname(paths.report), { recursive: true });
   await writeFile(paths.report, html);

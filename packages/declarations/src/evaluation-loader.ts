@@ -8,6 +8,7 @@ import {
   RoutedJudge,
   type RubricJudge,
 } from '@capricious/assessor';
+import type { PairSlice } from '@capricious/collections';
 
 import type {
   CountedJudge,
@@ -118,7 +119,9 @@ export class EvaluationLoader {
   }
 }
 
-// A TREC run line holds the run name as one field, split on white space.
+// A TREC run line holds the run name as one field, split on white space. A slice
+// names the folder of its scores files beside those of the runs, so it takes the
+// same characters.
 const runName = /^(?!\.{1,2}$)[\w.-]+$/;
 
 // A scores file holds trec_eval -q lines, "measure query value" split on
@@ -136,10 +139,10 @@ function measureNameProblem(name: string): string | undefined {
   return undefined;
 }
 
-// The name of a declared measure, or undefined when it has none: members'
-// check names that problem.
-function declaredName(measure: unknown): string | undefined {
-  const name: unknown = Reflect.get(Object(measure), 'name');
+// The name of a declared measure or slice, or undefined when it has none:
+// members' check names that problem.
+function declaredName(declared: unknown): string | undefined {
+  const name: unknown = Reflect.get(Object(declared), 'name');
   return typeof name === 'string' ? name : undefined;
 }
 
@@ -402,6 +405,37 @@ export async function findOwner(
   return { kind: 'owned', file: owner };
 }
 
+const slices = z
+  .array(
+    members<PairSlice>(
+      'a PairSlice of @capricious/collections, such as new PairSlice({ name, query, document })',
+      {
+        name: 'string',
+        columns: 'function',
+        of: 'function',
+        membership: 'function',
+        toJSON: 'function',
+      },
+    ).superRefine((slice, context) => {
+      const name = declaredName(slice);
+      if (name !== undefined && !runName.test(name))
+        context.addIssue({
+          code: 'custom',
+          path: ['name'],
+          message: `is ${JSON.stringify(name)}, and a slice names a folder of scores files: letters, digits, "_", "." and "-", not "." or ".."`,
+        });
+    }),
+  )
+  .superRefine((declared, context) => {
+    for (const name of repeated(
+      declared.flatMap((slice) => declaredName(slice) ?? []),
+    ))
+      context.addIssue({
+        code: 'custom',
+        message: `names ${name} twice: each slice has a folder of scores files of its own`,
+      });
+  });
+
 const fields = z.strictObject({
   collection,
   systems: record(
@@ -446,6 +480,7 @@ const fields = z.strictObject({
           message: `names ${name} twice: each measure keys its own lines of a scores file`,
         });
     }),
+  slices: slices.optional(),
 });
 
 // zod runs a check that has a `when` on a value its schema refused too, so

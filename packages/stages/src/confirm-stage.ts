@@ -13,6 +13,7 @@ import type { JsonValue } from '@zukhruf/incremental';
 import { ExitError } from '@zukhruf/process';
 import type { QueryType } from '@zukhruf/retrieval';
 
+import type { PairSlice } from '@capricious/collections';
 import {
   DeclarationError,
   type Evaluation,
@@ -37,6 +38,7 @@ import {
   digest,
   shortDigest,
 } from './confirmation-ledger.ts';
+import { type SliceScores, declaredSlices } from './declared-slice.ts';
 import {
   Confirmations,
   type Confirmed,
@@ -52,6 +54,7 @@ import {
   ShallowRepositoryError,
   SpentSplitError,
 } from './errors.ts';
+import { EvaluatedRuns, meanScore } from './evaluated-runs.ts';
 import type { Emit, StagesEvent } from './events.ts';
 import {
   type ConfirmationRecord,
@@ -78,11 +81,8 @@ import {
   Paths,
   posixPath,
 } from './paths.ts';
-import {
-  evaluateRuns,
-  filledCollection,
-  unjudgedWarnings,
-} from './score-stage.ts';
+import { filledCollection, unjudgedWarnings } from './score-stage.ts';
+import type { ConfirmedSlice } from './slice-schemas.ts';
 import { stageNames } from './stage-names.ts';
 
 // The places that a confirm stage itself acts on: it writes its record, reads
@@ -291,7 +291,7 @@ export async function confirmSplit(
     emit,
   );
   const runs = await readRuns([confirm.baseline, change], paths);
-  const { evaluated, unjudged } = evaluateRuns(
+  const { evaluated, unjudged } = EvaluatedRuns.from(
     loaded.evaluation,
     collection,
     runs,
@@ -327,6 +327,12 @@ export async function confirmSplit(
       );
     throw error;
   }
+  // Before the record, which is final: a slice that is refused spends nothing.
+  const slices: ConfirmedSlice[] = [];
+  for (const slice of declaredSlices(loaded, split))
+    slices.push(
+      describeSlice(slice.slice, await slice.score(collection, runs), result),
+    );
   // In the order of the keys of evals' JsonDecision.
   const path = await ledger.add({
     ...new JsonDecision().parse(new JsonDecision().stringify(result)),
@@ -344,9 +350,49 @@ export async function confirmSplit(
         whole,
       }),
       lost: confirm.lost,
+      // No key with no slice: a record without it was confirmed with none.
+      ...(slices.length === 0 ? {} : { slices }),
     },
   });
   emit({ type: 'record-written', path });
+}
+
+// A slice on the split that is confirmed, under the rule's measures alone: the
+// record says nothing of another measure on the whole split either.
+function describeSlice(
+  slice: PairSlice,
+  scores: SliceScores,
+  { baseline, change, measures }: DecisionResult,
+): ConfirmedSlice {
+  const declared = slice.toJSON();
+  if (scores.kind === 'unscored')
+    return { ...declared, kind: scores.kind, reason: scores.reason };
+  const { evaluated } = scores.runs;
+  const mean = (system: string, measure: string): number => {
+    const found = evaluated
+      .find(({ run }) => run === system)
+      ?.meanScores.get(measure);
+    if (found === undefined)
+      throw new TypeError(
+        `The slice ${slice.name} has no ${measure} of ${system}`,
+      );
+    return found;
+  };
+  return {
+    ...declared,
+    kind: scores.kind,
+    counts: scores.counts,
+    measures: measures.map(({ measure }) => {
+      const before = mean(baseline, measure);
+      const after = mean(change, measure);
+      return {
+        measure,
+        baseline: before,
+        change: after,
+        difference: after - before,
+      };
+    }),
+  };
 }
 
 // Undefined when a run that the judge stage pools is not on disk: only the runs
@@ -860,8 +906,7 @@ export async function changeNotSet(
     }
     const queries = scores.scores.get(measure);
     if (queries === undefined || queries.size === 0) continue;
-    const sum = queries.values().reduce((total, value) => total + value, 0);
-    means.push({ system, mean: sum / queries.size });
+    means.push({ system, mean: meanScore(queries) });
   }
   const [first, ...rest] = means;
   if (first === undefined)

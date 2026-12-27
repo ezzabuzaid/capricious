@@ -1,8 +1,13 @@
 import { RefusedDataError } from '@zukhruf/evals/ranking';
 
 import type { Corpus } from './corpus.ts';
+import { EmptySliceError } from './empty-slice-error.ts';
 import { GradedPairs } from './graded-pairs.ts';
-import type { ColumnNames, ColumnsData } from './named-columns.ts';
+import type {
+  ColumnNames,
+  ColumnValues,
+  ColumnsData,
+} from './named-columns.ts';
 import type { Pair } from './pool.ts';
 import { RowCondition, type SliceValues } from './row-condition.ts';
 import { SlicedCollection } from './sliced-collection.ts';
@@ -55,11 +60,12 @@ export class PairSlice {
    * The slice of the collection, from the columns that the collection's layout
    * read from its files. A query that does not match leaves the collection, and
    * a document that does not match leaves the qrels. A query that then has no
-   * relevant pair, one with a grade of 1 or more, leaves too and is counted. Each
-   * of these is a `RefusedDataError`: a slice with no query left, columns that
-   * lack a query of the collection, columns whose documents are not those of its
-   * corpus, and a value of another type than the slice names. The columns can
-   * have more queries, as a collection can hold the judged ones of a split alone.
+   * relevant pair, one with a grade of 1 or more, leaves too and is counted. A
+   * slice with no query left is an `EmptySliceError`. Each of these is another
+   * `RefusedDataError`: columns that lack a query of the collection, columns
+   * whose documents are not those of its corpus, a value of another type than the
+   * slice names, and a value that no row has. The columns can have more queries,
+   * as a collection can hold the judged ones of a split alone.
    */
   of(
     collection: TestCollection<unknown>,
@@ -76,10 +82,13 @@ export class PairSlice {
       columns.documents,
     );
     const pairs = all.within(queries.matching, documents.matching);
-    if (pairs.queries.size === 0)
-      throw new RefusedDataError(
+    if (pairs.queries.size === 0) {
+      this.#checkValues('query', this.#query, columns.queries);
+      this.#checkValues('document', this.#document, columns.documents);
+      throw new EmptySliceError(
         `no query of the slice "${this.name}" has a relevant pair in it, so no measure has a value: ${queries.matching.size} of ${all.queries.size} queries match, and ${documents.matching.size} of ${columns.documents.size} documents`,
       );
+    }
 
     return new SlicedCollection(
       new TestCollection<unknown>({
@@ -161,6 +170,20 @@ export class PairSlice {
       throw new RefusedDataError(
         `the columns for the slice "${this.name}" have rows of ${rows.size} documents, and the corpus of the collection holds ${corpus.size}: read them from the files of the collection`,
       );
+  }
+
+  // A misspelled value would read as a slice that is empty in fact. Asked of
+  // every row, as a value can be that of the queries of another split alone.
+  #checkValues(
+    side: 'query' | 'document',
+    condition: RowCondition,
+    rows: ReadonlyMap<string, ColumnValues>,
+  ): void {
+    for (const [column, value] of Object.entries(condition.toJSON()))
+      if (!rows.values().some((row) => row[column] === value))
+        throw new RefusedDataError(
+          `the slice "${this.name}" names the ${typeof value} ${JSON.stringify(value)} for the column "${column}" of the ${side}, and 0 of ${rows.size} rows have it`,
+        );
   }
 
   // The columns of another split or of other files would leave a pair out with

@@ -18,6 +18,7 @@ import {
 import type { CollectionLoader } from '@capricious/declarations/collection';
 
 import { CollectionJudge } from './collection-judge.ts';
+import { type SliceAgreement, judgedSlices } from './declared-slice.ts';
 import type { Emit, StagesEvent } from './events.ts';
 import { readJudgments, readRuns } from './files.ts';
 import { qrelsPool } from './judge-stage.ts';
@@ -44,10 +45,11 @@ export async function agree(
   const gradedPairs = qrelsPool(judged.collection).judged;
   // Before the first judge-check no check holds a grade, as when none holds
   // a current one, so the agreement has no pair.
+  const check = new JudgeCheck(collectionJudge.routed);
   const agreement: Agreement =
     sources.length === 0
       ? { kind: 'no-pairs' }
-      : await new JudgeCheck(collectionJudge.routed).agreement(
+      : await check.agreement(
           judged,
           judgments,
           pooledSystems.length < rankingFloor
@@ -61,10 +63,12 @@ export async function agree(
   // Durable, as this stage can be the first to make the outDir, which holds the
   // record of a judging's paid batch too.
   await makeDurableFolder(dirname(paths.agreement));
-  await writeFile(
-    paths.agreement,
-    `${JSON.stringify({ gradedPairs, ...agreement }, null, 2)}\n`,
-  );
+  const write = (slices?: readonly SliceAgreement[]) =>
+    writeFile(
+      paths.agreement,
+      `${JSON.stringify({ gradedPairs, ...agreement, slices }, null, 2)}\n`,
+    );
+  await write();
   emit(
     sources.length === 0
       ? {
@@ -80,4 +84,14 @@ export async function agree(
           path: paths.agreement,
         },
   );
+  const declared = judgedSlices(collectionJudge);
+  if (declared.length === 0 || agreement.kind === 'no-pairs') return;
+  // After the agreement of every pair, which a slice that is refused leaves
+  // written and shown.
+  const pairs = await check.checkedPairs(judged, judgments);
+  const slices: SliceAgreement[] = [];
+  for (const slice of declared)
+    slices.push(await slice.agreement(pairs, judged.scale));
+  await write(slices);
+  emit({ type: 'slice-agreement', slices });
 }

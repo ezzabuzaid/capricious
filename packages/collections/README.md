@@ -869,7 +869,7 @@ The slice scores as if each document outside it were not in the collection:
 - **A query that keeps no relevant pair leaves the mean and is counted** in `withoutRelevant`: `n2`, whose only relevant ticket was `t2`. Relevant is a grade of 1 or more in the qrels. A measure with a higher level scores a query that has nothing at its level 0, as `RetrievalEvaluator` does on any collection.
 - **A null is not a match.** It means "not known", and `unknown` counts the rows that a null alone keeps out: `t4`.
 
-Compare systems with each other inside one slice, and never a slice with the whole: documents left its lists, so its level moves for that reason alone. Print `counts` beside the score, since a slice can rest on a few queries.
+Compare systems with each other inside one slice, and never a slice with the whole: documents left its lists, so its level moves for that reason alone. Print `counts` beside the score, since a slice can rest on a few queries. A slice with none is an `EmptySliceError`: catch it to print its message in place of a score, and let every other refusal through, as it is a mistake in the declaration or in the data.
 
 `slice.membership({ query, document }, columns)` says of one judged pair whether both rows match, whatever its grade: `'inside'`, `'outside'`, or `'unknown'` when a null alone decides it. A judge's agreement with people is split by it, since no list changes there.
 
@@ -905,8 +905,9 @@ A dataset card that `@zukhruf/hugging-face` refuses has the words of that packag
 | `RefusedDataError`         | An id is the empty string, in a file, a `MemoryCorpus`, a `Pool`, or the queries or the corpus of `Topics` ([evals ranking ADR 0029](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0029-an-id-is-never-the-empty-string.md)).                                                                     |
 | `RefusedDataError`         | `new Topics`, `new TopicsWithQrels` or `new TestCollection` gets parts that do not agree ([the list](#hold-a-collection-in-memory)), or a layout finds a judged query that the queries file lacks.                                                                                                                                   |
 | `RefusedDataError`         | `MtebLayout` reads a card that is refused, or that lacks a config or the split of a config with several; a path or a glob of a config that matches no data file; a split with a file that is neither `.jsonl` nor `.parquet`, or with files of both. Its `write` gives it for what `read` refuses too.                               |
-| `RefusedDataError`         | `readColumns` of a layout gets a name that a file has no column of, or finds a value that is no string, boolean or null.                                                                                                                                                                                                             |
-| `RefusedDataError`         | `PairSlice.of` keeps no query with a relevant pair, or gets columns that have no row of a query or a document that the qrels judge, such as those of another split.                                                                                                                                                                  |
+| `RefusedDataError`         | `readColumns` of a layout gets a name that a file has no column of, or finds a value that is no string, boolean or null. A JSON Lines file with no row lacks no column.                                                                                                                                                              |
+| `EmptySliceError`          | `PairSlice.of` keeps no query with a relevant pair, though some row has each value of the slice. It is a `RefusedDataError` too, and its message counts what matches: `1 of 4 queries match, and 1 of 5 documents`.                                                                                                                  |
+| `RefusedDataError`         | `PairSlice.of` gets columns that have no row of a query or a document that the qrels judge, such as those of another split, a value of another type than the slice names, or a value that no row has, such as a misspelled one.                                                                                                      |
 | `FileNotFoundError`        | `BeirLayout` or `JsonQrelsLayout` reads a file system that lacks a file of the collection: the error of `@zukhruf/fs`, unchanged. `MtebLayout` gives a `RefusedDataError` for it. Its `write` gives a `FileNotFoundError`, before it changes a file, when a folder below cannot be found again, such as one whose name is not UTF-8. |
 | `UnexpectedEndOfFileError` | A Parquet file is cut short while it is read: the error of `@zukhruf/fs`.                                                                                                                                                                                                                                                            |
 | `Error`                    | `get` of a corpus that a layout read finds another id at the place of the row: the file changed after the read. The message names the file.                                                                                                                                                                                          |
@@ -1125,6 +1126,8 @@ export class PairSlice {
     readonly document: SliceValues;
   };
 }
+/** PairSlice.of throws it for a slice with no query to score. */
+export class EmptySliceError extends RefusedDataError {}
 /** PairSlice.of makes it; the package exports its type alone. */
 export class SlicedCollection {
   readonly counts: SliceCounts;

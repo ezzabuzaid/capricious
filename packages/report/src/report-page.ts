@@ -29,13 +29,16 @@ import {
 } from '@zukhruf/evals/report';
 
 import { Resumed, type ResumedSpeed } from './resumed.ts';
+import { type ReportedSlice, SliceSection } from './slice-section.ts';
 import type { TimedLog, WholeSpeed } from './timed-log.ts';
 
 export class ReportPage {
+  // The slices of the comparison come last, after what the verdicts rest on.
   page<Answer, C extends Weighted>(
     logs: readonly TimedLog<Answer, C>[],
     result: ComparisonResult,
     measures: readonly Measure[],
+    slices: readonly ReportedSlice[] = [],
   ): Page {
     const systemLog = (system: string): TimedLog<Answer, C> => {
       const found = logs.find(({ info }) => info.id === system);
@@ -45,9 +48,15 @@ export class ReportPage {
         );
       return found;
     };
-    return 'verdicts' in result
-      ? manyToOne(result, systemLog, measures)
-      : allPairs(result, systemLog);
+    const { title, sections } =
+      'verdicts' in result
+        ? manyToOne(result, systemLog, measures)
+        : allPairs(result, systemLog);
+    const label = (system: string) => systemLog(system).info.label;
+    return new Page(title, [
+      ...sections,
+      ...slices.map((slice) => new SliceSection(slice, label)),
+    ]);
   }
 }
 

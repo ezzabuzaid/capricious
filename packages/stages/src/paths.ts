@@ -118,9 +118,8 @@ export type JournalPaths = {
   readonly folder: string;
 };
 
-// The files of one split of an evaluation: its runs, and its scores. The
-// grades of a judged evaluation are its CollectionJudge's.
-export type Paths = RunPaths & {
+// The files of the scores of a split, or of one slice of it.
+export type ScorePaths = {
   scores(system: string): string;
   // A past run file, by the hash of its git blob, scored today.
   pastScores(system: string, blob: string): string;
@@ -132,24 +131,63 @@ export type Paths = RunPaths & {
   pastCoverage(system: string, blob: string): string;
 };
 
+// The files of one slice of a split (ADR 0022): those that the whole has, and
+// how much of the split it holds, which no scores file says.
+export type SlicePaths = ScorePaths & { readonly counts: string };
+
+type SplitScorePaths = ScorePaths & { slice(name: string): SlicePaths };
+
+// A past run's files can be in another folder than those of now (DiffPaths).
+function scorePaths(now: string, past: string): ScorePaths {
+  const pastFile = (system: string, blob: string) =>
+    `${system}@${blob.slice(0, 12)}.txt`;
+  return {
+    scores: (system) => join(now, `${system}.txt`),
+    pastScores: (system, blob) => join(past, pastFile(system, blob)),
+    coverage: (system) => join(now, 'unjudged', `${system}.txt`),
+    pastCoverage: (system, blob) =>
+      join(past, 'unjudged', pastFile(system, blob)),
+  };
+}
+
+function splitScorePaths(now: string, past: string): SplitScorePaths {
+  return {
+    ...scorePaths(now, past),
+    slice: (name) => {
+      const folder = join(now, 'slices', name);
+      return {
+        ...scorePaths(folder, join(past, 'slices', name)),
+        counts: join(folder, 'counts.json'),
+      };
+    },
+  };
+}
+
+// The files of one split of an evaluation: its runs, and its scores. The
+// grades of a judged evaluation are its CollectionJudge's.
+export type Paths = RunPaths & SplitScorePaths;
+
 export const Paths = {
   from(
     outDir: string,
     { name, collection }: LoadedEvaluation,
     split: string,
   ): Paths {
-    const scores = join(outDir, 'scores', name, split);
+    const scores = scoresFolder(outDir, name, split);
     return {
       ...runPaths(outDir, collection, split),
-      scores: (system) => join(scores, `${system}.txt`),
-      pastScores: (system, blob) =>
-        join(scores, `${system}@${blob.slice(0, 12)}.txt`),
-      coverage: (system) => join(scores, 'unjudged', `${system}.txt`),
-      pastCoverage: (system, blob) =>
-        join(scores, 'unjudged', `${system}@${blob.slice(0, 12)}.txt`),
+      ...splitScorePaths(scores, scores),
     };
   },
 };
+
+function scoresFolder(
+  outDir: string,
+  evaluation: string,
+  split: string,
+): string {
+  return join(outDir, 'scores', evaluation, split);
+}
 
 export type ComparisonPaths = Paths & {
   readonly verdicts: string;
@@ -181,13 +219,12 @@ export const DiffPaths = {
     system: string,
   ): ComparisonPaths {
     const diff = join(outDir, 'diffs', name);
-    const scores = join(diff, 'scores');
     return {
       ...Paths.from(outDir, evaluation, split),
-      pastScores: (each, blob) =>
-        join(scores, `${each}@${blob.slice(0, 12)}.txt`),
-      pastCoverage: (each, blob) =>
-        join(scores, 'unjudged', `${each}@${blob.slice(0, 12)}.txt`),
+      ...splitScorePaths(
+        scoresFolder(outDir, evaluation.name, split),
+        join(diff, 'scores'),
+      ),
       verdicts: join(diff, 'verdicts', `${system}.json`),
       report: join(diff, 'reports', `${system}.html`),
     };

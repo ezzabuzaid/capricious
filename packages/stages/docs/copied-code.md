@@ -37,8 +37,8 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 
 **The file named in a refusal of a text format (source code, a gap of `@zukhruf/evals`).**
 
-- Places: `fromFile` in `src/files.ts`, the one module-private helper of the six readers that name a file in a parse error: `readScores`, `readVerdicts`, `parseRun`, `parseConfirmation`, `SpeedFile.parse` and `SpeedFile.log` (#9220 step C5.1, which replaced the six try/catch copies; three are capricious's own formats; moved from `@capricious/cli` with the engine in #9220 step C5).
-- Why it exists: the text formats of `@zukhruf/evals` refuse with a `RefusedDataError` (zukhruf #10865), and none takes the name of its text's source, so each reader adds the file in a `FileContentError`. `parseRun` also lists the `RangeError` of a name that is no run name, and `parseConfirmation` the `SyntaxError` of its own fields.
+- Places: `fromFile` in `src/files.ts`, the one module-private helper of the seven readers that name a file in a parse error: `readScores`, `readSliceSize`, `readVerdicts`, `parseRun`, `parseConfirmation`, `SpeedFile.parse` and `SpeedFile.log` (#9220 step C5.1, which replaced six try/catch copies; `readSliceSize`, `parseConfirmation` and the two of `SpeedFile` read capricious's own formats; moved from `@capricious/cli` with the engine in #9220 step C5).
+- Why it exists: the text formats of `@zukhruf/evals` refuse with a `RefusedDataError` (zukhruf #10865), and none takes the name of its text's source, so each reader adds the file in a `FileContentError`. `parseRun` also lists the `RangeError` of a name that is no run name, and `readVerdicts` and `parseConfirmation` the `SyntaxError` of their own fields.
 - Gap: zukhruf #9379, each format takes the source's name, as Python's `compile(source, filename)` and TypeScript's `createSourceFile(fileName, text)` do. When it ships, the readers of evals' formats drop `fromFile`.
 
 **Three lines of the engine that the bin renders (source code).**

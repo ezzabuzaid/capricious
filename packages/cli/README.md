@@ -29,6 +29,8 @@ A `CollectionLoader` composes where the files are (a file system), how each spli
 
 The recipe [Load a test collection](./docs/recipes/load-a-test-collection.md) gives the file systems, the layouts, the grade scales and the splits. A collection declares its splits, and each split is run, judged and scored in stages and folders of its own ([ADR 0006](../../docs/adr/0006-a-collection-declares-its-splits.md)).
 
+An evaluation can declare `slices`, parts of its collection by the columns of the rows. `score` prints each one after the whole split, and `compare`, `report`, `judge-check` and `confirm` describe it with no test ([A part of the collection, scored apart](../../docs/recipes/declare-an-evaluation-in-folders.md#a-part-of-the-collection-scored-apart), [ADR 0022](../../docs/adr/0022-a-slice-of-a-collection-is-scored-beside-the-whole-and-decides-nothing.md)).
+
 ## Load the declarations in a script
 
 `EvaluationLoader`, `ComparisonLoader`, `DecisionLoader` and `CheckLoader` load one declared file by its name, and check it by its shape, as the bin does. A script then calls the public pieces itself ([Load declared evaluations](../../docs/recipes/load-declared-evaluations.md)).
@@ -184,6 +186,7 @@ export class UnknownSplitError extends Error {}
 - [ADR 0018](../../docs/adr/0018-the-judge-stage-keeps-each-paid-reply-in-a-journal-and-settles-it-at-the-next-start.md): the judge stage keeps each paid reply in a journal and settles it at the next start.
 - [ADR 0019](../../docs/adr/0019-a-judge-is-checked-against-a-pass-mark-that-a-check-declares.md): a judge is checked against a pass mark that a check declares.
 - [ADR 0020](../../docs/adr/0020-capricious-prune-deletes-the-free-outputs-that-no-declaration-derives.md): `capricious prune` deletes the free outputs that no declaration derives.
+- [ADR 0022](../../docs/adr/0022-a-slice-of-a-collection-is-scored-beside-the-whole-and-decides-nothing.md): a slice of a collection is scored beside the whole and decides nothing.
 
 **Copied code**
 

@@ -330,6 +330,89 @@ export default async function bm25Fusion(
 }
 ```
 
+### A part of the collection, scored apart
+
+The rows of a dataset can hold a fact beside the text, such as whether the text of a ticket is known to be the text on the day it was filed. `slices` scores the pairs whose two rows have the named values, beside the whole split. Each slice is a `PairSlice` of `@capricious/collections`:
+
+```ts title="src/evaluations/tiny-eval.ts"
+import { HitRate, NormalizedDcg } from '@zukhruf/evals/ranking';
+
+import type { Evaluation } from '@capricious/cli';
+import { PairSlice } from '@capricious/collections';
+
+import tiny from '../collections/tiny.ts';
+import judge from '../judges/judge.ts';
+import first from '../systems/first.ts';
+import second from '../systems/second.ts';
+
+export default {
+  collection: tiny,
+  systems: { first, second },
+  depth: 3,
+  pool: { depth: 3 },
+  judge,
+  measures: [new NormalizedDcg({ k: 10 }), new HitRate({ k: 1 })],
+  slices: [
+    new PairSlice({
+      name: 'proven',
+      query: { proven: true },
+      document: { proven: true },
+    }),
+  ],
+} satisfies Evaluation;
+```
+
+`score` prints the whole split as before, then how much of it the slice holds, and its table (2026-12-27, the root of `packages/cli/src/testing/sliced-root.ts`):
+
+```text
+$ capricious score tiny-eval
+run:tiny@dev/first: up to date
+run:tiny@dev/second: up to date
+score:tiny-eval@dev: running
+┌─────────┬─────────┬───────────┐
+│ (index) │ nDCG@10 │ Success@1 │
+├─────────┼─────────┼───────────┤
+│ first   │ 0.7627  │ 0.5       │
+│ second  │ 0.6577  │ 0.5       │
+└─────────┴─────────┴───────────┘
+output/scores/tiny-eval/dev/first.txt: 2 measures
+output/scores/tiny-eval/dev/second.txt: 2 measures
+output/scores/tiny-eval/dev/unjudged/first.txt: Unjudged@3
+output/scores/tiny-eval/dev/unjudged/second.txt: Unjudged@3
+proven: 1 of 4 queries, 3 of 16 judged pairs, 1 relevant; 1 proven query has no relevant pair in it; a null leaves 1 query and 1 document unknown
+proven: no two systems can be told apart at 0.05 on 1 query: a two-sided sign-flip test gives no p below 1
+┌─────────┬─────────┬───────────┬────────────┐
+│ (index) │ nDCG@10 │ Success@1 │ Unjudged@3 │
+├─────────┼─────────┼───────────┼────────────┤
+│ first   │ 0.6309  │ 0         │ 0          │
+│ second  │ 1       │ 1         │ 0          │
+└─────────┴─────────┴───────────┴────────────┘
+output/scores/tiny-eval/dev/slices/proven
+score:tiny-eval@dev: done
+```
+
+`compare` ends with the difference on the slice, `judge-check` with the judge's agreement by slice, and `confirm` with the slices of the record:
+
+```text
+proven: 1 of 4 queries, 3 of 16 judged pairs, 1 relevant; 1 proven query has no relevant pair in it; a null leaves 1 query and 1 document unknown
+  second against first, no test: nDCG@10 difference 0.3691, Success@1 difference 1.0000
+```
+
+```text
+proven: the judge agrees with people on 2 of 2 pairs in it and 1 of 3 outside it, and on 1 of 1 that a null leaves unknown
+```
+
+```text
+  proven: 1 of 2 queries, 3 of 8 judged pairs, 1 relevant; a null leaves 1 document unknown
+    nDCG@10: 0.6309 to 1.0000, difference 0.3691, no test
+```
+
+- A query whose row does not match leaves the mean, and a document whose row does not match leaves the qrels and every run before any measure ([Score a run on a slice of the pairs](../../packages/collections/README.md#score-a-run-on-a-slice-of-the-pairs)). So compare systems inside the slice, and never its level with that of the whole split.
+- **A slice describes and decides nothing.** It has no p, no interval and no verdict, and it is no part of a decision's rule ([ADR 0022](../adr/0022-a-slice-of-a-collection-is-scored-beside-the-whole-and-decides-nothing.md)).
+- A slice that is added, changed or removed asks the judge nothing and runs no system again, but for a system that the evaluation's own file builds: its runs are keyed by that file, so any edit of the file makes them stale and they run again. A system with a file of its own under `systems/` is not touched. Its columns are those of the rows that `layout` reads, not of `judgeLayout`.
+- A null is "not known", so it is no match, and the counts say how many rows it leaves unknown.
+- A slice with no relevant pair prints `<slice>: no score: <reason>`, where the reason counts the queries and the documents that match, and the command goes on. A column that the files lack, a value of another type, or a value that no row has fails the score stage after the whole split is written. A `confirm` then writes no record, so the split is not spent.
+
 ### An evaluation with no judge
 
 A collection whose qrels are complete has nothing to grade: every document that its qrels leave out is not relevant, as in BEIR's and MTEB's retrieval tasks. Its evaluation declares neither `pool` nor `judge`, since the pool exists only to feed a judge, and no `budget` ([ADR 0011](../adr/0011-an-evaluation-of-complete-qrels-declares-no-judge.md)). It has no judge, judge-check or agreement stage; its score stage reads the collection's qrels as they are, as ir_measures and pytrec_eval score a run. The fruit root of [Confirm a decision](./confirm-a-decision.md) declares one:
@@ -462,6 +545,9 @@ An evaluation (`packages/declarations/src/evaluation-loader.ts`). To find the ch
 | A measure named `runid`, whose line `runid all <run>` names the run in a scores file, as in trec_eval -q                             | `measures.<index>.name: is the line of a trec_eval -q file that names the run, not a measure`                                                                                                                                                                                                              |
 | A measure with no `name` string, no `score` method or no `higherIsBetter` boolean                                                    | `measures.<index>: is not a Measure: it has no name string`, `… it has no score method`, `… it has no higherIsBetter boolean`, or more, joined by `and no`                                                                                                                                                 |
 | Two measures of one name, such as two `new NormalizedDcg({ k: 10 })`                                                                 | `measures: names nDCG@10 twice: each measure keys its own lines of a scores file`                                                                                                                                                                                                                          |
+| A slice that is no `PairSlice`                                                                                                       | `slices.<index>: is not a PairSlice of @capricious/collections, such as new PairSlice({ name, query, document }): it has no …`                                                                                                                                                                             |
+| Two slices of one name                                                                                                               | `slices: names <name> twice: each slice has a folder of scores files of its own`                                                                                                                                                                                                                           |
+| A slice whose name no system could have                                                                                              | `slices.<index>.name: is "<name>", and a slice names a folder of scores files: letters, digits, "_", "." and "-", not "." or ".."`                                                                                                                                                                         |
 | A judge's `prompt` with no `prompt` string, no `prompts` or `judged` method, or no `grades` or `output` object, or `null` for either | `judge.prompt: is not a RubricJudge: it has no prompt string`, `… it has no grades object`, `… it has no output object`, `… it has no prompts method`, `… it has no judged method`, or more, joined by `and no`                                                                                            |
 | A judge's `sending` with no `stalled` or `refused` method, or no `routes` object, or `null` for it                                   | `judge.sending: is not a sending of @zukhruf/batch, such as new WaitForEnd(route) or new Failover([route, route], new NoNewCompletedFor(ms)): it has no routes object`, `… it has no stalled method`, `… it has no refused method`, or more, joined by `and no`                                            |
 | A `sending` with an empty list of routes                                                                                             | `judge.sending.routes.0: Invalid input: expected object, received undefined` (zod's message)                                                                                                                                                                                                               |
@@ -532,20 +618,21 @@ A file that throws while Node loads it, such as a file with a syntax error, is a
 
 Each output is under the outDir, in a folder of the declarations that it depends on (`packages/stages/src/paths.ts`):
 
-| Output                   | Depends on                           | Path                                                                                             |
-| ------------------------ | ------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| Run file                 | a split of a collection and a system | `runs/<collection>/<split>/<system>.txt`                                                         |
-| Speed record of a run    | a split of a collection and a system | `runs/<collection>/<split>/<system>.json`                                                        |
-| Judgments                | a split of a collection and a judge  | `judgments/<collection>/<split>/<judge>/<id>.json`                                               |
-| Judge check              | a split of a collection and a judge  | `judge-checks/<collection>/<split>/<judge>/<id>.json`                                            |
-| Agreement                | a split of a collection and a judge  | `agreements/<collection>/<split>/<judge>.json`                                                   |
-| Scores                   | a split of an evaluation             | `scores/<evaluation>/<split>/<system>.txt`                                                       |
-| Scores of a past version | a split of an evaluation             | `scores/<evaluation>/<split>/<system>@<first 12 characters of the git blob>.txt`                 |
-| Coverage                 | a split of an evaluation             | `scores/<evaluation>/<split>/unjudged/<system>.txt`, and `<system>@<blob>.txt` of a past version |
-| Verdicts                 | a comparison                         | `verdicts/<comparison>.json`                                                                     |
-| Report page              | a comparison                         | `reports/<comparison>.html`                                                                      |
-| Decision record          | a held-out split of a decision       | `decisions/<decision>/<split>.<key>.json`                                                        |
-| Verdict of a check       | a check                              | `checks/<check>.json`                                                                            |
+| Output                   | Depends on                           | Path                                                                                                            |
+| ------------------------ | ------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| Run file                 | a split of a collection and a system | `runs/<collection>/<split>/<system>.txt`                                                                        |
+| Speed record of a run    | a split of a collection and a system | `runs/<collection>/<split>/<system>.json`                                                                       |
+| Judgments                | a split of a collection and a judge  | `judgments/<collection>/<split>/<judge>/<id>.json`                                                              |
+| Judge check              | a split of a collection and a judge  | `judge-checks/<collection>/<split>/<judge>/<id>.json`                                                           |
+| Agreement                | a split of a collection and a judge  | `agreements/<collection>/<split>/<judge>.json`                                                                  |
+| Scores                   | a split of an evaluation             | `scores/<evaluation>/<split>/<system>.txt`                                                                      |
+| Scores of a past version | a split of an evaluation             | `scores/<evaluation>/<split>/<system>@<first 12 characters of the git blob>.txt`                                |
+| Coverage                 | a split of an evaluation             | `scores/<evaluation>/<split>/unjudged/<system>.txt`, and `<system>@<blob>.txt` of a past version                |
+| Scores of a slice        | a split of an evaluation             | `scores/<evaluation>/<split>/slices/<slice>/`, with the files of the scores and the coverage, and `counts.json` |
+| Verdicts                 | a comparison                         | `verdicts/<comparison>.json`                                                                                    |
+| Report page              | a comparison                         | `reports/<comparison>.html`                                                                                     |
+| Decision record          | a held-out split of a decision       | `decisions/<decision>/<split>.<key>.json`                                                                       |
+| Verdict of a check       | a check                              | `checks/<check>.json`                                                                                           |
 
 So two evaluations of one collection and one judge read one folder of judgments for each split, and one judge stage of the split grades the pool of both: a grade belongs to a (query, document) pair, not to an evaluation (`CollectionJudgePaths.from`, `packages/stages/src/paths.ts`; [Run a declared evaluation](./run-a-declared-evaluation.md#the-stages-and-the-lock)). An evaluation with another judge of the same collection has its own folder. Each split has its own folder beside the others', since the engine refuses an output inside another stage's output ([ADR 0006](../adr/0006-a-collection-declares-its-splits.md)). The filled qrels are no output: the judge and score stages compute them in memory ([Export an evaluation's filled qrels](./export-filled-qrels.md)).
 

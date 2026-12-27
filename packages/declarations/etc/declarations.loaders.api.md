@@ -6,6 +6,8 @@
 
 import type { AllPairsDesign } from '@zukhruf/evals/ranking';
 import { ChangedPair } from '@capricious/assessor';
+import type { ColumnNames } from '@capricious/collections';
+import type { ColumnsData } from '@capricious/collections';
 import type { DecisionRule } from '@zukhruf/evals';
 import { FileSystem } from '@zukhruf/fs';
 import { GradeScale } from '@capricious/assessor';
@@ -19,6 +21,7 @@ import type { LocalBatch } from '@zukhruf/batch';
 import type { ManyToOneDesign } from '@zukhruf/evals/ranking';
 import type { Measure } from '@zukhruf/evals/ranking';
 import { OutsidePair } from '@capricious/assessor';
+import type { PairSlice } from '@capricious/collections';
 import type { QueryType } from '@zukhruf/retrieval';
 import type { Retriever } from '@zukhruf/retrieval';
 import type { Route } from '@zukhruf/batch';
@@ -109,6 +112,8 @@ export class CollectionLoader<Q = string, const T extends Splits = Splits, G ext
     load(split: T[number]): Promise<LoadedSplit<Q, G>>;
     // (undocumented)
     peopleGraded(): readonly CollectionLoader<Q, T, 'HumanGrades'>[];
+    // (undocumented)
+    readColumns(split: T[number], names: ColumnNames): Promise<ColumnsData>;
     // (undocumented)
     snapshot(): Promise<string>;
     // (undocumented)
@@ -369,6 +374,7 @@ export type ScoredSystems<Q extends QueryType> = {
     readonly systems: Readonly<Record<string, System<Q>>>;
     readonly depth: number;
     readonly measures: readonly Measure[];
+    readonly slices?: readonly PairSlice[];
 };
 
 // @public (undocumented)

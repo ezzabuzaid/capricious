@@ -1,6 +1,7 @@
 export { BeirLayout, type BeirSplitOptions } from './beir-layout.ts';
 export { type Corpus, type Document, MemoryCorpus } from './corpus.ts';
 export { DepthPool } from './depth-pool.ts';
+export { EmptySliceError } from './empty-slice-error.ts';
 export { JsonQrelsLayout } from './json-qrels-layout.ts';
 export type { Layout } from './layout.ts';
 export { MtebLayout, type MtebSplitOptions } from './mteb-layout.ts';

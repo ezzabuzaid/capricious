@@ -74,6 +74,8 @@ class NamedColumns {
   async check(fileSystem: FileSystem): Promise<void> {
     for (const file of this.#files) {
       const columns = await file.columns(fileSystem);
+      // A JSON Lines file with no row, as a shard can be: it lacks no column.
+      if (columns.length === 0) continue;
       const lacked = this.#names.find((name) => !columns.includes(name));
       if (lacked !== undefined)
         throw new RefusedDataError(
