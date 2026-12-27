@@ -1,5 +1,6 @@
 import type { BatchOptions, BatchRequest } from '@zukhruf/batch';
-import type { Pair, Topics } from '@zukhruf/evals/ranking';
+
+import type { Pair, Topics } from '@capricious/collections';
 
 import type { Judge, JudgeRoute, JudgedResult } from './judge.ts';
 import type { JudgedReply } from './judged-reply.ts';

@@ -137,7 +137,7 @@ async function root(
     'ends.json': JSON.stringify(ends),
     'data/qrels.json': '{"q1":{"d1":2},"q2":{"d2":0},"q3":{"d3":1}}\n',
     'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { JsonQrelsLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 

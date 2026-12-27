@@ -1,5 +1,6 @@
-import type { QueryFormat } from '@zukhruf/evals/ranking';
 import z from 'zod';
+
+import type { QueryFormat } from '@capricious/collections';
 
 export type FeatureType = 'string' | 'bool';
 
@@ -8,7 +9,7 @@ export const featureType: z.ZodEnum<{ [Type in FeatureType]: Type }> = z.enum([
   'bool',
 ]);
 
-// `published` reads a missing field as null: HfDatasetLayout gives a row
+// `published` reads a missing field as null: MtebLayout gives a row
 // without its null fields, and a frozen release can be older than a feature.
 const types = {
   string: {

@@ -41,7 +41,7 @@ function finds(document: string): string {
 
 function tinyCollection(splits: readonly string[]): string {
   return `import { fileURLToPath } from 'node:url';
-import { BeirLayout } from '@zukhruf/evals/ranking';
+import { BeirLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
@@ -1799,7 +1799,10 @@ const unreadTest = (error: string) =>
       "import { fileURLToPath } from 'node:url';",
       "import { existsSync } from 'node:fs';\nimport { fileURLToPath } from 'node:url';",
     )
-    .replace('{ BeirLayout }', '{ BeirLayout, RefusedDataError }')
+    .replace(
+      "import { BeirLayout } from '@capricious/collections';",
+      "import { BeirLayout } from '@capricious/collections';\nimport { RefusedDataError } from '@zukhruf/evals/ranking';",
+    )
     .replace(
       '(split) => new BeirLayout({ split }),',
       `(split) => {

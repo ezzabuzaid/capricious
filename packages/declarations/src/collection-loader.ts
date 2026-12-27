@@ -1,7 +1,8 @@
-import { type Layout, RefusedDataError } from '@zukhruf/evals/ranking';
+import { RefusedDataError } from '@zukhruf/evals/ranking';
 import { FileNotFoundError, type FileSystem } from '@zukhruf/fs';
 
 import type { JudgedQuery } from '@capricious/assessor';
+import type { Layout } from '@capricious/collections';
 
 import { TestCollectionError } from './errors.ts';
 import {

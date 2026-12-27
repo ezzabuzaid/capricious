@@ -1,6 +1,7 @@
 import type { ModelCall } from '@zukhruf/evals';
-import type { Topics } from '@zukhruf/evals/ranking';
 import type { QueryType, Retriever } from '@zukhruf/retrieval';
+
+import type { Topics } from '@capricious/collections';
 
 import type { Outcome } from './runner.ts';
 import type { Built } from './speed-record.ts';

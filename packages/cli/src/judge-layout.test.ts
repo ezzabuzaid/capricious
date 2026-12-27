@@ -3,11 +3,11 @@ import { hash } from 'node:crypto';
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 
 import { UmbrelaJudge } from '@capricious/assessor';
+import { JsonQrelsLayout } from '@capricious/collections';
 
 import { capricious } from './testing/capricious.ts';
 import { git } from './testing/git.ts';
@@ -28,7 +28,7 @@ function collection(
   } = {},
 ): string {
   return `import { fileURLToPath } from 'node:url';
-import { BeirLayout, JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { BeirLayout, JsonQrelsLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades, NoGrades } from '@capricious/cli/collection';
 

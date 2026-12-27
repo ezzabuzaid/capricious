@@ -15,9 +15,6 @@
   "exclude": ["src/**/*.test.ts", "src/testing/**"],
   "references": [
     {
-      "path": "../assessor/tsconfig.lib.json"
-    },
-    {
       "path": "../run/tsconfig.lib.json"
     },
     {
@@ -25,6 +22,12 @@
     },
     {
       "path": "../declarations/tsconfig.lib.json"
+    },
+    {
+      "path": "../collections/tsconfig.lib.json"
+    },
+    {
+      "path": "../assessor/tsconfig.lib.json"
     }
   ]
 }

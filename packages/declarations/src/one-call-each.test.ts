@@ -13,12 +13,12 @@ import {
   type TokenCounter,
   WaitForEnd,
 } from '@zukhruf/batch';
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 
 import type { Judge } from '@capricious/assessor';
 import { UmbrelaJudge } from '@capricious/assessor';
+import { JsonQrelsLayout } from '@capricious/collections';
 
 import { CollectionLoader } from './collection-loader.ts';
 import type { Check, Evaluation } from './declarations.ts';

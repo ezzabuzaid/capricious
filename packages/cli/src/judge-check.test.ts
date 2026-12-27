@@ -11,7 +11,7 @@ import { fakeJudge as judge, judgedRoot } from './testing/judged-root.ts';
 
 function collection(grades: string, ignoreIdenticalIds = false): string {
   return `import { fileURLToPath } from 'node:url';
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { JsonQrelsLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades, NoGrades } from '@capricious/cli/collection';
 
@@ -149,7 +149,7 @@ void test('judge-check of a collection of two splits sends the graded pairs of e
     'data/qrels/dev.tsv': 'query-id\tcorpus-id\tscore\nq1\td1\t2\nq2\td2\t0\n',
     'data/qrels/test.tsv': 'query-id\tcorpus-id\tscore\nq3\td3\t1\n',
     'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
-import { BeirLayout } from '@zukhruf/evals/ranking';
+import { BeirLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
@@ -189,7 +189,7 @@ async function dearDevRoot() {
     'data/qrels/dev.tsv': 'query-id\tcorpus-id\tscore\nq1\td1\t2\nq2\td2\t0\n',
     'data/qrels/test.tsv': 'query-id\tcorpus-id\tscore\nq3\td3\t1\n',
     'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
-import { BeirLayout } from '@zukhruf/evals/ranking';
+import { BeirLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 

@@ -79,6 +79,12 @@ test('a split whose name only starts with all is accepted', () => {
   assert.equal(split.name, 'all.dev');
 });
 
+test('a split whose name has a letter outside ASCII is accepted, as Hugging Face datasets accepts it (datasets naming.py:29)', () => {
+  const split = new Split({ name: 'données', role: 'dev' });
+
+  assert.equal(split.name, 'données');
+});
+
 test('a split with a role other than dev or test is refused with InvalidDeclaration', () => {
   assert.throws(
     () => Reflect.construct(Split, [{ name: 'train', role: 'train' }]),

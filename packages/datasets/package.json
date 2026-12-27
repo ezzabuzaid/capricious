@@ -32,6 +32,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@capricious/collections": "^0.1.0",
     "@capricious/declarations": "^0.1.0",
     "@zukhruf/async": "^0.8.827",
     "@zukhruf/docker": "^0.8.827",

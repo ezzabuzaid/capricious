@@ -1,5 +1,6 @@
-import type { QueryFormat } from '@zukhruf/evals/ranking';
 import z from 'zod';
+
+import type { QueryFormat } from '@capricious/collections';
 
 import {
   type FeatureValues,

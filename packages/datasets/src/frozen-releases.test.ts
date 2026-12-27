@@ -5,10 +5,11 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 
 import { SQLiteDestination, View } from '@eltjs/elt-sqlite';
-import { HfDatasetLayout, type QueryFormat } from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { Command } from '@zukhruf/process';
 import z from 'zod';
+
+import { MtebLayout, type QueryFormat } from '@capricious/collections';
 
 import { GroupRoles, ReleaseLock } from './index.ts';
 import { lockFile } from './release/release-lock.ts';
@@ -98,7 +99,7 @@ const everyField: QueryFormat<Readonly<Record<string, unknown>>> = {
 };
 
 async function readSplit(folder: string, subset: string, split: string) {
-  const { queries } = await new HfDatasetLayout({
+  const { queries } = await new MtebLayout({
     subset,
     split,
     queries: everyField,
@@ -107,7 +108,7 @@ async function readSplit(folder: string, subset: string, split: string) {
 }
 
 async function readAnswered(folder: string, subset: string, split: string) {
-  const { qrels, corpus } = await new HfDatasetLayout({ subset, split }).read(
+  const { qrels, corpus } = await new MtebLayout({ subset, split }).read(
     new DirFileSystem(folder),
   );
   return {
@@ -883,7 +884,7 @@ test('a query of a frozen release that lacks a feature has no value for it, and 
   });
 
   const dev = await readSplit(join(scratch.path, 'output'), 'keyword', 'dev');
-  // HfDatasetLayout gives a row without its null fields.
+  // MtebLayout gives a row without its null fields.
   assert.deepEqual(
     Object.entries(dev).map(([id, { project, automated }]) => [
       id,

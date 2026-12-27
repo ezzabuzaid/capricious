@@ -20,7 +20,7 @@ import { LoadedDecision } from '@capricious/declarations/loaders';
 import { LoadedEvaluation } from '@capricious/declarations/loaders';
 import type { LoadedMark } from '@capricious/declarations/loaders';
 import { PlanStep } from '@zukhruf/incremental';
-import type { Pool } from '@zukhruf/evals/ranking';
+import type { Pool } from '@capricious/collections';
 import type { PruneEvent } from '@zukhruf/incremental';
 import { PruneStep } from '@zukhruf/incremental';
 import { Qrels } from '@zukhruf/evals/ranking';

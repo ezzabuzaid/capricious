@@ -16,6 +16,9 @@
   "references": [
     {
       "path": "../declarations/tsconfig.lib.json"
+    },
+    {
+      "path": "../collections/tsconfig.lib.json"
     }
   ]
 }

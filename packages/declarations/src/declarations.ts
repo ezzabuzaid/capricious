@@ -4,11 +4,11 @@ import type {
   AllPairsDesign,
   ManyToOneDesign,
   Measure,
-  Topics,
 } from '@zukhruf/evals/ranking';
 import type { QueryType, Retriever } from '@zukhruf/retrieval';
 
 import type { Judge } from '@capricious/assessor';
+import type { Topics } from '@capricious/collections';
 
 import type { CollectionLoader } from './collection-loader.ts';
 import type { Splits } from './splits.ts';

@@ -1,10 +1,4 @@
-import {
-  type Layout,
-  Qrels,
-  TestCollection,
-  Topics,
-  TopicsWithQrels,
-} from '@zukhruf/evals/ranking';
+import { Qrels } from '@zukhruf/evals/ranking';
 import type { FileSystem } from '@zukhruf/fs';
 import type { JsonValue } from '@zukhruf/incremental';
 
@@ -18,6 +12,12 @@ import {
   gradedCollection,
   gradesOffScale,
 } from '@capricious/assessor';
+import {
+  type Layout,
+  TestCollection,
+  Topics,
+  TopicsWithQrels,
+} from '@capricious/collections';
 
 import type { CollectionLoader } from './collection-loader.ts';
 import type { Splits } from './splits.ts';
@@ -65,8 +65,8 @@ export type SplitFiles<Q> = {
   read<D>(
     read: (layout: Layout<Q>, fileSystem: FileSystem) => Promise<D>,
   ): Promise<D>;
-  // evals stops at its first problem with a RefusedDataError, refused with the
-  // part's own problems of the data; problems alone are refused too.
+  // collections stops at its first problem with a RefusedDataError, refused
+  // with the part's own problems of the data; problems alone are refused too.
   build<C>(
     build: (ignoreIdenticalIds: boolean) => C,
     problems: readonly string[],

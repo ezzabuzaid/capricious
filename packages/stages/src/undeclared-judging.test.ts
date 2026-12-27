@@ -34,7 +34,7 @@ const collection = (
   splits: string,
   layout: string,
 ) => `import { fileURLToPath } from 'node:url';
-import { BeirLayout } from '@zukhruf/evals/ranking';
+import { BeirLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/declarations/collection';
 

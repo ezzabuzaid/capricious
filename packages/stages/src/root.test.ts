@@ -53,7 +53,7 @@ const files: Record<string, string> = {
   ].join('\n'),
   'data/qrels.json': '{"q1":{"d1":2,"d2":0},"q2":{"d1":0,"d2":2}}\n',
   'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { JsonQrelsLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/declarations/collection';
 
@@ -403,7 +403,7 @@ async function heldOutRoot(more: Readonly<Record<string, string>> = {}) {
   const folder = resources.use(await root());
   const written = {
     'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
-import { BeirLayout } from '@zukhruf/evals/ranking';
+import { BeirLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/declarations/collection';
 

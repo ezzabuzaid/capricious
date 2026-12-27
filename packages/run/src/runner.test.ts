@@ -8,13 +8,7 @@ import {
 } from '@ai-sdk/gateway';
 import type { Clock } from '@zukhruf/async';
 import { report } from '@zukhruf/errors';
-import {
-  JsonQrels,
-  MemoryCorpus,
-  TestCollection,
-  Topics,
-  TrecRun,
-} from '@zukhruf/evals/ranking';
+import { JsonQrels, TrecRun } from '@zukhruf/evals/ranking';
 import { test } from '@zukhruf/parameterized-test';
 import {
   FusionRetriever,
@@ -25,6 +19,8 @@ import {
   type ScoredPassage,
 } from '@zukhruf/retrieval';
 import { APICallError, LoadAPIKeyError, RetryError } from 'ai';
+
+import { MemoryCorpus, TestCollection, Topics } from '@capricious/collections';
 
 import { InThread, OwnDocumentError, RunError, Runner } from './index.ts';
 

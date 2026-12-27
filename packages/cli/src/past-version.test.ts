@@ -59,7 +59,7 @@ const files: Record<string, string> = {
   ].join('\n'),
   'data/qrels.json': '{"q1":{"d1":2},"q2":{"d2":2},"q3":{"d3":1}}\n',
   'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { JsonQrelsLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
@@ -4888,7 +4888,7 @@ async function topicsRoot() {
   await writeFile(
     join(folder.path, 'src/collections/tiny.ts'),
     `import { fileURLToPath } from 'node:url';
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { JsonQrelsLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, NoGrades } from '@capricious/cli/collection';
 
@@ -5180,7 +5180,7 @@ async function declareDecision(folder: string, confirm: string) {
     'data/qrels/dev.tsv': qrels([1, 2, 3]),
     'data/qrels/test.tsv': qrels([4, 5, 6, 7, 8]),
     'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
-import { BeirLayout } from '@zukhruf/evals/ranking';
+import { BeirLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 

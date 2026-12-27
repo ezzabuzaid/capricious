@@ -1,7 +1,7 @@
-import { Topics } from '@zukhruf/evals/ranking';
 import plur from 'plur';
 
 import type { JudgedQuery } from '@capricious/assessor';
+import { Topics } from '@capricious/collections';
 
 import type { CollectionLoader } from './collection-loader.ts';
 import type { DeclaredFile } from './declared-files.ts';

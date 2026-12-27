@@ -7,15 +7,15 @@
 import type { BatchOptions } from '@zukhruf/batch';
 import type { BatchResult } from '@zukhruf/batch';
 import type { LocalBatch } from '@zukhruf/batch';
-import { Measure } from '@zukhruf/evals/ranking';
+import type { Measure } from '@zukhruf/evals/ranking';
 import { Output } from 'ai';
-import { Pair } from '@zukhruf/evals/ranking';
+import { Pair } from '@capricious/collections';
 import { Qrels } from '@zukhruf/evals/ranking';
 import type { Route } from '@zukhruf/batch';
-import { Run } from '@zukhruf/evals/ranking';
+import type { Run } from '@zukhruf/evals/ranking';
 import type { Sending } from '@zukhruf/batch';
-import { TestCollection } from '@zukhruf/evals/ranking';
-import { Topics } from '@zukhruf/evals/ranking';
+import { TestCollection } from '@capricious/collections';
+import { Topics } from '@capricious/collections';
 
 // @public (undocumented)
 export type Agreement = (HumanAgreement & {

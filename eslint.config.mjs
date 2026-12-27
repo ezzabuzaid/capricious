@@ -49,6 +49,7 @@ export default [
               sourceTag: 'scope:datasets',
               onlyDependOnLibsWithTags: [
                 'scope:datasets',
+                'scope:collections',
                 'scope:declarations',
               ],
             },

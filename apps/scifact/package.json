@@ -6,6 +6,7 @@
     "@ai-sdk/anthropic": "4.0.120",
     "@capricious/assessor": "^0.1.0",
     "@capricious/cli": "^0.1.0",
+    "@capricious/collections": "^0.1.0",
     "@openrouter/ai-sdk-provider": "3.1.0",
     "@zukhruf/batch": "0.8.827",
     "@zukhruf/evals": "0.8.827",

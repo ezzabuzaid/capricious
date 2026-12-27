@@ -10,10 +10,13 @@
   "exclude": ["src/**/*.test.ts"],
   "references": [
     {
-      "path": "../../packages/cli/tsconfig.lib.json"
+      "path": "../../packages/collections/tsconfig.lib.json"
     },
     {
       "path": "../../packages/assessor/tsconfig.lib.json"
+    },
+    {
+      "path": "../../packages/cli/tsconfig.lib.json"
     }
   ]
 }

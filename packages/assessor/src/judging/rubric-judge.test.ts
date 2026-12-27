@@ -2,13 +2,10 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import {
-  JsonQrels,
-  MemoryCorpus,
-  TestCollection,
-  Topics,
-} from '@zukhruf/evals/ranking';
+import { JsonQrels } from '@zukhruf/evals/ranking';
 import { TemporaryFiles } from '@zukhruf/fs';
+
+import { MemoryCorpus, TestCollection, Topics } from '@capricious/collections';
 
 import {
   type Graded,

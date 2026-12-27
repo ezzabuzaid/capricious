@@ -10,10 +10,11 @@ import { BroadcastChannel, type Worker } from 'node:worker_threads';
 
 import { untilAborted } from '@zukhruf/async';
 import type { ModelCall } from '@zukhruf/evals';
-import { MemoryCorpus, Topics } from '@zukhruf/evals/ranking';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import type { QueryType, RetrieveOptions } from '@zukhruf/retrieval';
+
+import { MemoryCorpus, Topics } from '@capricious/collections';
 
 import {
   type Answering,

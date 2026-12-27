@@ -1,6 +1,5 @@
 import { basename, join } from 'node:path';
 
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
 
 import {
@@ -9,6 +8,7 @@ import {
   JudgmentsFile,
   UmbrelaJudge,
 } from '@capricious/assessor';
+import { JsonQrelsLayout } from '@capricious/collections';
 import {
   CollectionLoader,
   NoGrades,

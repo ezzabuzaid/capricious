@@ -1,9 +1,5 @@
 import type { BatchProgress, RequestCounts, Route } from '@zukhruf/batch';
-import type {
-  ComparisonResult,
-  Pool,
-  RunEvaluation,
-} from '@zukhruf/evals/ranking';
+import type { ComparisonResult, RunEvaluation } from '@zukhruf/evals/ranking';
 import type {
   KeepGoingEvent,
   PruneEvent,
@@ -11,6 +7,7 @@ import type {
 } from '@zukhruf/incremental';
 
 import type { Agreement, Judgments } from '@capricious/assessor';
+import type { Pool } from '@capricious/collections';
 
 import type { CheckResult } from './check-stage.ts';
 import type { Confirmed } from './declared.ts';

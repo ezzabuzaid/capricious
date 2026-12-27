@@ -2,14 +2,11 @@ import { hash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import {
-  HfDatasetLayout,
-  Qrels,
-  TestCollection,
-  Topics,
-} from '@zukhruf/evals/ranking';
+import { Qrels } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
 import { DatasetCard, DatasetRepository } from '@zukhruf/hugging-face';
+
+import { MtebLayout, TestCollection, Topics } from '@capricious/collections';
 
 import { card } from '../release/published-copy.ts';
 import { PublishedQueryFormat } from '../release/published-query.ts';
@@ -22,7 +19,7 @@ function queriesPath(subset: string, split: string) {
   return `queries/${subset}/${split}.parquet`;
 }
 
-// HfDatasetLayout puts the splits of a subset in one queries file unless the
+// MtebLayout puts the splits of a subset in one queries file unless the
 // card names a file for each split before the first write.
 async function writeCard(
   folder: string,
@@ -55,7 +52,7 @@ async function writeSubset(
       queries,
       ignoreIdenticalIds: false,
     };
-    const layout = new HfDatasetLayout({
+    const layout = new MtebLayout({
       subset: name,
       split: split.name,
       queries: new PublishedQueryFormat(features),

@@ -3,7 +3,6 @@ import { extname } from 'node:path';
 import { Worker } from 'node:worker_threads';
 
 import { ErrGroup } from '@zukhruf/async';
-import type { Topics } from '@zukhruf/evals/ranking';
 import type { QueryType } from '@zukhruf/retrieval';
 import {
   Client,
@@ -11,6 +10,8 @@ import {
   type RpcMessage,
   WorkerConnection,
 } from '@zukhruf/rpc';
+
+import type { Topics } from '@capricious/collections';
 
 import type { Answering, BuildSystem, Progress } from './answering.ts';
 import { type WorkerMethods, answers, errors, tag } from './protocol.ts';

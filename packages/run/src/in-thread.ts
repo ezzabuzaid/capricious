@@ -2,8 +2,9 @@ import { addAbortListener } from 'node:events';
 import { inspect } from 'node:util';
 
 import { ErrGroup, untilAborted } from '@zukhruf/async';
-import type { Topics } from '@zukhruf/evals/ranking';
 import type { QueryType } from '@zukhruf/retrieval';
+
+import type { Topics } from '@capricious/collections';
 
 import type { Answering, BuildSystem, Progress } from './answering.ts';
 import { collectCalls } from './call-scope.ts';

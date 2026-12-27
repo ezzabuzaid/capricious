@@ -1,4 +1,6 @@
-import { Qrels, TestCollection, type Topics } from '@zukhruf/evals/ranking';
+import { Qrels } from '@zukhruf/evals/ranking';
+
+import { TestCollection, type Topics } from '@capricious/collections';
 
 import {
   type JudgedGrade,
@@ -118,7 +120,8 @@ export class HoleFilling<G extends number> {
     if ('topics' in fillable) {
       // A TestCollection is Topics with its qrels: as topics, its human
       // grades would be dropped and each judge's grade kept beside none, so
-      // it is refused. One install of evals gives both, so its class tells.
+      // it is refused. One install of collections gives both, so its class
+      // tells.
       if (fillable.topics instanceof TestCollection)
         throw new TypeError(
           'A TestCollection holds human grades, so fill takes it with the scale of its grades, as { collection, scale }, not as { topics }',

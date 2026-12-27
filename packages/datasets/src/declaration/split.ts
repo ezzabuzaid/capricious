@@ -1,10 +1,9 @@
+import { isSplitName } from '@zukhruf/hugging-face';
+
 import type { Role } from './group-roles.ts';
 import { InvalidDeclaration } from './invalid-declaration.ts';
 
 export type SplitReleases = 'all' | 'closed' | 'newest' | readonly string[];
-
-// The split names Hugging Face datasets accepts (datasets/naming.py:29).
-const splitName = /^\w+(?:\.\w+)*$/;
 
 const splitRoles: ReadonlySet<string> = new Set<Role>(['dev', 'test']);
 
@@ -24,7 +23,7 @@ export class Split {
   }) {
     if (name.trim() === '')
       throw new InvalidDeclaration('A split needs a name.');
-    if (!splitName.test(name))
+    if (!isSplitName(name))
       throw new InvalidDeclaration(
         `Split ${name} is not a Hugging Face split name: letters, digits and '_', joined by '.'.`,
       );

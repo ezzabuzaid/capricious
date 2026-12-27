@@ -1,11 +1,7 @@
-import {
-  Qrels,
-  type Run,
-  TestCollection,
-  Topics,
-} from '@zukhruf/evals/ranking';
+import { Qrels, type Run } from '@zukhruf/evals/ranking';
 import type { QueryType } from '@zukhruf/retrieval';
 
+import { TestCollection, Topics } from '@capricious/collections';
 import { type LoadCollection, systemTopics } from '@capricious/declarations';
 import type { LoadedEvaluation } from '@capricious/declarations/loaders';
 import {

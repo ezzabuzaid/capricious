@@ -29,6 +29,7 @@
   },
   "dependencies": {
     "@ai-sdk/gateway": "^4.0.167",
+    "@capricious/collections": "^0.1.0",
     "@zukhruf/async": "^0.8.827",
     "@zukhruf/batch": "^0.8.827",
     "@zukhruf/errors": "^0.8.827",

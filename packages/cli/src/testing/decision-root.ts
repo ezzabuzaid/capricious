@@ -44,7 +44,7 @@ export async function decisionRoot() {
       'data/qrels/test.tsv':
         'query-id\tcorpus-id\tscore\nq2\td1\t0\nq2\td2\t1\n',
       'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
-import { BeirLayout } from '@zukhruf/evals/ranking';
+import { BeirLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 

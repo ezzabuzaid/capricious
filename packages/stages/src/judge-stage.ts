@@ -10,12 +10,6 @@ import {
   UnknownStartError,
 } from '@zukhruf/batch';
 import { report } from '@zukhruf/errors';
-import {
-  DepthPool,
-  Pool,
-  type TestCollection,
-  type Topics,
-} from '@zukhruf/evals/ranking';
 import { createExclusive, isErrno, syncDirectory } from '@zukhruf/fs';
 import { CorruptJournalError } from '@zukhruf/journal';
 import type { QueryType } from '@zukhruf/retrieval';
@@ -30,6 +24,12 @@ import {
   type Prompt,
   makeDurableFolder,
 } from '@capricious/assessor';
+import {
+  DepthPool,
+  Pool,
+  type TestCollection,
+  type Topics,
+} from '@capricious/collections';
 import { type LoadCollection, loadForJudge } from '@capricious/declarations';
 import type { SplitForJudge } from '@capricious/declarations/collection';
 

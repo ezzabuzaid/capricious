@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { Ratio } from '@zukhruf/evals';
 import {
   HitRate,
-  JsonQrelsLayout,
   type Measure,
   NormalizedDcg,
   type Ranking,
@@ -11,6 +10,8 @@ import {
 } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
+
+import { JsonQrelsLayout } from '@capricious/collections';
 
 import { CollectionLoader } from './collection-loader.ts';
 import type { Comparison, System } from './declarations.ts';

@@ -18,7 +18,7 @@ import { fakeJudge, judgedRoot } from './testing/judged-root.ts';
 
 function collection(grades: string): string {
   return `import { fileURLToPath } from 'node:url';
-import { BeirLayout } from '@zukhruf/evals/ranking';
+import { BeirLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades, NoGrades } from '@capricious/cli/collection';
 

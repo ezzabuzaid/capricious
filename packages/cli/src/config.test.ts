@@ -56,7 +56,7 @@ function declarations(srcDir: string): Record<string, string> {
     ].join('\n'),
     'data/qrels.json': '{"q1":{"d1":2},"q2":{"d2":2},"q3":{"d3":1}}\n',
     [`${srcDir}/collections/tiny.ts`]: `import { fileURLToPath } from 'node:url';
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { JsonQrelsLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
@@ -587,7 +587,7 @@ void test.each<{
       name: 'no judge, of a collection that no one graded',
       files: {
         'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { JsonQrelsLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, NoGrades } from '@capricious/cli/collection';
 
@@ -734,7 +734,7 @@ const recordQueries = {
     '',
   ].join('\n'),
   'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { JsonQrelsLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
@@ -1868,7 +1868,7 @@ void test('plan --check of stale stages prints a plan longer than a pipe holds w
 // changes with it.
 const offlineTiny = `import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { JsonQrelsLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
@@ -2533,7 +2533,7 @@ function twoSplits(splits: string): Record<string, string> {
     'data/qrels/dev.tsv': 'query-id\tcorpus-id\tscore\nq1\td1\t2\nq2\td2\t2\n',
     'data/qrels/test.tsv': 'query-id\tcorpus-id\tscore\nq3\td3\t1\n',
     'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
-import { BeirLayout } from '@zukhruf/evals/ranking';
+import { BeirLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 
@@ -3085,7 +3085,7 @@ void test('a collection with a row that its layout refuses prints one line that 
 
 // A layout of the root's own, whose code calls a method of undefined.
 const mistakenTiny = `import { fileURLToPath } from 'node:url';
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { JsonQrelsLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
 

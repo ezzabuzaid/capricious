@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 
-import { JsonQrelsLayout, NormalizedDcg } from '@zukhruf/evals/ranking';
+import { NormalizedDcg } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
+
+import { JsonQrelsLayout } from '@capricious/collections';
 
 import { CollectionLoader } from './collection-loader.ts';
 import type { Decision, System } from './declarations.ts';

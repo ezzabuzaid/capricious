@@ -15,6 +15,9 @@
   "exclude": ["src/**/*.test.ts", "src/testing/**"],
   "references": [
     {
+      "path": "../collections/tsconfig.lib.json"
+    },
+    {
       "path": "../assessor/tsconfig.lib.json"
     }
   ]

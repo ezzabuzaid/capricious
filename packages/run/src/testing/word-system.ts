@@ -4,10 +4,11 @@
 // the AI SDK's mock embedding model, so no call leaves the process. The query
 // "hang" answers only an abort, with the abort's reason.
 import { untilAborted } from '@zukhruf/async';
-import { MemoryCorpus, Topics } from '@zukhruf/evals/ranking';
 import { type QueryType, type Retriever } from '@zukhruf/retrieval';
 import { embed } from 'ai';
 import { MockEmbeddingModelV4 } from 'ai/test';
+
+import { MemoryCorpus, Topics } from '@capricious/collections';
 
 import type {
   SystemFactory,

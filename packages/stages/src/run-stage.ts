@@ -1,12 +1,13 @@
 import { dirname } from 'node:path';
 
 import type { ModelCall } from '@zukhruf/evals';
-import { Topics, TrecRun } from '@zukhruf/evals/ranking';
+import { TrecRun } from '@zukhruf/evals/ranking';
 import { createExclusive, durableWrite } from '@zukhruf/fs';
 import type { StageIdentity } from '@zukhruf/incremental';
 import type { QueryType } from '@zukhruf/retrieval';
 
 import { makeDurableFolder } from '@capricious/assessor';
+import { Topics } from '@capricious/collections';
 import {
   type LoadCollection,
   type System,

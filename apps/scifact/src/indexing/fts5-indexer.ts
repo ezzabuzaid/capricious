@@ -1,10 +1,11 @@
 import { join } from 'node:path';
 
-import type { Topics } from '@zukhruf/evals/ranking';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { SqliteDeclaration } from '@zukhruf/schema-drift/sqlite';
 import { open } from '@zukhruf/sqlite-open';
 import { transaction } from '@zukhruf/sqlite-transaction';
+
+import type { Topics } from '@capricious/collections';
 
 import { Fts5Index } from './fts5-index.ts';
 

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 
 import type { Judge } from '@capricious/assessor';
+import { JsonQrelsLayout } from '@capricious/collections';
 
 import { CollectionLoader } from './collection-loader.ts';
 import type { Check, ComparedEvaluation, Evaluation } from './declarations.ts';

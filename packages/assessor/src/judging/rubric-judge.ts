@@ -1,8 +1,9 @@
 import { hash } from 'node:crypto';
 
-import type { Pair, Topics } from '@zukhruf/evals/ranking';
 import { Output } from 'ai';
 import { z } from 'zod';
+
+import type { Pair, Topics } from '@capricious/collections';
 
 import type { JudgeRoute, JudgedResult } from './judge.ts';
 import type { JudgedReply, ReplyOutcome, ReplyUsage } from './judged-reply.ts';

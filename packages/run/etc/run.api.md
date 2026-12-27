@@ -10,7 +10,7 @@ import { QueryType } from '@zukhruf/retrieval';
 import { Retriever } from '@zukhruf/retrieval';
 import { Run } from '@zukhruf/evals/ranking';
 import { ScoredDocument } from '@zukhruf/evals/ranking';
-import { Topics } from '@zukhruf/evals/ranking';
+import type { Topics } from '@capricious/collections';
 
 // @public (undocumented)
 export type Answered = {

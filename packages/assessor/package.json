@@ -28,6 +28,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@capricious/collections": "^0.1.0",
     "@zukhruf/batch": "^0.8.827",
     "@zukhruf/errors": "^0.8.827",
     "@zukhruf/evals": "^0.8.827",

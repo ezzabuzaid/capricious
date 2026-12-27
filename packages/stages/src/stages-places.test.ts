@@ -23,7 +23,7 @@ const files: Record<string, string> = {
   'data/qrels/dev.tsv': 'query-id\tcorpus-id\tscore\nq1\td1\t2\n',
   'data/qrels/test.tsv': 'query-id\tcorpus-id\tscore\nq2\td2\t2\n',
   'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
-import { BeirLayout } from '@zukhruf/evals/ranking';
+import { BeirLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/declarations/collection';
 

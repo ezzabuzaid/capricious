@@ -1,5 +1,6 @@
-import type { Topics } from '@zukhruf/evals/ranking';
 import { OrMatch, SqliteBM25Retriever } from '@zukhruf/retrieval/sqlite';
+
+import type { Topics } from '@capricious/collections';
 
 import { Fts5Indexer } from '../indexing/fts5-indexer.ts';
 

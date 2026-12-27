@@ -1,6 +1,8 @@
-import { HfDatasetLayout, type Qrels } from '@zukhruf/evals/ranking';
+import type { Qrels } from '@zukhruf/evals/ranking';
 import type { DirFileSystem } from '@zukhruf/fs';
 import { DatasetCard } from '@zukhruf/hugging-face';
+
+import { MtebLayout } from '@capricious/collections';
 
 import type { Subset } from '../declaration/subset.ts';
 import type { AnswerRow, DocumentRow } from '../warehouse/gold-rows.ts';
@@ -44,7 +46,7 @@ async function readSplits(
   const splits = published.config(`${name}-queries`)?.patterns?.keys() ?? [];
   return await Promise.all(
     [...splits].map(async (split) => {
-      const layout = new HfDatasetLayout({
+      const layout = new MtebLayout({
         subset: name,
         split,
         queries: new PublishedQueryFormat(features),

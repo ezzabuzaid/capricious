@@ -2,12 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import {
-  JsonQrelsLayout,
-  MemoryCorpus,
-  NormalizedDcg,
-  RefusedDataError,
-} from '@zukhruf/evals/ranking';
+import { NormalizedDcg, RefusedDataError } from '@zukhruf/evals/ranking';
 import {
   DirFileSystem,
   FileNotFoundError,
@@ -15,6 +10,8 @@ import {
   TemporaryFiles,
 } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
+
+import { JsonQrelsLayout, MemoryCorpus } from '@capricious/collections';
 
 import { CollectionLoader } from './collection-loader.ts';
 import type { Comparison, System } from './declarations.ts';
@@ -154,7 +151,7 @@ void test.each(
     }),
 );
 
-test('load gives the refusal of a file that @zukhruf/evals reads as the problem, with that refusal as its cause', async () => {
+test('load gives the refusal of a file that @capricious/collections reads as the problem, with that refusal as its cause', async () => {
   // Arrange
   await using folder = await new TemporaryFiles().directory('collection-', {
     files: {

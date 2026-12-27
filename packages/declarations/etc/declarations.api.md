@@ -14,7 +14,7 @@ import type { JsonValue } from '@zukhruf/incremental';
 import type { Judge } from '@capricious/assessor';
 import { JudgedQuery } from '@capricious/assessor';
 import { Judgments } from '@capricious/assessor';
-import { Layout } from '@zukhruf/evals/ranking';
+import { Layout } from '@capricious/collections';
 import type { LocalBatch } from '@zukhruf/batch';
 import type { ManyToOneDesign } from '@zukhruf/evals/ranking';
 import type { Measure } from '@zukhruf/evals/ranking';
@@ -23,9 +23,9 @@ import type { QueryType } from '@zukhruf/retrieval';
 import type { Retriever } from '@zukhruf/retrieval';
 import type { Route } from '@zukhruf/batch';
 import type { Sending } from '@zukhruf/batch';
-import { TestCollection } from '@zukhruf/evals/ranking';
+import { TestCollection } from '@capricious/collections';
 import type { TokenCounter } from '@zukhruf/batch';
-import { Topics } from '@zukhruf/evals/ranking';
+import { Topics } from '@capricious/collections';
 
 // @public (undocumented)
 export type AllPairs<E extends ComparedEvaluation = Evaluation<QueryType>> = Omit<AllPairsDesign<string, MeasureNameOf<E>>, 'systems'> & {

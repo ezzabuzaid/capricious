@@ -1,6 +1,6 @@
 import { GatewayError, GatewayResponseError } from '@ai-sdk/gateway';
 import { Backoff, type Clock, delay } from '@zukhruf/async';
-import { Run, type ScoredDocument, type Topics } from '@zukhruf/evals/ranking';
+import { Run, type ScoredDocument } from '@zukhruf/evals/ranking';
 import {
   type Filter,
   type QueryType,
@@ -9,6 +9,8 @@ import {
   RetrieverUnavailableError,
 } from '@zukhruf/retrieval';
 import { APICallError, RetryError } from 'ai';
+
+import type { Topics } from '@capricious/collections';
 
 import { OwnDocumentError, RunError } from './errors.ts';
 

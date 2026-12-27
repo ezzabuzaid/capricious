@@ -23,10 +23,11 @@ import {
   warehouse,
 } from '@eltjs/elt-sqlite';
 import { SemaphoreSlim } from '@zukhruf/async';
-import { HfDatasetLayout, type QueryFormat } from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { open } from '@zukhruf/sqlite-open';
+
+import { MtebLayout, type QueryFormat } from '@capricious/collections';
 
 import {
   DatasetBuilder,
@@ -260,7 +261,7 @@ function scratchFolder() {
 }
 
 async function readQueries(folder: string, subset: string, split: string) {
-  const { queries } = await new HfDatasetLayout<Published>({
+  const { queries } = await new MtebLayout<Published>({
     subset,
     split,
     queries: everyField,
@@ -370,7 +371,7 @@ test('two subsets that share a corpus and have no qrels give one corpus file, a 
     keyword: keyword.sizes,
     similar: similar.sizes,
   });
-  const topics = await new HfDatasetLayout({
+  const topics = await new MtebLayout({
     subset: 'similar',
     split: 'dev',
   }).readTopics(new DirFileSystem(paths.output));
@@ -429,7 +430,7 @@ test('a second corpus goes to a file with the name of its subset', async () => {
     Object.keys(lock.tables).filter((path) => path.startsWith('corpus')),
     ['corpus.parquet', 'corpus/similar.parquet'],
   );
-  const { corpus: read } = await new HfDatasetLayout({
+  const { corpus: read } = await new MtebLayout({
     subset: 'similar',
     split: 'dev',
   }).readTopics(new DirFileSystem(paths.output));
@@ -475,7 +476,7 @@ test('a dataset with qrels keeps both answers of one query and drops the answers
 
   const answers = new Map<string, Record<string, number>>();
   for (const split of ['dev', 'test']) {
-    const { qrels: grades } = await new HfDatasetLayout({
+    const { qrels: grades } = await new MtebLayout({
       subset: 'duplicates',
       split,
     }).read(new DirFileSystem(paths.output));
@@ -1693,7 +1694,7 @@ test('a subset publishes a column for each of its features, and a subset without
     'project',
     'automated',
   ]);
-  // HfDatasetLayout gives a row without its null fields.
+  // MtebLayout gives a row without its null fields.
   assert.deepEqual(keyword.published, {
     ...Object.fromEntries(
       Object.entries(fields).map(([id, row]) => [

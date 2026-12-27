@@ -11,10 +11,10 @@ import { HoleFilling } from '@capricious/assessor';
 import type { JsonValue } from '@zukhruf/incremental';
 import { JudgedQuery } from '@capricious/assessor';
 import { Judgments } from '@capricious/assessor';
-import { Layout } from '@zukhruf/evals/ranking';
+import { Layout } from '@capricious/collections';
 import { OutsidePair } from '@capricious/assessor';
-import { TestCollection } from '@zukhruf/evals/ranking';
-import { Topics } from '@zukhruf/evals/ranking';
+import { TestCollection } from '@capricious/collections';
+import { Topics } from '@capricious/collections';
 
 // @public (undocumented)
 export interface CollectionGrades<G extends GradesName> {

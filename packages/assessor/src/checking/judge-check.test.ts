@@ -2,12 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { report } from '@zukhruf/errors';
-import {
-  JsonQrels,
-  MemoryCorpus,
-  TestCollection,
-  Topics,
-} from '@zukhruf/evals/ranking';
+import { JsonQrels } from '@zukhruf/evals/ranking';
+
+import { MemoryCorpus, TestCollection, Topics } from '@capricious/collections';
 
 import {
   type Agreement,

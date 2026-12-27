@@ -29,6 +29,7 @@
   },
   "dependencies": {
     "@capricious/assessor": "^0.1.0",
+    "@capricious/collections": "^0.1.0",
     "@capricious/declarations": "^0.1.0",
     "@capricious/report": "^0.1.0",
     "@capricious/run": "^0.1.0",

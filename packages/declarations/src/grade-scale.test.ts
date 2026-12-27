@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 
 import type { GradeScale } from '@capricious/assessor';
+import { JsonQrelsLayout } from '@capricious/collections';
 
 import { CollectionLoader } from './collection-loader.ts';
 import { TestCollectionError } from './errors.ts';

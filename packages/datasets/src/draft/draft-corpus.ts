@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 import type { View } from '@eltjs/elt-sqlite';
-import { MemoryCorpus } from '@zukhruf/evals/ranking';
+
+import { MemoryCorpus } from '@capricious/collections';
 
 import type { Subset } from '../declaration/subset.ts';
 import type { FrozenSubset } from '../release/frozen-subset.ts';

@@ -1,11 +1,11 @@
+import type { Measure, Run } from '@zukhruf/evals/ranking';
+
 import {
-  type Measure,
   type Pair,
-  RelevanceEvaluator,
-  type Run,
+  RetrievalEvaluator,
   type TestCollection,
   type Topics,
-} from '@zukhruf/evals/ranking';
+} from '@capricious/collections';
 
 import {
   type GradeScale,
@@ -245,7 +245,7 @@ function rankedMeans(
     return grades;
   };
   const means = (grades: ReadonlyMap<string, ReadonlyMap<string, number>>) => {
-    const evaluator = new RelevanceEvaluator(
+    const evaluator = new RetrievalEvaluator(
       gradedCollection(collection, grades),
       measures,
     );

@@ -1,14 +1,13 @@
 import {
   type Measure,
-  RelevanceEvaluator,
   Run,
   type RunEvaluation,
-  TestCollection,
   Unjudged,
 } from '@zukhruf/evals/ranking';
 import type { QueryType } from '@zukhruf/retrieval';
 
 import { HoleFilling, RoutedJudge } from '@capricious/assessor';
+import { RetrievalEvaluator, TestCollection } from '@capricious/collections';
 import {
   type Evaluation,
   type LoadCollection,
@@ -107,9 +106,9 @@ export function evaluateRuns(
   readonly coverage: Measure;
   readonly unjudged: readonly RunEvaluation[];
 } {
-  const evaluator = new RelevanceEvaluator(collection, evaluation.measures);
+  const evaluator = new RetrievalEvaluator(collection, evaluation.measures);
   const coverage = unjudgedCoverage(coverageDepth(evaluation));
-  const coverageEvaluator = new RelevanceEvaluator(collection, [coverage]);
+  const coverageEvaluator = new RetrievalEvaluator(collection, [coverage]);
   return {
     evaluated: runs.map((run) => evaluator.evaluate(run)),
     coverage,

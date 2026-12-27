@@ -20,7 +20,7 @@ const files = {
   'data/queries.jsonl': '{"_id":"q1","text":"apple"}\n',
   'data/qrels.json': '{"q1":{"d1":1}}\n',
   'src/collections/tiny.ts': `import { fileURLToPath } from 'node:url';
-import { JsonQrelsLayout } from '@zukhruf/evals/ranking';
+import { JsonQrelsLayout } from '@capricious/collections';
 import { DirFileSystem } from '@zukhruf/fs';
 import { CollectionLoader, HumanGrades } from '@capricious/declarations/collection';
 

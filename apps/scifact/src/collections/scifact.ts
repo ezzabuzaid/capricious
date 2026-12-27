@@ -1,8 +1,8 @@
-import { HfDatasetLayout } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
 import { Command, ExitError } from '@zukhruf/process';
 
 import { CollectionLoader, HumanGrades } from '@capricious/cli/collection';
+import { MtebLayout } from '@capricious/collections';
 
 // mteb/scifact at one commit, every file of it, in the cache of Python's
 // huggingface_hub: hf download prints the folder of the commit there (fs ADR
@@ -28,7 +28,7 @@ if (download.exitCode !== 0) throw new ExitError('hf download', download);
 // counts as that 1: TREC DL's relevance level for UMBRELA's 0 to 3.
 export default new CollectionLoader(
   new DirFileSystem(download.stdout.trim()),
-  (split) => new HfDatasetLayout({ split }),
+  (split) => new MtebLayout({ split }),
   new HumanGrades({ relevance: 'binary', relevanceLevel: 2 }),
   { ignoreIdenticalIds: false, splits: ['test'] },
 );
