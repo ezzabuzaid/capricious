@@ -1,5 +1,7 @@
 # A pair slice scores a run as if each document outside it were not in the collection
 
+Amended on 2026-12-27 (#11597) for decision 4: `EmptySliceError` is a leaf of its own under `ErrorScope('@capricious/collections')`, and no longer a `RefusedDataError`. As a plain subclass it had no brand of its own, so a host that holds two copies of the package, such as one from `src` and one from `dist`, did not recognise the error of the other copy, and took an empty slice for a mistake. `RefusedDataError` is a leaf, and [errors ADR 0005](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/errors/docs/adr/0005-a-class-with-subclasses-is-an-abstract-family-and-only-a-leaf-is-thrown.md) allows no subclass of a leaf. The two also differ in kind: an empty slice is a fact of the data, and a refusal is a mistake. A host that caught `RefusedDataError` for both now names both. The text of decision 4 below is kept.
+
 Status: Accepted 2026-12-27 (backlog #11597). It adds a member to the `Layout` of [ADR 0011](./0011-one-row-format-reads-and-writes-the-row-of-a-query-and-of-a-document.md).
 
 Decision-makers: Ezz, on 2026-12-27 by dialog: "Start #11597 now" and "Approve as shown" for `slices` and `new PairSlice({ name, query, document })`. The implementer session of this change, on the inner shape: `readColumns`, `PairSlice.of` and `SlicedCollection`.

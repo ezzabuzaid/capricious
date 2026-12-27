@@ -61,7 +61,7 @@ export class PairSlice {
    * read from its files. A query that does not match leaves the collection, and
    * a document that does not match leaves the qrels. A query that then has no
    * relevant pair, one with a grade of 1 or more, leaves too and is counted. A
-   * slice with no query left is an `EmptySliceError`. Each of these is another
+   * slice with no query left is an `EmptySliceError`. Each of these is a
    * `RefusedDataError`: columns that lack a query of the collection, columns
    * whose documents are not those of its corpus, a value of another type than the
    * slice names, and a value that no row has. The columns can have more queries,

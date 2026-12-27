@@ -471,7 +471,7 @@ void test.each(emptySlices, ({ empty, queries, documents, counts }) =>
     // Assert
     assert.throws(slice, (error: unknown) => {
       assert.ok(error instanceof EmptySliceError);
-      assert.ok(error instanceof RefusedDataError);
+      assert.ok(!(error instanceof RefusedDataError));
       assert.equal(
         error.message,
         `no query of the slice "proven" has a relevant pair in it, so no measure has a value: ${counts}`,

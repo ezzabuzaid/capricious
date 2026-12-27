@@ -7,7 +7,6 @@
 import { FileSystem } from '@zukhruf/fs';
 import { Measure } from '@zukhruf/evals/ranking';
 import { Qrels } from '@zukhruf/evals/ranking';
-import { RefusedDataError } from '@zukhruf/evals/ranking';
 import { Run } from '@zukhruf/evals/ranking';
 import { RunEvaluation } from '@zukhruf/evals/ranking';
 import type { SchemaElement } from 'hyparquet';
@@ -77,7 +76,9 @@ export type Document = {
 };
 
 // @public
-export class EmptySliceError extends RefusedDataError {
+export class EmptySliceError extends Error {
+    // (undocumented)
+    readonly name = "EmptySliceError";
 }
 
 // @public
