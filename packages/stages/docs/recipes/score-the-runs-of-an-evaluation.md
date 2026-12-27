@@ -116,7 +116,7 @@ export async function score(
   unjudgedWarnings(whole.unjudged, scoredRemedy(loaded)).forEach(emit);
   // After the files of the whole split, which a slice that is refused leaves
   // written and shown.
-  for (const slice of DeclaredSlice.each(loaded, split)) {
+  for (const slice of declaredSlices(loaded, split)) {
     const files = paths.slice(slice.name);
     const scores = await slice.score(collection, runs);
     await writeSliceScores(scores, names, files);

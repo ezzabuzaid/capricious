@@ -157,6 +157,8 @@ The record holds the `JsonDecision` of `@zukhruf/evals` and capricious's `confir
 }
 ```
 
+When the evaluation declares `slices`, the key also holds `slices`, a list with one entry for each: its `name`, `query` and `document` as declared, then `kind: "scored"` with its `counts` and, in `measures`, the `measure`, `baseline`, `change` and `difference` of each measure of the rule, or `kind: "unscored"` with a `reason`; the decision does not read them ([ADR 0022](../adr/0022-a-slice-of-a-collection-is-scored-beside-the-whole-and-decides-nothing.md)).
+
 After `git add -A && git commit -m 'pick confirms exact on test'`, `test` is confirmed: `confirm` prints the committed record and runs nothing. Another rule, `success: ['nDCG@10', 'RR']` with no secondary measure, is refused, and the record stays as committed. So is a second decision, `src/decisions/other.ts`, that holds out `test` with `change: 'reverse'`. With the rule as committed, an edit of `src/systems/exact.ts` that ranks the other documents by id, highest first, changes nothing: the bin prints the committed record again:
 
 ```text
