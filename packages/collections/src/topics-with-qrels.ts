@@ -1,12 +1,16 @@
 import { type Qrels, RefusedDataError } from '@zukhruf/evals/ranking';
 
+import type { Document } from './corpus.ts';
 import { Topics, type TopicsData } from './topics.ts';
 
 /**
  * The corpus, the queries and the qrels of one split, as a `Layout` reads
  * them from its files (MTEB's `RetrievalSplitData`).
  */
-export type SplitData<Q = string> = TopicsData<Q> & { readonly qrels: Qrels };
+export type SplitData<Q = string, D extends Document = Document> = TopicsData<
+  Q,
+  D
+> & { readonly qrels: Qrels };
 
 /**
  * Topics and the qrels made so far, which judge one query of the topics or
@@ -16,7 +20,10 @@ export type SplitData<Q = string> = TopicsData<Q> & { readonly qrels: Qrels };
  * judged query is a query of the topics, and each judged document is a
  * document of the corpus.
  */
-export class TopicsWithQrels<Q = string> extends Topics<Q> {
+export class TopicsWithQrels<
+  Q = string,
+  D extends Document = Document,
+> extends Topics<Q, D> {
   readonly qrels: Qrels;
 
   constructor({
@@ -24,7 +31,7 @@ export class TopicsWithQrels<Q = string> extends Topics<Q> {
     queries,
     qrels,
     ignoreIdenticalIds,
-  }: SplitData<Q> & { readonly ignoreIdenticalIds: boolean }) {
+  }: SplitData<Q, D> & { readonly ignoreIdenticalIds: boolean }) {
     super({ corpus, queries, ignoreIdenticalIds });
     // A grade of such a pair would be read by no scorer and no pool.
     for (const query of qrels.queries)

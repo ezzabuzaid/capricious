@@ -5,7 +5,16 @@ export { JsonQrelsLayout } from './json-qrels-layout.ts';
 export type { Layout } from './layout.ts';
 export { MtebLayout, type MtebSplitOptions } from './mteb-layout.ts';
 export { type Pair, Pool } from './pool.ts';
-export { type QueryFormat, TextQuery, type WhenText } from './query-format.ts';
+export {
+  type FormatColumns,
+  type FormatOptions,
+  type RowFormat,
+  TextDocument,
+  TextQuery,
+  TitledDocument,
+  type WhenDocument,
+  type WhenText,
+} from './row-format.ts';
 export { RetrievalEvaluator } from './retrieval-evaluator.ts';
 export { TestCollection } from './test-collection.ts';
 export { Topics, type TopicsData } from './topics.ts';

@@ -1,5 +1,7 @@
 # A Hugging Face dataset layout writes parquet whose schema types each column
 
+Superseded in part on 2026-12-27 (#11345) for the corpus of decision 1: its columns are `_id` and the `fields` of the document format, which by default are the `title` and the `text` of decision 1. `QueryFormat` is `RowFormat` now ([ADR 0011](./0011-one-row-format-reads-and-writes-the-row-of-a-query-and-of-a-document.md)).
+
 Moved on 2026-12-27 (zukhruf #11270) from `@zukhruf/evals`, where it is [ranking ADR 0023](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0023-a-hugging-face-dataset-layout-writes-parquet-whose-schema-types-each-column.md). The text is the one that evals had on that day, with the name `MtebLayout` for `HfDatasetLayout` and the numbers of the ADRs here. An ADR that is still in evals is an "evals ADR" or an "evals ranking ADR". `./ranking` is the subpath of evals that held the code, and a path below `src/ranking` or `src/hugging-face` is a file of evals. hyparquet-writer is a dependency of this package.
 
 Superseded in part on 2026-12-26 (#9635) for the queries file of decision 2. Only a `TestCollection` shares `queries.parquet`, the queries of other topics go to the queries file of their split alone, and topics that leave a shared file get another path in the card ([ADR 0009](./0009-a-hugging-face-dataset-layout-gives-a-split-a-queries-file-of-its-own-unless-its-qrels-judge-each-of-its-queries.md)).

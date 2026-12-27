@@ -1,14 +1,14 @@
 import { RefusedDataError } from '@zukhruf/evals/ranking';
 
-import type { Corpus } from './corpus.ts';
+import type { Corpus, Document } from './corpus.ts';
 import { emptyId } from './empty-id.ts';
 
 /**
  * The corpus and the queries of a collection, as a `Layout` reads them from a
  * folder that has no qrels yet (ir_datasets' `msmarco-passage/eval`).
  */
-export type TopicsData<Q = string> = {
-  readonly corpus: Corpus;
+export type TopicsData<Q = string, D extends Document = Document> = {
+  readonly corpus: Corpus<D>;
   readonly queries: ReadonlyMap<string, Q>;
 };
 
@@ -19,11 +19,11 @@ export type TopicsData<Q = string> = {
  * empty id of a query, or of a document of a host's own `Corpus`, is a
  * `RefusedDataError` (ranking ADR 0029 of @zukhruf/evals).
  */
-export class Topics<Q = string> {
-  readonly corpus: Corpus;
+export class Topics<Q = string, D extends Document = Document> {
+  readonly corpus: Corpus<D>;
   /**
-   * Each query by its id: a string, or a record of the host's that its
-   * layout's `QueryFormat` reads (ADR 0005).
+   * Each query by its id: a string, or a record of the host's that the
+   * query format of its layout reads (ADR 0005).
    */
   readonly queries: ReadonlyMap<string, Q>;
   /**
@@ -37,7 +37,7 @@ export class Topics<Q = string> {
     corpus,
     queries,
     ignoreIdenticalIds,
-  }: TopicsData<Q> & { readonly ignoreIdenticalIds: boolean }) {
+  }: TopicsData<Q, D> & { readonly ignoreIdenticalIds: boolean }) {
     // BEIR's load() reads the first document of the corpus and the first query
     // (beir/datasets/data_loader.py:79, :89), so it fails on a folder with none
     // of the one or the other.

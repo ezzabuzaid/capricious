@@ -14,7 +14,7 @@ import {
   type Layout,
   MemoryCorpus,
   MtebLayout,
-  type QueryFormat,
+  type RowFormat,
   TestCollection,
   TextQuery,
 } from './index.ts';
@@ -24,7 +24,7 @@ import { lines } from './testing/lines.ts';
 // matches, as Meddit's evidence search reads them.
 type Topic = { readonly query: string; readonly keywords: readonly string[] };
 
-const topicFormat: QueryFormat<Topic> = {
+const topicFormat: RowFormat<Topic> = {
   fields: [
     [
       {
@@ -70,7 +70,7 @@ const topicFormat: QueryFormat<Topic> = {
 // A host's query that is every field that its layout gives to parse.
 type Fields = Readonly<Record<string, unknown>>;
 
-const fieldsFormat: QueryFormat<Fields> = {
+const fieldsFormat: RowFormat<Fields> = {
   fields: topicFormat.fields,
   parse: (fields) => fields,
   stringify: (query) => query,
@@ -183,7 +183,7 @@ const layouts = [
 ];
 
 void test.each(layouts, ({ name, topic, queries }) =>
-  test(`${name} with a QueryFormat writes each query's fields beside its _id, and read and readTopics give the same records back`, async () => {
+  test(`${name} with a RowFormat writes each query's fields beside its _id, and read and readTopics give the same records back`, async () => {
     // Arrange
     await using folder = await new TemporaryFiles().directory('records-');
     const collection = topics();
@@ -206,7 +206,7 @@ void test.each(layouts, ({ name, topic, queries }) =>
 );
 
 void test.each(layouts, ({ name, topic, queries }) =>
-  test(`${name}.read refuses a row that its QueryFormat does not parse with a RefusedDataError that names the line and keeps the format's error as its cause`, async () => {
+  test(`${name}.read refuses a row that its RowFormat does not parse with a RefusedDataError that names the line and keeps the format's error as its cause`, async () => {
     // Arrange
     await using folder = await new TemporaryFiles().directory('unparsed-');
     const layout = topic();
@@ -233,7 +233,7 @@ void test.each(layouts, ({ name, topic, queries }) =>
 );
 
 void test.each(layouts, ({ name, topic, text }) =>
-  test(`${name} with no QueryFormat reads each query as its text and ignores the other fields of the row`, async () => {
+  test(`${name} with no RowFormat reads each query as its text and ignores the other fields of the row`, async () => {
     // Arrange
     await using folder = await new TemporaryFiles().directory('text-');
     await topic().write(topics(), folder.path);
@@ -253,7 +253,7 @@ void test.each(layouts, ({ name, topic, text }) =>
 );
 
 void test.each(layouts, ({ name, topic, fields }) =>
-  test(`${name}.read gives its QueryFormat the fields of the row without its _id`, async () => {
+  test(`${name}.read gives its RowFormat the fields of the row without its _id`, async () => {
     // Arrange
     await using folder = await new TemporaryFiles().directory('fields-');
     await topic().write(topics(), folder.path);
@@ -269,7 +269,7 @@ void test.each(layouts, ({ name, topic, fields }) =>
   }),
 );
 
-void test('mtebLayout.read gives its QueryFormat the fields of the row without its id, the other name of an id', async () => {
+void test('mtebLayout.read gives its RowFormat the fields of the row without its id, the other name of an id', async () => {
   // Arrange
   await using folder = await new TemporaryFiles().directory('id-');
   await new MtebLayout({ split: 'test', queries: topicFormat }).write(
@@ -422,7 +422,7 @@ void test('mtebLayout.write of a second split adds nothing for a record query th
   );
 });
 
-void test('mtebLayout.write writes the parquet schema of a QueryFormat, after _id, in the queries file', async () => {
+void test('mtebLayout.write writes the parquet schema of a RowFormat, after _id, in the queries file', async () => {
   // Arrange
   await using folder = await new TemporaryFiles().directory('schema-');
   const layout = new MtebLayout({ split: 'test', queries: topicFormat });
@@ -453,13 +453,13 @@ void test('mtebLayout.write writes the parquet schema of a QueryFormat, after _i
   );
 });
 
-void test('a layout does not compile without queries for a query that is no string, nor with a queries that is no QueryFormat', () => {
+void test('a layout does not compile without queries for a query that is no string, nor with a queries that is no RowFormat', () => {
   // typecheck proves this test: an @ts-expect-error that has no error fails it.
   const shared = { split: 'test', queries: { parse: () => 'a query' } };
   const illegal = [
-    // @ts-expect-error A Topic needs its QueryFormat.
+    // @ts-expect-error A Topic needs its RowFormat.
     () => new BeirLayout<Topic>({ split: 'test' }),
-    // @ts-expect-error A Topic needs its QueryFormat.
+    // @ts-expect-error A Topic needs its RowFormat.
     () => new MtebLayout<Topic>({ split: 'test' }),
     // @ts-expect-error A queries that may be undefined is not left out.
     () => new BeirLayout({ split: 'test', queries: undefined }),

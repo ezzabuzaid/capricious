@@ -1,6 +1,6 @@
 import z from 'zod';
 
-import type { QueryFormat } from '@capricious/collections';
+import type { RowFormat } from '@capricious/collections';
 
 export type FeatureType = 'string' | 'bool';
 
@@ -60,7 +60,7 @@ export function publishedFeatures(
 
 export function featureFields(
   features: Features,
-): QueryFormat<unknown>['fields'] {
+): RowFormat<unknown>['fields'] {
   return Object.entries(features).map(([name, type]) => [
     { name, ...types[type].element, repetition_type: 'OPTIONAL' },
   ]);

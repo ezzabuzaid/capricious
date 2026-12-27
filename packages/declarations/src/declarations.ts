@@ -20,7 +20,7 @@ import type { Splits } from './splits.ts';
 // between runs keeps one for each snapshot. The run reads only the order of
 // its answer, best first, so a scored answer fits and its scores are not read.
 // Q is the collection's query: a string, or the host's record that its
-// layout's QueryFormat reads, which the retriever gets unchanged (ADR 0005).
+// layout's RowFormat reads, which the retriever gets unchanged (ADR 0005).
 // The signal aborts when the run is aborted: a system gives it to what its
 // build waits for, since the run does not wait for the build after an abort
 // (ADR 0004).

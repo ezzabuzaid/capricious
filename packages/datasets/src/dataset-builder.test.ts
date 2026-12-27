@@ -27,7 +27,7 @@ import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { test } from '@zukhruf/parameterized-test';
 import { open } from '@zukhruf/sqlite-open';
 
-import { MtebLayout, type QueryFormat } from '@capricious/collections';
+import { MtebLayout, type RowFormat } from '@capricious/collections';
 
 import {
   DatasetBuilder,
@@ -54,7 +54,7 @@ type Rows = {
 };
 
 type Published = Readonly<Record<string, unknown>>;
-const everyField: QueryFormat<Published> = {
+const everyField: RowFormat<Published> = {
   fields: [],
   parse: (fields) => ({ ...fields }),
   stringify: (query) => query,

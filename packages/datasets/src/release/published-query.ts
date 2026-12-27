@@ -1,6 +1,6 @@
 import z from 'zod';
 
-import type { QueryFormat } from '@capricious/collections';
+import type { RowFormat } from '@capricious/collections';
 
 import {
   type FeatureValues,
@@ -33,8 +33,8 @@ const ownFields = publishedQuery.keyof().options.map(
     ] as const,
 );
 
-export class PublishedQueryFormat implements QueryFormat<PublishedQuery> {
-  readonly fields: QueryFormat<PublishedQuery>['fields'];
+export class PublishedQueryFormat implements RowFormat<PublishedQuery> {
+  readonly fields: RowFormat<PublishedQuery>['fields'];
   readonly #features: z.ZodType<FeatureValues>;
 
   constructor(features: Features) {

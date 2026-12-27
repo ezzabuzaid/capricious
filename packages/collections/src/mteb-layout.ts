@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
-import { type Qrels, RefusedDataError, type Row } from '@zukhruf/evals/ranking';
+import { type Qrels, RefusedDataError } from '@zukhruf/evals/ranking';
 import {
   DirFileSystem,
   FileNotFoundError,
@@ -26,7 +27,8 @@ import {
   schemaFromColumnData,
 } from 'hyparquet-writer';
 
-import { newId, parseDocument, parseQuery } from './collection-row.ts';
+import { newId, parseValue } from './collection-row.ts';
+import type { Document } from './corpus.ts';
 import { Drafts } from './drafts.ts';
 import { type FolderListing, folded, listFolder } from './folder-listing.ts';
 import { JsonLinesFile } from './json-lines-file.ts';
@@ -42,8 +44,15 @@ import {
 } from './mteb-named-files.ts';
 import { readQrels } from './mteb-qrels.ts';
 import { ParquetFile } from './parquet-file.ts';
-import { type QueryFormat, type WhenText, orText } from './query-format.ts';
-import type { IdFields, RowFile } from './row-file.ts';
+import { ID_FIELDS, type RowFile } from './row-file.ts';
+import {
+  type FormatColumns,
+  type FormatOptions,
+  type GivenFormats,
+  LayoutFormats,
+  type RowFormat,
+  columns,
+} from './row-format.ts';
 import { TestCollection } from './test-collection.ts';
 import { type SplitData, TopicsWithQrels } from './topics-with-qrels.ts';
 import type { Topics, TopicsData } from './topics.ts';
@@ -114,7 +123,7 @@ const CARD = 'README.md';
 const STANDALONE_YAML = '.huggingface.yaml';
 // MTEB renames _id to id (retrieval_dataset_loaders.py:159-162), and its v2
 // repositories write id.
-const IDS: IdFields = ['_id', 'id'];
+const IDS = ID_FIELDS;
 const parquetColumns = (
   ...declared: readonly Omit<ColumnSource, 'data'>[]
 ): readonly Column[] => {
@@ -124,13 +133,8 @@ const parquetColumns = (
   return elements.map((element) => [element]);
 };
 // The parquet schema of each column that write gives a row, one list per
-// column as QueryFormat's fields: MTEB's corpus row, whose title a row may
-// lack, the _id of a query, and the qrels with a whole-number score.
-const CORPUS = parquetColumns(
-  { name: '_id', type: 'STRING', nullable: false },
-  { name: 'title', type: 'STRING', nullable: true },
-  { name: 'text', type: 'STRING', nullable: false },
-);
+// column as RowFormat's fields: the _id of a document or a query, and the
+// qrels with a whole-number score.
 const ID = parquetColumns({ name: '_id', type: 'STRING', nullable: false });
 const QRELS = parquetColumns(
   { name: 'query-id', type: 'STRING', nullable: false },
@@ -154,35 +158,35 @@ const READERS = new Map<string, (name: string) => RowFile>([
  * `@zukhruf/hugging-face` resolves them, and its files are JSON Lines or
  * parquet (ADR 0007).
  */
-export class MtebLayout<Q = string> implements Layout<Q> {
+export class MtebLayout<
+  Q = string,
+  D extends Document = Document,
+> implements Layout<Q, D> {
   readonly #subset: string | undefined;
   readonly #split: string;
-  readonly #queryFormat: QueryFormat<Q>;
+  readonly #formats: LayoutFormats<Q, D>;
 
   /**
    * Reads and writes each query with `queries`, or with none as its `text`
-   * (`TextQuery`).
+   * (`TextQuery`), and each document with `documents`, or with none as its
+   * `title` and `text` (`TitledDocument`).
    */
-  constructor(
-    options:
-      | (MtebSplitOptions & { readonly queries: QueryFormat<Q> })
-      | WhenText<Q, MtebSplitOptions & { readonly queries?: never }>,
-  );
+  constructor(options: MtebSplitOptions & FormatOptions<Q, D>);
   constructor({
     subset,
     split,
-    queries,
-  }: MtebSplitOptions & { readonly queries?: QueryFormat<Q> }) {
+    ...formats
+  }: MtebSplitOptions & GivenFormats<Q, D>) {
     if (!isSplitName(split))
       throw new RangeError(
         `The split "${split}" is a name that datasets does not take as the name of a split`,
       );
     this.#subset = subset;
     this.#split = split;
-    this.#queryFormat = orText(queries);
+    this.#formats = new LayoutFormats(formats);
   }
 
-  async read(fileSystem: FileSystem): Promise<SplitData<Q>> {
+  async read(fileSystem: FileSystem): Promise<SplitData<Q, D>> {
     const dataset = await readDataset(fileSystem);
     const qrels = this.#qrels(dataset.card, this.#subset);
     if (qrels === undefined)
@@ -190,7 +194,7 @@ export class MtebLayout<Q = string> implements Layout<Q> {
     const files = this.#topicsFiles(dataset);
     const qrelsFiles = this.#files(dataset, qrels, this.#split);
     const [topics, grades] = await Promise.allSettled([
-      topicsData(fileSystem, files, IDS, this.#queryFormat),
+      topicsData(fileSystem, files, IDS, this.#formats),
       readQrels(fileSystem, qrelsFiles),
     ]);
     return splitData(
@@ -202,13 +206,13 @@ export class MtebLayout<Q = string> implements Layout<Q> {
   }
 
   /** The corpus and every query of the split; the card needs no qrels config. */
-  async readTopics(fileSystem: FileSystem): Promise<TopicsData<Q>> {
+  async readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>> {
     const dataset = await readDataset(fileSystem);
     return topicsData(
       fileSystem,
       this.#topicsFiles(dataset),
       IDS,
-      this.#queryFormat,
+      this.#formats,
     );
   }
 
@@ -232,15 +236,15 @@ export class MtebLayout<Q = string> implements Layout<Q> {
    *
    * Each file carries the type of each column in its parquet schema, which
    * datasets and the Hub's viewer read when the card declares no `dataset_info`
-   * (ADR 0008): the corpus's `_id`, `title` and `text` and the qrels'
-   * `query-id` and `corpus-id` are strings, the qrels' `score` an `INT64`, and
-   * the queries' `_id` a string beside the query format's `fields`. Each file
-   * is written beside its path and moved onto it once every file is whole, so
-   * a refused row leaves the files as they were. A folder whose
-   * `.huggingface.yaml` has `configs` is refused: a read takes those, not the
-   * configs that a write merges into `README.md`.
+   * (ADR 0008): the `_id` of the corpus and of the queries is a string beside
+   * the `fields` of the row's format, the qrels' `query-id` and `corpus-id` are
+   * strings, and their `score` an `INT64`. Each file is written beside its path
+   * and moved onto it once every file is whole, so a refused row leaves the
+   * files as they were. A folder whose `.huggingface.yaml` has `configs` is
+   * refused: a read takes those, not the configs that a write merges into
+   * `README.md`.
    */
-  async write(topics: Topics<Q>, directory: string): Promise<void> {
+  async write(topics: Topics<Q, D>, directory: string): Promise<void> {
     this.#checkNames(directory);
     const folder = await this.#classified(directory);
     const plan = await this.#planned(folder, topics);
@@ -250,29 +254,22 @@ export class MtebLayout<Q = string> implements Layout<Q> {
     await using drafts = new Drafts();
     await writeParquet(
       await drafts.draft(join(directory, corpus)),
-      CORPUS,
+      [...ID, ...this.#formats.documents.fields],
       merged(
         folder,
         { path: corpus, keeps: () => true },
         topics.corpus,
-        parseDocument,
-        (one, other) => one.title === other.title && one.text === other.text,
-        (_id, { title, text }) => ({ _id, title, text }),
+        this.#formats.documents,
       ),
     );
     await writeParquet(
       await drafts.draft(join(directory, queries.path)),
-      [...ID, ...this.#queryFormat.fields],
+      [...ID, ...this.#formats.queries.fields],
       merged(
         folder,
         { path: queries.from, keeps: (id) => queries.kept.has(id) },
         topics.queries,
-        (row) => parseQuery(row, this.#queryFormat, IDS),
-        // Two queries are the same when they write the same fields.
-        (one, other) =>
-          JSON.stringify(this.#queryFormat.stringify(one)) ===
-          JSON.stringify(this.#queryFormat.stringify(other)),
-        (_id, query) => ({ _id, ...this.#queryFormat.stringify(query) }),
+        this.#formats.queries,
       ),
     );
     if (qrels !== undefined && topics instanceof TopicsWithQrels)
@@ -290,9 +287,15 @@ export class MtebLayout<Q = string> implements Layout<Q> {
     readonly subset?: string;
     readonly split: string;
   } {
-    return this.#subset === undefined
-      ? { format: 'mteb', split: this.#split }
-      : { format: 'mteb', subset: this.#subset, split: this.#split };
+    return {
+      format: 'mteb',
+      ...(this.#subset === undefined ? {} : { subset: this.#subset }),
+      split: this.#split,
+    };
+  }
+
+  columns(): FormatColumns {
+    return this.#formats.columns();
   }
 
   #topicsFiles(dataset: DatasetFiles): TopicsFiles {
@@ -440,7 +443,7 @@ export class MtebLayout<Q = string> implements Layout<Q> {
     return folder;
   }
 
-  async #planned(folder: Folder, topics: Topics<Q>): Promise<Plan> {
+  async #planned(folder: Folder, topics: Topics<Q, D>): Promise<Plan> {
     const { card } = folder.named;
     const queries = await this.#plannedQueries(folder, topics);
     const corpus = this.#corpus();
@@ -464,7 +467,7 @@ export class MtebLayout<Q = string> implements Layout<Q> {
   // shared one. Any other write gets the file of its split alone.
   async #plannedQueries(
     { named, files, queries }: Folder,
-    topics: Topics<Q>,
+    topics: Topics<Q, D>,
   ): Promise<QueriesPlan> {
     const { card } = named;
     const name = this.#queries(card, this.#subset);
@@ -586,7 +589,11 @@ export class MtebLayout<Q = string> implements Layout<Q> {
   // Compares the folder as it is with the folder as the plan leaves it, and
   // refuses the plan when a split would read queries that are not its own, or
   // would no longer read its own.
-  async #check(folder: Folder, plan: Plan, topics: Topics<Q>): Promise<void> {
+  async #check(
+    folder: Folder,
+    plan: Plan,
+    topics: Topics<Q, D>,
+  ): Promise<void> {
     const { directory, listing, named: before } = folder;
     const { corpus, queries, qrels } = plan;
     const name = this.#queries(plan.card, this.#subset);
@@ -616,6 +623,32 @@ export class MtebLayout<Q = string> implements Layout<Q> {
       if (fault !== undefined) throw refusal(directory, fault, REWRITE);
     }
     checkResolved(folder, after);
+
+    // A write gives a file the columns of its format, so it would take any
+    // other one from each row that it keeps, those of other splits too. The
+    // schema decides, not the values: it types the column for datasets also when
+    // each value is null, and the footer has it before a row is read.
+    const kept = [
+      { path: corpus, format: this.#formats.documents },
+      ...(queries.kept.size === 0
+        ? []
+        : [{ path: queries.from, format: this.#formats.queries }]),
+    ];
+    for (const { path, format } of kept) {
+      if (!before.onDisk.has(path)) continue;
+      const file = new ParquetFile(path);
+      const named = new Set<string>([...IDS, ...columns(format)]);
+      const unnamed = (await file.columns(folder.files)).filter(
+        (column) => !named.has(column),
+      );
+      if (unnamed.length === 0) continue;
+      await refuseUnreadable(file, format, folder.files);
+      throw refusal(
+        directory,
+        `${path} has columns that the format of this write does not name and would delete from each row: ${unnamed.map((column) => `"${column}"`).join(', ')}`,
+        'write with a format that names each column of the file, or write into a new folder',
+      );
+    }
 
     // No split loses its queries, and none gets those of another.
     if (queries.unjudged !== undefined)
@@ -872,6 +905,19 @@ async function heldIds(
   return ids;
 }
 
+// A file that read refuses too is refused with the error of read.
+async function refuseUnreadable(
+  file: RowFile,
+  format: Pick<RowFormat<unknown>, 'parse'>,
+  files: FileSystem,
+): Promise<void> {
+  const ids = new Set<string>();
+  for await (const { row } of file.rows(files)) {
+    ids.add(newId(row, ids, IDS));
+    parseValue(row, format, IDS);
+  }
+}
+
 async function readIfAny(path: string): Promise<string | undefined> {
   try {
     return await readFile(path, 'utf8');
@@ -905,17 +951,25 @@ function* qrelsRows(qrels: Qrels): Generator<Record<string, unknown>> {
       yield { 'query-id': query, 'corpus-id': document, score: BigInt(score) };
 }
 
+// The fields that have a value: one that is undefined is written as one that
+// is missing.
+function present(
+  fields: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined),
+  );
+}
+
 // The rows held for this split and the rows of this write: the held rows in
-// one pass, then each row that they lack; a row that is held with other
-// fields is refused, since another split reads it. A file that is not there
-// yet holds no row.
+// one pass, then each row that they lack, as `format` writes them; a row that
+// is held with other fields is refused, since another split reads it. A file
+// that is not there yet holds no row.
 async function* merged<T>(
   { directory, files }: Folder,
   { path, keeps }: Held,
   rows: Rows<T>,
-  read: (row: Row) => T,
-  same: (one: T, other: T) => boolean,
-  record: (id: string, value: T) => Record<string, unknown>,
+  format: RowFormat<T>,
 ): AsyncGenerator<Record<string, unknown>> {
   const held = new Set<string>();
   try {
@@ -923,20 +977,23 @@ async function* merged<T>(
       const id = newId(row, held, IDS);
       if (!keeps(id)) continue;
       held.add(id);
-      const value = read(row);
+      const fields = format.stringify(parseValue(row, format, IDS));
       const written = rows.has(id) ? await rows.get(id) : undefined;
-      if (written !== undefined && !same(value, written))
+      if (
+        written !== undefined &&
+        !isDeepStrictEqual(present(fields), present(format.stringify(written)))
+      )
         throw refusal(
           directory,
           `${path} holds the row "${id}" with other fields: other splits read it, so a write adds the rows that the file lacks and changes none`,
           'write the row with the fields that the file has, or write every split again, into a new folder',
         );
-      yield record(id, value);
+      yield { _id: id, ...fields };
     }
   } catch (error) {
     // Only the open of the file, before its first row, finds no file.
     if (!(error instanceof FileNotFoundError)) throw error;
   }
   for await (const [id, value] of rows)
-    if (!held.has(id)) yield record(id, value);
+    if (!held.has(id)) yield { _id: id, ...format.stringify(value) };
 }

@@ -72,15 +72,15 @@ export class CollectionLoader<
           });
   }
 
-  // A stage keys its result by the snapshot and the toJSON() of its split's
-  // layout.
+  // A stage keys its result by the snapshot and by the toJSON() and the
+  // columns() of its split's layout.
   layout(split: T[number]): Layout<Q> {
     return this.#layout.of(split);
   }
 
   // Undefined when the judge reads the layout that systems read. A stage that
-  // renders the judge's prompts keys its result by its toJSON() too; a run
-  // does not, as no system reads it.
+  // renders the judge's prompts keys its result by its toJSON() and its
+  // columns() too; a run does not, as no system reads it.
   judgeLayout(split: T[number]): Layout<JudgedQuery> | undefined {
     return this.judgeTexts?.layout(split);
   }

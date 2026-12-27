@@ -1,11 +1,14 @@
 import type { Row } from '@zukhruf/evals/ranking';
 import type { FileSystem } from '@zukhruf/fs';
 
+/** Each name that some layout reads as the id of a row: BEIR's `_id` and MTEB v2's `id`. */
+export const ID_FIELDS = ['_id', 'id'] as const;
+
 /**
  * The names of the field that holds the id of a row, in the order a reader
  * tries them: BEIR's `_id`, or also MTEB v2's `id`.
  */
-export type IdFields = readonly ['_id'] | readonly ['_id', 'id'];
+export type IdFields = readonly ['_id'] | typeof ID_FIELDS;
 
 /** A row of a file and its place in the file: a byte offset or a row number. */
 export type Placed = { readonly at: number; readonly row: Row };

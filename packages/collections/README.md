@@ -100,17 +100,18 @@ Each layout has the same calls:
 - **`read(fileSystem)`** gives the parts of a judged collection, `{ corpus, queries, qrels }`, with only the queries that the qrels judge, as BEIR and MTEB keep them.
 - **`readTopics(fileSystem)`** gives `{ corpus, queries }` with every query, in the order of the file. It opens no qrels file, so it reads a folder that has none yet.
 - **`write(topics, directory)`** writes the files that `read` and `readTopics` read back. It writes qrels only for a `TopicsWithQrels`, of which a `TestCollection` is one ([ADR 0006](./docs/adr/0006-a-layout-writes-topics-and-the-qrels-only-of-topics-that-hold-qrels.md)). It never holds the text of the whole corpus. A write that fails before every file is whole leaves the files as they were. Run the writes into one folder one after another.
-- **`toJSON()`** says which layout it is.
+- **`toJSON()`** says which files of the folder the layout reads, whichever fields of a row it reads.
+- **`columns()`** names the fields of each format that is not the default, such as `{ queries: ['filed'] }`.
 
 These rules hold for each file:
 
-- A row of the corpus has `_id`, `text` and an optional `title`. Other fields are ignored. `MtebLayout` also takes the id in `id`.
+- A row of the corpus has `_id`, `text` and an optional `title`, or the fields that the layout's [`documents`](#give-a-judge-another-text-of-the-same-row) names. Other fields are ignored. `MtebLayout` also takes the id in `id`.
 - An id that is a JSON number is read as its string. An id is never the empty string ([evals ranking ADR 0029](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0029-an-id-is-never-the-empty-string.md)). An id that is listed twice is refused, also in two files of one split.
 - A file of the corpus or of the queries is read in one pass, as a stream.
 
 ### Key a result by the files that it read
 
-The file system names its bytes in `snapshot()`, and the layout describes itself in `toJSON()`. So `JSON.stringify({ snapshot, layout })` is the key of a result: the same bytes read with the same layout give the same key ([fs ADR 0015](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/fs/docs/adr/0015-a-snapshot-names-the-bytes-of-a-whole-file-system.md)). `toJSON()` gives `{"format":"beir","split":"test"}`, `{"format":"json"}` or `{"format":"mteb","subset":"search","split":"dev"}`, with no `subset` when there is none. It does not name the `QueryFormat`.
+The file system names its bytes in `snapshot()`, and the layout describes itself in `toJSON()`. So `JSON.stringify({ snapshot, layout })` is the key of the data: the same bytes read with the same layout give the same key ([fs ADR 0015](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/fs/docs/adr/0015-a-snapshot-names-the-bytes-of-a-whole-file-system.md)). `toJSON()` gives `{"format":"beir","split":"test"}`, `{"format":"json"}` or `{"format":"mteb","subset":"search","split":"dev"}`, with no `subset` when there is none. Two layouts that read other fields of one split give the same key, so a split that you keep for the last test is one split for every reader of it. A result that depends on the texts, such as a run or a grade, needs the fields too: put `layout.columns()` beside the key. It is `{}` for the default formats. Two formats of your own that read the same fields in two ways give one `columns()`, so key such a result by the code of the format too.
 
 ```ts title="key.ts"
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -177,7 +178,7 @@ The parts keep `q1` only, since the qrels judge no other query. A missing file i
 
 ### Give a query more than its text
 
-A query is a string by default: `TextQuery` reads the `text` of each row, as BEIR and MTEB do. A host whose query holds more, such as its keywords, gives the layout a `QueryFormat<Q>` as `queries`. The layout then reads and writes each query as a `Q` ([ADR 0005](./docs/adr/0005-a-query-is-a-string-or-a-hosts-record-and-a-query-format-reads-and-writes-its-row.md)). `parse` gets the fields of the row without its id, and `stringify` gives the fields that a layout writes beside `_id`. `fields` is the Parquet schema of each of those fields, which `MtebLayout` writes. The pool and the evaluator read the ids of the queries only, so they take a collection of any `Q`.
+A query is a string by default: `TextQuery` reads the `text` of each row, as BEIR and MTEB do. A host whose query holds more, such as its keywords, gives the layout a `RowFormat<Q>` as `queries`. The layout then reads and writes each query as a `Q` ([ADR 0005](./docs/adr/0005-a-query-is-a-string-or-a-hosts-record-and-a-query-format-reads-and-writes-its-row.md)). `parse` gets the fields of the row without its id, and `stringify` gives the fields that a layout writes beside `_id`. `fields` is the Parquet schema of each of those fields, which `MtebLayout` writes. The pool and the evaluator read the ids of the queries only, so they take a collection of any `Q`.
 
 ```ts title="topic.ts"
 import { Qrels } from '@zukhruf/evals/ranking';
@@ -187,14 +188,14 @@ import {
   JsonQrelsLayout,
   MemoryCorpus,
   MtebLayout,
-  type QueryFormat,
+  type RowFormat,
   TestCollection,
 } from '@capricious/collections';
 
 type Topic = { readonly query: string; readonly keywords: readonly string[] };
 
 // {"_id":"q1","text":"What dose of apixaban?","keywords":["apixaban"]}
-const topic: QueryFormat<Topic> = {
+const topic: RowFormat<Topic> = {
   parse({ text, keywords }) {
     if (typeof text !== 'string') throw new TypeError('text is a string');
     if (
@@ -252,16 +253,78 @@ for (const [folder, layout] of [
 ] as const) {
   await layout.write(evidence, folder);
   const { queries } = await layout.read(new DirFileSystem(folder));
-  console.log(JSON.stringify(layout), queries.get('q1'));
+  console.log(JSON.stringify(layout), layout.columns());
+  console.log(queries.get('q1'));
 }
 ```
 
 Output:
 
 ```text
-{"format":"json"} { query: 'What dose of apixaban?', keywords: [ 'apixaban' ] }
-{"format":"mteb","split":"test"} { query: 'What dose of apixaban?', keywords: [ 'apixaban' ] }
+{"format":"json"} { queries: [ 'text', 'keywords' ] }
+{ query: 'What dose of apixaban?', keywords: [ 'apixaban' ] }
+{"format":"mteb","split":"test"} { queries: [ 'text', 'keywords' ] }
+{ query: 'What dose of apixaban?', keywords: [ 'apixaban' ] }
 ```
+
+### Give a judge another text of the same row
+
+A document is its `title` and its `text` by default, as BEIR and MTEB name them. A layout takes a `RowFormat<D>` as `documents`, as it takes `queries` for a query ([ADR 0011](./docs/adr/0011-one-row-format-reads-and-writes-the-row-of-a-query-and-of-a-document.md)). Three classes name the fields of a row:
+
+| The format                                              | The value of a row                                              |
+| ------------------------------------------------------- | --------------------------------------------------------------- |
+| `new TextQuery({ text: 'filed' })`                      | a query: the string of the field `filed`                        |
+| `new TextDocument({ text: 'filed' })`                   | a document with no title, whose text is the field `filed`       |
+| `new TitledDocument({ title: 'title', text: 'filed' })` | a document with the title of `title`, which a row may lack, too |
+
+So two layouts over the same files can give two readers two texts of one ticket: a system searches it as it stands today, and a judge reads it as it was filed. Capricious takes the second one as [`judgeLayout`](../../docs/recipes/declare-an-evaluation-in-folders.md#a-text-that-only-the-judge-reads).
+
+```ts title="judge.ts"
+import { mkdir, writeFile } from 'node:fs/promises';
+
+import { DirFileSystem } from '@zukhruf/fs';
+
+import {
+  JsonQrelsLayout,
+  TextDocument,
+  TextQuery,
+} from '@capricious/collections';
+
+await mkdir('tickets', { recursive: true });
+await writeFile(
+  'tickets/corpus.jsonl',
+  '{"_id": "t1", "title": "Slow", "text": "Closed as a duplicate of t2.", "filed": "Search takes ten seconds."}\n',
+);
+await writeFile(
+  'tickets/queries.jsonl',
+  '{"_id": "t2", "text": "Search is slow. Fixed.", "filed": "Search is slow."}\n',
+);
+
+const tickets = new DirFileSystem('tickets');
+const filed = { text: 'filed' };
+for (const layout of [
+  new JsonQrelsLayout(),
+  new JsonQrelsLayout({
+    queries: new TextQuery(filed),
+    documents: new TextDocument(filed),
+  }),
+]) {
+  const { corpus, queries } = await layout.readTopics(tickets);
+  console.log(JSON.stringify(layout), layout.columns());
+  console.log(queries.get('t2'), await corpus.get('t1'));
+}
+```
+
+Output:
+
+```text
+{"format":"json"} {}
+Search is slow. Fixed. { title: 'Slow', text: 'Closed as a duplicate of t2.' }
+{"format":"json"} { queries: [ 'filed' ], documents: [ 'filed' ] }
+Search is slow. { title: undefined, text: 'Search takes ten seconds.' }
+```
+
+To keep more fields of a document, give a `RowFormat<D>` of your own, whose `D` is a `Document` with more in it. `stringify` gives each field, `fields` is the Parquet schema of each, and the corpus, the topics and the layout are then a `Corpus<D>`, `Topics<Q, D>` and `Layout<Q, D>`. The id is no field of a format: the layout reads it, by one rule for the corpus, the queries and the qrels.
 
 ## Build a Hugging Face dataset one split at a time
 
@@ -447,6 +510,7 @@ A refused write leaves the folder as it was, byte for byte. Its `RangeError` nam
 | no `data_files` in the corpus or the queries config, a glob, several paths or a file that is not Parquet for any split of the queries config, and a corpus, queries or qrels config that Hugging Face datasets would not load                                                                                          | name one Parquet file for each split                                              |
 | qrels of the split that judge a query which its queries file would lack                                                                                                                                                                                                                                                | write every split again, into a new folder                                        |
 | a row that the file holds with other fields                                                                                                                                                                                                                                                                            | write the row with the fields that the file has, or use a new folder              |
+| a column of a corpus or queries file whose rows the write keeps, which the format of the write does not name: the write would delete it from each row, those of other splits too                                                                                                                                       | write with a format that names each column, or use a new folder                   |
 | a `.huggingface.yaml` with `configs`                                                                                                                                                                                                                                                                                   | move them into `README.md`, or use a new folder                                   |
 | the split `queries`, a subset that is empty, `.` or `..`, that has a wildcard or a sign that datasets refuses in the name of a config, or that ends in `.parquet`, and a name of a file or a folder that differs from another one only in case or in its Unicode form                                                  | use another name                                                                  |
 
@@ -715,6 +779,8 @@ Move all imports of a program at once. With evals 0.8.827 or older, a program ca
 
 **Do not answer a cut decision record of before the move with `lost`.** `capricious confirm` writes one record for each held-out split, under a key that holds the `toJSON()` of the layout. A whole record is still matched by its queries, so a spent split stays spent. When a record from before the move is cut, such as by a merge, only its old key is left, and no split of `MtebLayout` has that key. `confirm` then blocks and offers to accept the record as lost. If you accept, a split that is spent can be confirmed a second time. Restore the file from git or from a backup ([Confirm a decision](../../docs/recipes/confirm-a-decision.md)).
 
+**`QueryFormat` of evals is `RowFormat` here** ([ADR 0011](./docs/adr/0011-one-row-format-reads-and-writes-the-row-of-a-query-and-of-a-document.md)). The migration of `@zukhruf/nx` 0.8.828 moves the import under its old name, so rename it by hand.
+
 ## Errors
 
 A `RefusedDataError` of `@zukhruf/evals/ranking` is data that a reader refuses. Its message starts with the place, in the one shape that evals gives each refusal ([evals ranking ADR 0028](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0028-qrels-are-also-built-row-by-row-and-a-layout-names-the-file-of-qrels-that-it-refuses.md)):
@@ -723,11 +789,11 @@ A `RefusedDataError` of `@zukhruf/evals/ranking` is data that a reader refuses. 
 - `<file>: <reason>` for a whole file, such as `qrels.json: not JSON: …`.
 - `<reason>` alone for parts that a host gives and that do not agree, such as `a test collection holds one query or more, not none`.
 
-A dataset card that `@zukhruf/hugging-face` refuses has the words of that package. The reason for a query that your `QueryFormat` refuses is the message of your error, which is the `cause`. A layout of your own throws the same class: `throw new RefusedDataError('topics.csv: line 3: the row has no text')`.
+A dataset card that `@zukhruf/hugging-face` refuses has the words of that package. The reason for a query or a document that your `RowFormat` refuses is the message of your error, which is the `cause`. A layout of your own throws the same class: `throw new RefusedDataError('topics.csv: line 3: the row has no text')`.
 
 | Error                      | When                                                                                                                                                                                                                                                                                                                                 |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `RefusedDataError`         | A file is out of its format: a line that is not a JSON object, a `text` that is not a string, a grade that is not a whole number, an id or a graded pair that is listed twice, a qrels file with no query, a row that the `QueryFormat` refuses, or a Parquet file that cannot be decoded or whose footer breaks a rule.             |
+| `RefusedDataError`         | A file is out of its format: a line that is not a JSON object, a `text` that is not a string, a grade that is not a whole number, an id or a graded pair that is listed twice, a qrels file with no query, a row that the `RowFormat` refuses, or a Parquet file that cannot be decoded or whose footer breaks a rule.               |
 | `RefusedDataError`         | An id is the empty string, in a file, a `MemoryCorpus`, a `Pool`, or the queries or the corpus of `Topics` ([evals ranking ADR 0029](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0029-an-id-is-never-the-empty-string.md)).                                                                     |
 | `RefusedDataError`         | `new Topics`, `new TopicsWithQrels` or `new TestCollection` gets parts that do not agree ([the list](#hold-a-collection-in-memory)), or a layout finds a judged query that the queries file lacks.                                                                                                                                   |
 | `RefusedDataError`         | `MtebLayout` reads a card that is refused, or that lacks a config or the split of a config with several; a path or a glob of a config that matches no data file; a split with a file that is neither `.jsonl` nor `.parquet`, or with files of both. Its `write` gives it for what `read` refuses too.                               |
@@ -735,6 +801,7 @@ A dataset card that `@zukhruf/hugging-face` refuses has the words of that packag
 | `UnexpectedEndOfFileError` | A Parquet file is cut short while it is read: the error of `@zukhruf/fs`.                                                                                                                                                                                                                                                            |
 | `Error`                    | `get` of a corpus that a layout read finds another id at the place of the row: the file changed after the read. The message names the file.                                                                                                                                                                                          |
 | `RangeError`               | `new MtebLayout` gets a split name that Hugging Face datasets does not take, such as `held-out`; its `write` gets a folder, a card or a name that it does not support ([the list](#the-folders-that-write-takes)).                                                                                                                   |
+| `RangeError`               | A `TextQuery`, a `TextDocument`, a `TitledDocument` or the `fields` of your own `RowFormat` names `_id` or `id`, which a layout reads as the id of a row, or a `TitledDocument` names one field twice.                                                                                                                               |
 | `RangeError`               | `new DepthPool` gets a depth that is not a whole number of 1 or more, or `new RetrievalEvaluator` a list that names a measure twice.                                                                                                                                                                                                 |
 | `TypeError`                | `DepthPool.pool` gets runs that share a name, or `Pool.select` a pair that is not in the pool. The message names them.                                                                                                                                                                                                               |
 
@@ -742,7 +809,7 @@ A dataset card that `@zukhruf/hugging-face` refuses has the words of that packag
 
 - **It has no measure of its own, downloads nothing, judges nothing and builds no dataset.** The measures are in `@zukhruf/evals/ranking`, `hf download` gets a dataset, [`@capricious/assessor`](../assessor) judges, and [`@capricious/datasets`](../datasets) builds.
 - **`MtebLayout` does not read `top_ranked` and `instruction`.** They are two optional configs of MTEB: the documents to rank again for each query, and an instruction beside each query. A card that has them reads as if it had none.
-- **It reads the title and the text of a document, and no other column** (zukhruf #10727, #9316).
+- **It keeps no column that a format does not name.** A layout with no `documents` reads the title and the text of a document only. A `write` of `MtebLayout` that would delete a column of a file is [refused](#the-folders-that-write-takes).
 - **A layout reads one split and does not list the splits of a folder** (zukhruf #8435).
 - **It reads no gzip corpus**, such as `corpus.jsonl.gz`: `get` reads a row at its byte offset. `BeirLayout` and `JsonQrelsLayout` write no Parquet. `MtebLayout` writes Parquet files and the card, and no JSON Lines.
 - **It does not find each damage of a Parquet file.** A wrong type or a lost dictionary offset in the footer can give a wrong value or none, with no error. hyparquet reads the checksum of a page and does not compare it. Compare the file with the SHA-256 that its host gives ([ADR 0007](./docs/adr/0007-a-corpus-stays-on-disk-and-is-read-by-id-or-in-order.md)).
@@ -751,16 +818,16 @@ A dataset card that `@zukhruf/hugging-face` refuses has the words of that packag
 
 ## The same concepts in other systems
 
-| This package               | Other systems                                                                                                                                                                            |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TestCollection`           | BEIR: `GenericDataLoader.load(split)`; ir_datasets: the `docs`, `queries` and `qrels` of a dataset; `ignoreIdenticalIds`: `ignore_identical_ids` of BEIR and MTEB                        |
-| `Topics`                   | trectools: the topics of the runs that `make_pool(runs)` gets; ir_datasets: a dataset with docs and queries and no qrels (`msmarco-passage/eval`); PyTerrier: `get_topics()`             |
-| `TopicsWithQrels`          | ir_datasets: a dataset whose qrels judge some of its queries (`msmarco-passage/dev`); PyTerrier: `get_topics()` with `get_qrels()`                                                       |
-| `Corpus`, `MemoryCorpus`   | ir_datasets: `docs_store().get(doc_id)` and `docs_iter()`; pyserini: `LuceneSearcher.doc(docid)`; MTEB v2: a `datasets.Dataset` and `doc_id_to_idx`                                      |
-| `MtebLayout`               | MTEB: `RetrievalDatasetLoader(hf_repo, revision, split, config)`, its config names and `_get_split`; Hugging Face datasets: the `configs` of a card and `push_to_hub(repo, config_name)` |
-| `QueryFormat`, `TextQuery` | ir_datasets: `queries_cls()`, the record of a query, and `JsonlQueries(query_cls, mapping)`; BEIR and MTEB read the `text` only                                                          |
-| `DepthPool`, `Pool`        | trectools: `TrecPoolMaker.make_pool(runs, strategy="topX", topX)`, `TrecPool`                                                                                                            |
-| `RetrievalEvaluator`       | BEIR: `EvaluateRetrieval.evaluate(…, ignore_identical_ids)`; MTEB: `RetrievalEvaluator.evaluate(…, ignore_identical_ids)`                                                                |
+| This package                                               | Other systems                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TestCollection`                                           | BEIR: `GenericDataLoader.load(split)`; ir_datasets: the `docs`, `queries` and `qrels` of a dataset; `ignoreIdenticalIds`: `ignore_identical_ids` of BEIR and MTEB                                                                                 |
+| `Topics`                                                   | trectools: the topics of the runs that `make_pool(runs)` gets; ir_datasets: a dataset with docs and queries and no qrels (`msmarco-passage/eval`); PyTerrier: `get_topics()`                                                                      |
+| `TopicsWithQrels`                                          | ir_datasets: a dataset whose qrels judge some of its queries (`msmarco-passage/dev`); PyTerrier: `get_topics()` with `get_qrels()`                                                                                                                |
+| `Corpus`, `MemoryCorpus`                                   | ir_datasets: `docs_store().get(doc_id)` and `docs_iter()`; pyserini: `LuceneSearcher.doc(docid)`; MTEB v2: a `datasets.Dataset` and `doc_id_to_idx`                                                                                               |
+| `MtebLayout`                                               | MTEB: `RetrievalDatasetLoader(hf_repo, revision, split, config)`, its config names and `_get_split`; Hugging Face datasets: the `configs` of a card and `push_to_hub(repo, config_name)`                                                          |
+| `RowFormat`, `TextQuery`, `TextDocument`, `TitledDocument` | ir_datasets: one `_JsonlBase(cls, mapping)` under `JsonlDocs` and `JsonlQueries`, `GenericDoc` and `BeirTitleDoc`; Hugging Face datasets: `rename_column`; BEIR and MTEB read the `text` of a query, and the `title` and the `text` of a document |
+| `DepthPool`, `Pool`                                        | trectools: `TrecPoolMaker.make_pool(runs, strategy="topX", topX)`, `TrecPool`                                                                                                                                                                     |
+| `RetrievalEvaluator`                                       | BEIR: `EvaluateRetrieval.evaluate(…, ignore_identical_ids)`; MTEB: `RetrievalEvaluator.evaluate(…, ignore_identical_ids)`                                                                                                                         |
 
 ## API
 
@@ -770,76 +837,119 @@ export type Document = {
   readonly title: string | undefined;
   readonly text: string;
 };
-export interface Corpus {
+export interface Corpus<D extends Document = Document> {
   readonly size: number;
   has(id: string): boolean;
-  get(id: string): Promise<Document | undefined>;
-  [Symbol.asyncIterator](): AsyncIterator<[id: string, document: Document]>;
+  get(id: string): Promise<D | undefined>;
+  [Symbol.asyncIterator](): AsyncIterator<[id: string, document: D]>;
 }
-export class MemoryCorpus implements Corpus {
-  constructor(documents: ReadonlyMap<string, Document>);
+export class MemoryCorpus<D extends Document = Document> implements Corpus<D> {
+  constructor(documents: ReadonlyMap<string, D>);
 }
-export type TopicsData<Q = string> = {
-  readonly corpus: Corpus;
+export type TopicsData<Q = string, D extends Document = Document> = {
+  readonly corpus: Corpus<D>;
   readonly queries: ReadonlyMap<string, Q>;
 };
-export type SplitData<Q = string> = TopicsData<Q> & { readonly qrels: Qrels };
-export class Topics<Q = string> {
-  constructor(parts: TopicsData<Q> & { readonly ignoreIdenticalIds: boolean });
-  readonly corpus: Corpus;
+export type SplitData<Q = string, D extends Document = Document> = TopicsData<
+  Q,
+  D
+> & { readonly qrels: Qrels };
+export class Topics<Q = string, D extends Document = Document> {
+  constructor(
+    parts: TopicsData<Q, D> & { readonly ignoreIdenticalIds: boolean },
+  );
+  readonly corpus: Corpus<D>;
   readonly queries: ReadonlyMap<string, Q>;
   readonly ignoreIdenticalIds: boolean;
 }
-export class TopicsWithQrels<Q = string> extends Topics<Q> {
-  constructor(parts: SplitData<Q> & { readonly ignoreIdenticalIds: boolean });
+export class TopicsWithQrels<
+  Q = string,
+  D extends Document = Document,
+> extends Topics<Q, D> {
+  constructor(
+    parts: SplitData<Q, D> & { readonly ignoreIdenticalIds: boolean },
+  );
   readonly qrels: Qrels;
 }
-export class TestCollection<Q = string> extends TopicsWithQrels<Q> {}
+export class TestCollection<
+  Q = string,
+  D extends Document = Document,
+> extends TopicsWithQrels<Q, D> {}
 
-// The query of a row.
-export interface QueryFormat<Q> {
+// The query or the document of a row.
+export interface RowFormat<T> {
   /** The Parquet schema of each field that stringify gives; SchemaElement is of hyparquet. */
   readonly fields: ReadonlyArray<readonly [SchemaElement, ...SchemaElement[]]>;
-  parse(fields: Readonly<Record<string, unknown>>): Q;
-  stringify(query: Q): Readonly<Record<string, unknown>>;
+  parse(fields: Readonly<Record<string, unknown>>): T;
+  stringify(value: T): Readonly<Record<string, unknown>>;
 }
-export class TextQuery implements QueryFormat<string> {}
+export class TextQuery implements RowFormat<string> {
+  constructor(options?: { readonly text: string });
+}
+export class TextDocument implements RowFormat<
+  Document & { readonly title: undefined }
+> {
+  constructor(options: { readonly text: string });
+}
+export class TitledDocument implements RowFormat<Document> {
+  constructor(options?: { readonly title: string; readonly text: string });
+}
 /** T when Q is string, else never: a layout of another Q needs its `queries`. */
 export type WhenText<Q, T> = [Q] extends [string]
   ? [string] extends [Q]
     ? T
     : never
   : never;
+/** T when D is Document, else never: a layout of another D needs its `documents`. */
+export type WhenDocument<D extends Document, T> = [Document] extends [D]
+  ? [keyof D] extends [keyof Document]
+    ? T
+    : never
+  : never;
+export type FormatOptions<Q, D extends Document> = (
+  { readonly queries: RowFormat<Q> } | WhenText<Q, { readonly queries?: never }>
+) &
+  (
+    | { readonly documents: RowFormat<D> }
+    | WhenDocument<D, { readonly documents?: never }>
+  );
+/** The fields of each format that is not the default. */
+export type FormatColumns = {
+  readonly queries?: readonly string[];
+  readonly documents?: readonly string[];
+};
 
 // The layouts.
-export interface Layout<Q = string> {
-  read(fileSystem: FileSystem): Promise<SplitData<Q>>;
-  readTopics(fileSystem: FileSystem): Promise<TopicsData<Q>>;
-  write(topics: Topics<Q>, directory: string): Promise<void>;
+export interface Layout<Q = string, D extends Document = Document> {
+  read(fileSystem: FileSystem): Promise<SplitData<Q, D>>;
+  readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>>;
+  write(topics: Topics<Q, D>, directory: string): Promise<void>;
   toJSON(): { readonly format: string };
+  columns(): FormatColumns;
 }
 export type BeirSplitOptions = { readonly split: string };
-export class BeirLayout<Q = string> implements Layout<Q> {
-  constructor(
-    options:
-      | (BeirSplitOptions & { readonly queries: QueryFormat<Q> })
-      | WhenText<Q, BeirSplitOptions & { readonly queries?: never }>,
-  );
+export class BeirLayout<
+  Q = string,
+  D extends Document = Document,
+> implements Layout<Q, D> {
+  constructor(options: BeirSplitOptions & FormatOptions<Q, D>);
 }
-export class JsonQrelsLayout<Q = string> implements Layout<Q> {
-  constructor(options: { readonly queries: QueryFormat<Q> });
-  constructor(...none: WhenText<Q, []>);
+export class JsonQrelsLayout<
+  Q = string,
+  D extends Document = Document,
+> implements Layout<Q, D> {
+  constructor(options: FormatOptions<Q, D>);
+  constructor(...none: WhenText<Q, WhenDocument<D, []>>);
 }
 export type MtebSplitOptions = {
   readonly subset?: string;
   readonly split: string;
 };
-export class MtebLayout<Q = string> implements Layout<Q> {
-  constructor(
-    options:
-      | (MtebSplitOptions & { readonly queries: QueryFormat<Q> })
-      | WhenText<Q, MtebSplitOptions & { readonly queries?: never }>,
-  );
+export class MtebLayout<
+  Q = string,
+  D extends Document = Document,
+> implements Layout<Q, D> {
+  constructor(options: MtebSplitOptions & FormatOptions<Q, D>);
 }
 
 // The pool.
@@ -873,16 +983,17 @@ export class RetrievalEvaluator {
 
 **Decisions**
 
-- [ADR 0001](./docs/adr/0001-a-beir-folder-is-read-as-beirs-generic-data-loader-reads-it.md): a BEIR folder is read as BEIR's GenericDataLoader reads it (superseded in part by [ADR 0005](./docs/adr/0005-a-query-is-a-string-or-a-hosts-record-and-a-query-format-reads-and-writes-its-row.md), evals ranking ADR 0013 and evals ranking ADR 0008).
+- [ADR 0001](./docs/adr/0001-a-beir-folder-is-read-as-beirs-generic-data-loader-reads-it.md): a BEIR folder is read as BEIR's GenericDataLoader reads it (superseded in part by ADR 0011, [ADR 0005](./docs/adr/0005-a-query-is-a-string-or-a-hosts-record-and-a-query-format-reads-and-writes-its-row.md), evals ranking ADR 0013 and evals ranking ADR 0008).
 - [ADR 0002](./docs/adr/0002-a-test-collection-holds-ignore-identical-ids-and-refuses-a-judged-document-its-corpus-lacks-and-a-layout-reads-its-parts.md): a test collection holds ignoreIdenticalIds and refuses a judged document its corpus lacks, and a layout reads its parts (superseded in part by evals ranking ADR 0016).
 - [ADR 0003](./docs/adr/0003-a-hugging-face-dataset-layout-reads-a-subset-and-split-by-mtebs-config-names-and-writes-as-push-to-hub-does.md): a Hugging Face dataset layout reads a subset and split by MTEB's config names, and writes as push_to_hub does (superseded in part by ADR 0007 and ADR 0009, amended by ADR 0008).
 - [ADR 0004](./docs/adr/0004-topics-are-the-corpus-and-the-queries-with-no-grades-yet-and-a-depth-pool-pools-from-them-as-trectools-does.md): topics are the corpus and the queries with no grades yet, and a depth pool pools from them, as trectools does (superseded in part by ADR 0007).
-- [ADR 0005](./docs/adr/0005-a-query-is-a-string-or-a-hosts-record-and-a-query-format-reads-and-writes-its-row.md): a query is a string or a host's record, and a query format reads and writes its row.
+- [ADR 0005](./docs/adr/0005-a-query-is-a-string-or-a-hosts-record-and-a-query-format-reads-and-writes-its-row.md): a query is a string or a host's record, and a query format reads and writes its row (superseded in part by ADR 0011).
 - [ADR 0006](./docs/adr/0006-a-layout-writes-topics-and-the-qrels-only-of-topics-that-hold-qrels.md): a layout writes topics, and the qrels only of topics that hold qrels (superseded in part by ADR 0009).
 - [ADR 0007](./docs/adr/0007-a-corpus-stays-on-disk-and-is-read-by-id-or-in-order.md): a corpus stays on disk and is read by id or in order.
-- [ADR 0008](./docs/adr/0008-a-hugging-face-dataset-layout-writes-parquet-whose-schema-types-each-column.md): a Hugging Face dataset layout writes parquet whose schema types each column (superseded in part by ADR 0009).
+- [ADR 0008](./docs/adr/0008-a-hugging-face-dataset-layout-writes-parquet-whose-schema-types-each-column.md): a Hugging Face dataset layout writes parquet whose schema types each column (superseded in part by ADR 0009 and ADR 0011).
 - [ADR 0009](./docs/adr/0009-a-hugging-face-dataset-layout-gives-a-split-a-queries-file-of-its-own-unless-its-qrels-judge-each-of-its-queries.md): a Hugging Face dataset layout gives a split a queries file of its own unless its qrels judge each of its queries.
-- [ADR 0010](./docs/adr/0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md): a test collection is a package of its own, above the scorer.
+- [ADR 0010](./docs/adr/0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md): a test collection is a package of its own, above the scorer (superseded in part by ADR 0011).
+- [ADR 0011](./docs/adr/0011-one-row-format-reads-and-writes-the-row-of-a-query-and-of-a-document.md): one row format reads and writes the row of a query and of a document.
 
 Two decisions of `@zukhruf/evals` are for both packages, and this one follows them:
 

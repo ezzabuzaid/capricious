@@ -1,8 +1,7 @@
 import { RefusedDataError, type Row } from '@zukhruf/evals/ranking';
 
-import type { Document } from './corpus.ts';
-import type { QueryFormat } from './query-format.ts';
 import type { IdFields } from './row-file.ts';
+import type { RowFormat } from './row-format.ts';
 
 /** The id of the row, which `seen` does not hold yet. */
 export function newId(
@@ -19,15 +18,15 @@ export function newId(
 }
 
 /**
- * The query of the row, which `format` parses from its fields with the id
- * fields `ids` left out; the error of a row that does not parse starts with its
- * place.
+ * The document or the query of the row, which `format` parses from its fields
+ * with the id fields `ids` left out; the error of a row that does not parse
+ * starts with its place.
  */
-export function parseQuery<Q>(
+export function parseValue<T>(
   row: Row,
-  format: QueryFormat<Q>,
+  format: Pick<RowFormat<T>, 'parse'>,
   ids: IdFields,
-): Q {
+): T {
   const fields = Object.fromEntries(
     Object.entries(row.fields).filter(
       ([name]) => !ids.some((id) => id === name),
@@ -41,14 +40,4 @@ export function parseQuery<Q>(
       { cause: error },
     );
   }
-}
-
-/** The document of the row: a `text` and an optional `title`. */
-export function parseDocument(row: Row): Document {
-  const title = row.field('title');
-  if (title !== undefined && typeof title !== 'string')
-    throw row.fieldError('title', 'a string or missing', title);
-  const text = row.field('text');
-  if (typeof text !== 'string') throw row.fieldError('text', 'a string', text);
-  return { title, text };
 }

@@ -7,6 +7,7 @@ import type { QueryType } from '@zukhruf/retrieval';
 import { z } from 'zod';
 
 import { RoutedJudge, rankingFloor } from '@capricious/assessor';
+import type { Layout } from '@capricious/collections';
 import {
   DeclarationError,
   type Evaluation,
@@ -41,7 +42,7 @@ import { confirmationKey } from './confirmation-ledger.ts';
 import { type Confirming, type Declared, splitRuns } from './declared.ts';
 import type { Blocked } from './errors.ts';
 import type { Emit, StagesEvent } from './events.ts';
-import { DeclaredCollection, splitKey } from './held-out.ts';
+import { DeclaredCollection, type SplitKey, splitKey } from './held-out.ts';
 import {
   type JudgeStage,
   type Judging,
@@ -72,10 +73,11 @@ export type Stages = {
   readonly blocked: readonly Blocked[];
 };
 
-// Each definition holds the collection's snapshot and the declared layout of
-// its split, as Bazel and Nx key by declared inputs: the key parses no file of
-// the collection, so declaring the stages parses none. concurrency and workers
-// change no output, so no definition holds them.
+// Each definition holds the collection's snapshot, the declared layout of its
+// split and the columns that the layout reads, as Bazel and Nx key by declared
+// inputs: none of them needs a file of the collection parsed, so declaring the
+// stages parses none. concurrency and workers change no output, so no
+// definition holds them.
 export const Stages = {
   async from(
     { root, srcDir, outDir }: ResolvedConfig,
@@ -98,7 +100,7 @@ export const Stages = {
     const url = (file: string) => pathToFileURL(file);
     const keys = new Map<
       Evaluation<QueryType>['collection'],
-      Map<string, Promise<JsonValue>>
+      Map<string, Promise<SplitKey>>
     >();
     const snapshotKey = (collection: DeclaredCollection, split: string) =>
       keys
@@ -175,7 +177,7 @@ export const Stages = {
           definition: {
             depth: evaluation.depth,
             ignoreIdenticalIds: evaluation.collection.ignoreIdenticalIds,
-            collection: collectionKey,
+            collection: splitRead(collectionKey, evaluation.collection, split),
           },
           code: [
             stagesModule,
@@ -236,7 +238,7 @@ export const Stages = {
           ...coverageEntry(evaluation),
           ...evaluation.collection.grades.toJSON(),
           ignoreIdenticalIds: evaluation.collection.ignoreIdenticalIds,
-          collection: collectionKey,
+          collection: splitRead(collectionKey, evaluation.collection, split),
           // Only a judge's grades are held by the texts of their pairs.
           ...(evaluation.judge === undefined
             ? {}
@@ -471,7 +473,7 @@ function sameStages(one: SplitJudge, other: SplitJudge): boolean {
 
 type JudgeStageOptions = {
   readonly outDir: string;
-  readonly collectionKey: JsonValue;
+  readonly collectionKey: SplitKey;
   readonly under: (path: string) => string;
   readonly loadCollection: LoadCollection;
   readonly judging: Judging;
@@ -561,9 +563,33 @@ function judgeRequest(
 // The split whose texts a judge's prompts hold.
 function judgedSplit(
   { loader, split }: SplitJudge,
-  collectionKey: JsonValue,
+  collectionKey: SplitKey,
 ): { readonly [key: string]: JsonValue } {
-  return { collection: collectionKey, ...judgeLayoutEntry(loader, split) };
+  return {
+    collection: splitRead(collectionKey, loader, split),
+    ...judgeLayoutEntry(loader, split),
+  };
+}
+
+// The split as a stage reads it: its key, and the columns that its layout
+// reads. Only a definition holds the columns, never the key of a held-out split
+// or of a confirmation record, which are the data's (ADR 0007).
+function splitRead(
+  collectionKey: SplitKey,
+  loader: Evaluation<QueryType>['collection'],
+  split: string,
+): { readonly [key: string]: JsonValue } {
+  return { ...collectionKey, ...columnsEntry('columns', loader.layout(split)) };
+}
+
+// No key rather than an empty value when each column is the default one, so
+// such a collection keeps the definitions that its lock holds.
+function columnsEntry(
+  key: string,
+  layout: Pick<Layout, 'columns'>,
+): { readonly [key: string]: JsonValue } {
+  const columns = layout.columns();
+  return Object.keys(columns).length === 0 ? {} : { [key]: columns };
 }
 
 // In the definition of each stage that renders a judge's prompts, and of no
@@ -575,7 +601,12 @@ function judgeLayoutEntry(
   split: string,
 ): { readonly [key: string]: JsonValue } {
   const layout = loader.judgeLayout(split);
-  return layout === undefined ? {} : { judgeLayout: layout.toJSON() };
+  return layout === undefined
+    ? {}
+    : {
+        judgeLayout: layout.toJSON(),
+        ...columnsEntry('judgeColumns', layout),
+      };
 }
 
 function judgeCode({
@@ -605,7 +636,7 @@ async function checkStage(
     readonly snapshotKey: (
       collection: DeclaredCollection,
       split: string,
-    ) => Promise<JsonValue>;
+    ) => Promise<SplitKey>;
     readonly under: (path: string) => string;
     readonly loadCollection: LoadCollection;
     readonly emit: Emit<StagesEvent>;
@@ -638,9 +669,14 @@ async function checkStage(
         { routed: new RoutedJudge(declared), declared },
         {
           collection: await Promise.all(
-            parts.map(({ collection, graded, split }) =>
-              snapshotKey(new DeclaredCollection(collection, graded), split),
-            ),
+            parts.map(async ({ collection, graded, split }) => {
+              const declaredCollection = new DeclaredCollection(
+                collection,
+                graded,
+              );
+              const key = await snapshotKey(declaredCollection, split);
+              return splitRead(key, graded, split);
+            }),
           ),
         },
       ),
@@ -790,7 +826,7 @@ function confirmStage(
       readonly judgments: readonly Input[];
       readonly definition: { readonly [key: string]: JsonValue };
     };
-    readonly collectionKey: JsonValue;
+    readonly collectionKey: SplitKey;
     readonly declaration: string;
     readonly loadCollection: LoadCollection;
     readonly emit: Emit<StagesEvent>;

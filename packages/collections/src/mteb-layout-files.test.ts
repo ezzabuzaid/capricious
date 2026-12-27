@@ -26,7 +26,7 @@ import {
 } from 'hyparquet-writer';
 import { writeMetadata } from 'hyparquet-writer/src/metadata.js';
 
-import { MtebLayout, type QueryFormat, Topics } from './index.ts';
+import { MtebLayout, type RowFormat, Topics } from './index.ts';
 
 // A folder as a file system that keeps the name of each folder it lists, so
 // a test can see how often a read lists a folder.
@@ -983,7 +983,7 @@ const LISTS = new Uint8Array(
 );
 
 // The query is every field of its row.
-const EVERY_FIELD: QueryFormat<Readonly<Record<string, unknown>>> = {
+const EVERY_FIELD: RowFormat<Readonly<Record<string, unknown>>> = {
   fields: [],
   parse: (fields) => fields,
   stringify: (query) => query,

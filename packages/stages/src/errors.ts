@@ -259,11 +259,11 @@ export class ChangeNotSetError extends Error {
   }
 }
 
-// A held-out split some of whose queries the record of another declaration
-// confirmed: a held-out query confirms one change once, so a new rule or a
-// new change needs a new held-out split (ADR 0007). The record names its own
-// collection and split, which can differ from this one's; where names the
-// commit that holds it, or its file.
+// A held-out split some of whose queries, or whose data by its key, the record
+// of another declaration confirmed: held-out data confirms one change once, so
+// a new rule or a new change needs a new held-out split (ADR 0007). The record
+// names its own collection and split, which can differ from this one's; where
+// names the commit that holds it, or its file.
 export class SpentSplitError extends Error {
   override readonly name = 'SpentSplitError';
   static {

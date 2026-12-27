@@ -744,9 +744,13 @@ export default new CollectionLoader(
     queries: {
       parse: ({ text, target }) => ({ query: text, target }),
       stringify: ({ query, target }) => ({ text: query, target }),
-      features: new Map([
-        ['text', { dtype: 'string' }],
-        ['target', { dtype: 'string' }],
+      fields: ['text', 'target'].map((name) => [
+        {
+          name,
+          type: 'BYTE_ARRAY',
+          converted_type: 'UTF8',
+          repetition_type: 'REQUIRED',
+        },
       ]),
     },
   }),

@@ -7,13 +7,13 @@ import {
 } from '@zukhruf/evals/ranking';
 import type { FileSystem } from '@zukhruf/fs';
 
-import { newId, parseQuery } from './collection-row.ts';
-import type { Corpus, Document } from './corpus.ts';
+import { newId, parseValue } from './collection-row.ts';
+import type { Document } from './corpus.ts';
 import { Drafts } from './drafts.ts';
 import { readCorpus } from './file-corpus.ts';
 import { JsonLinesFile } from './json-lines-file.ts';
-import type { QueryFormat } from './query-format.ts';
 import type { IdFields, RowFile } from './row-file.ts';
+import type { FormatColumns, LayoutFormats, RowFormat } from './row-format.ts';
 import { type SplitData, TopicsWithQrels } from './topics-with-qrels.ts';
 import type { Topics, TopicsData } from './topics.ts';
 
@@ -27,18 +27,27 @@ import type { Topics, TopicsData } from './topics.ts';
  * is one), so `readTopics` reads back topics with no grades yet. Whether
  * the queries are documents of the corpus is not in the files: the host
  * declares it when it builds the `Topics` or the `TestCollection`. Each
- * query is a `Q`, which the layout's `QueryFormat` reads from its row and
- * writes back (ADR 0005). A layout reads each file of the corpus and the
- * queries in one pass as a stream, and the corpus keeps the documents in their
- * files (ADR 0007). `read` and `readTopics` refuse what a file holds with a
+ * query is a `Q` and each document a `D`, which the layout's `RowFormat` of
+ * each reads from its row and writes back (ADR 0005, ADR 0011). A layout
+ * reads each file of the corpus and the queries in one pass as a stream, and
+ * the corpus keeps the documents in their files (ADR 0007). `read` and `readTopics` refuse what a file holds with a
  * `RefusedDataError`.
  */
-export interface Layout<Q = string> {
-  read(fileSystem: FileSystem): Promise<SplitData<Q>>;
-  readTopics(fileSystem: FileSystem): Promise<TopicsData<Q>>;
-  write(topics: Topics<Q>, directory: string): Promise<void>;
-  /** The description of the layout, which a host keys a result by. */
+export interface Layout<Q = string, D extends Document = Document> {
+  read(fileSystem: FileSystem): Promise<SplitData<Q, D>>;
+  readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>>;
+  write(topics: Topics<Q, D>, directory: string): Promise<void>;
+  /**
+   * The description of the files that the layout reads, which names no field of
+   * a row: two layouts that read other fields of the same files are over the
+   * same data, and have one description.
+   */
   toJSON(): { readonly format: string };
+  /**
+   * The fields that the layout reads and writes beside the id of a row, which a
+   * host keys a result of the texts by, beside `toJSON()`, and never the data.
+   */
+  columns(): FormatColumns;
 }
 
 const CORPUS = 'corpus.jsonl';
@@ -48,20 +57,24 @@ const IDS: IdFields = ['_id'];
 // corpus.jsonl and queries.jsonl beside the qrels file of a layout, as BEIR's
 // GenericDataLoader loads one split of a folder: read keeps the queries that
 // the qrels judge, and readTopics, which opens no qrels file, every query.
-export class CollectionFiles<Q> {
+export class CollectionFiles<Q, D extends Document> {
   readonly #qrels: string;
   readonly #format: QrelsFormat;
-  readonly #queries: QueryFormat<Q>;
+  readonly #formats: LayoutFormats<Q, D>;
 
-  constructor(qrels: string, format: QrelsFormat, queries: QueryFormat<Q>) {
+  constructor(
+    qrels: string,
+    format: QrelsFormat,
+    formats: LayoutFormats<Q, D>,
+  ) {
     this.#qrels = qrels;
     this.#format = format;
-    this.#queries = queries;
+    this.#formats = formats;
   }
 
   // The qrels file is one text that its QrelsFormat parses
   // (ranking ADR 0013 of @zukhruf/evals).
-  async read(fileSystem: FileSystem): Promise<SplitData<Q>> {
+  async read(fileSystem: FileSystem): Promise<SplitData<Q, D>> {
     const [topics, qrels] = await Promise.allSettled([
       this.readTopics(fileSystem),
       readText(fileSystem, this.#qrels),
@@ -74,7 +87,7 @@ export class CollectionFiles<Q> {
     );
   }
 
-  readTopics(fileSystem: FileSystem): Promise<TopicsData<Q>> {
+  readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>> {
     return topicsData(
       fileSystem,
       {
@@ -82,7 +95,7 @@ export class CollectionFiles<Q> {
         queries: [new JsonLinesFile(QUERIES)],
       },
       IDS,
-      this.#queries,
+      this.#formats,
     );
   }
 
@@ -102,15 +115,16 @@ export class CollectionFiles<Q> {
 
   // The qrels file is written only for topics that hold qrels: a Topics has
   // no grades yet, and no stand-in grade is made for it (ADR 0004).
-  async write(topics: Topics<Q>, directory: string): Promise<void> {
+  async write(topics: Topics<Q, D>, directory: string): Promise<void> {
+    const { documents, queries } = this.#formats;
     await using drafts = new Drafts();
-    await drafts.write(join(directory, CORPUS), corpusLines(topics.corpus));
+    await drafts.write(
+      join(directory, CORPUS),
+      rowLines(topics.corpus, documents),
+    );
     await drafts.write(
       join(directory, QUERIES),
-      [...topics.queries].map(
-        ([_id, query]) =>
-          `${JSON.stringify({ _id, ...this.#queries.stringify(query) })}\n`,
-      ),
+      rowLines(topics.queries, queries),
     );
     if (topics instanceof TopicsWithQrels)
       await drafts.write(join(directory, this.#qrels), [
@@ -120,14 +134,14 @@ export class CollectionFiles<Q> {
   }
 }
 
-/** The line of JSON Lines of a document. */
-function corpusLine(_id: string, { title, text }: Document): string {
-  // JSON.stringify leaves out a title that is undefined.
-  return `${JSON.stringify({ _id, title, text })}\n`;
-}
-
-async function* corpusLines(corpus: Corpus): AsyncGenerator<string> {
-  for await (const [id, document] of corpus) yield corpusLine(id, document);
+/** A line of JSON Lines for each document or query. */
+async function* rowLines<T>(
+  rows: AsyncIterable<[id: string, value: T]> | ReadonlyMap<string, T>,
+  format: RowFormat<T>,
+): AsyncGenerator<string> {
+  // JSON.stringify leaves out a field that is undefined, such as a title.
+  for await (const [_id, value] of rows)
+    yield `${JSON.stringify({ _id, ...format.stringify(value) })}\n`;
 }
 
 async function readText(fileSystem: FileSystem, name: string): Promise<string> {
@@ -147,22 +161,22 @@ export function fulfilled<T>(result: PromiseSettledResult<T>): T {
 
 /**
  * The corpus and the queries of a collection from the rows of their files,
- * whose ids are in the fields `ids`: every query, which `format` parses, in
- * the order of its files. The two are read together, and an error is the
+ * whose ids are in the fields `ids` and which `formats` parse: every query,
+ * in the order of its files. The two are read together, and an error is the
  * corpus's before the queries'.
  */
-export async function topicsData<Q>(
+export async function topicsData<Q, D extends Document>(
   fileSystem: FileSystem,
   files: {
     readonly corpus: readonly RowFile[];
     readonly queries: readonly RowFile[];
   },
   ids: IdFields,
-  format: QueryFormat<Q>,
-): Promise<TopicsData<Q>> {
+  formats: LayoutFormats<Q, D>,
+): Promise<TopicsData<Q, D>> {
   const [corpus, queries] = await Promise.allSettled([
-    readCorpus(fileSystem, files.corpus, ids),
-    readQueries(fileSystem, files.queries, ids, format),
+    readCorpus(fileSystem, files.corpus, ids, formats.documents),
+    readQueries(fileSystem, files.queries, ids, formats.queries),
   ]);
   return { corpus: fulfilled(corpus), queries: fulfilled(queries) };
 }
@@ -171,12 +185,12 @@ async function readQueries<Q>(
   fileSystem: FileSystem,
   files: readonly RowFile[],
   ids: IdFields,
-  format: QueryFormat<Q>,
+  format: RowFormat<Q>,
 ): Promise<ReadonlyMap<string, Q>> {
   const queries = new Map<string, Q>();
   for (const file of files)
     for await (const { row } of file.rows(fileSystem))
-      queries.set(newId(row, queries, ids), parseQuery(row, format, ids));
+      queries.set(newId(row, queries, ids), parseValue(row, format, ids));
   return queries;
 }
 
@@ -185,11 +199,11 @@ async function readQueries<Q>(
  * the qrels judge are kept, and a judged query that the queries lack is
  * refused with the message `lackedQuery` gives.
  */
-export function splitData<Q>(
-  { corpus, queries: all }: TopicsData<Q>,
+export function splitData<Q, D extends Document>(
+  { corpus, queries: all }: TopicsData<Q, D>,
   qrels: Qrels,
   lackedQuery: (query: string) => string,
-): SplitData<Q> {
+): SplitData<Q, D> {
   // BEIR keeps the queries of the qrels, in their order, and fails on one
   // that queries.jsonl lacks (data_loader.py:87).
   // A Q may be undefined, so a box tells a lacked query from it.

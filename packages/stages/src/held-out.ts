@@ -58,9 +58,11 @@ export class DeclaredCollection {
   }
 }
 
-// A split as each stage's definition keys it: the snapshot of the collection's
-// files and the declared layout of the split. Two collection files over the
-// same data and layout give the same key, whatever their names.
+// The data of a split: the snapshot of the collection's files and the declared
+// layout of the split. Two collection files over the same data and layout give
+// the same key, whatever their names and whichever columns of a row they read:
+// a key with the columns would hold a split out, and spend it, for one reader
+// of the data only (ADR 0007). A stage's definition adds the columns.
 export type SplitKey = {
   readonly snapshot: string;
   readonly layout: { readonly format: string };

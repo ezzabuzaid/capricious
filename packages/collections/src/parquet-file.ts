@@ -57,6 +57,14 @@ export class ParquetFile implements RowFile {
     return `${this.name}: row ${at + 1}`;
   }
 
+  /** The name of each column of the schema, which the footer holds: no row is read. */
+  async columns(fileSystem: FileSystem): Promise<readonly string[]> {
+    await using handle = await fileSystem.open(this.name);
+    const file = new Decoder(await this.#file(handle), this.name);
+    const { children } = parquetSchema(await file.metadata());
+    return children.map(({ element }) => element.name);
+  }
+
   async #file(handle: FileHandle): Promise<RandomAccessFile> {
     const { size } = await handle.stat();
     return new RandomAccessFile(handle, {

@@ -1,9 +1,10 @@
 import { RefusedDataError } from '@zukhruf/evals/ranking';
 import type { FileSystem } from '@zukhruf/fs';
 
-import { newId, parseDocument } from './collection-row.ts';
+import { newId, parseValue } from './collection-row.ts';
 import type { Corpus, Document } from './corpus.ts';
 import type { IdFields, RowFile } from './row-file.ts';
+import type { RowFormat } from './row-format.ts';
 
 // A file of the corpus and the place in the corpus where its places start:
 // the place of a row in the corpus is `start` and its place in the file.
@@ -14,22 +15,25 @@ type Placed = { readonly file: RowFile; readonly start: number };
  * the files, and the corpus index holds the place of each id's row. Each
  * `get` and each pass opens a file and closes it (ADR 0007).
  */
-class FileCorpus implements Corpus {
+class FileCorpus<D extends Document> implements Corpus<D> {
   readonly #fileSystem: FileSystem;
   readonly #files: readonly Placed[];
   readonly #index: ReadonlyMap<string, number>;
   readonly #ids: IdFields;
+  readonly #format: RowFormat<D>;
 
   constructor(
     fileSystem: FileSystem,
     files: readonly Placed[],
     index: ReadonlyMap<string, number>,
     ids: IdFields,
+    format: RowFormat<D>,
   ) {
     this.#fileSystem = fileSystem;
     this.#files = files;
     this.#index = index;
     this.#ids = ids;
+    this.#format = format;
   }
 
   get size(): number {
@@ -40,7 +44,7 @@ class FileCorpus implements Corpus {
     return this.#index.has(id);
   }
 
-  async get(id: string): Promise<Document | undefined> {
+  async get(id: string): Promise<D | undefined> {
     const place = this.#index.get(id);
     if (place === undefined) return undefined;
     const held = this.#files.findLast((each) => each.start <= place);
@@ -56,32 +60,31 @@ class FileCorpus implements Corpus {
     try {
       const row = await file.row(this.#fileSystem, at);
       if (row?.id(this.#ids) !== id) throw changed();
-      return parseDocument(row);
+      return parseValue(row, this.#format, this.#ids);
     } catch (error) {
       if (error instanceof RefusedDataError) throw changed(error);
       throw error;
     }
   }
 
-  async *[Symbol.asyncIterator](): AsyncGenerator<
-    [id: string, document: Document]
-  > {
+  async *[Symbol.asyncIterator](): AsyncGenerator<[id: string, document: D]> {
     for (const { file } of this.#files)
       for await (const { row } of file.rows(this.#fileSystem))
-        yield [row.id(this.#ids), parseDocument(row)];
+        yield [row.id(this.#ids), parseValue(row, this.#format, this.#ids)];
   }
 }
 
 /**
  * Reads each file in one pass and checks each row: an id in the fields
- * `ids`, listed once across all the files, a `text` and an optional
- * `title`.
+ * `ids`, listed once across all the files, and a document that `format`
+ * parses.
  */
-export async function readCorpus(
+export async function readCorpus<D extends Document>(
   fileSystem: FileSystem,
   files: readonly RowFile[],
   ids: IdFields,
-): Promise<Corpus> {
+  format: RowFormat<D>,
+): Promise<Corpus<D>> {
   const index = new Map<string, number>();
   const placed: Placed[] = [];
   let start = 0;
@@ -89,12 +92,12 @@ export async function readCorpus(
     let end = start;
     for await (const { at, row } of file.rows(fileSystem)) {
       index.set(newId(row, index, ids), start + at);
-      parseDocument(row);
+      parseValue(row, format, ids);
       end = start + at + 1;
     }
     // A file with no row holds no place, so no get looks for one in it.
     if (end > start) placed.push({ file, start });
     start = end;
   }
-  return new FileCorpus(fileSystem, placed, index, ids);
+  return new FileCorpus(fileSystem, placed, index, ids, format);
 }

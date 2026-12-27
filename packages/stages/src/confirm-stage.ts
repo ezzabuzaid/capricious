@@ -251,7 +251,7 @@ export async function confirmSplit(
       emit({ type: 'record-restored', path: record });
     return;
   }
-  const spending = { collection: loaded.collection.name, split, queries };
+  const spending = { collection: loaded.collection.name, split, key, queries };
   refuseSpent(whole, spending);
   const refusal =
     unconfirmable(records, heldOut, { decision, split }) ??
@@ -710,20 +710,26 @@ function confirmedBy(
   };
 }
 
-// The queries that a confirmation would spend, and the split that holds them.
+// The queries that a confirmation would spend, and the split that holds them,
+// with the key of its data.
 type Spending = {
   readonly collection: string;
   readonly split: string;
+  readonly key: string;
   readonly queries: readonly string[];
 };
 
-// A held-out query is confirmed once (ADR 0007): refuses a split that a record
-// confirmed a query of. The oldest commit names the refusal, else the file.
+// A held-out query is confirmed once (ADR 0007): refuses a split whose data a
+// record confirmed, or that a record confirmed a query of. Both are needed, as a
+// collection that reads another column of a query gives it another digest. A
+// record of the same data names the refusal before one of a shared query; of
+// either, the oldest commit, else the file.
 function refuseSpent(
   whole: readonly WholeRecord[],
-  { collection, split, queries }: Spending,
+  { collection, split, key, queries }: Spending,
 ): void {
-  const spending = sharing(whole, queries);
+  const spending =
+    whole.find((each) => each.key === key) ?? sharing(whole, queries);
   if (spending === undefined) return;
   const { place } = spending;
   throw new SpentSplitError(collection, split, {

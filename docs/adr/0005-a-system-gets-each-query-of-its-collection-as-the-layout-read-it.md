@@ -1,5 +1,7 @@
 # A system gets each query of its collection as the layout read it
 
+Superseded in part on 2026-12-27 (#11345) for a name: `QueryFormat` is `RowFormat` of `@capricious/collections` ([its ADR 0011](../../packages/collections/docs/adr/0011-one-row-format-reads-and-writes-the-row-of-a-query-and-of-a-document.md)).
+
 Superseded in part on 2026-12-27 (zukhruf #11270) for the package that decision 6 names. `DepthPool`, `Topics`, `TestCollection`, `Layout` and `QueryFormat` are of `@capricious/collections` now, not of `@zukhruf/evals`, and the scorer that takes a `TestCollection<unknown>` is its `RetrievalEvaluator`, in place of `RelevanceEvaluator` ([ADR 0010 of collections](../../packages/collections/docs/adr/0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md)). The pool and the scorer still read ids only.
 
 Status: Accepted 2026-12-14 (backlog #8168, step 2; step 1 is `@zukhruf/evals` ranking ADR 0019, zukhruf 703fbf91).

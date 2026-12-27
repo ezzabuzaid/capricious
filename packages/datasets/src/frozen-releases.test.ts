@@ -9,7 +9,7 @@ import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { Command } from '@zukhruf/process';
 import z from 'zod';
 
-import { MtebLayout, type QueryFormat } from '@capricious/collections';
+import { MtebLayout, type RowFormat } from '@capricious/collections';
 
 import { GroupRoles, ReleaseLock } from './index.ts';
 import { lockFile } from './release/release-lock.ts';
@@ -92,7 +92,7 @@ async function freeze(path: string, lock: LockFile) {
   return { release: lock.release, commit, folder, record };
 }
 
-const everyField: QueryFormat<Readonly<Record<string, unknown>>> = {
+const everyField: RowFormat<Readonly<Record<string, unknown>>> = {
   fields: [],
   parse: (fields) => ({ ...fields }),
   stringify: (query) => query,

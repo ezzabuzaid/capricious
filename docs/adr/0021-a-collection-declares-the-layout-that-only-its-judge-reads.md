@@ -1,5 +1,7 @@
 # A collection declares the layout that only its judge reads
 
+Superseded in part on 2026-12-27 (#11345) for decision 5 and for the second consequence: a layout names the columns that it reads in `columns()`, apart from its `toJSON()`. The definition of each stage that renders a prompt holds those of the `judgeLayout`, as `judgeColumns`, when they are not the default ones, so a change of the column is in the definition ([ADR 0011 of collections](../../packages/collections/docs/adr/0011-one-row-format-reads-and-writes-the-row-of-a-query-and-of-a-document.md)).
+
 Superseded in part on 2026-12-27 (zukhruf #11270) for the name of a layout in the consequences. `HfDatasetLayout` of `@zukhruf/evals` is `MtebLayout` of `@capricious/collections` now ([ADR 0010 of collections](../../packages/collections/docs/adr/0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md)). Its `toJSON()` still does not name the columns that it reads.
 
 Status: Accepted 2026-12-27 (backlog #10429).

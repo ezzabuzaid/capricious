@@ -12,23 +12,21 @@ import { RunEvaluation } from '@zukhruf/evals/ranking';
 import type { SchemaElement } from 'hyparquet';
 
 // @public
-export class BeirLayout<Q = string> implements Layout<Q> {
-    constructor(options: (BeirSplitOptions & {
-        readonly queries: QueryFormat<Q>;
-    }) | WhenText<Q, BeirSplitOptions & {
-        readonly queries?: never;
-    }>);
+export class BeirLayout<Q = string, D extends Document = Document> implements Layout<Q, D> {
+    constructor(options: BeirSplitOptions & FormatOptions<Q, D>);
     // (undocumented)
-    read(fileSystem: FileSystem): Promise<SplitData<Q>>;
+    columns(): FormatColumns;
     // (undocumented)
-    readTopics(fileSystem: FileSystem): Promise<TopicsData<Q>>;
+    read(fileSystem: FileSystem): Promise<SplitData<Q, D>>;
+    // (undocumented)
+    readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>>;
     // (undocumented)
     toJSON(): {
         readonly format: 'beir';
         readonly split: string;
     };
     // (undocumented)
-    write(topics: Topics<Q>, directory: string): Promise<void>;
+    write(topics: Topics<Q, D>, directory: string): Promise<void>;
 }
 
 // @public (undocumented)
@@ -37,10 +35,10 @@ export type BeirSplitOptions = {
 };
 
 // @public
-export interface Corpus {
+export interface Corpus<D extends Document = Document> {
     // (undocumented)
-    [Symbol.asyncIterator](): AsyncIterator<[id: string, document: Document]>;
-    get(id: string): Promise<Document | undefined>;
+    [Symbol.asyncIterator](): AsyncIterator<[id: string, document: D]>;
+    get(id: string): Promise<D | undefined>;
     // (undocumented)
     has(id: string): boolean;
     readonly size: number;
@@ -61,46 +59,61 @@ export type Document = {
 };
 
 // @public
-export class JsonQrelsLayout<Q = string> implements Layout<Q> {
-    constructor(options: {
-        readonly queries: QueryFormat<Q>;
-    });
-    constructor(...none: WhenText<Q, []>);
+export type FormatColumns = {
+    readonly queries?: readonly string[];
+    readonly documents?: readonly string[];
+};
+
+// @public
+export type FormatOptions<Q, D extends Document> = ({
+    readonly queries: RowFormat<Q>;
+} | WhenText<Q, {
+    readonly queries?: never;
+}>) & ({
+    readonly documents: RowFormat<D>;
+} | WhenDocument<D, {
+    readonly documents?: never;
+}>);
+
+// @public
+export class JsonQrelsLayout<Q = string, D extends Document = Document> implements Layout<Q, D> {
+    constructor(options: FormatOptions<Q, D>);
+    constructor(...none: WhenText<Q, WhenDocument<D, []>>);
     // (undocumented)
-    read(fileSystem: FileSystem): Promise<SplitData<Q>>;
+    columns(): FormatColumns;
     // (undocumented)
-    readTopics(fileSystem: FileSystem): Promise<TopicsData<Q>>;
+    read(fileSystem: FileSystem): Promise<SplitData<Q, D>>;
+    // (undocumented)
+    readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>>;
     // (undocumented)
     toJSON(): {
         readonly format: 'json';
     };
     // (undocumented)
-    write(topics: Topics<Q>, directory: string): Promise<void>;
+    write(topics: Topics<Q, D>, directory: string): Promise<void>;
 }
 
 // @public
-export interface Layout<Q = string> {
+export interface Layout<Q = string, D extends Document = Document> {
+    columns(): FormatColumns;
     // (undocumented)
-    read(fileSystem: FileSystem): Promise<SplitData<Q>>;
+    read(fileSystem: FileSystem): Promise<SplitData<Q, D>>;
     // (undocumented)
-    readTopics(fileSystem: FileSystem): Promise<TopicsData<Q>>;
+    readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>>;
     toJSON(): {
         readonly format: string;
     };
     // (undocumented)
-    write(topics: Topics<Q>, directory: string): Promise<void>;
+    write(topics: Topics<Q, D>, directory: string): Promise<void>;
 }
 
 // @public
-export class MemoryCorpus implements Corpus {
+export class MemoryCorpus<D extends Document = Document> implements Corpus<D> {
     // (undocumented)
-    [Symbol.asyncIterator](): AsyncGenerator<[
-    id: string,
-    document: Document
-    ]>;
-    constructor(documents: ReadonlyMap<string, Document>);
+    [Symbol.asyncIterator](): AsyncGenerator<[id: string, document: D]>;
+    constructor(documents: ReadonlyMap<string, D>);
     // (undocumented)
-    get(id: string): Promise<Document | undefined>;
+    get(id: string): Promise<D | undefined>;
     // (undocumented)
     has(id: string): boolean;
     // (undocumented)
@@ -108,22 +121,20 @@ export class MemoryCorpus implements Corpus {
 }
 
 // @public
-export class MtebLayout<Q = string> implements Layout<Q> {
-    constructor(options: (MtebSplitOptions & {
-        readonly queries: QueryFormat<Q>;
-    }) | WhenText<Q, MtebSplitOptions & {
-        readonly queries?: never;
-    }>);
+export class MtebLayout<Q = string, D extends Document = Document> implements Layout<Q, D> {
+    constructor(options: MtebSplitOptions & FormatOptions<Q, D>);
     // (undocumented)
-    read(fileSystem: FileSystem): Promise<SplitData<Q>>;
-    readTopics(fileSystem: FileSystem): Promise<TopicsData<Q>>;
+    columns(): FormatColumns;
+    // (undocumented)
+    read(fileSystem: FileSystem): Promise<SplitData<Q, D>>;
+    readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>>;
     // (undocumented)
     toJSON(): {
         readonly format: 'mteb';
         readonly subset?: string;
         readonly split: string;
     };
-    write(topics: Topics<Q>, directory: string): Promise<void>;
+    write(topics: Topics<Q, D>, directory: string): Promise<void>;
 }
 
 // @public (undocumented)
@@ -153,65 +164,103 @@ export class Pool {
 }
 
 // @public
-export interface QueryFormat<Q> {
-    readonly fields: ReadonlyArray<readonly [SchemaElement, ...SchemaElement[]]>;
-    parse(fields: Readonly<Record<string, unknown>>): Q;
-    stringify(query: Q): Readonly<Record<string, unknown>>;
-}
-
-// @public
 export class RetrievalEvaluator {
     constructor(collection: TestCollection<unknown>, measures: readonly Measure[]);
     evaluate(run: Run): RunEvaluation;
 }
 
 // @public
-export type SplitData<Q = string> = TopicsData<Q> & {
+export interface RowFormat<T> {
+    readonly fields: ReadonlyArray<readonly [SchemaElement, ...SchemaElement[]]>;
+    parse(fields: Readonly<Record<string, unknown>>): T;
+    stringify(value: T): Readonly<Record<string, unknown>>;
+}
+
+// @public
+export type SplitData<Q = string, D extends Document = Document> = TopicsData<Q, D> & {
     readonly qrels: Qrels;
 };
 
 // @public
-export class TestCollection<Q = string> extends TopicsWithQrels<Q> {
-    constructor(input: SplitData<Q> & {
+export class TestCollection<Q = string, D extends Document = Document> extends TopicsWithQrels<Q, D> {
+    constructor(input: SplitData<Q, D> & {
         readonly ignoreIdenticalIds: boolean;
     });
 }
 
 // @public
-export class TextQuery implements QueryFormat<string> {
+export class TextDocument implements RowFormat<Document & {
+    readonly title: undefined;
+}> {
+    constructor(input: {
+        readonly text: string;
+    });
     // (undocumented)
-    readonly fields: ReadonlyArray<readonly [SchemaElement, ...SchemaElement[]]>;
+    readonly fields: RowFormat<Document>['fields'];
+    // (undocumented)
+    parse(fields: Readonly<Record<string, unknown>>): Document & {
+        readonly title: undefined;
+    };
+    stringify(document: Document & {
+        readonly title: undefined;
+    }): Readonly<Record<string, unknown>>;
+}
+
+// @public
+export class TextQuery implements RowFormat<string> {
+    constructor(input?: {
+        readonly text: string;
+    });
+    // (undocumented)
+    readonly fields: RowFormat<string>['fields'];
     // (undocumented)
     parse(fields: Readonly<Record<string, unknown>>): string;
     // (undocumented)
-    stringify(text: string): Readonly<Record<string, unknown>>;
+    stringify(query: string): Readonly<Record<string, unknown>>;
 }
 
 // @public
-export class Topics<Q = string> {
-    constructor(input: TopicsData<Q> & {
+export class TitledDocument implements RowFormat<Document> {
+    constructor(input?: {
+        readonly title: string;
+        readonly text: string;
+    });
+    // (undocumented)
+    readonly fields: RowFormat<Document>['fields'];
+    // (undocumented)
+    parse(fields: Readonly<Record<string, unknown>>): Document;
+    // (undocumented)
+    stringify(input: Document): Readonly<Record<string, unknown>>;
+}
+
+// @public
+export class Topics<Q = string, D extends Document = Document> {
+    constructor(input: TopicsData<Q, D> & {
         readonly ignoreIdenticalIds: boolean;
     });
     // (undocumented)
-    readonly corpus: Corpus;
+    readonly corpus: Corpus<D>;
     readonly ignoreIdenticalIds: boolean;
     readonly queries: ReadonlyMap<string, Q>;
 }
 
 // @public
-export type TopicsData<Q = string> = {
-    readonly corpus: Corpus;
+export type TopicsData<Q = string, D extends Document = Document> = {
+    readonly corpus: Corpus<D>;
     readonly queries: ReadonlyMap<string, Q>;
 };
 
 // @public
-export class TopicsWithQrels<Q = string> extends Topics<Q> {
-    constructor(input: SplitData<Q> & {
+export class TopicsWithQrels<Q = string, D extends Document = Document> extends Topics<Q, D> {
+    constructor(input: SplitData<Q, D> & {
         readonly ignoreIdenticalIds: boolean;
     });
     // (undocumented)
     readonly qrels: Qrels;
 }
+
+// @public
+export type WhenDocument<D extends Document, T> = [Document] extends [D] ? [keyof D] extends [keyof Document] ? T : never : never;
 
 // @public
 export type WhenText<Q, T> = [Q] extends [string] ? [string] extends [Q] ? T : never : never;
