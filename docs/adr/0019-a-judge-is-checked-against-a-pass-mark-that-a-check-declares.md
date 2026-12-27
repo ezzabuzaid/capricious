@@ -1,5 +1,7 @@
 # A judge is checked against a pass mark that a check declares
 
+Confirmed by Ezz on 2026-12-27, after the release, for the declaration and its exit codes: the decision stands.
+
 Status: Accepted 2026-12-25 (backlog #8932).
 
 Decision-makers: the main session of #8932, from the evidence below. Ezz was away, and he has not ruled on the declaration or on its exit codes.
