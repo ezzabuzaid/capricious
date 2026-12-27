@@ -106,7 +106,7 @@ Each layout has the same calls:
 
 These rules hold for each file:
 
-- A row of the corpus has `_id`, `text` and an optional `title`, or the fields that the layout's [`documents`](#give-a-judge-another-text-of-the-same-row) names. Other fields are ignored. `MtebLayout` also takes the id in `id`.
+- A row of the corpus has `_id`, `text` and an optional `title`, or the fields that the layout's [`documents`](#give-a-judge-another-text-of-the-same-row) names. Other fields are ignored by `read` and `readTopics`; `readColumns` reads the ones that it is asked for by name. `MtebLayout` also takes the id in `id`.
 - An id that is a JSON number is read as its string. An id is never the empty string ([evals ranking ADR 0029](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0029-an-id-is-never-the-empty-string.md)). An id that is listed twice is refused, also in two files of one split.
 - A file of the corpus or of the queries is read in one pass, as a stream.
 
