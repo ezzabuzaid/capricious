@@ -1394,7 +1394,7 @@ const REFUSED_SHAPES: readonly Refused[] = [
     writes: [],
     next: topics('dev', 'q1'),
     fault:
-      /: The split "test" of the config "queries" names the paths \[.*\], and write adds rows to one parquet file \(\.parquet\)\./,
+      /: README\.md: the split "test" of the config "queries" names the paths \[.*\], and write adds rows to one parquet file \(\.parquet\)\./,
     instead: NAMED_FIRST,
   })),
   {
@@ -1409,7 +1409,7 @@ const REFUSED_SHAPES: readonly Refused[] = [
     writes: [],
     next: topics('test', 'q9'),
     fault:
-      /: The config "default" names no data_files, and the search of datasets finds no data file\./,
+      /: README\.md: the config "default" names no data_files, and the search of datasets finds no data file\./,
     instead: NAMED_FIRST,
   },
   {
@@ -1426,7 +1426,7 @@ const REFUSED_SHAPES: readonly Refused[] = [
     writes: [],
     next: topics('test', 'q1'),
     fault:
-      /: The split "dev" of the config "a-queries" names "gold\/d\*\.parquet", which matches no data file\./,
+      /: README\.md: the split "dev" of the config "a-queries" names "gold\/d\*\.parquet", which matches no data file\./,
     instead: NAMED_FIRST,
   },
   {
@@ -1437,7 +1437,8 @@ const REFUSED_SHAPES: readonly Refused[] = [
     },
     writes: [],
     next: inSubset('a', collection('Dev', 'g2')),
-    fault: /: The config "b-qrels" names no data_files, and the search/,
+    fault:
+      /: README\.md: the config "b-qrels" names no data_files, and the search/,
     instead: NAMED_FIRST,
   },
 ];
@@ -2032,7 +2033,8 @@ void test.each(
     {
       name: 'a subset with a sign that datasets refuses in the name of a config',
       target: { subset: 'a:b', split: 'dev' },
-      fault: /The config "a:b-corpus" of README\.md has one of/,
+      fault:
+        /: parse would refuse the new card: README\.md: the config "a:b-corpus" has one of/,
     },
     {
       name: 'the split queries',

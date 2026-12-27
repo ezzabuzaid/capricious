@@ -420,7 +420,7 @@ void test.each(
         ),
       },
       error:
-        /^RefusedDataError: The split "test" of the config "default" names "qrels\/test-\*", which matches no data file$/,
+        /^RefusedDataError: README\.md: the split "test" of the config "default" names "qrels\/test-\*", which matches no data file$/,
     },
     {
       name: 'a file that is not in the folder',
@@ -433,7 +433,7 @@ void test.each(
         ),
       },
       error:
-        /^RefusedDataError: The split "test" of the config "default" names "qrels\/gone\.jsonl", which matches no data file$/,
+        /^RefusedDataError: README\.md: the split "test" of the config "default" names "qrels\/gone\.jsonl", which matches no data file$/,
     },
     {
       name: 'a config whose two paths match no file',
@@ -445,7 +445,7 @@ void test.each(
           .replace('qrels/test.jsonl', 'qrels/gone.jsonl'),
       },
       error:
-        /^RefusedDataError: The split "train" of the config "default" names "qrels\/lost\.jsonl", which matches no data file; The split "test" of the config "default" names "qrels\/gone\.jsonl", which matches no data file$/,
+        /^RefusedDataError: README\.md: the split "train" of the config "default" names "qrels\/lost\.jsonl", which matches no data file; README\.md: the split "test" of the config "default" names "qrels\/gone\.jsonl", which matches no data file$/,
     },
     {
       name: 'a config with no data_files whose files the search cannot place',
@@ -458,7 +458,7 @@ void test.each(
         ),
       },
       error:
-        /^RefusedDataError: The config "corpus" names no data_files, and the search of datasets leaves out corpus\.jsonl, queries\.jsonl$/,
+        /^RefusedDataError: README\.md: the config "corpus" names no data_files, and the search of datasets leaves out "corpus\.jsonl", "queries\.jsonl"$/,
     },
     {
       name: 'a config with no data_files whose data_dir is no supported pattern',
@@ -471,7 +471,7 @@ void test.each(
         ),
       },
       error:
-        /^RefusedDataError: The config "corpus" has the data_dir "\[!a\]", which holds \[\^x\], \[!x\], \[\[:class:\]\], a backslash or a \*\* inside a part, and is not supported$/,
+        /^RefusedDataError: README\.md: the config "corpus" has the data_dir "\[!a\]", which holds \[\^x\], \[!x\], \[\[:class:\]\], a backslash or a \*\* inside a part, and is not supported$/,
     },
     {
       name: 'a file that is neither JSON Lines nor parquet',
@@ -500,6 +500,35 @@ void test.each(
       },
       error:
         /^RefusedDataError: qrels\/test\.jsonl, qrels\/more\.parquet: the split "test" of the config "default" names files of the extensions \.jsonl and \.parquet, and one split is read in one form$/,
+    },
+    {
+      name: 'a path of .huggingface.yaml that matches no file',
+      layout: new MtebLayout({ split: 'test' }),
+      files: {
+        ...SCIFACT,
+        '.huggingface.yaml':
+          'configs:\n- config_name: default\n  data_files: qrels/gone.jsonl\n- config_name: corpus\n  data_files: corpus.jsonl\n- config_name: queries\n  data_files: queries.jsonl\n',
+      },
+      error:
+        /^RefusedDataError: \.huggingface\.yaml: the split "train" of the config "default" names "qrels\/gone\.jsonl", which matches no data file$/,
+    },
+    {
+      name: 'a split that a config of .huggingface.yaml lacks',
+      layout: new MtebLayout({ split: 'test' }),
+      files: {
+        ...SCIFACT,
+        '.huggingface.yaml':
+          'configs:\n- config_name: default\n  data_files:\n  - split: dev\n    path: qrels/test.jsonl\n  - split: train\n    path: qrels/train.jsonl\n- config_name: corpus\n  data_files: corpus.jsonl\n- config_name: queries\n  data_files: queries.jsonl\n',
+      },
+      error:
+        /^RefusedDataError: \.huggingface\.yaml: the config "default" has no split "test", and more than one split: dev, train$/,
+    },
+    {
+      name: 'an empty list of configs in .huggingface.yaml',
+      layout: new MtebLayout({ split: 'test' }),
+      files: { ...SCIFACT, '.huggingface.yaml': 'configs: []\n' },
+      error:
+        /^RefusedDataError: \.huggingface\.yaml: the card has no config "default" or "qrels" for the qrels; it names no configs$/,
     },
     {
       name: 'a card with no front matter',
@@ -665,7 +694,7 @@ void test('write to a repository whose corpus config names no data_files refuses
   // Assert
   await assert.rejects(
     write,
-    /^RangeError: write changed nothing in .*: The config "corpus" of README\.md names no data_files, and write adds rows to one parquet file that the card names\. Instead, write into a new folder, or name one parquet file for each split of the config in the card \(DatasetCard\.withSplit\)$/,
+    /^RangeError: write changed nothing in .*: README\.md: the config "corpus" names no data_files, and write adds rows to one parquet file that the card names\. Instead, write into a new folder, or name one parquet file for each split of the config in the card \(DatasetCard\.withSplit\)$/,
   );
   assert.deepEqual(await readdir(folder.path), ['README.md']);
 });
@@ -1119,7 +1148,7 @@ void test('write to a repository whose corpus config names a JSON Lines file ref
   // Assert
   await assert.rejects(
     write,
-    /^RangeError: write changed nothing in .*: The split "corpus" of the config "corpus" names the paths \["corpus\.jsonl"\], and write adds rows to one parquet file \(\.parquet\)\. Instead, write into a new folder, or name one parquet file for each split of the config in the card \(DatasetCard\.withSplit\)$/,
+    /^RangeError: write changed nothing in .*: README\.md: the split "corpus" of the config "corpus" names the paths \["corpus\.jsonl"\], and write adds rows to one parquet file \(\.parquet\)\. Instead, write into a new folder, or name one parquet file for each split of the config in the card \(DatasetCard\.withSplit\)$/,
   );
   assert.equal(
     await readFile(join(folder.path, 'corpus.jsonl'), 'utf8'),
@@ -1727,13 +1756,13 @@ void test.each(
       name: 'that the card names by a glob with no file',
       path: 'qrels/dev-*.parquet',
       error:
-        /^RangeError: write changed nothing in \S+: The split "dev" of the config "search-qrels" names "qrels\/dev-\*\.parquet", which matches no data file\. Instead, /,
+        /^RangeError: write changed nothing in \S+: README\.md: the split "dev" of the config "search-qrels" names "qrels\/dev-\*\.parquet", which matches no data file\. Instead, /,
     },
     {
       name: 'that the card names by two globs with no file',
       path: '[qrels/dev-*.parquet, qrels/more-*.parquet]',
       error:
-        /^RangeError: write changed nothing in \S+: The split "dev" of the config "search-qrels" names "qrels\/dev-\*\.parquet", which matches no data file; The split "dev" of the config "search-qrels" names "qrels\/more-\*\.parquet", which matches no data file\. Instead, write into a new folder, or name a file of its own for each split in the card before the first write \(DatasetCard\.withSplit\)$/,
+        /^RangeError: write changed nothing in \S+: README\.md: the split "dev" of the config "search-qrels" names "qrels\/dev-\*\.parquet", which matches no data file; README\.md: the split "dev" of the config "search-qrels" names "qrels\/more-\*\.parquet", which matches no data file\. Instead, write into a new folder, or name a file of its own for each split in the card before the first write \(DatasetCard\.withSplit\)$/,
     },
   ],
   ({ name, path, error }) =>
@@ -2043,7 +2072,7 @@ void test('write of topics to a repository whose queries config names no data_fi
   // Assert
   await assert.rejects(
     write,
-    /^RangeError: write changed nothing in .*: The config "queries" of README\.md names no data_files, and write adds rows to one parquet file that the card names\. Instead, /,
+    /^RangeError: write changed nothing in .*: README\.md: the config "queries" names no data_files, and write adds rows to one parquet file that the card names\. Instead, /,
   );
   assert.deepEqual(
     (await readdir(folder.path)).toSorted(),

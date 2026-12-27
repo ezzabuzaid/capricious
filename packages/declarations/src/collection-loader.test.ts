@@ -103,7 +103,7 @@ void test.each(
       name: 'a grade that is not a whole number',
       files: { 'qrels.json': '{"q1":{"d1":1.5}}' },
       problems: [
-        'qrels.json: the grade of "d1" for the query "q1" is a whole number, not 1.5',
+        'qrels.json: the grade of "d1" for the query "q1" is a whole number from -9007199254740991 to 9007199254740991, not 1.5',
       ],
       cause: RefusedDataError,
     },

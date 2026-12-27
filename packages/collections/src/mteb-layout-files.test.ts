@@ -565,7 +565,7 @@ void test('write to a repository whose corpus split is a glob of parquet shards 
   // Assert
   await assert.rejects(
     write,
-    /^RangeError: write changed nothing in .*: The split "test" of the config "corpus" names the paths \["corpus\/test-\*"\], and write adds rows to one parquet file \(\.parquet\)\. Instead, /,
+    /^RangeError: write changed nothing in .*: README\.md: the split "test" of the config "corpus" names the paths \["corpus\/test-\*"\], and write adds rows to one parquet file \(\.parquet\)\. Instead, /,
   );
 });
 

@@ -108,11 +108,12 @@ export async function writeRelease(
   const dataset = await new DatasetRepository(
     new DirFileSystem(folder),
   ).resolve();
+  const { configsFile } = dataset.card;
   const problems = [
-    ...dataset.problems.map(({ message }) => message),
+    ...dataset.problems.map(({ message }) => `${configsFile}: ${message}`),
     ...dataset.undeclared.map(
       (path) =>
-        `${path}: no split of any config in README.md names this data file`,
+        `${path}: no split of any config in ${configsFile} names this data file`,
     ),
   ];
   if (problems.length > 0)

@@ -157,7 +157,7 @@ void test.each(
       refusal: 'a grade that is no whole number',
       qrels: { 'qrels/test.tsv': 'h\nq1\td1\thigh\n' },
       message:
-        'qrels/test.tsv: line 2: the grade of "d1" is a whole number, not "high"',
+        'qrels/test.tsv: line 2: the grade of "d1" is a whole number from -9007199254740991 to 9007199254740991, not "high"',
     },
     {
       ...beir,
@@ -176,14 +176,14 @@ void test.each(
       refusal: 'a grade that is text',
       qrels: { 'qrels.json': '{"q1": {"d1": "1"}}' },
       message:
-        'qrels.json: the grade of "d1" for the query "q1" is a whole number, not "1"',
+        'qrels.json: the grade of "d1" for the query "q1" is a whole number from -9007199254740991 to 9007199254740991, not "1"',
     },
     {
       ...json,
       refusal: 'a grade of 1.5',
       qrels: { 'qrels.json': '{"q1": {"d1": 1.5}}' },
       message:
-        'qrels.json: the grade of "d1" for the query "q1" is a whole number, not 1.5',
+        'qrels.json: the grade of "d1" for the query "q1" is a whole number from -9007199254740991 to 9007199254740991, not 1.5',
     },
     {
       ...json,
@@ -208,7 +208,7 @@ void test.each(
         }),
       },
       message:
-        'qrels.jsonl: line 1: the grade of "d1" is a whole number, not "high"',
+        'qrels.jsonl: line 1: the grade of "d1" is a whole number from -9007199254740991 to 9007199254740991, not "high"',
     },
     {
       ...huggingFace,
@@ -347,7 +347,7 @@ configs:
         assert.ok(error instanceof RefusedDataError);
         assert.equal(
           error.message,
-          `The config "corpus" of README.md names "${path}": a path is relative to the root of the dataset, with no empty, "." or ".." part and no lone surrogate`,
+          `README.md: the config "corpus" names "${path}": a path is relative to the root of the dataset, with no empty, "." or ".." part and no lone surrogate`,
         );
         assert.ok(error.cause instanceof RefusedCardError);
         return true;

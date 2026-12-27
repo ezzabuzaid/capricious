@@ -343,7 +343,12 @@ export class MtebLayout<
 
   // The asked split or the config's only split, as MTEB's _get_split
   // (retrieval_dataset_loaders.py:123-135), so one corpus serves every split.
-  #pick(config: string, asked: string, splits: DataFiles | DataFilesPatterns) {
+  #pick(
+    { configsFile }: DatasetCard,
+    config: string,
+    asked: string,
+    splits: DataFiles | DataFilesPatterns,
+  ) {
     const entries = [...splits];
     const picked =
       entries.length === 1
@@ -351,7 +356,7 @@ export class MtebLayout<
         : entries.find(([split]) => split === asked);
     if (picked === undefined)
       throw new RefusedDataError(
-        `${CARD}: the config "${config}" has no split "${asked}", and more than one split: ${[...splits.keys()].join(', ')}`,
+        `${configsFile}: the config "${config}" has no split "${asked}", and more than one split: ${[...splits.keys()].join(', ')}`,
       );
     return picked;
   }
@@ -361,7 +366,9 @@ export class MtebLayout<
     if (files === undefined) throw noConfig(dataset.card, `"${config}"`);
     if (files.kind === 'refused')
       throw new RefusedDataError(
-        files.problems.map(({ message }) => message).join('; '),
+        files.problems
+          .map(({ message }) => `${dataset.card.configsFile}: ${message}`)
+          .join('; '),
       );
     return files.splits;
   }
@@ -375,7 +382,7 @@ export class MtebLayout<
     asked: string,
   ): readonly RowFile[] {
     const splits = this.#splits(dataset, config);
-    const [split, names] = this.#pick(config, asked, splits);
+    const [split, names] = this.#pick(dataset.card, config, asked, splits);
     const named = `the split "${split}" of the config "${config}"`;
     const extensions = new Set(names.map((name) => extname(name)));
     const read = names.map((name) => {
@@ -440,12 +447,12 @@ export class MtebLayout<
       corpus:
         corpus === undefined
           ? 'corpus.parquet'
-          : below(corpus, this.#written(directory, corpus)),
+          : below(corpus, this.#written(directory, card, corpus)),
       queries: new Map(
         queries === undefined
           ? []
-          : Array.from(declared(directory, queries), ([split, paths]) => {
-              const fault = unwritable(queries.name, split, paths);
+          : Array.from(declared(directory, card, queries), ([split, paths]) => {
+              const fault = unwritable(card, queries.name, split, paths);
               if (fault !== undefined)
                 throw refusal(directory, fault, NAME_FILES);
               return [split, paths[0]];
@@ -775,13 +782,18 @@ export class MtebLayout<
 
   // The one parquet file of the config's split, which write adds rows to: the
   // file that the card names, which may not be there yet.
-  #written(directory: string, config: DatasetConfig): string {
+  #written(
+    directory: string,
+    card: DatasetCard,
+    config: DatasetConfig,
+  ): string {
     const [split, paths] = this.#pick(
+      card,
       config.name,
       this.#split,
-      declared(directory, config),
+      declared(directory, card, config),
     );
-    const fault = unwritable(config.name, split, paths);
+    const fault = unwritable(card, config.name, split, paths);
     if (fault !== undefined) throw refusal(directory, fault, NAME_ONE);
     return paths[0];
   }
@@ -789,12 +801,13 @@ export class MtebLayout<
 
 function declared(
   directory: string,
+  { configsFile }: DatasetCard,
   { name, patterns }: DatasetConfig,
 ): DataFilesPatterns {
   if (patterns === undefined)
     throw refusal(
       directory,
-      `The config "${name}" of ${CARD} names no data_files, and write adds rows to one parquet file that the card names`,
+      `${configsFile}: the config "${name}" names no data_files, and write adds rows to one parquet file that the card names`,
       NAME_ONE,
     );
   return patterns;
@@ -815,7 +828,10 @@ async function cardToMerge(directory: string): Promise<DatasetCard> {
   const yaml = await readIfAny(join(directory, STANDALONE_YAML));
   try {
     const card = DatasetCard.parse(CARD, text ?? '');
-    if (yaml !== undefined && replacesConfigs(yaml))
+    if (
+      yaml !== undefined &&
+      card.replacedBy(STANDALONE_YAML, yaml).configsFile === STANDALONE_YAML
+    )
       throw refusal(
         directory,
         `${STANDALONE_YAML} has configs, which take the place of those of ${CARD}: write merges its configs into ${CARD}, so the card that it writes would not be the card that is read`,
@@ -828,28 +844,20 @@ async function cardToMerge(directory: string): Promise<DatasetCard> {
   }
 }
 
-// Whether the YAML has the key configs, also with an empty list: then a card
-// with no config and a card with one are read with the same configs.
-function replacesConfigs(yaml: string): boolean {
-  const none = DatasetCard.parse(CARD, '');
-  const one = none.withSplit('corpus', 'corpus', 'corpus.parquet');
-  return (
-    none.replacedBy(STANDALONE_YAML, yaml).configs.length ===
-    one.replacedBy(STANDALONE_YAML, yaml).configs.length
-  );
-}
-
 function refusedCard(error: RefusedCardError): RefusedDataError {
   return new RefusedDataError(error.message, { cause: error });
 }
 
-function noConfig({ configs }: DatasetCard, wanted: string): RefusedDataError {
+function noConfig(
+  { configs, configsFile }: DatasetCard,
+  wanted: string,
+): RefusedDataError {
   const named =
     configs.length === 0
       ? 'it names no configs'
       : `its configs are ${configs.map(({ name }) => name).join(', ')}`;
   return new RefusedDataError(
-    `${CARD}: the card has no config ${wanted}; ${named}`,
+    `${configsFile}: the card has no config ${wanted}; ${named}`,
   );
 }
 
@@ -881,24 +889,27 @@ function withFolders(path: string): readonly string[] {
 // A config that does not resolve has files that nobody can tell.
 function checkResolved(
   { directory }: { readonly directory: string },
-  { problems }: NamedFiles,
+  { card, problems }: NamedFiles,
 ): void {
   if (problems.length > 0)
     throw refusal(
       directory,
-      problems.map(({ message }) => message).join('; '),
+      problems
+        .map(({ message }) => `${card.configsFile}: ${message}`)
+        .join('; '),
       NAME_FILES,
     );
 }
 
 function unwritable(
+  { configsFile }: DatasetCard,
   config: string,
   split: string,
   paths: readonly [string, ...string[]],
 ): string | undefined {
   const [path] = paths;
   return paths.length > 1 || GLOB.test(path) || extname(path) !== '.parquet'
-    ? `The split "${split}" of the config "${config}" names the paths ${JSON.stringify(paths)}, and write adds rows to one parquet file (.parquet)`
+    ? `${configsFile}: the split "${split}" of the config "${config}" names the paths ${JSON.stringify(paths)}, and write adds rows to one parquet file (.parquet)`
     : undefined;
 }
 
