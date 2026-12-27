@@ -240,7 +240,7 @@ export default new CollectionLoader(
 
 ### The evaluation
 
-An evaluation file default-exports an `Evaluation` (`packages/declarations/src/declarations.ts`), one of two kinds. A judged evaluation declares the collection, the systems by name, the run depth, the pool depth, the judge, an optional budget and the measures. An evaluation with no judge declares neither a pool nor a judge ([below](#an-evaluation-with-no-judge)). It imports each piece, so each reference has a type, and "go to definition" works:
+An evaluation file default-exports an `Evaluation` (`packages/declarations/src/declarations.ts`), one of two kinds. A judged evaluation declares the collection, the systems by name, the run depth, the pool depth, the judge, an optional budget and the measures. An evaluation with no judge declares neither a pool nor a judge ([below](#an-evaluation-with-no-judge)). Both kinds can declare `slices` ([below](#a-part-of-the-collection-scored-apart)). It imports each piece, so each reference has a type, and "go to definition" works:
 
 ```ts title="apps/scifact/src/evaluations/scifact-bm25.ts"
 import {

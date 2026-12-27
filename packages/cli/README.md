@@ -131,6 +131,8 @@ export class CollectionLoader<
   peopleGraded(): readonly CollectionLoader<Q, T, 'HumanGrades'>[];
   // HumanGrades: { snapshot, scale, collection }; NoGrades: { snapshot, topics }
   load(split: T[number]): Promise<LoadedSplit<Q, G>>;
+  // The named columns of the rows that load reads, which a slice reads.
+  readColumns(split: T[number], names: ColumnNames): Promise<ColumnsData>;
 }
 // People graded the collection: its qrels, checked on the scale.
 export class HumanGrades implements CollectionGrades<'HumanGrades'> {

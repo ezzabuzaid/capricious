@@ -53,7 +53,7 @@ The stages flow in one direction:
 
 All four kinds of file are declarations: none runs by itself. The bin derives stages from each one:
 
-- An **evaluation** says what to score: the collection, the systems, the measures, and the pool and the judge when the qrels have holes. Its stages run each system, judge the pool, and score each run. Their output is the scores files: each run's value of each measure on each query.
+- An **evaluation** says what to score: the collection, the systems, the measures, and the pool and the judge when the qrels have holes. It can also declare [slices](./recipes/declare-an-evaluation-in-folders.md#a-part-of-the-collection-scored-apart), parts of the collection that are scored beside the whole. Its stages run each system, judge the pool, and score each run. Their output is the scores files: each run's value of each measure on each query, of the whole split and of each slice.
 - A **comparison** asks one question about one evaluation's scores, such as "is `word-overlap` better than `by-id` on nDCG@10?" It holds no system code and names the systems and the measures by name. Its stages read the scores files and write the verdicts and the report page. One evaluation can have many comparisons, each with its own question.
 - A **decision** also imports an evaluation. It reads the evaluation's scores on the selection split to name the leader, but on the held-out split it has stages of its own: only it runs the baseline and the change there, and it confirms the change once ([Decisions](#decisions-when-you-want-to-ship-it)).
 - A **check** asks one question about a judge: "does it make at most this many mistakes on pairs that people graded?" It imports a judge and collections, and no evaluation, because it scores no system ([Where the money goes](#where-the-money-goes)).
@@ -329,7 +329,7 @@ How to read it:
 - **Read the adjusted p, not the p.** Each verdict is one of a _family_ of tests that are read together, and the adjusted p keeps the chance of one false alarm in the family at 5%.
 - **The primary measure is a gate.** nDCG@10 is worse beyond chance, so the gate is closed. RR and R@100 have a raw p below 0.05, but they are behind the gate, so their adjusted p is 1 and they are `inconclusive`. This is the design working correctly, not a bug.
 - **Two intervals.** The _marginal_ interval is for one difference alone. The _simultaneous_ interval goes with the adjusted p. When they disagree, the adjusted p decides.
-- `capricious report <comparison>` writes the HTML page: the verdicts, each query's score, the queries that moved most, and each run's build time, latency (p50/p95/p99), model cost and throughput.
+- `capricious report <comparison>` writes the HTML page: the verdicts, each query's score, the queries that moved most, each run's build time, latency (p50/p95/p99), model cost and throughput, and the differences on each slice of the evaluation.
 
 ## Decisions: when you want to ship it
 
