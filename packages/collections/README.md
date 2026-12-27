@@ -871,7 +871,7 @@ export class RetrievalEvaluator {
 
 **Decisions**
 
-- [ADR 0001](./docs/adr/0001-a-beir-folder-is-read-as-beirs-generic-data-loader-reads-it.md): a BEIR folder is read as BEIR's GenericDataLoader reads it (superseded in part by [ADR 0005](./docs/adr/0005-a-query-is-a-string-or-a-hosts-record-and-a-query-format-reads-and-writes-its-row.md) and evals ranking ADR 0013).
+- [ADR 0001](./docs/adr/0001-a-beir-folder-is-read-as-beirs-generic-data-loader-reads-it.md): a BEIR folder is read as BEIR's GenericDataLoader reads it (superseded in part by [ADR 0005](./docs/adr/0005-a-query-is-a-string-or-a-hosts-record-and-a-query-format-reads-and-writes-its-row.md), evals ranking ADR 0013 and evals ranking ADR 0008).
 - [ADR 0002](./docs/adr/0002-a-test-collection-holds-ignore-identical-ids-and-refuses-a-judged-document-its-corpus-lacks-and-a-layout-reads-its-parts.md): a test collection holds ignoreIdenticalIds and refuses a judged document its corpus lacks, and a layout reads its parts (superseded in part by evals ranking ADR 0016).
 - [ADR 0003](./docs/adr/0003-a-hugging-face-dataset-layout-reads-a-subset-and-split-by-mtebs-config-names-and-writes-as-push-to-hub-does.md): a Hugging Face dataset layout reads a subset and split by MTEB's config names, and writes as push_to_hub does (superseded in part by ADR 0007 and ADR 0009, amended by ADR 0008).
 - [ADR 0004](./docs/adr/0004-topics-are-the-corpus-and-the-queries-with-no-grades-yet-and-a-depth-pool-pools-from-them-as-trectools-does.md): topics are the corpus and the queries with no grades yet, and a depth pool pools from them, as trectools does (superseded in part by ADR 0007).
