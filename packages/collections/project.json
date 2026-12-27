@@ -1,0 +1,7 @@
+{
+  "name": "collections",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/collections/src",
+  "projectType": "library",
+  "tags": ["npm:public", "scope:collections"]
+}

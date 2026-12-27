@@ -1,0 +1,46 @@
+{
+  "name": "@capricious/collections",
+  "version": "0.1.0",
+  "description": "A test collection for a search evaluation: its corpus, queries and qrels, the BEIR, MTEB and JSON layouts that read and write its files, the depth pool of its runs, and the evaluator that scores a run on it.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ezzabuzaid/capricious",
+    "directory": "packages/collections"
+  },
+  "type": "module",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "@capricious/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/spec/**",
+    "!**/*.tsbuildinfo",
+    "!**/*.test.*"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@zukhruf/evals": "^0.8.827",
+    "@zukhruf/fs": "^0.8.827",
+    "@zukhruf/hugging-face": "^0.8.827",
+    "hyparquet": "^1.35.3",
+    "hyparquet-compressors": "^1.1.5",
+    "hyparquet-writer": "^0.18.12"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@zukhruf/errors": "^0.8.827",
+    "@zukhruf/parameterized-test": "^0.8.827",
+    "@zukhruf/process": "^0.8.827",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  }
+}
