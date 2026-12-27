@@ -779,7 +779,7 @@ Move all imports of a program at once. With evals 0.8.827 or older, a program ca
 
 **Do not answer a cut decision record of before the move with `lost`.** `capricious confirm` writes one record for each held-out split, under a key that holds the `toJSON()` of the layout. A whole record is still matched by its queries, so a spent split stays spent. When a record from before the move is cut, such as by a merge, only its old key is left, and no split of `MtebLayout` has that key. `confirm` then blocks and offers to accept the record as lost. If you accept, a split that is spent can be confirmed a second time. Restore the file from git or from a backup ([Confirm a decision](../../docs/recipes/confirm-a-decision.md)).
 
-**`QueryFormat` of evals is `RowFormat` here** ([ADR 0011](./docs/adr/0011-one-row-format-reads-and-writes-the-row-of-a-query-and-of-a-document.md)). The migration of `@zukhruf/nx` 0.8.828 moves the import under its old name, so rename it by hand.
+**`QueryFormat` of evals is `RowFormat` here** ([ADR 0011](./docs/adr/0011-one-row-format-reads-and-writes-the-row-of-a-query-and-of-a-document.md)). The migration of `@zukhruf/nx` 0.8.828 moves the import under its old name, and the migration `rename-query-format-to-row-format` of 0.8.831 renames it with each use in the file, raises the `@capricious` pins to 0.1.105 and prints a step for each place that it cannot follow.
 
 ## Errors
 
