@@ -314,6 +314,7 @@ Two builds from one point of the warehouse give one digest and the same bytes. E
 | a release        | `Version`                  | `VERSION` + `RELEASE_NOTES` | —                                                                   |
 | `ReleaseLock`    | `download_checksums`       | `checksums.tsv`             | DVC `dvc.lock`                                                      |
 | `Subset`         | `BuilderConfig`            | `BuilderConfig`             | —                                                                   |
+| `Corpus`         | config `<subset>-corpus`   | —                           | —                                                                   |
 | `Split`          | `Split`, `ReadInstruction` | split dict                  | —                                                                   |
 | `features`       | `Features`                 | `FeaturesDict`              | —                                                                   |
 | `GroupRoles`     | —                          | —                           | sklearn `GroupShuffleSplit(groups)`, ML.NET `samplingKeyColumnName` |
