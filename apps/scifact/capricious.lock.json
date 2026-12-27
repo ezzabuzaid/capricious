@@ -41,7 +41,7 @@
         "../../packages/collections/dist/mteb-named-files.js": "sha256:aa9cae6ac03663f4ecbcbe28ff3ac8ab8922496de31f6e6178feada61ea7b6fa",
         "../../packages/collections/dist/mteb-qrels.js": "sha256:5720f2cafb6215a49ac57f044dda57869e8a6190beefb87dbba93293a255c02d",
         "../../packages/collections/dist/named-columns.js": "sha256:f5cd716f3220d3cf7e53b8efe0bcf967a0f7ae94602722bc31a94b83c4d6c305",
-        "../../packages/collections/dist/pair-slice.js": "sha256:9aa0faf9301dc9388e4325aecade9856dfe749718d4fbecf7a726ffbf7742861",
+        "../../packages/collections/dist/pair-slice.js": "sha256:82b8980979810613219305ef0be17eb3a8f38c4302b9a787c335bc604a669aa9",
         "../../packages/collections/dist/parquet-file.js": "sha256:bd350e3a261196421512b273cb64999bb7ebb37d6ce08163915fe6576ce53489",
         "../../packages/collections/dist/pool.js": "sha256:ee71859373639b8eac75398af8c9a26e5a021bed6e221f1c478b107382247677",
         "../../packages/collections/dist/retrieval-evaluator.js": "sha256:e4e68cddb928b435e6a047e0368b3b45d05cd4e107a77dcf640def727f9c040f",
@@ -556,7 +556,7 @@
         "../../packages/collections/dist/mteb-named-files.js": "sha256:aa9cae6ac03663f4ecbcbe28ff3ac8ab8922496de31f6e6178feada61ea7b6fa",
         "../../packages/collections/dist/mteb-qrels.js": "sha256:5720f2cafb6215a49ac57f044dda57869e8a6190beefb87dbba93293a255c02d",
         "../../packages/collections/dist/named-columns.js": "sha256:f5cd716f3220d3cf7e53b8efe0bcf967a0f7ae94602722bc31a94b83c4d6c305",
-        "../../packages/collections/dist/pair-slice.js": "sha256:9aa0faf9301dc9388e4325aecade9856dfe749718d4fbecf7a726ffbf7742861",
+        "../../packages/collections/dist/pair-slice.js": "sha256:82b8980979810613219305ef0be17eb3a8f38c4302b9a787c335bc604a669aa9",
         "../../packages/collections/dist/parquet-file.js": "sha256:bd350e3a261196421512b273cb64999bb7ebb37d6ce08163915fe6576ce53489",
         "../../packages/collections/dist/pool.js": "sha256:ee71859373639b8eac75398af8c9a26e5a021bed6e221f1c478b107382247677",
         "../../packages/collections/dist/retrieval-evaluator.js": "sha256:e4e68cddb928b435e6a047e0368b3b45d05cd4e107a77dcf640def727f9c040f",
@@ -1544,7 +1544,7 @@
         "../../packages/collections/dist/mteb-named-files.js": "sha256:aa9cae6ac03663f4ecbcbe28ff3ac8ab8922496de31f6e6178feada61ea7b6fa",
         "../../packages/collections/dist/mteb-qrels.js": "sha256:5720f2cafb6215a49ac57f044dda57869e8a6190beefb87dbba93293a255c02d",
         "../../packages/collections/dist/named-columns.js": "sha256:f5cd716f3220d3cf7e53b8efe0bcf967a0f7ae94602722bc31a94b83c4d6c305",
-        "../../packages/collections/dist/pair-slice.js": "sha256:9aa0faf9301dc9388e4325aecade9856dfe749718d4fbecf7a726ffbf7742861",
+        "../../packages/collections/dist/pair-slice.js": "sha256:82b8980979810613219305ef0be17eb3a8f38c4302b9a787c335bc604a669aa9",
         "../../packages/collections/dist/parquet-file.js": "sha256:bd350e3a261196421512b273cb64999bb7ebb37d6ce08163915fe6576ce53489",
         "../../packages/collections/dist/pool.js": "sha256:ee71859373639b8eac75398af8c9a26e5a021bed6e221f1c478b107382247677",
         "../../packages/collections/dist/retrieval-evaluator.js": "sha256:e4e68cddb928b435e6a047e0368b3b45d05cd4e107a77dcf640def727f9c040f",
@@ -2060,7 +2060,7 @@
         "../../packages/collections/dist/mteb-named-files.js": "sha256:aa9cae6ac03663f4ecbcbe28ff3ac8ab8922496de31f6e6178feada61ea7b6fa",
         "../../packages/collections/dist/mteb-qrels.js": "sha256:5720f2cafb6215a49ac57f044dda57869e8a6190beefb87dbba93293a255c02d",
         "../../packages/collections/dist/named-columns.js": "sha256:f5cd716f3220d3cf7e53b8efe0bcf967a0f7ae94602722bc31a94b83c4d6c305",
-        "../../packages/collections/dist/pair-slice.js": "sha256:9aa0faf9301dc9388e4325aecade9856dfe749718d4fbecf7a726ffbf7742861",
+        "../../packages/collections/dist/pair-slice.js": "sha256:82b8980979810613219305ef0be17eb3a8f38c4302b9a787c335bc604a669aa9",
         "../../packages/collections/dist/parquet-file.js": "sha256:bd350e3a261196421512b273cb64999bb7ebb37d6ce08163915fe6576ce53489",
         "../../packages/collections/dist/pool.js": "sha256:ee71859373639b8eac75398af8c9a26e5a021bed6e221f1c478b107382247677",
         "../../packages/collections/dist/retrieval-evaluator.js": "sha256:e4e68cddb928b435e6a047e0368b3b45d05cd4e107a77dcf640def727f9c040f",
@@ -2526,16 +2526,16 @@
         "zwitch": "sha256:85b75fa32afb1e5332addc68e9df6ff79e674a13d7f362e68e70d7c119e6f276"
       },
       "inputs": {
-        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:823b1d051c9b4269995c3273527de2c2f2e76289288b1a9f74b5f32b01bfbaa1",
+        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:cbca545368a44b09bc76322357fc12e517c4dbf2877734326fea91e0f0ed84f1",
         "output/runs/scifact/test/sqlite-bm25-unicode61.txt": "sha256:a91af8e94824de528f37f22766d91d92ae0cb0eebc5c105d81dc6c04ac96d70a",
-        "output/runs/scifact/test/sqlite-bm25.json": "sha256:c2783f12d8264ff0d16fee5cb7e53dc3981f00d1fa6f87c591517e4fbcf7ff84",
+        "output/runs/scifact/test/sqlite-bm25.json": "sha256:7c16e8027ebb02f5f17d379a35131afe0675a0529cef19f9dd1f04bded206335",
         "output/runs/scifact/test/sqlite-bm25.txt": "sha256:a17fea03dfa1894ceb9d28d724968d81803cae414f18f741756d596b56dc45b8",
         "output/scores/scifact-bm25/test/sqlite-bm25-unicode61.txt": "sha256:afada64873e243f2bc486c5b41be6ef9ecfcf65518784b5462cfb4876d662136",
         "output/scores/scifact-bm25/test/sqlite-bm25.txt": "sha256:f7233e3d98158adedc6c423d47e7a49734d7c9dbc0f8ff49fc3e17b44272d712",
         "output/verdicts/porter-vs-unicode61.json": "sha256:6ffd6a90875efcb89a53c6ebf33be8db8f43900487d56f422120cf218dd8116a"
       },
       "outputs": {
-        "output/reports/porter-vs-unicode61.html": "sha256:d759a3b7a215306eed95db8c5b988295a29e307eda9d970a5d1604044fca1364"
+        "output/reports/porter-vs-unicode61.html": "sha256:5f9ccd957c4737103df08f76a7a485da61a91793b4ec1ce5a9549f2d613c0822"
       },
       "formerOutputs": {}
     },
@@ -2579,7 +2579,7 @@
         "../../packages/collections/dist/mteb-named-files.js": "sha256:aa9cae6ac03663f4ecbcbe28ff3ac8ab8922496de31f6e6178feada61ea7b6fa",
         "../../packages/collections/dist/mteb-qrels.js": "sha256:5720f2cafb6215a49ac57f044dda57869e8a6190beefb87dbba93293a255c02d",
         "../../packages/collections/dist/named-columns.js": "sha256:f5cd716f3220d3cf7e53b8efe0bcf967a0f7ae94602722bc31a94b83c4d6c305",
-        "../../packages/collections/dist/pair-slice.js": "sha256:9aa0faf9301dc9388e4325aecade9856dfe749718d4fbecf7a726ffbf7742861",
+        "../../packages/collections/dist/pair-slice.js": "sha256:82b8980979810613219305ef0be17eb3a8f38c4302b9a787c335bc604a669aa9",
         "../../packages/collections/dist/parquet-file.js": "sha256:bd350e3a261196421512b273cb64999bb7ebb37d6ce08163915fe6576ce53489",
         "../../packages/collections/dist/pool.js": "sha256:ee71859373639b8eac75398af8c9a26e5a021bed6e221f1c478b107382247677",
         "../../packages/collections/dist/retrieval-evaluator.js": "sha256:e4e68cddb928b435e6a047e0368b3b45d05cd4e107a77dcf640def727f9c040f",
@@ -3051,7 +3051,7 @@
       },
       "inputs": {},
       "outputs": {
-        "output/runs/scifact/test/sqlite-bm25.json": "sha256:c2783f12d8264ff0d16fee5cb7e53dc3981f00d1fa6f87c591517e4fbcf7ff84",
+        "output/runs/scifact/test/sqlite-bm25.json": "sha256:7c16e8027ebb02f5f17d379a35131afe0675a0529cef19f9dd1f04bded206335",
         "output/runs/scifact/test/sqlite-bm25.txt": "sha256:a17fea03dfa1894ceb9d28d724968d81803cae414f18f741756d596b56dc45b8"
       },
       "formerOutputs": {}
@@ -3096,7 +3096,7 @@
         "../../packages/collections/dist/mteb-named-files.js": "sha256:aa9cae6ac03663f4ecbcbe28ff3ac8ab8922496de31f6e6178feada61ea7b6fa",
         "../../packages/collections/dist/mteb-qrels.js": "sha256:5720f2cafb6215a49ac57f044dda57869e8a6190beefb87dbba93293a255c02d",
         "../../packages/collections/dist/named-columns.js": "sha256:f5cd716f3220d3cf7e53b8efe0bcf967a0f7ae94602722bc31a94b83c4d6c305",
-        "../../packages/collections/dist/pair-slice.js": "sha256:9aa0faf9301dc9388e4325aecade9856dfe749718d4fbecf7a726ffbf7742861",
+        "../../packages/collections/dist/pair-slice.js": "sha256:82b8980979810613219305ef0be17eb3a8f38c4302b9a787c335bc604a669aa9",
         "../../packages/collections/dist/parquet-file.js": "sha256:bd350e3a261196421512b273cb64999bb7ebb37d6ce08163915fe6576ce53489",
         "../../packages/collections/dist/pool.js": "sha256:ee71859373639b8eac75398af8c9a26e5a021bed6e221f1c478b107382247677",
         "../../packages/collections/dist/retrieval-evaluator.js": "sha256:e4e68cddb928b435e6a047e0368b3b45d05cd4e107a77dcf640def727f9c040f",
@@ -3568,7 +3568,7 @@
       },
       "inputs": {},
       "outputs": {
-        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:823b1d051c9b4269995c3273527de2c2f2e76289288b1a9f74b5f32b01bfbaa1",
+        "output/runs/scifact/test/sqlite-bm25-unicode61.json": "sha256:cbca545368a44b09bc76322357fc12e517c4dbf2877734326fea91e0f0ed84f1",
         "output/runs/scifact/test/sqlite-bm25-unicode61.txt": "sha256:a91af8e94824de528f37f22766d91d92ae0cb0eebc5c105d81dc6c04ac96d70a"
       },
       "formerOutputs": {}
@@ -3613,7 +3613,7 @@
         "../../packages/collections/dist/mteb-named-files.js": "sha256:aa9cae6ac03663f4ecbcbe28ff3ac8ab8922496de31f6e6178feada61ea7b6fa",
         "../../packages/collections/dist/mteb-qrels.js": "sha256:5720f2cafb6215a49ac57f044dda57869e8a6190beefb87dbba93293a255c02d",
         "../../packages/collections/dist/named-columns.js": "sha256:f5cd716f3220d3cf7e53b8efe0bcf967a0f7ae94602722bc31a94b83c4d6c305",
-        "../../packages/collections/dist/pair-slice.js": "sha256:9aa0faf9301dc9388e4325aecade9856dfe749718d4fbecf7a726ffbf7742861",
+        "../../packages/collections/dist/pair-slice.js": "sha256:82b8980979810613219305ef0be17eb3a8f38c4302b9a787c335bc604a669aa9",
         "../../packages/collections/dist/parquet-file.js": "sha256:bd350e3a261196421512b273cb64999bb7ebb37d6ce08163915fe6576ce53489",
         "../../packages/collections/dist/pool.js": "sha256:ee71859373639b8eac75398af8c9a26e5a021bed6e221f1c478b107382247677",
         "../../packages/collections/dist/retrieval-evaluator.js": "sha256:e4e68cddb928b435e6a047e0368b3b45d05cd4e107a77dcf640def727f9c040f",

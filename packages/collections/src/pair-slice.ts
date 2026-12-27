@@ -76,19 +76,15 @@ export class PairSlice {
     this.#checkRows('document', all.documents, columns.documents);
     this.#checkCorpus(collection.corpus, columns.documents);
 
-    const queries = this.#query.match(all.queries, columns.queries);
-    const documents = this.#document.match(
-      columns.documents.keys(),
-      columns.documents,
+    const { queries, documents } = this.#match(
+      { queries: all.queries, documents: columns.documents.keys() },
+      columns,
     );
     const pairs = all.within(queries.matching, documents.matching);
-    if (pairs.queries.size === 0) {
-      this.#checkValues('query', this.#query, columns.queries);
-      this.#checkValues('document', this.#document, columns.documents);
+    if (pairs.queries.size === 0)
       throw new EmptySliceError(
         `no query of the slice "${this.name}" has a relevant pair in it, so no measure has a value: ${queries.matching.size} of ${all.queries.size} queries match, and ${documents.matching.size} of ${columns.documents.size} documents`,
       );
-    }
 
     return new SlicedCollection(
       new TestCollection<unknown>({
@@ -126,7 +122,7 @@ export class PairSlice {
    * a query with no relevant pair out of the scores, and its pairs are in the
    * slice all the same. A pair with another value in either row is outside, and
    * else a null in either row leaves it unknown. Columns that lack the query or
-   * the document are a `RefusedDataError`.
+   * the document are a `RefusedDataError`, and so is a value that no row has.
    */
   membership(
     { query, document }: Pair,
@@ -134,10 +130,11 @@ export class PairSlice {
   ): 'inside' | 'outside' | 'unknown' {
     this.#checkRows('query', new Set([query]), columns.queries);
     this.#checkRows('document', new Set([document]), columns.documents);
-    const sides = [
-      this.#query.match([query], columns.queries),
-      this.#document.match([document], columns.documents),
-    ];
+    const { queries, documents } = this.#match(
+      { queries: [query], documents: [document] },
+      columns,
+    );
+    const sides = [queries, documents];
     if (sides.every(({ matching }) => matching.size === 1)) return 'inside';
     const differs = sides.some(
       ({ matching, unknown }) => matching.size + unknown === 0,
@@ -170,6 +167,24 @@ export class PairSlice {
       throw new RefusedDataError(
         `the columns for the slice "${this.name}" have rows of ${rows.size} documents, and the corpus of the collection holds ${corpus.size}: read them from the files of the collection`,
       );
+  }
+
+  // The one way to an answer about a row, so none is given for a value that no
+  // row has. A side with a match has each value.
+  #match(
+    ids: {
+      readonly queries: Iterable<string>;
+      readonly documents: Iterable<string>;
+    },
+    columns: ColumnsData,
+  ) {
+    const queries = this.#query.match(ids.queries, columns.queries);
+    const documents = this.#document.match(ids.documents, columns.documents);
+    if (queries.matching.size === 0)
+      this.#checkValues('query', this.#query, columns.queries);
+    if (documents.matching.size === 0)
+      this.#checkValues('document', this.#document, columns.documents);
+    return { queries, documents };
   }
 
   // A misspelled value would read as a slice that is empty in fact. Asked of

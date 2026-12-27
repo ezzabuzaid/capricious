@@ -661,6 +661,47 @@ test('a pair whose document the columns lack is refused by name', () => {
   );
 });
 
+const valuesOfNoRow = [
+  {
+    side: 'query',
+    rows: columns({ q1: NO, q2: NOT_KNOWN }, { a: YES }),
+    message:
+      'the slice "proven" names the boolean true for the column "proven" of the query, and 0 of 2 rows have it',
+  },
+  {
+    side: 'document',
+    rows: columns({ q1: YES }, { a: NO, b: NOT_KNOWN, new: NO }),
+    message:
+      'the slice "proven" names the boolean true for the column "proven" of the document, and 0 of 3 rows have it',
+  },
+];
+
+void test.each(valuesOfNoRow, ({ side, rows, message }) =>
+  test(`membership refuses a value that no ${side} row has, for a pair with another value and for one with a null`, () => {
+    for (const query of rows.queries.keys())
+      for (const document of rows.documents.keys())
+        assert.throws(
+          () => proven().membership({ query, document }, rows),
+          (error: unknown) => {
+            assert.ok(error instanceof RefusedDataError);
+            assert.equal(error.message, message);
+            return true;
+          },
+        );
+  }),
+);
+
+test('a pair is outside the slice when only rows of other pairs have its values', () => {
+  // Arrange
+  const rows = columns({ q1: NO, ofAnotherSplit: YES }, { a: NO, new: YES });
+
+  // Act
+  const found = proven().membership({ query: 'q1', document: 'a' }, rows);
+
+  // Assert
+  assert.equal(found, 'outside');
+});
+
 test('a slice reads its columns through the layout that reads the collection', async () => {
   // Arrange
   await using folder = await new TemporaryFiles().directory('slice-', {

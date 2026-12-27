@@ -843,6 +843,70 @@ proven: the judge agrees with people on 2 of 2 pairs in it and 1 of 3 outside it
   ]);
 });
 
+void test.each(
+  [
+    { wrong: 'a column that the files lack', slices: slice('{ provn: true }') },
+    {
+      wrong: 'a value that no document has',
+      slices: slice("{ text: 'the txt of d1' }"),
+    },
+    {
+      wrong: 'a value that no query has',
+      slices: slice('{ proven: true }', { query: "{ text: 'the txt of q1' }" }),
+    },
+    {
+      wrong: 'a value of another type than the column has',
+      slices: slice("{ proven: 'true' }"),
+    },
+  ],
+  ({ wrong, slices }) =>
+    test(`a slice that names ${wrong} fails the judge's agreement in the line that the score stage gives, after the agreement of every pair is written, and no count of the slice is written or shown`, async () => {
+      // Arrange
+      await using folder = await slicedRoot(slicedFiles(slices));
+      await runAll(folder.path, ['judge', 'tiny-eval']);
+      const refusal =
+        /^- the slice proven of the evaluation tiny-eval, on the split dev: .+$/m;
+
+      // Act
+      const checked = await run(folder.path, 'judge-check', 'tiny-eval');
+      const scored = await run(folder.path, 'score', 'tiny-eval');
+
+      // Assert
+      assert.equal(checked.exitCode, 1, checked.stdout);
+      assert.match(scored.stderr, refusal);
+      assert.equal(
+        refusal.exec(checked.stderr)?.[0],
+        refusal.exec(scored.stderr)?.[0],
+      );
+      assert.doesNotMatch(checked.stdout, /^proven: /m);
+      const agreement = z
+        .looseObject({ gradedPairs: z.number() })
+        .parse(
+          await json(
+            join(folder.path, 'output/agreements/tiny/dev/judge.json'),
+          ),
+        );
+      assert.equal(agreement.gradedPairs, 6);
+      assert.ok(!('slices' in agreement));
+    }),
+);
+
+void test("a slice that some rows match and no known pair is in has its counts in the judge's agreement", async () => {
+  // Arrange
+  await using folder = await slicedRoot(slicedFiles(emptySlice));
+
+  // Act
+  const printed = await runAll(folder.path, ...judged);
+
+  // Assert
+  assert.ok(
+    printed.includes(
+      '\nproven: the judge agrees with people on 0 of 0 pairs in it and 4 of 6 outside it\n',
+    ),
+    printed,
+  );
+});
+
 void test('two evaluations that share a judge and give one name to two slices each have a line of the agreement that names the evaluation, and an equal slice has one', async () => {
   // Arrange
   await using folder = await slicedRoot({
