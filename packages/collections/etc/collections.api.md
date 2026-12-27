@@ -19,6 +19,8 @@ export class BeirLayout<Q = string, D extends Document = Document> implements La
     // (undocumented)
     read(fileSystem: FileSystem): Promise<SplitData<Q, D>>;
     // (undocumented)
+    readColumns(fileSystem: FileSystem, names: ColumnNames): Promise<ColumnsData>;
+    // (undocumented)
     readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>>;
     // (undocumented)
     toJSON(): {
@@ -33,6 +35,21 @@ export class BeirLayout<Q = string, D extends Document = Document> implements La
 export type BeirSplitOptions = {
     readonly split: string;
 };
+
+// @public
+export type ColumnNames = {
+    readonly queries: readonly string[];
+    readonly documents: readonly string[];
+};
+
+// @public
+export type ColumnsData = {
+    readonly queries: ReadonlyMap<string, ColumnValues>;
+    readonly documents: ReadonlyMap<string, ColumnValues>;
+};
+
+// @public
+export type ColumnValues = Readonly<Record<string, string | boolean | null>>;
 
 // @public
 export interface Corpus<D extends Document = Document> {
@@ -84,6 +101,8 @@ export class JsonQrelsLayout<Q = string, D extends Document = Document> implemen
     // (undocumented)
     read(fileSystem: FileSystem): Promise<SplitData<Q, D>>;
     // (undocumented)
+    readColumns(fileSystem: FileSystem, names: ColumnNames): Promise<ColumnsData>;
+    // (undocumented)
     readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>>;
     // (undocumented)
     toJSON(): {
@@ -98,6 +117,7 @@ export interface Layout<Q = string, D extends Document = Document> {
     columns(): FormatColumns;
     // (undocumented)
     read(fileSystem: FileSystem): Promise<SplitData<Q, D>>;
+    readColumns(fileSystem: FileSystem, names: ColumnNames): Promise<ColumnsData>;
     // (undocumented)
     readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>>;
     toJSON(): {
@@ -127,6 +147,7 @@ export class MtebLayout<Q = string, D extends Document = Document> implements La
     columns(): FormatColumns;
     // (undocumented)
     read(fileSystem: FileSystem): Promise<SplitData<Q, D>>;
+    readColumns(fileSystem: FileSystem, names: ColumnNames): Promise<ColumnsData>;
     readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>>;
     // (undocumented)
     toJSON(): {
@@ -148,6 +169,25 @@ export type Pair = {
     readonly query: string;
     readonly document: string;
 };
+
+// @public
+export class PairSlice {
+    constructor(input: {
+        readonly name: string;
+        readonly query: SliceValues;
+        readonly document: SliceValues;
+    });
+    columns(): ColumnNames;
+    membership(input: Pair, columns: ColumnsData): 'inside' | 'outside' | 'unknown';
+    // (undocumented)
+    readonly name: string;
+    of(collection: TestCollection<unknown>, columns: ColumnsData): SlicedCollection;
+    toJSON(): {
+        readonly name: string;
+        readonly query: SliceValues;
+        readonly document: SliceValues;
+    };
+}
 
 // @public
 export class Pool {
@@ -175,6 +215,37 @@ export interface RowFormat<T> {
     parse(fields: Readonly<Record<string, unknown>>): T;
     stringify(value: T): Readonly<Record<string, unknown>>;
 }
+
+// @public
+export type SliceCounts = {
+    readonly queries: {
+        readonly scored: number;
+        readonly of: number;
+        readonly withoutRelevant: number;
+        readonly unknown: number;
+    };
+    readonly pairs: {
+        readonly judged: number;
+        readonly of: number;
+        readonly relevant: number;
+    };
+    readonly documents: {
+        readonly matching: number;
+        readonly of: number;
+        readonly unknown: number;
+    };
+};
+
+// @public
+export class SlicedCollection {
+    constructor(collection: TestCollection<unknown>, documents: ReadonlySet<string>, counts: SliceCounts);
+    // (undocumented)
+    readonly counts: SliceCounts;
+    evaluate(runs: readonly Run[], measures: readonly Measure[]): readonly RunEvaluation[];
+}
+
+// @public
+export type SliceValues = Readonly<Record<string, string | boolean>>;
 
 // @public
 export type SplitData<Q = string, D extends Document = Document> = TopicsData<Q, D> & {

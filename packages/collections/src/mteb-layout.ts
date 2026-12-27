@@ -43,6 +43,11 @@ import {
   splitPath,
 } from './mteb-named-files.ts';
 import { readQrels } from './mteb-qrels.ts';
+import {
+  type ColumnNames,
+  type ColumnsData,
+  readNamedColumns,
+} from './named-columns.ts';
 import { ParquetFile } from './parquet-file.ts';
 import { ID_FIELDS, type RowFile } from './row-file.ts';
 import {
@@ -214,6 +219,15 @@ export class MtebLayout<
       IDS,
       this.#formats,
     );
+  }
+
+  /** The columns of the files that `readTopics` reads: the card needs no qrels config. */
+  async readColumns(
+    fileSystem: FileSystem,
+    names: ColumnNames,
+  ): Promise<ColumnsData> {
+    const dataset = await readDataset(fileSystem);
+    return readNamedColumns(fileSystem, this.#topicsFiles(dataset), IDS, names);
   }
 
   /**

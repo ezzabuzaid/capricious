@@ -46,6 +46,14 @@ The entries below moved here with their code from the [ledger of evals](https://
 - Changed: `#parsed` puts the name of its one qrels file before each refusal of `QrelsFormat.parse`; `readQrels` puts the names of all its files, with a comma between them, before the refusal of `QrelsBuilder.build` alone, since a refused row names its file. `#parsed` keeps the `cause` of the first refusal, such as the `SyntaxError` of `JSON.parse`; no refusal of `QrelsBuilder.build` has one.
 - A fix to one copy is made in both, and the commit names both files. Hosts do the same by hand in their own error classes: `packages/stages/src/files.ts` of this repo, and agent-plugin in `apps/coding/skills/optimize/scripts/ranking-files.ts`. zukhruf #9379 holds that open half and the shape that all of them would share.
 
+**The documents that leave a run before it is scored (source code).**
+
+- Places: `withoutQueryIds` of `src/retrieval-evaluator.ts` (source) and `SlicedCollection.#within` of `src/sliced-collection.ts` (copy), both of this package (capricious #11597, [ADR 0012](./adr/0012-a-pair-slice-scores-a-run-as-if-each-document-outside-it-were-not-in-the-collection.md)).
+- Same: a new `Run` of the same name holds what is left of each query's list, in its order, and a query with nothing left leaves the run, since `Run` refuses an empty list.
+- Changed: `withoutQueryIds` takes out the query's own document, and `#within` each document outside the slice.
+- `DepthPool` leaves out the query's own document too, but from one list that it cuts, and makes no `Run`.
+- A fix to one copy is made in both, and the commit names both files. A third place moves it into one, for which `Run` of `@zukhruf/evals/ranking` is the candidate, since it owns the lists (capricious #11621 waits for it).
+
 **MTEB's names for the parts of a retrieval split (source code).**
 
 - Places: `MtebLayout` of `src/mteb-layout.ts` and `PARTS` of `src/mteb-named-files.ts` in this package ([ADR 0003](./adr/0003-a-hugging-face-dataset-layout-reads-a-subset-and-split-by-mtebs-config-names-and-writes-as-push-to-hub-does.md)), and `#name`, `#queriesConfig`, `#loadQrels` and `#splitOf` of `packages/mteb/src/abstasks/retrieval-dataset-loaders.ts` in Ezz's [mteb repo](https://github.com/ezzabuzaid/mteb) (zukhruf #8021).

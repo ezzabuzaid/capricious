@@ -4,7 +4,14 @@ export { DepthPool } from './depth-pool.ts';
 export { JsonQrelsLayout } from './json-qrels-layout.ts';
 export type { Layout } from './layout.ts';
 export { MtebLayout, type MtebSplitOptions } from './mteb-layout.ts';
+export { PairSlice } from './pair-slice.ts';
 export { type Pair, Pool } from './pool.ts';
+export type { SliceValues } from './row-condition.ts';
+export type {
+  ColumnNames,
+  ColumnValues,
+  ColumnsData,
+} from './named-columns.ts';
 export {
   type FormatColumns,
   type FormatOptions,
@@ -16,6 +23,7 @@ export {
   type WhenText,
 } from './row-format.ts';
 export { RetrievalEvaluator } from './retrieval-evaluator.ts';
+export type { SliceCounts, SlicedCollection } from './sliced-collection.ts';
 export { TestCollection } from './test-collection.ts';
 export { Topics, type TopicsData } from './topics.ts';
 export { type SplitData, TopicsWithQrels } from './topics-with-qrels.ts';

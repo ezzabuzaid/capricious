@@ -48,6 +48,13 @@ export class JsonLinesFile implements RowFile {
     return parseRow(this.place(at), line.toString('utf8'));
   }
 
+  async columns(fileSystem: FileSystem): Promise<readonly string[]> {
+    const names = new Set<string>();
+    for await (const { row } of this.rows(fileSystem))
+      for (const name of Object.keys(row.fields)) names.add(name);
+    return [...names];
+  }
+
   place(at: number): string {
     return `${this.name}: line at byte ${at}`;
   }

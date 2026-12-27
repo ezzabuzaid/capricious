@@ -1,5 +1,7 @@
 # One row format reads and writes the row of a query and of a document
 
+Changed 2026-12-27 (#11597): `Layout` has one more required member, `readColumns`, which gives named columns by the id of their row and no text ([ADR 0012](./0012-a-pair-slice-scores-a-run-as-if-each-document-outside-it-were-not-in-the-collection.md)). It is in no `toJSON()` and no `columns()`, so decision 7 stands. A layout of a host's own has to give it too.
+
 Status: Accepted 2026-12-27 (backlog #11345). It supersedes [ADR 0001](./0001-a-beir-folder-is-read-as-beirs-generic-data-loader-reads-it.md), rule 1, in part, [ADR 0005](./0005-a-query-is-a-string-or-a-hosts-record-and-a-query-format-reads-and-writes-its-row.md) for the name `QueryFormat`, and [ADR 0008](./0008-a-hugging-face-dataset-layout-writes-parquet-whose-schema-types-each-column.md), decision 1, for the columns of the corpus.
 
 Decision-makers: Ezz, on 2026-12-27 by dialog: one type for both rows ("One RowFormat"), the classes `TextDocument` and `TitledDocument`, the option `documents`, and the id outside the format. The coordinating session of agent-backlog, that a description names no column and that only the definition of a stage holds them; it took back its first decision, that a description names its formats, after a review confirmed a held-out split twice. The implementer sessions of this change, on the form of `columns()` and on the refusals.

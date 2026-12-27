@@ -12,6 +12,11 @@ import type { Document } from './corpus.ts';
 import { Drafts } from './drafts.ts';
 import { readCorpus } from './file-corpus.ts';
 import { JsonLinesFile } from './json-lines-file.ts';
+import {
+  type ColumnNames,
+  type ColumnsData,
+  readNamedColumns,
+} from './named-columns.ts';
 import type { IdFields, RowFile } from './row-file.ts';
 import type { FormatColumns, LayoutFormats, RowFormat } from './row-format.ts';
 import { type SplitData, TopicsWithQrels } from './topics-with-qrels.ts';
@@ -36,6 +41,15 @@ import type { Topics, TopicsData } from './topics.ts';
 export interface Layout<Q = string, D extends Document = Document> {
   read(fileSystem: FileSystem): Promise<SplitData<Q, D>>;
   readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>>;
+  /**
+   * The value of each named column of each query and of each document, by its
+   * id, with no text (ADR 0012): of the rows that `readTopics` reads, so of
+   * every query of the split. A null is a value that a row lacks. A column that
+   * a file lacks is a `RefusedDataError` that names both, before any value is
+   * read, and so is a value that is no string, boolean or null. A name that a
+   * layout reads as the id of a row is a `RangeError`.
+   */
+  readColumns(fileSystem: FileSystem, names: ColumnNames): Promise<ColumnsData>;
   write(topics: Topics<Q, D>, directory: string): Promise<void>;
   /**
    * The description of the files that the layout reads, which names no field of
@@ -52,6 +66,10 @@ export interface Layout<Q = string, D extends Document = Document> {
 
 const CORPUS = 'corpus.jsonl';
 const QUERIES = 'queries.jsonl';
+const TOPICS = {
+  corpus: [new JsonLinesFile(CORPUS)],
+  queries: [new JsonLinesFile(QUERIES)],
+};
 const IDS: IdFields = ['_id'];
 
 // corpus.jsonl and queries.jsonl beside the qrels file of a layout, as BEIR's
@@ -88,15 +106,14 @@ export class CollectionFiles<Q, D extends Document> {
   }
 
   readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>> {
-    return topicsData(
-      fileSystem,
-      {
-        corpus: [new JsonLinesFile(CORPUS)],
-        queries: [new JsonLinesFile(QUERIES)],
-      },
-      IDS,
-      this.#formats,
-    );
+    return topicsData(fileSystem, TOPICS, IDS, this.#formats);
+  }
+
+  readColumns(
+    fileSystem: FileSystem,
+    names: ColumnNames,
+  ): Promise<ColumnsData> {
+    return readNamedColumns(fileSystem, TOPICS, IDS, names);
   }
 
   // A format knows no file, so the layout puts the name before its refusal.

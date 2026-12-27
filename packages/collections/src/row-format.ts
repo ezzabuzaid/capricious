@@ -185,7 +185,8 @@ function refuseIdFields(
     );
 }
 
-function isId(field: string): boolean {
+/** Whether a layout reads the field as the id of a row. */
+export function isId(field: string): boolean {
   return ID_FIELDS.some((id) => id === field);
 }
 

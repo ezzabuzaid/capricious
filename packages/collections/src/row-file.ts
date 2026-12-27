@@ -21,10 +21,23 @@ export type Placed = { readonly at: number; readonly row: Row };
 export interface RowFile {
   /** The name of the file in its file system. */
   readonly name: string;
-  /** Each row in the order of the file, with places that only grow. */
-  rows(fileSystem: FileSystem): AsyncGenerator<Placed>;
+  /**
+   * Each row in the order of the file, with places that only grow. With
+   * `wanted`, a file that keeps its columns apart, as parquet does, decodes
+   * those columns alone; a file that does not gives each row whole.
+   */
+  rows(
+    fileSystem: FileSystem,
+    wanted?: readonly string[],
+  ): AsyncGenerator<Placed>;
   /** The row at the place that `rows` gave, or `undefined` when the file holds none there now. */
   row(fileSystem: FileSystem, at: number): Promise<Row | undefined>;
+  /**
+   * The name of each column: those of the schema of a parquet file, also one
+   * whose every value is null, and each field that some row of a JSON Lines
+   * file has, since that file has no schema.
+   */
+  columns(fileSystem: FileSystem): Promise<readonly string[]>;
   /** The name of the file and the place in it, which an error starts with, such as `corpus.parquet: row 2`. */
   place(at: number): string;
 }

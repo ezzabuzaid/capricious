@@ -99,6 +99,7 @@ Each layout has the same calls:
 
 - **`read(fileSystem)`** gives the parts of a judged collection, `{ corpus, queries, qrels }`, with only the queries that the qrels judge, as BEIR and MTEB keep them.
 - **`readTopics(fileSystem)`** gives `{ corpus, queries }` with every query, in the order of the file. It opens no qrels file, so it reads a folder that has none yet.
+- **`readColumns(fileSystem, { queries, documents })`** gives the value of each named column by the id of its row, a string, a boolean or null, and no text ([a slice reads them](#score-a-run-on-a-slice-of-the-pairs)). It reads the files of `readTopics`, and refuses a column that a file lacks before it reads a value.
 - **`write(topics, directory)`** writes the files that `read` and `readTopics` read back. It writes qrels only for a `TopicsWithQrels`, of which a `TestCollection` is one ([ADR 0006](./docs/adr/0006-a-layout-writes-topics-and-the-qrels-only-of-topics-that-hold-qrels.md)). It never holds the text of the whole corpus. A write that fails before every file is whole leaves the files as they were. Run the writes into one folder one after another.
 - **`toJSON()`** says which files of the folder the layout reads, whichever fields of a row it reads.
 - **`columns()`** names the fields of each format that is not the default, such as `{ queries: ['filed'] }`.
@@ -769,6 +770,113 @@ Give a collection to `RetrievalEvaluator`, also when it does not set the flag: t
 
 The name is that of MTEB. MTEB's `RetrievalEvaluator` also runs the search, and this one does not: `Runner` of [`@capricious/run`](../run) does.
 
+## Score a run on a slice of the pairs
+
+The rows of a collection can hold a fact beside the text, such as whether the text of a ticket is known to be the text on the day it was filed. A `PairSlice` names a part of the collection by such columns, one or more of the query row and one or more of the document row, to report a second number beside the one for all pairs ([ADR 0012](./docs/adr/0012-a-pair-slice-scores-a-run-as-if-each-document-outside-it-were-not-in-the-collection.md)). In this program `t2` was changed after the filing, and nobody knows it of `t4`:
+
+```ts title="slice.ts"
+import { mkdir, writeFile } from 'node:fs/promises';
+
+import { NormalizedDcg, TrecRun, Unjudged } from '@zukhruf/evals/ranking';
+import { DirFileSystem } from '@zukhruf/fs';
+
+import {
+  JsonQrelsLayout,
+  PairSlice,
+  RetrievalEvaluator,
+  TestCollection,
+} from '@capricious/collections';
+
+await mkdir('filed', { recursive: true });
+await writeFile(
+  'filed/corpus.jsonl',
+  '{"_id": "t1", "text": "Search takes ten seconds.", "proven": true}\n' +
+    '{"_id": "t2", "text": "Slow search, see n1.", "proven": false}\n' +
+    '{"_id": "t3", "text": "The export is slow.", "proven": true}\n' +
+    '{"_id": "t4", "text": "The index is rebuilt.", "proven": null}\n',
+);
+await writeFile(
+  'filed/queries.jsonl',
+  '{"_id": "n1", "text": "Search is slow.", "proven": true}\n' +
+    '{"_id": "n2", "text": "Search hangs.", "proven": true}\n' +
+    '{"_id": "n3", "text": "Slow export.", "proven": false}\n',
+);
+await writeFile(
+  'filed/qrels.json',
+  '{"n1": {"t1": 1, "t2": 1}, "n2": {"t2": 1}, "n3": {"t3": 1}}',
+);
+
+const files = new DirFileSystem('filed');
+const layout = new JsonQrelsLayout();
+const collection = new TestCollection({
+  ...(await layout.read(files)),
+  ignoreIdenticalIds: false,
+});
+const run = new TrecRun().parse(
+  'n1 Q0 t2 1 9.1 bm25\nn1 Q0 t3 2 7.0 bm25\nn1 Q0 t1 3 6.2 bm25\n' +
+    'n2 Q0 t2 1 5.5 bm25\nn3 Q0 t3 1 8.0 bm25\n',
+  { name: 'bm25' },
+);
+const measures = [new NormalizedDcg({ k: 10 }), new Unjudged({ k: 2 })];
+
+const slice = new PairSlice({
+  name: 'proven',
+  query: { proven: true },
+  document: { proven: true },
+});
+const sliced = slice.of(
+  collection,
+  await layout.readColumns(files, slice.columns()),
+);
+
+console.log(new RetrievalEvaluator(collection, measures).evaluate(run).scores);
+for (const { scores } of sliced.evaluate([run], measures)) console.log(scores);
+console.log(sliced.counts);
+console.log(JSON.stringify(slice));
+
+try {
+  await layout.readColumns(files, { queries: ['proven'], documents: ['kind'] });
+} catch (error) {
+  console.log(String(error));
+}
+```
+
+Output:
+
+```text
+Map(2) {
+  'nDCG@10' => Map(3) { 'n1' => 0.9197207891481876, 'n2' => 1, 'n3' => 1 },
+  'Unjudged@2' => Map(3) { 'n1' => 0.5, 'n2' => 0, 'n3' => 0 }
+}
+Map(2) {
+  'nDCG@10' => Map(1) { 'n1' => 0.6309297535714575 },
+  'Unjudged@2' => Map(1) { 'n1' => 0.5 }
+}
+{
+  queries: { scored: 1, of: 3, withoutRelevant: 1, unknown: 0 },
+  pairs: { judged: 1, of: 4, relevant: 1 },
+  documents: { matching: 2, of: 4, unknown: 1 }
+}
+{"name":"proven","query":{"proven":true},"document":{"proven":true}}
+RefusedDataError: corpus.jsonl: the file has no column "kind"; its columns are _id, text, proven
+```
+
+The slice scores as if each document outside it were not in the collection:
+
+- **A query that does not match leaves the mean**: `n3`.
+- **A document that does not match leaves the qrels and the run.** `t2` was first for `n1`, so `t3` and `t1` move up a rank.
+- **A document that matches and has no grade stays**, and counts as not relevant: `t3`. `Unjudged` among the measures says how much of a top k has no grade.
+- **A query that keeps no relevant pair leaves the mean and is counted** in `withoutRelevant`: `n2`, whose only relevant ticket was `t2`. Relevant is a grade of 1 or more in the qrels. A measure with a higher level scores a query that has nothing at its level 0, as `RetrievalEvaluator` does on any collection.
+- **A null is not a match.** It means "not known", and `unknown` counts the rows that a null alone keeps out: `t4`.
+
+Compare systems with each other inside one slice, and never a slice with the whole: documents left its lists, so its level moves for that reason alone. Print `counts` beside the score, since a slice can rest on a few queries.
+
+`slice.membership({ query, document }, columns)` says of one judged pair whether both rows match, whatever its grade: `'inside'`, `'outside'`, or `'unknown'` when a null alone decides it. A judge's agreement with people is split by it, since no list changes there.
+
+`toJSON()` is the declaration with its columns sorted, so a host can keep it in the key of a score. It belongs in no key of a run, of a grade or of a held-out split: a slice changes none of them.
+
+A column is a string or a boolean. A Parquet file has a column when its schema has it, also when each value is null. A JSON Lines file has a field when one of its rows has it, and a row that lacks it has a null there.
+
 ## Move from `@zukhruf/evals/ranking`
 
 The classes of this package, but for `RetrievalEvaluator`, were in `@zukhruf/evals/ranking` up to `@zukhruf/evals` 0.8.827. Version 0.8.828 has none of them. [ADR 0010](./docs/adr/0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md) lists the names that changed. The layout of MTEB described itself with `format: 'hf'` there and with `format: 'mteb'` here, so each key that holds its `toJSON()` is new.
@@ -797,11 +905,14 @@ A dataset card that `@zukhruf/hugging-face` refuses has the words of that packag
 | `RefusedDataError`         | An id is the empty string, in a file, a `MemoryCorpus`, a `Pool`, or the queries or the corpus of `Topics` ([evals ranking ADR 0029](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0029-an-id-is-never-the-empty-string.md)).                                                                     |
 | `RefusedDataError`         | `new Topics`, `new TopicsWithQrels` or `new TestCollection` gets parts that do not agree ([the list](#hold-a-collection-in-memory)), or a layout finds a judged query that the queries file lacks.                                                                                                                                   |
 | `RefusedDataError`         | `MtebLayout` reads a card that is refused, or that lacks a config or the split of a config with several; a path or a glob of a config that matches no data file; a split with a file that is neither `.jsonl` nor `.parquet`, or with files of both. Its `write` gives it for what `read` refuses too.                               |
+| `RefusedDataError`         | `readColumns` of a layout gets a name that a file has no column of, or finds a value that is no string, boolean or null.                                                                                                                                                                                                             |
+| `RefusedDataError`         | `PairSlice.of` keeps no query with a relevant pair, or gets columns that have no row of a query or a document that the qrels judge, such as those of another split.                                                                                                                                                                  |
 | `FileNotFoundError`        | `BeirLayout` or `JsonQrelsLayout` reads a file system that lacks a file of the collection: the error of `@zukhruf/fs`, unchanged. `MtebLayout` gives a `RefusedDataError` for it. Its `write` gives a `FileNotFoundError`, before it changes a file, when a folder below cannot be found again, such as one whose name is not UTF-8. |
 | `UnexpectedEndOfFileError` | A Parquet file is cut short while it is read: the error of `@zukhruf/fs`.                                                                                                                                                                                                                                                            |
 | `Error`                    | `get` of a corpus that a layout read finds another id at the place of the row: the file changed after the read. The message names the file.                                                                                                                                                                                          |
 | `RangeError`               | `new MtebLayout` gets a split name that Hugging Face datasets does not take, such as `held-out`; its `write` gets a folder, a card or a name that it does not support ([the list](#the-folders-that-write-takes)).                                                                                                                   |
 | `RangeError`               | A `TextQuery`, a `TextDocument`, a `TitledDocument` or the `fields` of your own `RowFormat` names `_id` or `id`, which a layout reads as the id of a row, or a `TitledDocument` names one field twice.                                                                                                                               |
+| `RangeError`               | `new PairSlice` gets a name that cannot be the name of a folder, a side with no column, or `_id` or `id` as a column, which `readColumns` refuses too; `PairSlice.of` gets rows without a column of the slice.                                                                                                                       |
 | `RangeError`               | `new DepthPool` gets a depth that is not a whole number of 1 or more, or `new RetrievalEvaluator` a list that names a measure twice.                                                                                                                                                                                                 |
 | `TypeError`                | `DepthPool.pool` gets runs that share a name, or `Pool.select` a pair that is not in the pool. The message names them.                                                                                                                                                                                                               |
 
@@ -818,16 +929,17 @@ A dataset card that `@zukhruf/hugging-face` refuses has the words of that packag
 
 ## The same concepts in other systems
 
-| This package                                               | Other systems                                                                                                                                                                                                                                     |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TestCollection`                                           | BEIR: `GenericDataLoader.load(split)`; ir_datasets: the `docs`, `queries` and `qrels` of a dataset; `ignoreIdenticalIds`: `ignore_identical_ids` of BEIR and MTEB                                                                                 |
-| `Topics`                                                   | trectools: the topics of the runs that `make_pool(runs)` gets; ir_datasets: a dataset with docs and queries and no qrels (`msmarco-passage/eval`); PyTerrier: `get_topics()`                                                                      |
-| `TopicsWithQrels`                                          | ir_datasets: a dataset whose qrels judge some of its queries (`msmarco-passage/dev`); PyTerrier: `get_topics()` with `get_qrels()`                                                                                                                |
-| `Corpus`, `MemoryCorpus`                                   | ir_datasets: `docs_store().get(doc_id)` and `docs_iter()`; pyserini: `LuceneSearcher.doc(docid)`; MTEB v2: a `datasets.Dataset` and `doc_id_to_idx`                                                                                               |
-| `MtebLayout`                                               | MTEB: `RetrievalDatasetLoader(hf_repo, revision, split, config)`, its config names and `_get_split`; Hugging Face datasets: the `configs` of a card and `push_to_hub(repo, config_name)`                                                          |
-| `RowFormat`, `TextQuery`, `TextDocument`, `TitledDocument` | ir_datasets: one `_JsonlBase(cls, mapping)` under `JsonlDocs` and `JsonlQueries`, `GenericDoc` and `BeirTitleDoc`; Hugging Face datasets: `rename_column`; BEIR and MTEB read the `text` of a query, and the `title` and the `text` of a document |
-| `DepthPool`, `Pool`                                        | trectools: `TrecPoolMaker.make_pool(runs, strategy="topX", topX)`, `TrecPool`                                                                                                                                                                     |
-| `RetrievalEvaluator`                                       | BEIR: `EvaluateRetrieval.evaluate(…, ignore_identical_ids)`; MTEB: `RetrievalEvaluator.evaluate(…, ignore_identical_ids)`                                                                                                                         |
+| This package                                               | Other systems                                                                                                                                                                                                                                                                                                              |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TestCollection`                                           | BEIR: `GenericDataLoader.load(split)`; ir_datasets: the `docs`, `queries` and `qrels` of a dataset; `ignoreIdenticalIds`: `ignore_identical_ids` of BEIR and MTEB                                                                                                                                                          |
+| `Topics`                                                   | trectools: the topics of the runs that `make_pool(runs)` gets; ir_datasets: a dataset with docs and queries and no qrels (`msmarco-passage/eval`); PyTerrier: `get_topics()`                                                                                                                                               |
+| `TopicsWithQrels`                                          | ir_datasets: a dataset whose qrels judge some of its queries (`msmarco-passage/dev`); PyTerrier: `get_topics()` with `get_qrels()`                                                                                                                                                                                         |
+| `Corpus`, `MemoryCorpus`                                   | ir_datasets: `docs_store().get(doc_id)` and `docs_iter()`; pyserini: `LuceneSearcher.doc(docid)`; MTEB v2: a `datasets.Dataset` and `doc_id_to_idx`                                                                                                                                                                        |
+| `MtebLayout`                                               | MTEB: `RetrievalDatasetLoader(hf_repo, revision, split, config)`, its config names and `_get_split`; Hugging Face datasets: the `configs` of a card and `push_to_hub(repo, config_name)`                                                                                                                                   |
+| `RowFormat`, `TextQuery`, `TextDocument`, `TitledDocument` | ir_datasets: one `_JsonlBase(cls, mapping)` under `JsonlDocs` and `JsonlQueries`, `GenericDoc` and `BeirTitleDoc`; Hugging Face datasets: `rename_column`; BEIR and MTEB read the `text` of a query, and the `title` and the `text` of a document                                                                          |
+| `DepthPool`, `Pool`                                        | trectools: `TrecPoolMaker.make_pool(runs, strategy="topX", topX)`, `TrecPool`                                                                                                                                                                                                                                              |
+| `PairSlice`, `SlicedCollection`                            | TREC-COVID: the residual collection, whose documents leave the runs and the qrels before the scoring; ir_datasets: a subset with filtered queries and qrels (`disks45/nocr/trec-robust-2004/fold1`); TensorFlow Model Analysis: `SlicingSpec` with `feature_values`; Zeno: a slice of predicates on columns, with its size |
+| `RetrievalEvaluator`                                       | BEIR: `EvaluateRetrieval.evaluate(…, ignore_identical_ids)`; MTEB: `RetrievalEvaluator.evaluate(…, ignore_identical_ids)`                                                                                                                                                                                                  |
 
 ## API
 
@@ -919,10 +1031,23 @@ export type FormatColumns = {
   readonly documents?: readonly string[];
 };
 
+// The named columns of the rows.
+export type ColumnNames = {
+  readonly queries: readonly string[];
+  readonly documents: readonly string[];
+};
+/** One row; null is "not known". */
+export type ColumnValues = Readonly<Record<string, string | boolean | null>>;
+export type ColumnsData = {
+  readonly queries: ReadonlyMap<string, ColumnValues>;
+  readonly documents: ReadonlyMap<string, ColumnValues>;
+};
+
 // The layouts.
 export interface Layout<Q = string, D extends Document = Document> {
   read(fileSystem: FileSystem): Promise<SplitData<Q, D>>;
   readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>>;
+  readColumns(fileSystem: FileSystem, names: ColumnNames): Promise<ColumnsData>;
   write(topics: Topics<Q, D>, directory: string): Promise<void>;
   toJSON(): { readonly format: string };
   columns(): FormatColumns;
@@ -975,6 +1100,57 @@ export class RetrievalEvaluator {
   );
   evaluate(run: Run): RunEvaluation;
 }
+
+// A slice of the pairs.
+export type SliceValues = Readonly<Record<string, string | boolean>>;
+export class PairSlice {
+  constructor(options: {
+    readonly name: string;
+    readonly query: SliceValues;
+    readonly document: SliceValues;
+  });
+  readonly name: string;
+  columns(): ColumnNames;
+  of(
+    collection: TestCollection<unknown>,
+    columns: ColumnsData,
+  ): SlicedCollection;
+  membership(
+    pair: Pair,
+    columns: ColumnsData,
+  ): 'inside' | 'outside' | 'unknown';
+  toJSON(): {
+    readonly name: string;
+    readonly query: SliceValues;
+    readonly document: SliceValues;
+  };
+}
+/** PairSlice.of makes it; the package exports its type alone. */
+export class SlicedCollection {
+  readonly counts: SliceCounts;
+  evaluate(
+    runs: readonly Run[],
+    measures: readonly Measure[],
+  ): readonly RunEvaluation[];
+}
+export type SliceCounts = {
+  readonly queries: {
+    readonly scored: number;
+    readonly of: number;
+    readonly withoutRelevant: number;
+    readonly unknown: number;
+  };
+  readonly pairs: {
+    readonly judged: number;
+    readonly of: number;
+    readonly relevant: number;
+  };
+  readonly documents: {
+    readonly matching: number;
+    readonly of: number;
+    readonly unknown: number;
+  };
+};
 ```
 
 `Qrels`, `Run`, `Measure` and `RunEvaluation` are of `@zukhruf/evals/ranking`, and `FileSystem` is of `@zukhruf/fs`.
@@ -993,7 +1169,8 @@ export class RetrievalEvaluator {
 - [ADR 0008](./docs/adr/0008-a-hugging-face-dataset-layout-writes-parquet-whose-schema-types-each-column.md): a Hugging Face dataset layout writes parquet whose schema types each column (superseded in part by ADR 0009 and ADR 0011).
 - [ADR 0009](./docs/adr/0009-a-hugging-face-dataset-layout-gives-a-split-a-queries-file-of-its-own-unless-its-qrels-judge-each-of-its-queries.md): a Hugging Face dataset layout gives a split a queries file of its own unless its qrels judge each of its queries.
 - [ADR 0010](./docs/adr/0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md): a test collection is a package of its own, above the scorer (superseded in part by ADR 0011).
-- [ADR 0011](./docs/adr/0011-one-row-format-reads-and-writes-the-row-of-a-query-and-of-a-document.md): one row format reads and writes the row of a query and of a document.
+- [ADR 0011](./docs/adr/0011-one-row-format-reads-and-writes-the-row-of-a-query-and-of-a-document.md): one row format reads and writes the row of a query and of a document (a member of `Layout` added by ADR 0012).
+- [ADR 0012](./docs/adr/0012-a-pair-slice-scores-a-run-as-if-each-document-outside-it-were-not-in-the-collection.md): a pair slice scores a run as if each document outside it were not in the collection.
 
 Two decisions of `@zukhruf/evals` are for both packages, and this one follows them:
 

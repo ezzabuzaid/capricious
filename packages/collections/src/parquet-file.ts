@@ -29,14 +29,20 @@ export class ParquetFile implements RowFile {
     this.name = name;
   }
 
-  async *rows(fileSystem: FileSystem): AsyncGenerator<Placed> {
+  async *rows(
+    fileSystem: FileSystem,
+    wanted?: readonly string[],
+  ): AsyncGenerator<Placed> {
     await using handle = await fileSystem.open(this.name);
     const file = new Decoder(await this.#file(handle), this.name);
     const metadata = await file.metadata();
+    // hyparquet refuses a column that the schema lacks.
+    const columns =
+      wanted && columnNames(metadata).filter((name) => wanted.includes(name));
     let rowStart = 0;
     for (const group of metadata.row_groups) {
       const rowEnd = rowStart + Number(group.num_rows);
-      const rows = await file.rows(metadata, rowStart, rowEnd);
+      const rows = await file.rows(metadata, rowStart, rowEnd, columns);
       for (const [index, fields] of rows.entries())
         yield {
           at: rowStart + index,
@@ -57,12 +63,10 @@ export class ParquetFile implements RowFile {
     return `${this.name}: row ${at + 1}`;
   }
 
-  /** The name of each column of the schema, which the footer holds: no row is read. */
   async columns(fileSystem: FileSystem): Promise<readonly string[]> {
     await using handle = await fileSystem.open(this.name);
     const file = new Decoder(await this.#file(handle), this.name);
-    const { children } = parquetSchema(await file.metadata());
-    return children.map(({ element }) => element.name);
+    return columnNames(await file.metadata());
   }
 
   async #file(handle: FileHandle): Promise<RandomAccessFile> {
@@ -84,6 +88,11 @@ export class ParquetFile implements RowFile {
       ),
     );
   }
+}
+
+// The footer holds the schema, so no row is read.
+function columnNames(metadata: FileMetaData): readonly string[] {
+  return parquetSchema(metadata).children.map(({ element }) => element.name);
 }
 
 // hyparquet refuses a file that holds no parquet footer, such as one cut short
@@ -224,6 +233,7 @@ class Decoder {
     metadata: FileMetaData,
     rowStart: number,
     rowEnd: number,
+    columns?: readonly string[],
   ): Promise<Record<string, unknown>[]> {
     return this.#decoded(() =>
       parquetReadObjects({
@@ -231,6 +241,7 @@ class Decoder {
         metadata,
         rowStart,
         rowEnd,
+        ...(columns && { columns: [...columns] }),
         compressors,
       }),
     );

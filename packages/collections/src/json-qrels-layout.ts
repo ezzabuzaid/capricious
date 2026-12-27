@@ -3,6 +3,7 @@ import type { FileSystem } from '@zukhruf/fs';
 
 import type { Document } from './corpus.ts';
 import { CollectionFiles, type Layout } from './layout.ts';
+import type { ColumnNames, ColumnsData } from './named-columns.ts';
 import {
   type FormatColumns,
   type FormatOptions,
@@ -45,6 +46,13 @@ export class JsonQrelsLayout<
 
   readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>> {
     return this.#files.readTopics(fileSystem);
+  }
+
+  readColumns(
+    fileSystem: FileSystem,
+    names: ColumnNames,
+  ): Promise<ColumnsData> {
+    return this.#files.readColumns(fileSystem, names);
   }
 
   write(topics: Topics<Q, D>, directory: string): Promise<void> {
