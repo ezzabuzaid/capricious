@@ -411,7 +411,7 @@ proven: the judge agrees with people on 2 of 2 pairs in it and 1 of 3 outside it
 - **A slice describes and decides nothing.** It has no p, no interval and no verdict, and it is no part of a decision's rule ([ADR 0022](../adr/0022-a-slice-of-a-collection-is-scored-beside-the-whole-and-decides-nothing.md)).
 - A slice that is added, changed or removed asks the judge nothing and runs no system again, but for a system that the evaluation's own file builds: its runs are keyed by that file, so any edit of the file makes them stale and they run again. A system with a file of its own under `systems/` is not touched. Its columns are those of the rows that `layout` reads, not of `judgeLayout`.
 - A null is "not known", so it is no match, and the counts say how many rows it leaves unknown.
-- A slice with no relevant pair prints `<slice>: no score: <reason>`, where the reason counts the queries and the documents that match, and the command goes on. A column that the files lack, a value of another type, or a value that no row has fails the score stage after the whole split is written. A `confirm` then writes no record, so the split is not spent.
+- A slice with no relevant pair prints `<slice>: no score: <reason>`, where the reason counts the queries and the documents that match, and the command goes on. A column that the files lack, a value of another type, or a value that no row has fails the score stage after the whole split is written. A `confirm` then writes no record, so the split is not spent. Such a column, or a value that no row has, fails the agreement stage of `judge-check` too, after the agreement of every pair is written, and no slice is counted.
 
 ### An evaluation with no judge
 
