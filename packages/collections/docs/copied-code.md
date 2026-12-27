@@ -16,7 +16,7 @@ In each entry, evals is `packages/evals` of the [zukhruf repo](https://github.co
 
 **The text of a value in a refusal (source code).**
 
-- Places: `valueText` of evals' `src/ranking/row.ts` (source), with the private `bigints` and `json` that it needs, and its copy in `src/value-text.ts` of this package (zukhruf #11270), which `TextQuery` and `ParquetFile` use.
+- Places: `valueText` of evals' `src/ranking/row.ts` (source), with the private `bigints` and `json` that it needs, and its copy in `src/value-text.ts` of this package (zukhruf #11270), which `TextQuery`, `TextDocument`, `TitledDocument` and `ParquetFile` use.
 - Same: the three of them and their comments. A number is its string, so NaN and Infinity show; a bigint shows its digits with no quotes; and a value that has no JSON shows as `inspect` of `node:util` gives it.
 - Changed: nothing but the file. evals uses `bigints` in `Row.fieldError` too, which this package calls and does not copy.
 - `@zukhruf/evals/ranking` does not export it. zukhruf #10963 is a public function of `@zukhruf/errors` for this text; when it is released, both places use it and this copy goes.
