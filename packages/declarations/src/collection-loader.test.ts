@@ -78,41 +78,43 @@ void test.each(
         'qrels.json': JSON.stringify({ q1: { d1: 1, d9: 1 }, q2: { d8: 0 } }),
       },
       problems: [
-        'The qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks',
+        'the qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks',
       ],
       cause: RefusedDataError,
     },
     {
       name: 'a row that is no JSON',
       files: { 'corpus.jsonl': '{"_id":"d1"\n' },
-      problems: ['Line 1 of corpus.jsonl is not JSON: "{\\"_id\\":\\"d1\\""'],
+      problems: ['corpus.jsonl: line 1: not JSON: "{\\"_id\\":\\"d1\\""'],
       cause: RefusedDataError,
     },
     {
       name: 'a text of the wrong kind',
       files: { 'corpus.jsonl': jsonl([{ _id: 'd1', title: '', text: 7 }]) },
-      problems: ['Line 1 of corpus.jsonl: text is a string, not 7'],
+      problems: ['corpus.jsonl: line 1: text is a string, not 7'],
       cause: RefusedDataError,
     },
     {
       name: 'a qrels.json that is cut short',
       files: { 'qrels.json': '{"q1":{"d1":2' },
       problems: [
-        "qrels.json is not JSON: Expected ',' or '}' after property value in JSON at position 13 (line 1 column 14)",
+        "qrels.json: not JSON: Expected ',' or '}' after property value in JSON at position 13 (line 1 column 14)",
       ],
       cause: RefusedDataError,
     },
     {
       name: 'a grade that is not a whole number',
       files: { 'qrels.json': '{"q1":{"d1":1.5}}' },
-      problems: ['The grade of "d1" is a whole number, not 1.5'],
+      problems: [
+        'qrels.json: the grade of "d1" for the query "q1" is a whole number, not 1.5',
+      ],
       cause: RefusedDataError,
     },
     {
       name: 'a corpus of no document',
       files: { 'corpus.jsonl': '' },
       problems: [
-        'The corpus of a test collection holds one document or more, not none',
+        'the corpus of a test collection holds one document or more, not none',
       ],
       cause: RefusedDataError,
     },
@@ -338,7 +340,7 @@ test('the message of the error names the folder and lists each problem', async (
   // Assert
   await assert.rejects(opened, {
     name: 'TestCollectionError',
-    message: `The test collection in ${folder.path} has 2 problems:\n- The qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks\n- the grade of "d1" for query "q2" is 0 or more in a graded collection, not -1`,
+    message: `The test collection in ${folder.path} has 2 problems:\n- the qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks\n- the grade of "d1" for query "q2" is 0 or more in a graded collection, not -1`,
   });
 });
 

@@ -664,7 +664,7 @@ void test('a past run file that the TREC reader refuses fails its score in one l
   assert.match(
     result.stderr,
     new RegExp(
-      `^${RegExp.escape('words: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval')}\\ncapricious: The stage "score:tiny-eval@test:words@[0-9a-f]{12}" failed: v1:output/runs/tiny/test/words\\.txt: ${RegExp.escape('Line 1 of the TREC run has 6 fields or more, query iteration document rank score name, not 2: "<<<<<<< HEAD"')}\\n$`,
+      `^${RegExp.escape('words: Unjudged@3 0.6667 > 0: the top holds pairs no one graded; run capricious judge tiny-eval')}\\ncapricious: The stage "score:tiny-eval@test:words@[0-9a-f]{12}" failed: v1:output/runs/tiny/test/words\\.txt: ${RegExp.escape('line 1: a line of a TREC run has 6 fields or more, query iteration document rank score name, not 2: "<<<<<<< HEAD"')}\\n$`,
     ),
   );
 });
@@ -5480,7 +5480,7 @@ void test('a scores file that the trec_eval reader refuses fails the command in 
   assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `capricious: ${relative(process.cwd(), scores)}: Line 1 of the trec_eval -q scores has 3 fields, measure query value, not 2: "<<<<<<< HEAD"\n`,
+    `capricious: ${relative(process.cwd(), scores)}: line 1: a line of trec_eval -q scores has 3 fields, measure query value, not 2: "<<<<<<< HEAD"\n`,
   );
 });
 

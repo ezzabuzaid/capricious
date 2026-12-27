@@ -3061,7 +3061,7 @@ void test('a collection whose qrels judge a document its corpus lacks is refused
   assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `capricious: The test collection in ${join(folder.path, 'data')} has 1 problem:\n- The qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks\n`,
+    `capricious: The test collection in ${join(folder.path, 'data')} has 1 problem:\n- the qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks\n`,
   );
 });
 
@@ -3079,7 +3079,7 @@ void test('a collection with a row that its layout refuses prints one line that 
   assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `capricious: The test collection in ${join(folder.path, 'data')} has 1 problem:\n- Line 1 of corpus.jsonl: text is a string, not 7\n`,
+    `capricious: The test collection in ${join(folder.path, 'data')} has 1 problem:\n- corpus.jsonl: line 1: text is a string, not 7\n`,
   );
 });
 
