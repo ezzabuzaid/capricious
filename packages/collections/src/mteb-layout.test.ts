@@ -1573,8 +1573,7 @@ void test.each(
           }),
           folder.path,
         );
-      // A version before ranking ADR 0027 of @zukhruf/evals wrote such a card
-      // for topics.
+      // A version of evals before ADR 0009 wrote such a card for topics.
       const card = `---
 configs:
 - config_name: search-corpus

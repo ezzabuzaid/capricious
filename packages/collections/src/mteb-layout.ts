@@ -152,7 +152,7 @@ const READERS = new Map<string, (name: string) => RowFile>([
  * `queries` (or `query`) and `default` (or `qrels`). A split is the list of
  * its files in the order of the card, as `DatasetRepository` of
  * `@zukhruf/hugging-face` resolves them, and its files are JSON Lines or
- * parquet (ranking ADR 0022 of @zukhruf/evals).
+ * parquet (ADR 0007).
  */
 export class MtebLayout<Q = string> implements Layout<Q> {
   readonly #subset: string | undefined;
@@ -224,22 +224,21 @@ export class MtebLayout<Q = string> implements Layout<Q> {
    * file of their split alone, `queries/<subset>/<split>.parquet`, or the file
    * that the card gives to that split alone.
    *
-   * It writes into the folders and cards that
-   * ranking ADR 0027 of @zukhruf/evals lists. Any other is a `RangeError` that
-   * names the folder and says what the host can do, or, where `read` refuses
-   * the card or a file too, the `RefusedDataError` of `read`. The whole write
-   * is planned and checked before the first file changes, so a refused write
-   * leaves the folder as it was.
+   * It writes into the folders and cards that ADR 0009 lists. Any other is a
+   * `RangeError` that names the folder and says what the host can do, or,
+   * where `read` refuses the card or a file too, the `RefusedDataError` of
+   * `read`. The whole write is planned and checked before the first file
+   * changes, so a refused write leaves the folder as it was.
    *
    * Each file carries the type of each column in its parquet schema, which
    * datasets and the Hub's viewer read when the card declares no `dataset_info`
-   * (ranking ADR 0023 of @zukhruf/evals): the corpus's `_id`, `title` and
-   * `text` and the qrels' `query-id` and `corpus-id` are strings, the qrels'
-   * `score` an `INT64`, and the queries' `_id` a string beside the query
-   * format's `fields`. Each file is written beside its path and moved onto it
-   * once every file is whole, so a refused row leaves the files as they were. A
-   * folder whose `.huggingface.yaml` has `configs` is refused: a read takes
-   * those, not the configs that a write merges into `README.md`.
+   * (ADR 0008): the corpus's `_id`, `title` and `text` and the qrels'
+   * `query-id` and `corpus-id` are strings, the qrels' `score` an `INT64`, and
+   * the queries' `_id` a string beside the query format's `fields`. Each file
+   * is written beside its path and moved onto it once every file is whole, so
+   * a refused row leaves the files as they were. A folder whose
+   * `.huggingface.yaml` has `configs` is refused: a read takes those, not the
+   * configs that a write merges into `README.md`.
    */
   async write(topics: Topics<Q>, directory: string): Promise<void> {
     this.#checkNames(directory);

@@ -12,8 +12,8 @@ export type Document = {
  * The documents of a collection by their ids, as ir_datasets' `docs_store()`
  * and `docs_iter()` give them: `size` and `has` read an index in memory,
  * `get` reads one document, and `for await` gives each document in the order
- * of its file (ranking ADR 0022 of @zukhruf/evals). No id is the empty string,
- * so `has('')` is false (ranking ADR 0029 of @zukhruf/evals).
+ * of its file (ADR 0007). No id is the empty string, so `has('')` is false
+ * (ranking ADR 0029 of @zukhruf/evals).
  */
 export interface Corpus {
   /** The number of documents. */

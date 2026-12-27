@@ -18,9 +18,9 @@ import { valueText } from './value-text.ts';
 
 /**
  * A parquet file, which hyparquet reads one row group at a time, with every
- * codec that hyparquet-compressors adds to SNAPPY
- * (ranking ADR 0022 of @zukhruf/evals). The place of a row is its number in the
- * file, from 0, so a read of one row decodes only the row group that holds it.
+ * codec that hyparquet-compressors adds to SNAPPY (ADR 0007). The place of a
+ * row is its number in the file, from 0, so a read of one row decodes only the
+ * row group that holds it.
  */
 export class ParquetFile implements RowFile {
   readonly name: string;

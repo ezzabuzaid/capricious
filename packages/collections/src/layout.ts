@@ -28,10 +28,10 @@ import type { Topics, TopicsData } from './topics.ts';
  * the queries are documents of the corpus is not in the files: the host
  * declares it when it builds the `Topics` or the `TestCollection`. Each
  * query is a `Q`, which the layout's `QueryFormat` reads from its row and
- * writes back (ranking ADR 0019 of @zukhruf/evals). A layout reads each file of
- * the corpus and the queries in one pass as a stream, and the corpus keeps the
- * documents in their files (ranking ADR 0022 of @zukhruf/evals). `read` and
- * `readTopics` refuse what a file holds with a `RefusedDataError`.
+ * writes back (ADR 0005). A layout reads each file of the corpus and the
+ * queries in one pass as a stream, and the corpus keeps the documents in their
+ * files (ADR 0007). `read` and `readTopics` refuse what a file holds with a
+ * `RefusedDataError`.
  */
 export interface Layout<Q = string> {
   read(fileSystem: FileSystem): Promise<SplitData<Q>>;
@@ -101,8 +101,7 @@ export class CollectionFiles<Q> {
   }
 
   // The qrels file is written only for topics that hold qrels: a Topics has
-  // no grades yet, and no stand-in grade is made for it
-  // (ranking ADR 0018 of @zukhruf/evals).
+  // no grades yet, and no stand-in grade is made for it (ADR 0004).
   async write(topics: Topics<Q>, directory: string): Promise<void> {
     await using drafts = new Drafts();
     await drafts.write(join(directory, CORPUS), corpusLines(topics.corpus));

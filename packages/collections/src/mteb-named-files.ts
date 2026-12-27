@@ -9,7 +9,7 @@ import type {
 
 /**
  * The parts of a retrieval dataset that a config holds, by its name
- * (ranking ADR 0015 of @zukhruf/evals).
+ * (ADR 0003).
  */
 export type Part = 'corpus' | 'queries' | 'qrels';
 
@@ -43,7 +43,7 @@ const PARTS = [
  * The files that the configs of a retrieval dataset name, among the files on
  * the disk and each file that the card names and that is not there yet.
  * `write` makes one of the folder as it is, and one of the folder as it will
- * be, and compares them (ranking ADR 0027 of @zukhruf/evals).
+ * be, and compares them (ADR 0009).
  */
 export class NamedFiles {
   readonly card: DatasetCard;

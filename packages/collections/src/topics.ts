@@ -23,7 +23,7 @@ export class Topics<Q = string> {
   readonly corpus: Corpus;
   /**
    * Each query by its id: a string, or a record of the host's that its
-   * layout's `QueryFormat` reads (ranking ADR 0019 of @zukhruf/evals).
+   * layout's `QueryFormat` reads (ADR 0005).
    */
   readonly queries: ReadonlyMap<string, Q>;
   /**

@@ -25,7 +25,7 @@ import { parquetWriteBuffer } from 'hyparquet-writer';
 import { MemoryCorpus, MtebLayout, TestCollection, Topics } from './index.ts';
 
 // The folders and cards that write supports, and those that it refuses before
-// it changes a byte (ranking ADR 0027 of @zukhruf/evals).
+// it changes a byte (ADR 0009).
 
 type Split = 'dev' | 'test' | 'train';
 type Target = Split | 'Dev' | 'validation';
@@ -95,9 +95,8 @@ const gradeRows = (...ids: readonly string[]) =>
     score: ids.map(() => 1n),
   });
 
-// The files of a version before ranking ADR 0027 of @zukhruf/evals: the queries
-// of every split go to the file that a read of the split takes, and topics
-// leave no qrels.
+// The files of a version of evals before ADR 0009: the queries of every split
+// go to the file that a read of the split takes, and topics leave no qrels.
 const earlierFiles = (text: string, writes: readonly Write[]) => {
   let card = DatasetCard.parse('README.md', text).withSplit(
     'corpus',
@@ -361,8 +360,7 @@ const MATRIX: readonly {
     text: queriesConfig({ dev: 'queries/dev.parquet' }),
     outcomes: {
       'no files yet': each('refused', { dev: 'ok' }),
-      // The limit of ranking ADR 0027 of @zukhruf/evals: such a folder looks
-      // like one of dev alone.
+      // The limit of ADR 0009: such a folder looks like one of dev alone.
       'the topics of dev and test that an earlier version wrote': each('lost', {
         dev: 'mixed',
       }),
@@ -612,7 +610,7 @@ void test.each(
 );
 
 // The old folder that looks like one of dev alone, so write cannot refuse it
-// (ranking ADR 0027 of @zukhruf/evals).
+// (ADR 0009).
 void test.each(
   [
     {

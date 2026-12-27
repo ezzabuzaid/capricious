@@ -5,10 +5,9 @@ import { valueText } from './value-text.ts';
 
 /**
  * One row of a queries file, JSON Lines or parquet, and a query, as a
- * `QrelsFormat` is one qrels file and its `Qrels`
- * (ranking ADR 0019 of @zukhruf/evals): ir_datasets' `queries_cls()` with
- * `JsonlQueries(mapping)`. A query is plain data, so it survives
- * `structuredClone` and `postMessage`.
+ * `QrelsFormat` is one qrels file and its `Qrels` (ADR 0005): ir_datasets'
+ * `queries_cls()` with `JsonlQueries(mapping)`. A query is plain data, so it
+ * survives `structuredClone` and `postMessage`.
  */
 export interface QueryFormat<Q> {
   /**
@@ -32,7 +31,7 @@ export interface QueryFormat<Q> {
 
 /**
  * BEIR's and MTEB's row: the query is its `text`, a string, and every other
- * field is ignored (ranking ADR 0008 of @zukhruf/evals, rule 2).
+ * field is ignored (ADR 0001, rule 2).
  */
 export class TextQuery implements QueryFormat<string> {
   readonly fields: ReadonlyArray<readonly [SchemaElement, ...SchemaElement[]]> =

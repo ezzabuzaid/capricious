@@ -12,8 +12,7 @@ type Placed = { readonly file: RowFile; readonly start: number };
 /**
  * The corpus of the files of a split, in their order: the documents stay in
  * the files, and the corpus index holds the place of each id's row. Each
- * `get` and each pass opens a file and closes it
- * (ranking ADR 0022 of @zukhruf/evals).
+ * `get` and each pass opens a file and closes it (ADR 0007).
  */
 class FileCorpus implements Corpus {
   readonly #fileSystem: FileSystem;
