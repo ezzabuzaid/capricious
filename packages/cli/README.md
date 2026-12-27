@@ -167,11 +167,11 @@ export class UnknownSplitError extends Error {}
 **Decisions**
 
 - [ADR 0001](../../docs/adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md): the SciFact evaluation runs in six targets, and the judge runs by hand.
-- [ADR 0002](../../docs/adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md): a declared evaluation is evaluations and comparisons, run by a runner that only orders public pieces.
+- [ADR 0002](../../docs/adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md): a declared evaluation is evaluations and comparisons, run by a runner that only orders public pieces (superseded in part by [ADR 0010 of `@capricious/collections`](../collections/docs/adr/0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md)).
 - [ADR 0003](../../docs/adr/0003-a-runs-speed-is-a-json-record-beside-its-trec-run-file.md): a run's speed is a JSON record beside its TREC run file.
 - [ADR 0004](../../docs/adr/0004-a-run-answers-its-queries-on-worker-threads-each-with-its-own-system.md): a run answers its queries on worker threads, each with its own system.
-- [ADR 0005](../../docs/adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md): a system gets each query of its collection as the layout read it.
-- [ADR 0006](../../docs/adr/0006-a-collection-declares-its-splits.md): a collection declares its splits (superseded in part by ADR 0012).
+- [ADR 0005](../../docs/adr/0005-a-system-gets-each-query-of-its-collection-as-the-layout-read-it.md): a system gets each query of its collection as the layout read it (superseded in part by [ADR 0010 of `@capricious/collections`](../collections/docs/adr/0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md)).
+- [ADR 0006](../../docs/adr/0006-a-collection-declares-its-splits.md): a collection declares its splits (superseded in part by ADR 0012 and by [ADR 0010 of `@capricious/collections`](../collections/docs/adr/0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md)).
 - [ADR 0007](../../docs/adr/0007-a-decision-confirms-one-change-once-on-a-held-out-split.md): a decision confirms one change once on a held-out split.
 - [ADR 0008](../../docs/adr/0008-a-run-asks-a-query-again-after-a-transient-failure.md): a run asks a query again after a transient failure.
 - [ADR 0009](../../docs/adr/0009-a-run-resumes-from-a-journal-keyed-by-its-stage-fingerprint.md): a run resumes from a journal keyed by its stage's fingerprint.
