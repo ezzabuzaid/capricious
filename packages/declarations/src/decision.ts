@@ -5,89 +5,54 @@ import type { QueryType } from '@zukhruf/retrieval';
 import { z } from 'zod';
 
 import { folders } from './declaration-kinds.ts';
+import type { DeclarationLoader } from './declaration-loader.ts';
 import type { Decision, Evaluation } from './declarations.ts';
-import {
-  declaredFiles,
-  findOwners,
-  importDeclared,
-  nameProblems,
-  repeated,
-  schemaProblems,
-} from './declared-files.ts';
-import { DeclarationError, UnknownNameError } from './errors.ts';
-import type {
-  EvaluationLoader,
-  LoadedEvaluation,
-} from './evaluation-loader.ts';
+import { findOwners, repeated } from './declared-files.ts';
+import { DeclarationError } from './errors.ts';
+import type { LoadedEvaluation } from './evaluation.ts';
+import type { Kind, Resolved, Source } from './kind.ts';
 import { pickSplit } from './splits.ts';
 
 export type LoadedDecision = {
   readonly name: string;
   readonly file: string;
   readonly decision: Decision;
-  // The object that the DecisionLoader's evaluations give for its name.
+  // The object that the loader gives for its name.
   readonly evaluation: LoadedEvaluation;
 };
 
-export class DecisionLoader {
-  readonly #srcDir: string;
-  readonly #evaluations: EvaluationLoader;
-
-  constructor({ evaluations }: { readonly evaluations: EvaluationLoader }) {
-    this.#srcDir = evaluations.srcDir;
-    this.#evaluations = evaluations;
+async function resolve(
+  { srcDir, name, file, parsed }: Source<Decision>,
+  loader: DeclarationLoader,
+): Promise<Resolved<LoadedDecision>> {
+  if (!parsed.success) return { kind: 'refused', problems: [] };
+  const [owner] = (
+    await findOwners(srcDir, folders.evaluation, parsed.data.evaluation)
+  ).map(({ name }) => name);
+  if (owner === undefined)
+    return {
+      kind: 'refused',
+      problems: [
+        `evaluation: is not the default export of a file in ${join(srcDir, folders.evaluation)}`,
+      ],
+    };
+  let evaluation: LoadedEvaluation;
+  try {
+    evaluation = await loader.load('evaluation', owner);
+  } catch (error) {
+    if (!(error instanceof DeclarationError)) throw error;
+    return {
+      kind: 'refused',
+      problems: error.problems.map(
+        (problem) => `evaluation (${owner}): ${problem}`,
+      ),
+      through: { cause: error },
+    };
   }
-
-  async list(): Promise<string[]> {
-    return (await declaredFiles(this.#srcDir, folders.decision)).map(
-      ({ name }) => name,
-    );
-  }
-
-  async load(name: string): Promise<LoadedDecision> {
-    const imported = await importDeclared(this.#srcDir, folders.decision, name);
-    if (imported.kind === 'missing')
-      throw new UnknownNameError(
-        this.#srcDir,
-        ['decision'],
-        name,
-        imported.known,
-      );
-    const { file, declared } = imported;
-    const parsed = decision.safeParse(declared);
-    const problems = schemaProblems(parsed.error?.issues ?? []);
-    problems.push(...(await nameProblems(this.#srcDir, 'decision', name)));
-    if (!parsed.success) throw new DeclarationError(file, problems);
-
-    const [owner] = (
-      await findOwners(this.#srcDir, folders.evaluation, parsed.data.evaluation)
-    ).map(({ name }) => name);
-    if (owner === undefined) {
-      problems.push(
-        `evaluation: is not the default export of a file in ${join(this.#srcDir, folders.evaluation)}`,
-      );
-      throw new DeclarationError(file, problems);
-    }
-    let evaluation: LoadedEvaluation;
-    try {
-      evaluation = await this.#evaluations.load(owner);
-    } catch (error) {
-      if (!(error instanceof DeclarationError)) throw error;
-      throw new DeclarationError(
-        file,
-        [
-          ...problems,
-          ...error.problems.map(
-            (problem) => `evaluation (${owner}): ${problem}`,
-          ),
-        ],
-        { cause: error },
-      );
-    }
-    problems.push(...fitProblems(parsed.data, evaluation.evaluation));
-    if (problems.length > 0) throw new DeclarationError(file, problems);
-    return { name, file, decision: parsed.data, evaluation };
-  }
+  const { data } = parsed;
+  const problems = fitProblems(data, evaluation.evaluation);
+  if (problems.length > 0) return { kind: 'refused', problems };
+  return { kind: 'loaded', loaded: { name, file, decision: data, evaluation } };
 }
 
 // What the type cannot refuse (a file can skip satisfies), refused before any
@@ -203,3 +168,8 @@ const decision: z.ZodType<Decision> = z.strictObject({
   }),
   test: z.strictObject({ resamples: z.int().min(1), seed: z.int() }),
 });
+
+export const decisionKind: Kind<Decision, LoadedDecision> = {
+  schema: decision,
+  resolve,
+};

@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-13 (backlog #8118).
 
+Changed 2026-12-28 (#10705, [ADR 0023](./0023-one-loader-loads-each-kind-of-declaration-by-a-strategy.md)): a worker finds its system with `DeclarationLoader`, `load('evaluation', name)`, where the text below names the `EvaluationLoader`.
+
 Changed 2026-12-26 (#10156), decision 7: a system that cannot run for a reason that a person can fix, such as a refused model call, a missing key or a missing file, rejects the run with a `SystemFailedError` that holds the reason and no cause. Until then the bin printed a stack for a refused model call, and on workers for a missing file too, as the class and its mark did not cross. The error is made where the system is called (`explainFailure`, `packages/run/src/system-failure.ts`), after the retries and on the worker's own thread, and the codec lists the class, so 1 and N workers give the same line. Any other error crosses as before and keeps its stack.
 
 Changed 2026-12-25 (#10203), decision 4: on workers, the wall time (`wallMs`) no longer starts when every worker is ready, and it no longer holds the queries alone. It starts once the progress has kept `began` (the journal's `segment` line is written), and it runs to the last outcome, so it includes each slot's wait for the line of its answer to be written before the slot takes its next query ([ADR 0009](./0009-a-run-resumes-from-a-journal-keyed-by-its-stage-fingerprint.md); `OnWorkers.answer`, `packages/run/src/on-workers.ts`). It still holds no build, and the write of the last outcome's own line is not in it. The measured price: 2000 instant queries on 4 workers x 2 took 46 ms where they took 21, queries of 3 ms took 0 to 13% longer, and queries of 200 ms 0 to 1% (medians of 5 runs, not on a quiet machine).

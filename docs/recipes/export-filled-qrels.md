@@ -9,29 +9,40 @@
 `qrels` of `Root`, `packages/stages/src/root.ts`:
 
 ```ts
-// Not a stage: it prints the qrels that score computes on the split, and
-// writes nothing. The split is needed when the collection has more than one,
-// as a comparison's is.
-export async function qrels({
-  root,
-  evaluation,
-  split,
-}: {
-  readonly root: string;
-  readonly evaluation: string;
-  readonly split: string | undefined;
-}): Promise<void> {
-  const { srcDir, outDir } = await loadConfig(root);
-  const loaded = await new EvaluationLoader({ srcDir }).load(evaluation);
-  const picked = pickSplit(loaded.evaluation.collection.splits, split);
-  if (picked.kind === 'refused') throw picked.error;
-  const collection = await filledCollection(
-    loaded,
-    picked.split,
-    Paths.from(outDir, loaded, picked.split),
-    loadEachCollectionOnce(),
-  );
-  process.stdout.write(new JsonQrels().stringify(collection.qrels));
+class Root {
+  // …
+
+  // Not a stage: the qrels that score computes on the split, written nowhere.
+  // The split is needed when the collection has more than one, as a
+  // comparison's is.
+  async qrels(
+    evaluation: string,
+    split: string | undefined,
+  ): Promise<FilledQrels> {
+    const loaded = this.#evaluationNamed(evaluation);
+    const picked = pickSplit(loaded.evaluation.collection.splits, split);
+    if (picked.kind === 'refused') throw picked.error;
+    const problems = heldOutProblems(
+      this.#declared.heldOut,
+      loaded,
+      picked.split,
+    );
+    if (problems.length > 0) throw new DeclarationError(loaded.file, problems);
+    const warnings: Warning[] = [];
+    const collection = await filledCollection(
+      loaded,
+      picked.split,
+      this.#config.outDir,
+      new DeclaredCollection(
+        loaded.collection,
+        loaded.evaluation.collection,
+      ).loadOnce(),
+      (warning) => {
+        warnings.push(warning);
+      },
+    );
+    return { qrels: collection.qrels, warnings };
+  }
 }
 ```
 

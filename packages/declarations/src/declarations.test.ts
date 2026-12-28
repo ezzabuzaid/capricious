@@ -13,33 +13,20 @@ import { CollectionLoader } from './collection-loader.ts';
 import type { Evaluation, System } from './declarations.ts';
 import { DeclarationError, UnknownNameError } from './errors.ts';
 import { HumanGrades, NoGrades } from './grades.ts';
-import {
-  CheckLoader,
-  ComparisonLoader,
-  DecisionLoader,
-  EvaluationLoader,
-  loadConfig,
-} from './loaders.ts';
+import { DeclarationLoader, loadConfig } from './loaders.ts';
 
 const words: System = () => {
   throw new Error('no system runs in a type test');
 };
 
-const openEvaluations = (srcDir: string) => new EvaluationLoader({ srcDir });
-const openComparisons = (srcDir: string) =>
-  new ComparisonLoader({ evaluations: openEvaluations(srcDir) });
-const openDecisions = (srcDir: string) =>
-  new DecisionLoader({ evaluations: openEvaluations(srcDir) });
-const openChecks = (srcDir: string) => new CheckLoader({ srcDir });
-
 void test.each(
   [
-    { folder: 'evaluations', open: openEvaluations },
-    { folder: 'comparisons', open: openComparisons },
-    { folder: 'decisions', open: openDecisions },
-    { folder: 'checks', open: openChecks },
-  ],
-  ({ folder, open }) =>
+    { kind: 'evaluation', folder: 'evaluations' },
+    { kind: 'comparison', folder: 'comparisons' },
+    { kind: 'decision', folder: 'decisions' },
+    { kind: 'check', folder: 'checks' },
+  ] as const,
+  ({ kind, folder }) =>
     test(`load of a dangling link in ${folder} says that the file cannot be opened, and names the file`, async () => {
       // Arrange
       await using root = await new TemporaryFiles().directory('dangling-', {
@@ -50,7 +37,10 @@ void test.each(
       await symlink(join(root.path, 'no-such-file.ts'), file);
 
       // Act
-      const loaded = open(root.path).load('gone');
+      const loaded = new DeclarationLoader({ srcDir: root.path }).load(
+        kind,
+        'gone',
+      );
 
       // Assert
       await assert.rejects(loaded, (error) => {
@@ -114,20 +104,22 @@ void test.each(
 
 void test.each(
   [
-    { folder: 'evaluations', open: openEvaluations },
-    { folder: 'comparisons', open: openComparisons },
-    { folder: 'decisions', open: openDecisions },
-    { folder: 'checks', open: openChecks },
-  ],
-  ({ folder, open }) =>
+    { kind: 'evaluation', folder: 'evaluations' },
+    { kind: 'comparison', folder: 'comparisons' },
+    { kind: 'decision', folder: 'decisions' },
+    { kind: 'check', folder: 'checks' },
+  ] as const,
+  ({ kind, folder }) =>
     test(`list gives no name for a srcDir with no ${folder}, and rejects for a srcDir that does not exist`, async () => {
       // Arrange
       await using root = await new TemporaryFiles().directory('no-folder-');
       const srcDir = join(root.path, 'absent');
 
       // Act
-      const none = await open(root.path).list();
-      const absent = open(srcDir).list();
+      const none = await new DeclarationLoader({ srcDir: root.path }).list(
+        kind,
+      );
+      const absent = new DeclarationLoader({ srcDir }).list(kind);
 
       // Assert
       assert.deepEqual(none, []);
@@ -140,28 +132,30 @@ void test.each(
 );
 
 void test.each(
-  [
-    { folder: 'evaluations', open: openEvaluations },
-    { folder: 'comparisons', open: openComparisons },
-    { folder: 'decisions', open: openDecisions },
-    { folder: 'checks', open: openChecks },
-  ].flatMap((scene) => [
+  (
+    [
+      { kind: 'evaluation', folder: 'evaluations' },
+      { kind: 'comparison', folder: 'comparisons' },
+      { kind: 'decision', folder: 'decisions' },
+      { kind: 'check', folder: 'checks' },
+    ] as const
+  ).flatMap((scene) => [
     {
       ...scene,
-      kind: 'a dangling link',
+      place: 'a dangling link',
       make: (path: string) => symlink(`${path}-gone`, path),
     },
-    { ...scene, kind: 'a file', make: (path: string) => writeFile(path, '') },
+    { ...scene, place: 'a file', make: (path: string) => writeFile(path, '') },
   ]),
-  ({ folder, open, kind, make }) =>
-    test(`list of a srcDir whose ${folder} is ${kind} says that there is no folder, and names it`, async () => {
+  ({ kind, folder, place, make }) =>
+    test(`list of a srcDir whose ${folder} is ${place} says that there is no folder, and names it`, async () => {
       // Arrange
       await using root = await new TemporaryFiles().directory('no-folder-');
       const directory = join(root.path, folder);
       await make(directory);
 
       // Act
-      const listed = open(root.path).list();
+      const listed = new DeclarationLoader({ srcDir: root.path }).list(kind);
 
       // Assert
       await assert.rejects(listed, (error) => {
@@ -186,7 +180,9 @@ void test(
     await chmod(folder, 0o311);
     try {
       // Act
-      const listed = new EvaluationLoader({ srcDir: root.path }).list();
+      const listed = new DeclarationLoader({ srcDir: root.path }).list(
+        'evaluation',
+      );
 
       // Assert
       await assert.rejects(listed, { code: 'EACCES', path: folder });
@@ -204,14 +200,16 @@ void test('two loads of one evaluation that start together, and a later one, rej
       'evaluations/a.ts': 'export default {};\n',
     },
   });
-  const evaluations = openEvaluations(root.path);
+  const declarations = new DeclarationLoader({ srcDir: root.path });
 
   // Act
   const together = await Promise.allSettled([
-    evaluations.load('a'),
-    evaluations.load('a'),
+    declarations.load('evaluation', 'a'),
+    declarations.load('evaluation', 'a'),
   ]);
-  const later = await Promise.allSettled([evaluations.load('a')]);
+  const later = await Promise.allSettled([
+    declarations.load('evaluation', 'a'),
+  ]);
 
   // Assert
   const [first, ...others] = [...together, ...later].map((load): unknown =>
@@ -251,7 +249,10 @@ throw ${thrown};
       });
 
       // Act
-      const loaded = openEvaluations(root.path).load('a');
+      const loaded = new DeclarationLoader({ srcDir: root.path }).load(
+        'evaluation',
+        'a',
+      );
 
       // Assert
       await assert.rejects(loaded, (error) => {
@@ -282,12 +283,12 @@ void test('loadConfig of a root that lists no config gives src and output', asyn
 
 void test.each(
   [
-    { kind: 'evaluation', folder: 'evaluations', open: openEvaluations },
-    { kind: 'comparison', folder: 'comparisons', open: openComparisons },
-    { kind: 'decision', folder: 'decisions', open: openDecisions },
-    { kind: 'check', folder: 'checks', open: openChecks },
+    { kind: 'evaluation', folder: 'evaluations' },
+    { kind: 'comparison', folder: 'comparisons' },
+    { kind: 'decision', folder: 'decisions' },
+    { kind: 'check', folder: 'checks' },
   ] as const,
-  ({ kind, folder, open }) =>
+  ({ kind, folder }) =>
     test(`load of a name that ${folder} does not list names the files that it has`, async () => {
       // Arrange
       await using root = await new TemporaryFiles().directory('unlisted-', {
@@ -298,7 +299,10 @@ void test.each(
       });
 
       // Act
-      const loaded = open(root.path).load('nope');
+      const loaded = new DeclarationLoader({ srcDir: root.path }).load(
+        kind,
+        'nope',
+      );
 
       // Assert
       await assert.rejects(loaded, (error) => {
@@ -413,7 +417,8 @@ export default {
       });
 
       // Act
-      const loaded = new EvaluationLoader({ srcDir: root.path }).load(
+      const loaded = new DeclarationLoader({ srcDir: root.path }).load(
+        'evaluation',
         'tiny-eval',
       );
 
@@ -553,7 +558,9 @@ export default { collection, systems: { found }, depth: 10, measures: [] };
     });
 
     // Act
-    const { systemFiles } = await openEvaluations(root.path).load('tiny-eval');
+    const { systemFiles } = await new DeclarationLoader({
+      srcDir: root.path,
+    }).load('evaluation', 'tiny-eval');
 
     // Assert
     assert.deepEqual(systemFiles, { found: join(root.path, file) });

@@ -33,7 +33,7 @@ An evaluation can declare `slices`, parts of its collection by the columns of th
 
 ## Load the declarations in a script
 
-`EvaluationLoader`, `ComparisonLoader`, `DecisionLoader` and `CheckLoader` load one declared file by its name, and check it by its shape, as the bin does. A script then calls the public pieces itself ([Load declared evaluations](../../docs/recipes/load-declared-evaluations.md)).
+`DeclarationLoader` loads one declared file by its kind and its name, as `load('evaluation', name)`, and checks it by its shape, as the bin does. A script then calls the public pieces itself ([Load declared evaluations](../../docs/recipes/load-declared-evaluations.md)).
 
 ## Errors
 
@@ -69,30 +69,20 @@ export type {
   SystemRef,
   Judge, // of @capricious/assessor
 };
-export class EvaluationLoader {
-  readonly srcDir: string;
+export class DeclarationLoader {
   constructor(options: { readonly srcDir: string });
-  list(): Promise<string[]>;
-  load(name: string): Promise<LoadedEvaluation>;
+  list(kind: DeclarationKind): Promise<string[]>;
+  // load('check', name) gives a LoadedCheck, and so for each kind.
+  load<K extends DeclarationKind>(
+    kind: K,
+    name: string,
+  ): Promise<LoadedDeclarations[K]>;
 }
+export type DeclarationKind =
+  'evaluation' | 'comparison' | 'decision' | 'check';
 // A judged one holds the file of its judge.
 export type LoadedEvaluation =
   JudgedLoadedEvaluation | UnjudgedLoadedEvaluation;
-export class ComparisonLoader {
-  constructor(options: { readonly evaluations: EvaluationLoader });
-  list(): Promise<string[]>;
-  load(name: string): Promise<LoadedComparison>;
-}
-export class DecisionLoader {
-  constructor(options: { readonly evaluations: EvaluationLoader });
-  list(): Promise<string[]>;
-  load(name: string): Promise<LoadedDecision>;
-}
-export class CheckLoader {
-  constructor(options: { readonly srcDir: string });
-  list(): Promise<string[]>;
-  load(name: string): Promise<LoadedCheck>;
-}
 export class DeclarationError extends Error {}
 export class UnknownNameError extends Error {}
 export class OtherRepositoryError extends Error {}
@@ -183,6 +173,7 @@ export class UnknownSplitError extends Error {}
 - [ADR 0019](../../docs/adr/0019-a-judge-is-checked-against-a-pass-mark-that-a-check-declares.md): a judge is checked against a pass mark that a check declares.
 - [ADR 0020](../../docs/adr/0020-capricious-prune-deletes-the-free-outputs-that-no-declaration-derives.md): `capricious prune` deletes the free outputs that no declaration derives.
 - [ADR 0022](../../docs/adr/0022-a-slice-of-a-collection-is-scored-beside-the-whole-and-decides-nothing.md): a slice of a collection is scored beside the whole and decides nothing.
+- [ADR 0023](../../docs/adr/0023-one-loader-loads-each-kind-of-declaration-by-a-strategy.md): one loader loads each kind of declaration, by a strategy.
 
 **Copied code**
 

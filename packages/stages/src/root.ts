@@ -24,13 +24,11 @@ import {
   pickSplit,
 } from '@capricious/declarations';
 import {
-  CheckLoader,
-  ComparisonLoader,
-  DecisionLoader,
-  EvaluationLoader,
+  DeclarationLoader,
   type LoadedCheck,
   type LoadedComparison,
   type LoadedDecision,
+  type LoadedDeclarations,
   type LoadedEvaluation,
   type ResolvedConfig,
   loadConfig,
@@ -1560,15 +1558,11 @@ async function loadAll({
 > {
   // One loader for the root, so the evaluation of a comparison or a decision is
   // the object that evaluations holds.
-  const evaluationLoader = new EvaluationLoader({ srcDir });
-  const evaluations = await loadEach(evaluationLoader);
-  const loadedDecisions = await loadEach(
-    new DecisionLoader({ evaluations: evaluationLoader }),
-  );
-  const loadedComparisons = await loadEach(
-    new ComparisonLoader({ evaluations: evaluationLoader }),
-  );
-  const loadedChecks = await loadEach(new CheckLoader({ srcDir }));
+  const declarations = new DeclarationLoader({ srcDir });
+  const evaluations = await loadEach(declarations, 'evaluation');
+  const loadedDecisions = await loadEach(declarations, 'decision');
+  const loadedComparisons = await loadEach(declarations, 'comparison');
+  const loadedChecks = await loadEach(declarations, 'check');
   const everyHeldOut = await findHeldOut(loadedDecisions.loaded, [
     ...evaluations.loaded.map(
       ({ collection, evaluation }) =>
@@ -1668,16 +1662,16 @@ type Loading<Loaded> = {
   readonly failed: DeclarationError[];
 };
 
-async function loadEach<Loaded>(loader: {
-  list(): Promise<string[]>;
-  load(name: string): Promise<Loaded>;
-}): Promise<Loading<Loaded>> {
-  const names = await loader.list();
-  const loaded: Loaded[] = [];
+async function loadEach<K extends DeclarationKind>(
+  declarations: DeclarationLoader,
+  kind: K,
+): Promise<Loading<LoadedDeclarations[K]>> {
+  const names = await declarations.list(kind);
+  const loaded: LoadedDeclarations[K][] = [];
   const failed: DeclarationError[] = [];
   for (const name of names)
     try {
-      loaded.push(await loader.load(name));
+      loaded.push(await declarations.load(kind, name));
     } catch (error) {
       if (!(error instanceof DeclarationError)) throw error;
       failed.push(error);

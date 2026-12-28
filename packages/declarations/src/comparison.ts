@@ -5,21 +5,13 @@ import type { QueryType } from '@zukhruf/retrieval';
 import { z } from 'zod';
 
 import { folders } from './declaration-kinds.ts';
+import type { DeclarationLoader } from './declaration-loader.ts';
 import type { Comparison, Evaluation, SystemRef } from './declarations.ts';
-import {
-  declaredFiles,
-  findOwners,
-  importDeclared,
-  nameProblems,
-  repeated,
-  schemaProblems,
-} from './declared-files.ts';
-import { DeclarationError, UnknownNameError } from './errors.ts';
-import type {
-  EvaluationLoader,
-  LoadedEvaluation,
-} from './evaluation-loader.ts';
+import { findOwners, repeated } from './declared-files.ts';
+import { DeclarationError } from './errors.ts';
+import type { LoadedEvaluation } from './evaluation.ts';
 import { git } from './git.ts';
+import type { Kind, Resolved, Source } from './kind.ts';
 import { pickSplit } from './splits.ts';
 import { operandLabel, systemName } from './system-ref.ts';
 
@@ -27,90 +19,55 @@ export type LoadedComparison = {
   readonly name: string;
   readonly file: string;
   readonly comparison: Comparison;
-  // The object that the ComparisonLoader's evaluations give for its name.
+  // The object that the loader gives for its name.
   readonly evaluation: LoadedEvaluation;
   // The split of the evaluation's collection whose scores it compares: the
   // one it names, or the collection's only split.
   readonly split: string;
 };
 
-export class ComparisonLoader {
-  readonly #srcDir: string;
-  readonly #evaluations: EvaluationLoader;
-
-  constructor({ evaluations }: { readonly evaluations: EvaluationLoader }) {
-    this.#srcDir = evaluations.srcDir;
-    this.#evaluations = evaluations;
-  }
-
-  async list(): Promise<string[]> {
-    return (await declaredFiles(this.#srcDir, folders.comparison)).map(
-      ({ name }) => name,
-    );
-  }
-
-  async load(name: string): Promise<LoadedComparison> {
-    const imported = await importDeclared(
-      this.#srcDir,
-      folders.comparison,
-      name,
-    );
-    if (imported.kind === 'missing')
-      throw new UnknownNameError(
-        this.#srcDir,
-        ['comparison'],
-        name,
-        imported.known,
-      );
-    const { file, declared } = imported;
-    const parsed = comparison.safeParse(declared);
-    const problems = schemaProblems(parsed.error?.issues ?? []);
-    problems.push(...(await nameProblems(this.#srcDir, 'comparison', name)));
-    if (!parsed.success) throw new DeclarationError(file, problems);
-
-    const [owner] = (
-      await findOwners(this.#srcDir, folders.evaluation, parsed.data.evaluation)
-    ).map(({ name }) => name);
-    if (owner === undefined) {
-      problems.push(
-        `evaluation: is not the default export of a file in ${join(this.#srcDir, folders.evaluation)}`,
-      );
-      throw new DeclarationError(file, problems);
-    }
-    let evaluation: LoadedEvaluation;
-    try {
-      evaluation = await this.#evaluations.load(owner);
-    } catch (error) {
-      if (!(error instanceof DeclarationError)) throw error;
-      throw new DeclarationError(
-        file,
-        [
-          ...problems,
-          ...error.problems.map(
-            (problem) => `evaluation (${owner}): ${problem}`,
-          ),
-        ],
-        { cause: error },
-      );
-    }
-    problems.push(...fitProblems(parsed.data, evaluation.evaluation));
-    problems.push(...(await movingRevisionProblems(this.#srcDir, parsed.data)));
-    const picked = pickSplit(
-      evaluation.evaluation.collection.splits,
-      parsed.data.split,
-    );
-    if (picked.kind === 'refused')
-      problems.push(`split: ${picked.error.message}`);
-    if (problems.length > 0 || picked.kind === 'refused')
-      throw new DeclarationError(file, problems);
+async function resolve(
+  { srcDir, name, file, parsed }: Source<Comparison>,
+  loader: DeclarationLoader,
+): Promise<Resolved<LoadedComparison>> {
+  if (!parsed.success) return { kind: 'refused', problems: [] };
+  const [owner] = (
+    await findOwners(srcDir, folders.evaluation, parsed.data.evaluation)
+  ).map(({ name }) => name);
+  if (owner === undefined)
     return {
-      name,
-      file,
-      comparison: parsed.data,
-      evaluation,
-      split: picked.split,
+      kind: 'refused',
+      problems: [
+        `evaluation: is not the default export of a file in ${join(srcDir, folders.evaluation)}`,
+      ],
+    };
+  let evaluation: LoadedEvaluation;
+  try {
+    evaluation = await loader.load('evaluation', owner);
+  } catch (error) {
+    if (!(error instanceof DeclarationError)) throw error;
+    return {
+      kind: 'refused',
+      problems: error.problems.map(
+        (problem) => `evaluation (${owner}): ${problem}`,
+      ),
+      through: { cause: error },
     };
   }
+  const { data } = parsed;
+  const problems = [
+    ...fitProblems(data, evaluation.evaluation),
+    ...(await movingRevisionProblems(srcDir, data)),
+  ];
+  const picked = pickSplit(evaluation.evaluation.collection.splits, data.split);
+  if (picked.kind === 'refused')
+    problems.push(`split: ${picked.error.message}`);
+  if (problems.length > 0 || picked.kind === 'refused')
+    return { kind: 'refused', problems };
+  return {
+    kind: 'loaded',
+    loaded: { name, file, comparison: data, evaluation, split: picked.split },
+  };
 }
 
 // What the type cannot refuse (a file can skip satisfies), refused before any
@@ -272,3 +229,8 @@ const comparison: z.ZodType<Comparison> = z.strictObject({
   // Checked against the evaluation's collection after.
   split: z.string().optional(),
 });
+
+export const comparisonKind: Kind<Comparison, LoadedComparison> = {
+  schema: comparison,
+  resolve,
+};

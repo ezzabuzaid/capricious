@@ -1,5 +1,7 @@
 # A declared evaluation is evaluations and comparisons, run by a runner that only orders public pieces
 
+Changed 2026-12-28 (#10705, [ADR 0023](./0023-one-loader-loads-each-kind-of-declaration-by-a-strategy.md)): one `DeclarationLoader({ srcDir })`, with `load(kind, name)`, replaces the `EvaluationLoader`, the `ComparisonLoader` and the `DecisionLoader` that the notes of 2026-12-10 and 2026-12-25 name. `members` and `findOwner` are in `packages/declarations/src/owned-pieces.ts`, and `movingRevisionProblems` is in `comparison.ts`.
+
 Changed 2026-12-28 (#10731, Ezz approved the texts): the two lines about judged pairs, which the notes of 2026-12-11 give, are `<file>: judged pairs not in the collection, so not scored: <n>; the first is query <q> and document <d>` and `<file>: judged pairs that are holes again: <n>, as the query, the passage, or the judge's model, sampling, settings, prompt or grades changed since they were graded; …`, so they read right at a count of 1.
 
 Changed 2026-12-27 (#11597): an evaluation can declare `slices`, parts of its collection that are scored under the same measures beside the whole. The scores folder of a split then has a folder for each slice, `slices/<slice>/`, and the verdicts file and the report page have each change's difference on it, with no test, so the family of tests below holds what it held ([ADR 0022](./0022-a-slice-of-a-collection-is-scored-beside-the-whole-and-decides-nothing.md)).

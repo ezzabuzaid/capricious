@@ -36,7 +36,6 @@ export type Imported = {
     readonly declared: unknown;
 } | {
     readonly kind: 'missing';
-    readonly folder: string;
     readonly known: readonly string[];
 };
 

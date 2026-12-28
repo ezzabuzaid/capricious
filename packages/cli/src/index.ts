@@ -69,18 +69,14 @@ export {
   OtherRepositoryError,
   UnknownNameError,
 } from '@capricious/declarations';
-export {
-  CheckLoader,
-  ComparisonLoader,
-  DecisionLoader,
-  EvaluationLoader,
-} from '@capricious/declarations/loaders';
+export { DeclarationLoader } from '@capricious/declarations/loaders';
 export type {
   JudgedLoadedEvaluation,
   LoadedCheck,
   LoadedCheckPart,
   LoadedComparison,
   LoadedDecision,
+  LoadedDeclarations,
   LoadedEvaluation,
   LoadedEvaluationOf,
   LoadedMark,

@@ -7,7 +7,7 @@
 import type { QueryType } from '@zukhruf/retrieval';
 
 import { loadEachCollectionOnce, systemTopics } from '@capricious/declarations';
-import { EvaluationLoader } from '@capricious/declarations/loaders';
+import { DeclarationLoader } from '@capricious/declarations/loaders';
 import type { SystemFactory, WorkerSystem } from '@capricious/run';
 
 import type { DeclaredSystem } from './system-module.ts';
@@ -18,7 +18,10 @@ export async function declaredSystem({
   split,
   system: key,
 }: DeclaredSystem): Promise<WorkerSystem<QueryType>> {
-  const { evaluation } = await new EvaluationLoader({ srcDir }).load(name);
+  const { evaluation } = await new DeclarationLoader({ srcDir }).load(
+    'evaluation',
+    name,
+  );
   const system = evaluation.systems[key];
   if (system === undefined)
     throw new Error(`evaluation ${name} declares no system ${key}`);

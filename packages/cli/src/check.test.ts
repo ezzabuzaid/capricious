@@ -1081,7 +1081,7 @@ void test.each<{
     }),
 );
 
-void test('a check with the name of an evaluation does not load, and names the file of the evaluation', async () => {
+void test('a check and an evaluation of one name do not load, and each names the file of the other', async () => {
   // Arrange
   await using folder = await root({
     ...evaluationFiles,
@@ -1092,10 +1092,19 @@ void test('a check with the name of an evaluation does not load, and names the f
   const result = await capricious('list', '--root', folder.path);
 
   // Assert
+  const ofCheck = join(folder.path, 'src/checks/tiny-eval.ts');
+  const ofEvaluation = join(folder.path, 'src/evaluations/tiny-eval.ts');
   assert.equal(result.exitCode, 1, result.stdout);
   assert.equal(
     result.stderr,
-    `capricious: 1 of 1 checks do not load\n${join(folder.path, 'src/checks/tiny-eval.ts')} has 1 problem:\n- the file's name: is the name of an evaluation too, ${join(folder.path, 'src/evaluations/tiny-eval.ts')}\n`,
+    [
+      'capricious: 1 of 1 evaluations and 1 of 1 checks do not load',
+      `${ofEvaluation} has 1 problem:`,
+      `- the file's name: is the name of a check too, ${ofCheck}`,
+      `${ofCheck} has 1 problem:`,
+      `- the file's name: is the name of an evaluation too, ${ofEvaluation}`,
+      '',
+    ].join('\n'),
   );
 });
 

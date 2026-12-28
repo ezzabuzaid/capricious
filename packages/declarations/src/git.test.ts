@@ -86,10 +86,10 @@ export default {
       const other = await repository(store.path);
       await writeFile(join(own, 'refs/heads/feature'), `${'1'.repeat(40)}\n`);
       // A host of its own, as the environment is that of the whole process.
-      const host = `const { ComparisonLoader, EvaluationLoader } = await import(${JSON.stringify(import.meta.resolve('./loaders.ts'))});
-const evaluations = new EvaluationLoader({ srcDir: ${JSON.stringify(root.path)} });
+      const host = `const { DeclarationLoader } = await import(${JSON.stringify(import.meta.resolve('./loaders.ts'))});
+const declarations = new DeclarationLoader({ srcDir: ${JSON.stringify(root.path)} });
 try {
-  await new ComparisonLoader({ evaluations }).load('then');
+  await declarations.load('comparison', 'then');
 } catch (error) {
   console.log(error.name + ': ' + error.message);
 }

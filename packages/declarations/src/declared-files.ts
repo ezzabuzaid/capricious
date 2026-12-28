@@ -32,9 +32,9 @@ export async function declaredFiles(
 }
 
 // The default export of <folder>/<name>.ts of srcDir with its file, as c12's
-// loadConfig and Vite's loadConfigFromFile give a config with the file it
-// came from. A name that is no file's stem in the folder is missing, with the
-// names the folder has: a loader throws an UnknownNameError, and loadConfig
+// loadConfig and Vite's loadConfigFromFile give a config with the file it came
+// from. A name that is no file's stem in the folder is missing, with the names
+// the folder has: DeclarationLoader throws an UnknownNameError, and loadConfig
 // takes the defaults. Node gives a dangling link the error of a path with no
 // file, so the listing tells the two apart: a name that the folder lists is a
 // problem of its file.
@@ -44,11 +44,7 @@ export type Imported =
       readonly file: string;
       readonly declared: unknown;
     }
-  | {
-      readonly kind: 'missing';
-      readonly folder: string;
-      readonly known: readonly string[];
-    };
+  | { readonly kind: 'missing'; readonly known: readonly string[] };
 
 export async function importDeclared(
   srcDir: string,
@@ -58,8 +54,7 @@ export async function importDeclared(
   const directory = join(srcDir, folder);
   const names = async () =>
     (await declaredFiles(srcDir, folder)).map((each) => each.name);
-  if (basename(name) !== name)
-    return { kind: 'missing', folder: directory, known: await names() };
+  if (basename(name) !== name) return { kind: 'missing', known: await names() };
   const file = join(directory, `${name}.ts`);
   try {
     return {
@@ -70,8 +65,7 @@ export async function importDeclared(
   } catch (error) {
     if (!isNotFound(error, file)) throw error;
     const known = await names();
-    if (!known.includes(name))
-      return { kind: 'missing', folder: directory, known };
+    if (!known.includes(name)) return { kind: 'missing', known };
     throw new DeclarationError(
       file,
       [

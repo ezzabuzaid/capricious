@@ -3,22 +3,17 @@
 // cannot follow, so a stage whose code imported them would be untracked.
 export type * from './collection-types.ts';
 export type * from './evaluation-types.ts';
-export { CheckLoader } from './check-loader.ts';
-export type {
-  LoadedCheck,
-  LoadedCheckPart,
-  LoadedMark,
-} from './check-loader.ts';
-export { ComparisonLoader } from './comparison-loader.ts';
-export type { LoadedComparison } from './comparison-loader.ts';
+export type { LoadedCheck, LoadedCheckPart, LoadedMark } from './check.ts';
+export type { LoadedComparison } from './comparison.ts';
 export { loadConfig } from './config.ts';
 export type { ResolvedConfig } from './config.ts';
-export { DecisionLoader } from './decision-loader.ts';
-export type { LoadedDecision } from './decision-loader.ts';
-export { EvaluationLoader } from './evaluation-loader.ts';
+export type { LoadedDecision } from './decision.ts';
+export type { DeclarationKind } from './declaration-kinds.ts';
+export { DeclarationLoader } from './declaration-loader.ts';
+export type { LoadedDeclarations } from './declaration-loader.ts';
 export type {
   JudgedLoadedEvaluation,
   LoadedEvaluation,
   LoadedEvaluationOf,
   UnjudgedLoadedEvaluation,
-} from './evaluation-loader.ts';
+} from './evaluation.ts';

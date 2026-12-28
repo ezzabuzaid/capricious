@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-15 (backlog #8014, plan steps D3 and D4).
 
+Changed 2026-12-28 (#10705, [ADR 0023](./0023-one-loader-loads-each-kind-of-declaration-by-a-strategy.md)), point 2: the strategy of a decision (`packages/declarations/src/decision.ts`) makes the checks that the text gives to `DecisionLoader`. An evaluation with the name of a decision is refused too.
+
 Changed 2026-12-28 (#10731, Ezz approved the text), point 7: the line of a spent split ends with `replace it in confirm.splits with a new held-out split`, where it ended with `add a new held-out split`: `confirm` refuses a decision while one of its splits is spent, so a split that is added beside it is not enough.
 
 Changed 2026-12-28 (#11573), points 4, 6 and 7 and the non-standard part "The refusal comes in the confirm stage": one test tells whether two readings of data share a held-out query, and each place that asks it uses that test (`shareQuery`, `packages/stages/src/held-queries.ts`). Three places had three tests, so three ways were left to score or confirm a held-out split again.

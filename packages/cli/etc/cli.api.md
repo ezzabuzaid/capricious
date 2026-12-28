@@ -8,26 +8,23 @@ import { AllPairs } from '@capricious/declarations';
 import { AtMost } from '@capricious/declarations';
 import { ChangedPair } from '@capricious/assessor';
 import { Check } from '@capricious/declarations';
-import { CheckLoader } from '@capricious/declarations/loaders';
 import { CheckPart } from '@capricious/declarations';
 import { CollectionGrades } from '@capricious/declarations';
 import { CollectionLoader } from '@capricious/declarations';
 import { ComparedEvaluation } from '@capricious/declarations';
 import { Comparison } from '@capricious/declarations';
-import { ComparisonLoader } from '@capricious/declarations/loaders';
 import { ComparisonSplit } from '@capricious/declarations';
 import { Config } from '@capricious/declarations';
 import { ConfirmedSystems } from '@capricious/declarations';
 import { CountedJudge } from '@capricious/declarations';
 import { Decision } from '@capricious/declarations';
-import { DecisionLoader } from '@capricious/declarations/loaders';
 import { DecisionSplits } from '@capricious/declarations';
 import { DeclarationError } from '@capricious/declarations';
 import { DeclarationKind } from '@capricious/declarations';
+import { DeclarationLoader } from '@capricious/declarations/loaders';
 import { DeclaredConfirmation } from '@capricious/declarations';
 import { DeclaredFile } from '@capricious/declarations';
 import { Evaluation } from '@capricious/declarations';
-import { EvaluationLoader } from '@capricious/declarations/loaders';
 import { Filled } from '@capricious/assessor';
 import { FilledSplit } from '@capricious/declarations';
 import { FilledTopics } from '@capricious/assessor';
@@ -51,6 +48,7 @@ import { LoadedCheck } from '@capricious/declarations/loaders';
 import { LoadedCheckPart } from '@capricious/declarations/loaders';
 import { LoadedComparison } from '@capricious/declarations/loaders';
 import { LoadedDecision } from '@capricious/declarations/loaders';
+import { LoadedDeclarations } from '@capricious/declarations/loaders';
 import { LoadedEvaluation } from '@capricious/declarations/loaders';
 import { LoadedEvaluationOf } from '@capricious/declarations/loaders';
 import { LoadedMark } from '@capricious/declarations/loaders';
@@ -91,8 +89,6 @@ export { ChangedPair }
 
 export { Check }
 
-export { CheckLoader }
-
 export { CheckPart }
 
 export { CollectionGrades }
@@ -102,8 +98,6 @@ export { CollectionLoader }
 export { ComparedEvaluation }
 
 export { Comparison }
-
-export { ComparisonLoader }
 
 export { ComparisonSplit }
 
@@ -115,21 +109,19 @@ export { CountedJudge }
 
 export { Decision }
 
-export { DecisionLoader }
-
 export { DecisionSplits }
 
 export { DeclarationError }
 
 export { DeclarationKind }
 
+export { DeclarationLoader }
+
 export { DeclaredConfirmation }
 
 export { DeclaredFile }
 
 export { Evaluation }
-
-export { EvaluationLoader }
 
 export { Filled }
 
@@ -176,6 +168,8 @@ export { LoadedCheckPart }
 export { LoadedComparison }
 
 export { LoadedDecision }
+
+export { LoadedDeclarations }
 
 export { LoadedEvaluation }
 

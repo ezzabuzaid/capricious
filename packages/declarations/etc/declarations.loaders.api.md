@@ -51,17 +51,6 @@ export type Check = JudgeAndBudget & {
 };
 
 // @public (undocumented)
-export class CheckLoader {
-    constructor(input: {
-        readonly srcDir: string;
-    });
-    // (undocumented)
-    list(): Promise<string[]>;
-    // (undocumented)
-    load(name: string): Promise<LoadedCheck>;
-}
-
-// @public (undocumented)
 export type CheckPart = {
     readonly collection: CollectionLoader<QueryType, Splits, 'HumanGrades'>;
     readonly split: string;
@@ -139,17 +128,6 @@ export type Comparison<E extends ComparedEvaluation = Evaluation<QueryType>> = {
 } & ComparisonSplit<E>;
 
 // @public (undocumented)
-export class ComparisonLoader {
-    constructor(input: {
-        readonly evaluations: EvaluationLoader;
-    });
-    // (undocumented)
-    list(): Promise<string[]>;
-    // (undocumented)
-    load(name: string): Promise<LoadedComparison>;
-}
-
-// @public (undocumented)
 export type ComparisonSplit<E extends ComparedEvaluation> = string extends SplitNameOf<E> ? {
     readonly split?: string;
 } : E['collection']['splits'] extends readonly [string] ? {
@@ -189,17 +167,6 @@ export type Decision<E extends ComparedEvaluation = Evaluation<QueryType>> = {
 } & DecisionSplits<E>;
 
 // @public (undocumented)
-export class DecisionLoader {
-    constructor(input: {
-        readonly evaluations: EvaluationLoader;
-    });
-    // (undocumented)
-    list(): Promise<string[]>;
-    // (undocumented)
-    load(name: string): Promise<LoadedDecision>;
-}
-
-// @public (undocumented)
 export type DecisionSplits<E extends ComparedEvaluation> = string extends SplitNameOf<E> ? {
     readonly selection: string;
     readonly confirm: DeclaredConfirmation<E, string>;
@@ -209,6 +176,20 @@ export type DecisionSplits<E extends ComparedEvaluation> = string extends SplitN
         readonly confirm: DeclaredConfirmation<E, Exclude<SplitNameOf<E>, Selection>>;
     };
 }[SplitNameOf<E>];
+
+// @public (undocumented)
+export type DeclarationKind = 'evaluation' | 'comparison' | 'decision' | 'check';
+
+// @public (undocumented)
+export class DeclarationLoader {
+    constructor(input: {
+        readonly srcDir: string;
+    });
+    // (undocumented)
+    list(kind: DeclarationKind): Promise<string[]>;
+    // (undocumented)
+    load<K extends DeclarationKind>(kind: K, name: string): Promise<LoadedDeclarations[K]>;
+}
 
 // @public (undocumented)
 export type DeclaredConfirmation<E extends ComparedEvaluation, HeldOut extends string> = {
@@ -225,19 +206,6 @@ export type DeclaredFile = {
 
 // @public (undocumented)
 export type Evaluation<Q extends QueryType = string> = JudgedEvaluation<Q> | UnjudgedEvaluation<Q>;
-
-// @public (undocumented)
-export class EvaluationLoader {
-    constructor(input: {
-        readonly srcDir: string;
-    });
-    // (undocumented)
-    list(): Promise<string[]>;
-    // (undocumented)
-    load(name: string): Promise<LoadedEvaluation>;
-    // (undocumented)
-    readonly srcDir: string;
-}
 
 // @public (undocumented)
 export type FilledSplit<Q> = {
@@ -310,6 +278,14 @@ export type LoadedDecision = {
     readonly file: string;
     readonly decision: Decision;
     readonly evaluation: LoadedEvaluation;
+};
+
+// @public (undocumented)
+export type LoadedDeclarations = {
+    readonly evaluation: LoadedEvaluation;
+    readonly comparison: LoadedComparison;
+    readonly decision: LoadedDecision;
+    readonly check: LoadedCheck;
 };
 
 // @public (undocumented)

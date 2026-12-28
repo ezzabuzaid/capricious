@@ -24,7 +24,7 @@ import { CollectionLoader } from './collection-loader.ts';
 import type { Check, Evaluation } from './declarations.ts';
 import { DeclarationError } from './errors.ts';
 import { HumanGrades } from './grades.ts';
-import { EvaluationLoader } from './loaders.ts';
+import { DeclarationLoader } from './loaders.ts';
 
 void test('the type of a judge takes a batch sending or a LocalBatch, and no judge of both or of neither', () => {
   // Arrange, Act
@@ -208,9 +208,9 @@ void test('load gives the LocalBatch that a judge declares, and the budget of on
   );
 
   // Act
-  const { evaluation } = await new EvaluationLoader({
+  const { evaluation } = await new DeclarationLoader({
     srcDir: folder.path,
-  }).load('tiny-eval');
+  }).load('evaluation', 'tiny-eval');
 
   // Assert
   assert.equal(evaluation.budget, 1);
@@ -257,7 +257,8 @@ void test.each(
       await using folder = await root(sending, budget);
 
       // Act
-      const loaded = new EvaluationLoader({ srcDir: folder.path }).load(
+      const loaded = new DeclarationLoader({ srcDir: folder.path }).load(
+        'evaluation',
         'tiny-eval',
       );
 

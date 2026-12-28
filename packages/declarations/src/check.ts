@@ -1,16 +1,8 @@
 import { z } from 'zod';
 
-import { folders } from './declaration-kinds.ts';
 import type { Check, CheckPart, PassMark } from './declarations.ts';
-import {
-  type DeclaredFile,
-  declaredFiles,
-  importDeclared,
-  nameProblems,
-  repeated,
-  schemaProblems,
-} from './declared-files.ts';
-import { DeclarationError, UnknownNameError } from './errors.ts';
+import { type DeclaredFile, repeated } from './declared-files.ts';
+import type { Kind, Resolved, Source } from './kind.ts';
 import {
   collection,
   counted,
@@ -18,7 +10,7 @@ import {
   grades,
   judge,
   uncountedBudget,
-} from './evaluation-loader.ts';
+} from './owned-pieces.ts';
 import { pickSplit } from './splits.ts';
 
 // A mark on one of the two mistakes of a judge.
@@ -51,62 +43,51 @@ export type LoadedCheck = {
   readonly parts: readonly LoadedCheckPart[];
 };
 
-export class CheckLoader {
-  readonly #srcDir: string;
+async function resolve({
+  srcDir,
+  name,
+  file,
+  declared,
+  parsed,
+}: Source<Check>): Promise<Resolved<LoadedCheck>> {
+  const problems: string[] = [];
+  const judgeOwner = await findOwner(srcDir, declared, 'judge');
+  if (judgeOwner.kind === 'not-owned') problems.push(judgeOwner.problem);
+  if (!parsed.success || judgeOwner.kind !== 'owned')
+    return { kind: 'refused', problems };
 
-  constructor({ srcDir }: { readonly srcDir: string }) {
-    this.#srcDir = srcDir;
-  }
-
-  async list(): Promise<string[]> {
-    return (await declaredFiles(this.#srcDir, folders.check)).map(
-      ({ name }) => name,
-    );
-  }
-
-  async load(name: string): Promise<LoadedCheck> {
-    const imported = await importDeclared(this.#srcDir, folders.check, name);
-    if (imported.kind === 'missing')
-      throw new UnknownNameError(this.#srcDir, ['check'], name, imported.known);
-    const { file, declared } = imported;
-    const parsed = check.safeParse(declared);
-    const problems = schemaProblems(parsed.error?.issues ?? []);
-    problems.push(...(await nameProblems(this.#srcDir, 'check', name)));
-    const judgeOwner = await findOwner(this.#srcDir, declared, 'judge');
-    if (judgeOwner.kind === 'not-owned') problems.push(judgeOwner.problem);
-    if (!parsed.success || judgeOwner.kind !== 'owned')
-      throw new DeclarationError(file, problems);
-
-    const { data } = parsed;
-    const parts: LoadedCheckPart[] = [];
-    for (const [at, part] of data.parts.entries()) {
-      const { collection: graded, split } = part;
-      const refuse = (problem: string) => {
-        problems.push(`parts.${at}.${problem}`);
-      };
-      const owner = await findOwner(this.#srcDir, part, 'collection');
-      if (owner.kind === 'not-owned') refuse(owner.problem);
-      for (const { path, message } of graded.grades.judgeProblems(
-        data.judge.prompt.grades,
-      ))
-        refuse(`collection.grades.${path.join('.')}: ${message}`);
-      const picked = pickSplit(graded.splits, split);
-      if (picked.kind === 'refused') refuse(`split: ${picked.error.message}`);
-      const pass = loadedPass(part, refuse);
-      if (owner.kind === 'owned')
-        parts.push({ collection: owner.file, split, graded, pass });
-    }
-    for (const twice of repeated(
-      parts.map(({ collection, split }) => `${collection.name}@${split}`),
+  const { data } = parsed;
+  const parts: LoadedCheckPart[] = [];
+  for (const [at, part] of data.parts.entries()) {
+    const { collection: graded, split } = part;
+    const refuse = (problem: string) => {
+      problems.push(`parts.${at}.${problem}`);
+    };
+    const owner = await findOwner(srcDir, part, 'collection');
+    if (owner.kind === 'not-owned') refuse(owner.problem);
+    for (const { path, message } of graded.grades.judgeProblems(
+      data.judge.prompt.grades,
     ))
-      problems.push(`parts: names ${twice} twice`);
-    if (data.parts.every(({ pass }) => pass === undefined))
-      problems.push(
-        'parts: none has a pass mark, so the check could never fail: capricious judge-check <evaluation> reports on a judge with no mark',
-      );
-    if (problems.length > 0) throw new DeclarationError(file, problems);
-    return { name, file, check: data, judge: judgeOwner.file, parts };
+      refuse(`collection.grades.${path.join('.')}: ${message}`);
+    const picked = pickSplit(graded.splits, split);
+    if (picked.kind === 'refused') refuse(`split: ${picked.error.message}`);
+    const pass = loadedPass(part, refuse);
+    if (owner.kind === 'owned')
+      parts.push({ collection: owner.file, split, graded, pass });
   }
+  for (const twice of repeated(
+    parts.map(({ collection, split }) => `${collection.name}@${split}`),
+  ))
+    problems.push(`parts: names ${twice} twice`);
+  if (data.parts.every(({ pass }) => pass === undefined))
+    problems.push(
+      'parts: none has a pass mark, so the check could never fail: capricious judge-check <evaluation> reports on a judge with no mark',
+    );
+  if (problems.length > 0) return { kind: 'refused', problems };
+  return {
+    kind: 'loaded',
+    loaded: { name, file, check: data, judge: judgeOwner.file, parts },
+  };
 }
 
 // "Wrong" needs one level that splits the judge's grades, which only the scale
@@ -194,3 +175,8 @@ const check: z.ZodType<Check> = z
     });
     return z.NEVER;
   });
+
+export const checkKind: Kind<Check, LoadedCheck> = {
+  schema: check,
+  resolve,
+};
