@@ -10,6 +10,7 @@ import {
 } from 'node:fs/promises';
 import { devNull } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { FileNotFoundError, TemporaryFiles } from '@zukhruf/fs';
@@ -1168,6 +1169,13 @@ export default async function words(collection) {
 const started = (events: readonly StagesEvent[]) =>
   events.flatMap((event) => (event.type === 'start' ? [event.stage] : []));
 
+const readToTheEnd = async (events: AsyncIterator<StagesEvent>) => {
+  while (!(await events.next()).done);
+};
+
+const isAsyncDisposable = (value: object): value is AsyncDisposable =>
+  Symbol.asyncDispose in value;
+
 // Root writes in a folder of any mode.
 const unwritable = { skip: process.getuid?.() === 0 };
 
@@ -1692,25 +1700,149 @@ void test('a host that leaves a run twice during a stage has left it, by its sec
 });
 
 void test(
-  'a host that read the error of a lock that cannot be written does not get it again when it then leaves',
+  'a host that read the error of a lock that cannot be written gets it again from its first leave only',
   unwritable,
   async () => {
     // Arrange
     await using host = await leavingRoot('refuses the lock');
     const events = host.events()[Symbol.asyncIterator]();
     await host.leaving();
-    const read = async () => {
-      while (!(await events.next()).done);
-    };
-    await assert.rejects(read, { code: 'EACCES' });
+    await assert.rejects(readToTheEnd(events), { code: 'EACCES' });
 
     // Act
-    const left = await events.return?.();
+    const first = async () => events.return?.();
+    const second = async () => events.return?.();
 
     // Assert
-    assert.deepEqual(left, { done: true, value: undefined });
+    await assert.rejects(first, { code: 'EACCES' });
+    assert.deepEqual(await second(), { done: true, value: undefined });
   },
 );
+
+void test(
+  'a host that races a next() with a timeout and drops it gets the error of a lock that cannot be written from the dispose',
+  unwritable,
+  async () => {
+    // Arrange
+    await using host = await leavingRoot('refuses the lock');
+    const events = host.events()[Symbol.asyncIterator]();
+    await events.next();
+    assert.ok(isAsyncDisposable(events));
+
+    // Act
+    const left = async () => {
+      await using run = events;
+      const dropped = readToTheEnd(run);
+      const raced = await Promise.race([dropped, setImmediate('timeout')]);
+      assert.equal(raced, 'timeout');
+      await host.leaving();
+      await Promise.allSettled([dropped]);
+    };
+
+    // Assert
+    await assert.rejects(left, { code: 'EACCES' });
+  },
+);
+
+void test(
+  'a host that read a failure and the error of a lock that cannot be written after it gets the error of the lock again when it leaves',
+  unwritable,
+  async () => {
+    // Arrange: the lock is in the root, and the runs go to output.
+    await using folder = await systemsRoot({
+      bad: readsMissingFile,
+      closing: `const { chmod } = await import('node:fs/promises');
+  await chmod(new URL('../..', import.meta.url), 0o555);`,
+    });
+    await mkdir(join(folder.path, 'output'));
+    const loaded = await openRoot(folder.path);
+
+    try {
+      const run = loaded.run(
+        { stage: 'run', evaluation: 'tiny-eval' },
+        parallelism,
+        new AbortController().signal,
+      );
+      const events = run[Symbol.asyncIterator]();
+      await assert.rejects(readToTheEnd(events), { name: 'AggregateError' });
+
+      // Act
+      const left = async () => events.return?.();
+
+      // Assert
+      await assert.rejects(left, { code: 'EACCES' });
+    } finally {
+      await chmod(folder.path, 0o755);
+    }
+  },
+);
+
+void test(
+  'a loop over a run whose lock cannot be written gets that error once',
+  unwritable,
+  async () => {
+    // Arrange
+    await using host = await leavingRoot('refuses the lock');
+    await host.leaving();
+    const heard: unknown[] = [];
+    const hear = (error: unknown) => {
+      heard.push(error);
+    };
+    process.on('unhandledRejection', hear);
+
+    try {
+      // Act
+      try {
+        for await (const { type } of host.events()) assert.ok(type);
+      } catch (error) {
+        hear(error);
+      }
+      await setImmediate();
+
+      // Assert
+      assert.deepEqual(
+        heard.map((error) =>
+          Error.isError(error) && 'code' in error ? error.code : error,
+        ),
+        ['EACCES'],
+      );
+    } finally {
+      process.off('unhandledRejection', hear);
+    }
+  },
+);
+
+void test('a host that read the failure of a stage does not get it again when it then leaves', async () => {
+  // Arrange
+  await using host = await leavingRoot('fails');
+  const events = host.events()[Symbol.asyncIterator]();
+  await host.leaving();
+  await assert.rejects(readToTheEnd(events), { name: 'StageFailedError' });
+
+  // Act
+  const left = await events.return?.();
+
+  // Assert
+  assert.deepEqual(left, { done: true, value: undefined });
+});
+
+void test('a host that read the reason of its own abort does not get it again when it then leaves', async () => {
+  // Arrange
+  await using host = await leavingRoot('ends well');
+  const stopping = new AbortController();
+  const reason = new Error('stopped by the host');
+  const events = host.events(stopping.signal)[Symbol.asyncIterator]();
+  await events.next();
+  stopping.abort(reason);
+  await host.leaving();
+  await assert.rejects(readToTheEnd(events), (error) => error === reason);
+
+  // Act
+  const left = await events.return?.();
+
+  // Assert
+  assert.deepEqual(left, { done: true, value: undefined });
+});
 
 void test('a host that leaves a smoke run before its first next() starts nothing', async () => {
   // Arrange

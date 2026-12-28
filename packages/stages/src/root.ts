@@ -1051,10 +1051,11 @@ function declaredNamed<Loaded extends { readonly name: string }>(
 // error after every event emitted before it (events.on reads the unread
 // events first). A host that stops early waits for the stage in flight, no
 // other stage starts, and an error of the engine's own work, such as a lock
-// that cannot be written, comes out of its break, as out of a break of the
-// engine's own stream: the next run starts that stage again, and pays again.
-// Every other later error is dropped: emitted with no listener, it would end
-// the process.
+// that cannot be written, comes out of its first leave, as out of the dispose
+// of the engine's own stream: the next run starts that stage again, and pays
+// again. It does so also when a next() rejected with it, as the stream cannot
+// see whether the host dropped that next(). Every other later error is dropped:
+// emitted with no listener, it would end the process.
 function streamed<Event>(
   signal: AbortSignal,
   body: (emit: Emit<Event>, engine: Engine, left: AbortSignal) => Promise<void>,
@@ -1132,13 +1133,7 @@ function streamed<Event>(
         if (!left.signal.aborted) channel.emit('error', withFailures(error));
       },
     );
-    try {
-      for await (const [event] of events) yield event;
-    } finally {
-      // The stream ended by itself: each run has ended, and the host has its
-      // error, so a later leave has nothing to dispose of.
-      if (!runs.disposed) runs.move();
-    }
+    for await (const [event] of events) yield event;
   };
   const reading = read();
   // A generator queues its return() behind a next() that still waits, so the
@@ -1146,7 +1141,6 @@ function streamed<Event>(
   const leave = async (value: unknown) => {
     left.abort();
     channel.emit('end');
-    // Before the generator closes: its finally lets go of the runs.
     const inFlight = runs.disposed ? stopped : runs.disposeAsync();
     stopped = inFlight.catch(() => undefined);
     const last = await reading.return(value);
