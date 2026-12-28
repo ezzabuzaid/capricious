@@ -510,11 +510,12 @@
         "zwitch": "sha256:85b75fa32afb1e5332addc68e9df6ff79e674a13d7f362e68e70d7c119e6f276"
       },
       "inputs": {
+        "output/judge-checks/scifact/test/umbrela-deepseek/47361cc4-13fa-4955-a2bf-3af67df80277.json": "sha256:7899b31b5afa3992cadc8b9eda12f0235fee4f1d1228b72c02f0bbd3748c19d1",
         "output/judge-checks/scifact/test/umbrela-deepseek/5b998dbe-c055-45d7-81d2-9de422ed239d.json": "sha256:6b7e224e63d69afb757feb5fd2491e1f68dbb97239545053d29b93ccf8381fe2",
         "output/judge-checks/scifact/test/umbrela-deepseek/f95026c0-bdd6-4737-850e-6c781ff73196.json": "sha256:a44bbdfbb0724608d109f6e42281c15e2682c105f3d59fa9a899c832e118370a"
       },
       "outputs": {
-        "output/agreements/scifact/test/umbrela-deepseek.json": "sha256:2fedf4395db484c2d1ddae10c0b5d4609e3baa526a7fd00873c6a14b68ee61ef"
+        "output/agreements/scifact/test/umbrela-deepseek.json": "sha256:becd689f7140bb7ca2b7b0bf85d562282c3adf5150878519cab691426d13deeb"
       },
       "formerOutputs": {}
     },
@@ -1039,7 +1040,7 @@
       "definition": "sha256:2bc2cb40b61d4f8acdd77ed64b930a7b237f2dbc7abd3ffccaf262f243749fcb",
       "modules": {
         "../../packages/assessor/dist/checking/agreement.js": "sha256:ec863e9d525cbcf864a236d8997642f9d3b2289079981cb2dfd74a6100b643c9",
-        "../../packages/assessor/dist/checking/judge-check.js": "sha256:7e72ebedeca0087655ee512c742375826f0c833f9c4eea0ddb3d42b301facfc4",
+        "../../packages/assessor/dist/checking/judge-check.js": "sha256:d662738edf570497e2d1e8fba136c0b4bb3bd3b8799c684484508c97a54c0e7e",
         "../../packages/assessor/dist/errors.js": "sha256:002497bc34161c02066fc036148099add9ef191772b6bf21a481ba0163b53cce",
         "../../packages/assessor/dist/filling/grade-scale.js": "sha256:14c421a7b0fae6eae94b524dd4679b3fcb9958a7c543d10145fb8aad77360ff0",
         "../../packages/assessor/dist/filling/grades-off-judge-error.js": "sha256:d22e287bdfa6cebbb867ece009f64b573441fb3f2ea6793f437cf6e5b04d6cc3",
@@ -1118,7 +1119,7 @@
         "../../packages/stages/dist/confirmation-ledger.js": "sha256:cfc708191fc25b25906b3a79189cf1938cba6d71329d02c7d8172fed1b560d43",
         "../../packages/stages/dist/declared-slice.js": "sha256:6a1e7534c0c61a4a0319e3ff157bc587f39e13325d8e30d6f25a19f090ca59fd",
         "../../packages/stages/dist/declared.js": "sha256:0ba2a16e6fc0e43d4d36275dc966fa3d65ce2b1437c9dfb4a8f531a8804338eb",
-        "../../packages/stages/dist/errors.js": "sha256:63295e822a374d33e44c2c7cc84fa0b79f91c89fffb2321dbc932164ca05e810",
+        "../../packages/stages/dist/errors.js": "sha256:c4e92337d50fbd4162d913f380aab48b939c1633f39d001bc942c3dd9d601806",
         "../../packages/stages/dist/evaluated-runs.js": "sha256:a3092b7041fde991f8eb0e7ef254f77d135f9f22dd22dffe40c0f8fbfe9bd896",
         "../../packages/stages/dist/files.js": "sha256:5635e5a7863dc1b962f90d530dc808c80686250375ced1c7d052089af4719a25",
         "../../packages/stages/dist/git.js": "sha256:19a51637b4955d428fa1d89f32a4c12b5b4da7118cd64d89fc7a907c2e63b3ea",

@@ -1,26 +1,26 @@
 {
   "gradedPairs": 339,
   "kind": "one-class",
-  "pairs": 278,
+  "pairs": 339,
   "humanGrade": 1,
   "judgeGrades": {
-    "0": 1,
-    "1": 102,
-    "2": 46,
-    "3": 129
+    "0": 9,
+    "1": 141,
+    "2": 53,
+    "3": 136
   },
   "atRelevanceLevel": {
     "1": {
       "people": "all-relevant",
-      "truePositiveRate": 0.9964028776978417
+      "truePositiveRate": 0.9734513274336283
     },
     "2": {
       "people": "all-relevant",
-      "truePositiveRate": 0.6294964028776978
+      "truePositiveRate": 0.5575221238938053
     },
     "3": {
       "people": "all-relevant",
-      "truePositiveRate": 0.46402877697841727
+      "truePositiveRate": 0.40117994100294985
     }
   },
   "ranking": {

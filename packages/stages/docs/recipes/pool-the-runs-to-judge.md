@@ -54,7 +54,7 @@ judge:scifact@test/umbrela-deepseek: hold (manual): up to date
 judge-check:scifact@test/umbrela-deepseek … 61 pairs in up to 2 attempts, cost unknown: a route of the judge has no counter
 ```
 
-The judge stage waits for its runs; the check does not, as it reads none. SciFact's qrels grade 339 pairs, and the files of its check folder hold 278 of them with the request the judge sends now, so 61 are left to check. Before #8932 the check took only the graded pairs in the pool of the runs, so it did not count these 61. The committed check stays as it is, and its stage stale, until someone runs `judge-check`, a paid call.
+The judge stage waits for its runs; the check does not, as it reads none. SciFact's qrels grade 339 pairs, and the files of its check folder hold each of them with the request the judge sends now: 278 since 2026-12-17, and the other 61 since 2026-12-28. Before #8932 the check took only the graded pairs in the pool of the runs, so it did not count these 61.
 
 ## Pool first, then judge
 
