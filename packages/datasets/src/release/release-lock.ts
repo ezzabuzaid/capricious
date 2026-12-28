@@ -10,7 +10,7 @@ export type ReleaseLockContent = {
   release: string;
   previous: string | null;
   asOf: string;
-  rules: Readonly<Record<string, string>>;
+  fingerprints: Readonly<Record<string, string>>;
   roles: string;
   card: string;
   tables: Readonly<Record<string, { rows: number; sha256: string }>>;
@@ -35,7 +35,7 @@ export const lockFile = z.strictObject({
   release: z.string(),
   previous: z.string().nullable(),
   asOf: z.string(),
-  rules: z.record(z.string(), z.string()),
+  fingerprints: z.record(z.string(), z.string()),
   roles: z.string(),
   card: z.string(),
   tables: z.record(
@@ -91,9 +91,9 @@ export class ReleaseLock {
   readonly previous: ReleaseLockContent['previous'];
   // The bronze as-of point the build read.
   readonly asOf: ReleaseLockContent['asOf'];
-  // Table → rule fingerprint.
-  readonly rules: ReleaseLockContent['rules'];
-  // The text of GroupRoles.rule, which is no elt rule.
+  // View → the fingerprint that elt gives it, which covers all that it reads.
+  readonly fingerprints: ReleaseLockContent['fingerprints'];
+  // The text of GroupRoles.rule, which no view holds.
   readonly roles: ReleaseLockContent['roles'];
   // The sha256 of README.md.
   readonly card: ReleaseLockContent['card'];
@@ -112,7 +112,7 @@ export class ReleaseLock {
       release,
       previous,
       asOf,
-      rules,
+      fingerprints,
       roles,
       card,
       tables,
@@ -124,7 +124,7 @@ export class ReleaseLock {
     this.release = release;
     this.previous = previous;
     this.asOf = asOf;
-    this.rules = rules;
+    this.fingerprints = fingerprints;
     this.roles = roles;
     this.card = card;
     this.tables = tables;
@@ -138,7 +138,7 @@ export class ReleaseLock {
         release,
         previous,
         asOf,
-        rules,
+        fingerprints,
         roles,
         card,
         tables,
@@ -156,7 +156,7 @@ export class ReleaseLock {
       release: this.release,
       previous: this.previous,
       asOf: this.asOf,
-      rules: this.rules,
+      fingerprints: this.fingerprints,
       roles: this.roles,
       card: this.card,
       tables: this.tables,

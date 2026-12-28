@@ -11,7 +11,7 @@ const content = {
   release: '2026-12',
   previous: null,
   asOf: '2026-12-31T23:59:59.999Z',
-  rules: { gold_qrels: 'rule-a', gold_queries: 'rule-b' },
+  fingerprints: { gold_qrels: 'view-a', gold_queries: 'view-b' },
   roles: 'roles-a',
   card: 'cc',
   tables: {
@@ -59,7 +59,7 @@ test('the digest does not depend on the order of object keys', () => {
     },
     card: 'cc',
     roles: content.roles,
-    rules: { gold_queries: 'rule-b', gold_qrels: 'rule-a' },
+    fingerprints: { gold_queries: 'view-b', gold_qrels: 'view-a' },
     asOf: content.asOf,
     previous: content.previous,
     release: content.release,
@@ -98,12 +98,12 @@ test('the digest changes when asOf changes', () => {
   assert.notEqual(changed.digest, lock.digest);
 });
 
-test('the digest changes when rules changes', () => {
+test('the digest changes when fingerprints changes', () => {
   const lock = new ReleaseLock(content);
 
   const changed = new ReleaseLock({
     ...content,
-    rules: { ...content.rules, gold_qrels: 'rule-c' },
+    fingerprints: { ...content.fingerprints, gold_qrels: 'view-c' },
   });
 
   assert.notEqual(changed.digest, lock.digest);

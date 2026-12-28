@@ -42,7 +42,7 @@ import {
   Split,
   Subset,
 } from './index.ts';
-import { lockFile } from './release/release-lock.ts';
+import { ReleaseLock, lockFile } from './release/release-lock.ts';
 
 type DocumentRow = { _id: string; title: string | null; text: string };
 type QueryRow = {
@@ -962,7 +962,7 @@ test('a split that names a release the dataset does not have stops the build wit
   await assert.rejects(builder.build(paths), InvalidDeclaration);
 });
 
-test('the lock on the disk names the point, the rules, and the rows and sha256 of each parquet file', async () => {
+test('the lock on the disk names the point, the views, and the rows and sha256 of each parquet file', async () => {
   await using scratch = await scratchFolder();
   const { destination, groups, corpus, queriesView, roles, options, paths } =
     datasetIn(scratch.path);
@@ -1004,7 +1004,11 @@ test('the lock on the disk names the point, the rules, and the rows and sha256 o
   assert.ok(!('expired' in answer));
   using reading = answer;
   assert.equal(stored.asOf, reading.position);
-  assert.deepEqual(stored.rules, { silver_clean: 'clean' });
+  assert.deepEqual(Object.keys(stored.fingerprints).sort(), [
+    'gold_corpus',
+    'gold_keyword',
+    'silver_groups',
+  ]);
   assert.equal(stored.roles, roles.rule);
   assert.deepEqual(stored.checks, [
     { name: 'query-on-two-sides', severity: 'error', failing: 0 },
@@ -1211,6 +1215,30 @@ class CleanTexts extends UniformRule<
   }
 }
 
+class LoudTexts extends CleanTexts {
+  override async madeBy() {
+    return 'loud';
+  }
+}
+
+function cleanQueriesView(destination: SQLiteDestination, name: string) {
+  return new View({
+    into: destination,
+    name,
+    description: 'The queries.',
+    columns: {
+      _id: 'The id.',
+      text: 'The text.',
+      at: 'The time.',
+      reason: 'Why not.',
+    },
+    sql: `
+      SELECT queries._id, silver_clean.clean AS text, at, reason
+      FROM queries JOIN silver_clean ON silver_clean.query_id = queries._id
+      WHERE silver_clean.status = 'computed'`,
+  });
+}
+
 // A dataset whose queries are only those that the rule has computed.
 function cleanedDatasetIn(
   path: string,
@@ -1224,21 +1252,7 @@ function cleanedDatasetIn(
     from: [groups],
     compute: new CleanTexts(clean),
   });
-  const queries = new View({
-    into: destination,
-    name: 'gold_keyword',
-    description: 'The queries.',
-    columns: {
-      _id: 'The id.',
-      text: 'The text.',
-      at: 'The time.',
-      reason: 'Why not.',
-    },
-    sql: `
-      SELECT queries._id, silver_clean.clean AS text, at, reason
-      FROM queries JOIN silver_clean ON silver_clean.query_id = queries._id
-      WHERE silver_clean.status = 'computed'`,
-  });
+  const queries = cleanQueriesView(destination, 'gold_keyword');
   const builder = new DatasetBuilder({
     ...options,
     subsets: [
@@ -1248,18 +1262,27 @@ function cleanedDatasetIn(
   return { destination, builder, derived: [groups, cleaned, builder], paths };
 }
 
-test('a computed dataset named roles keeps its rule in the lock, beside the text of the roles', async () => {
-  await using scratch = await scratchFolder();
-  const { destination, groups, corpus, queriesView, roles, options, paths } =
-    datasetIn(scratch.path);
-  const computed = new ComputedDataset({
+// Two datasets of one warehouse that share a corpus and the groups. Only the
+// second reads what the rule makes.
+function neighborsIn(path: string, rule: CleanTexts) {
+  const {
+    destination,
+    groups,
+    corpus,
+    queriesView,
+    qrels,
+    roles,
+    options,
+    paths,
+  } = datasetIn(path);
+  const cleaned = new ComputedDataset({
     into: destination,
-    name: 'roles',
-    description: 'A computed dataset with the name of a field of the lock.',
+    name: 'silver_clean',
+    description: 'The clean text of each query.',
     from: [groups],
-    compute: new CleanTexts((text) => ({ value: { clean: text } })),
+    compute: rule,
   });
-  const builder = new DatasetBuilder({
+  const first = new DatasetBuilder({
     ...options,
     subsets: [
       new Subset({
@@ -1270,15 +1293,56 @@ test('a computed dataset named roles keeps its rule in the lock, beside the text
       }),
     ],
   });
+  const second = new DatasetBuilder({
+    name: 'neighbor',
+    roles,
+    repo: 'owner/neighbor',
+    subsets: [
+      new Subset({
+        name: 'clean',
+        corpus,
+        queries: cleanQueriesView(destination, 'gold_clean'),
+        qrels,
+        splits: bothRoles,
+      }),
+    ],
+  });
+  return {
+    destination,
+    first,
+    second,
+    derived: [
+      ...new Set([groups, cleaned, ...first.members, ...second.members]),
+    ],
+    paths,
+    neighborPaths: { ...paths, output: join(path, 'output', 'neighbor') },
+  };
+}
+
+test('a View named roles keeps its fingerprint in the lock, beside the text of the roles', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, roles, options, paths } =
+    datasetIn(scratch.path);
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('roles', 'k'),
+        splits: bothRoles,
+      }),
+    ],
+  });
   await load(
     destination,
     { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
-    [groups, computed, builder],
+    [groups, builder],
   );
 
   const lock = await builder.build(paths);
 
-  assert.deepEqual(lock.rules, { roles: 'clean' });
+  assert.match(String(lock.fingerprints['roles']), /^[0-9a-f]{64}$/);
   assert.equal(lock.roles, roles.rule);
 });
 
@@ -1288,7 +1352,143 @@ const twelve: Rows = {
   answers: [],
 };
 
-test('a build after a pipeline run that failed half-way is refused, and names the dataset, its state and its counts', async () => {
+const answered: Rows = {
+  ...twelve,
+  answers: twelve.queries.map(({ _id }) => ({
+    query_id: _id,
+    corpus_id: 'd1',
+    score: 1,
+  })),
+};
+
+test('a changed rule of a computed dataset that only a second dataset reads moves the fingerprints and the tables of the second, and not those of the first', async () => {
+  await using scratch = await scratchFolder();
+  const before = neighborsIn(
+    scratch.path,
+    new CleanTexts((text) => ({ value: { clean: text } })),
+  );
+  await load(before.destination, answered, before.derived);
+  const first = await before.first.build(before.paths);
+  const second = await before.second.build(before.neighborPaths);
+  const after = neighborsIn(
+    scratch.path,
+    new LoudTexts((text) => ({ value: { clean: `${text}!` } })),
+  );
+  await load(after.destination, answered, after.derived);
+
+  const firstAgain = await after.first.build(after.paths);
+  const secondAgain = await after.second.build(after.neighborPaths);
+
+  assert.deepEqual(firstAgain.fingerprints, first.fingerprints);
+  assert.deepEqual(firstAgain.tables, first.tables);
+  assert.notEqual(
+    secondAgain.fingerprints['gold_clean'],
+    second.fingerprints['gold_clean'],
+  );
+  assert.notDeepEqual(secondAgain.tables, second.tables);
+});
+
+test('a rule that failed on one input stops the build of the dataset that reads it, and not of its neighbor', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, first, second, derived, paths, neighborPaths } =
+    neighborsIn(
+      scratch.path,
+      new CleanTexts((text) =>
+        text === 'group-k3'
+          ? { error: 'The answer is not JSON.' }
+          : { value: { clean: text } },
+      ),
+    );
+  await load(destination, answered, derived);
+
+  const lock = await first.build(paths);
+
+  assert.equal(lock.tables['corpus.parquet']?.rows, 1);
+  await assert.rejects(
+    second.build(neighborPaths),
+    /silver_clean is current, with 1 failed and 0 pending of 12 inputs/,
+  );
+});
+
+test('the lock has a fingerprint of each corpus, queries, qrels and groups View, and of nothing that they read', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, second, derived, neighborPaths } = neighborsIn(
+    scratch.path,
+    new CleanTexts((text) => ({ value: { clean: text } })),
+  );
+  await load(destination, answered, derived);
+
+  const lock = await second.build(neighborPaths);
+
+  assert.deepEqual(Object.keys(lock.fingerprints).sort(), [
+    'gold_clean',
+    'gold_corpus',
+    'gold_qrels',
+    'silver_groups',
+  ]);
+});
+
+test('a changed SQL of a View moves its own fingerprint and the digest, also when it gives the same rows', async () => {
+  await using scratch = await scratchFolder();
+  const buildWith = async (prefix: string) => {
+    const { destination, groups, corpus, queriesView, options, paths } =
+      datasetIn(scratch.path);
+    const builder = new DatasetBuilder({
+      ...options,
+      subsets: [
+        new Subset({
+          name: 'keyword',
+          corpus,
+          queries: queriesView('gold_keyword', prefix),
+          splits: bothRoles,
+        }),
+      ],
+    });
+    await load(destination, twelve, [groups, builder]);
+    return await builder.build(paths);
+  };
+  const before = await buildWith('k');
+
+  const after = await buildWith('k%');
+
+  assert.deepEqual(after.tables, before.tables);
+  const { gold_keyword: moved, ...others } = after.fingerprints;
+  const { gold_keyword: old, ...othersBefore } = before.fingerprints;
+  assert.notEqual(moved, old);
+  assert.deepEqual(others, othersBefore);
+  // Each run moves asOf, which alone would move the digest.
+  assert.notEqual(
+    new ReleaseLock({ ...after.toJSON(), asOf: before.asOf }).digest,
+    before.digest,
+  );
+});
+
+test('a build after a later run failed half-way is refused, and names the dataset below the View, its state and its counts', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, builder, derived, paths } = cleanedDatasetIn(
+    scratch.path,
+    (text) => {
+      if (text === 'group-l0') throw new Error('The model is down.');
+      return { value: { clean: text } };
+    },
+  );
+  await load(destination, twelve, derived);
+  await assert.rejects(
+    load(
+      destination,
+      { ...twelve, queries: [...twelve.queries, ...manyQueries('l', 1)] },
+      derived,
+    ),
+    /The model is down/,
+  );
+
+  await assert.rejects(
+    builder.build(paths),
+    /silver_clean is failed, with 0 failed and 1 pending of 13 inputs.*run the pipeline to the end first/,
+  );
+});
+
+test('a build after a first run that failed half-way is refused, and names the View that was skipped and the dataset that failed', async () => {
   await using scratch = await scratchFolder();
   let calls = 0;
   const { destination, builder, derived, paths } = cleanedDatasetIn(
@@ -1306,7 +1506,7 @@ test('a build after a pipeline run that failed half-way is refused, and names th
 
   await assert.rejects(
     builder.build(paths),
-    /silver_clean is failed, with 0 failed and 7 pending of 12 inputs.*run the pipeline to the end first/s,
+    /gold_keyword is skipped, since silver_clean failed.*run the pipeline to the end first/,
   );
 
   assert.ok(!(await readdir(scratch.path)).includes('output'));
@@ -1376,13 +1576,13 @@ test('a build from a warehouse with loaded tables whose derived datasets never r
 
   await assert.rejects(
     builder.build(paths),
-    /not complete: it records no derived dataset: run the pipeline to the end first/,
+    /not complete: gold_corpus is missing; gold_keyword is missing; silver_groups is missing: run the pipeline to the end first/,
   );
 
   assert.ok(!(await readdir(scratch.path)).includes('output'));
 });
 
-test('a build from a complete computed dataset with no rule on record is refused, and names the dataset', async () => {
+test('a build from a complete View with no fingerprint is refused, and says to run the pipeline again', async () => {
   await using scratch = await scratchFolder();
   const { destination, builder, derived, paths } = cleanedDatasetIn(
     scratch.path,
@@ -1391,19 +1591,62 @@ test('a build from a complete computed dataset with no rule on record is refused
   await load(destination, twelve, derived);
   {
     using database = open(destination.path);
-    // elt records the rule in the run that makes the rows, so no run in this
-    // test can leave it out. A warehouse made before elt had the column can.
+    // A run leaves it out when the View gives no answer in time, or when an
+    // older elt ran, and no run in this test can do either.
     database.exec(
-      "UPDATE _elt_derived_status SET rule = NULL WHERE dataset = 'silver_clean'",
+      "UPDATE _elt_derived_lineage SET reads = NULL, fingerprint = NULL WHERE dataset = 'gold_keyword'",
     );
   }
 
   await assert.rejects(
     builder.build(paths),
-    /silver_clean has no rule on record.*drop its table and run the pipeline again/s,
+    /^WarehouseNotReady: The warehouse has no fingerprint of gold_keyword: run the pipeline again\. If the same names come back, elt cannot trace them: /,
   );
 
   assert.ok(!(await readdir(scratch.path)).includes('output'));
+});
+
+test('a build over a dataset that elt could not trace names that dataset, and not the View above it', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, builder, derived, paths } = cleanedDatasetIn(
+    scratch.path,
+    (text) => ({ value: { clean: text } }),
+  );
+  await load(destination, twelve, derived);
+  {
+    using database = open(destination.path);
+    // An older elt leaves this state of a dataset that no pipeline declares
+    // any more.
+    database.exec(
+      `UPDATE _elt_derived_lineage SET fingerprint = NULL;
+       UPDATE _elt_derived_lineage SET reads = NULL WHERE dataset = 'silver_clean'`,
+    );
+  }
+
+  await assert.rejects(
+    builder.build(paths),
+    /^WarehouseNotReady: The warehouse has no fingerprint of silver_clean: run the pipeline again\. If the same names come back, elt cannot trace them: /,
+  );
+});
+
+test('a build over datasets that elt traced and gave no fingerprint, as in a circle, names each of them', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, builder, derived, paths } = cleanedDatasetIn(
+    scratch.path,
+    (text) => ({ value: { clean: text } }),
+  );
+  await load(destination, twelve, derived);
+  {
+    using database = open(destination.path);
+    database.exec(
+      "UPDATE _elt_derived_lineage SET fingerprint = NULL WHERE dataset IN ('silver_clean', 'gold_keyword')",
+    );
+  }
+
+  await assert.rejects(
+    builder.build(paths),
+    /^WarehouseNotReady: The warehouse has no fingerprint of gold_keyword, silver_clean: run the pipeline again\. /,
+  );
 });
 
 test('a warehouse that no load has filled stops the build', async () => {

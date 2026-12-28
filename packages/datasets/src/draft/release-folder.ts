@@ -87,7 +87,7 @@ function dropEmptySplits(subsets: readonly DraftSubset[]): DraftSubset[] {
 }
 
 export async function writeRelease(
-  { name, previous, asOf, rules, roles, funnel, subsets }: DraftRelease,
+  { name, previous, asOf, fingerprints, roles, funnel, subsets }: DraftRelease,
   {
     checks,
     prose,
@@ -131,7 +131,7 @@ export async function writeRelease(
     release: name,
     previous,
     asOf,
-    rules,
+    fingerprints,
     roles,
     card: hash('sha256', await readFile(join(folder, card))),
     tables,

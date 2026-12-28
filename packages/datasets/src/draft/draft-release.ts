@@ -55,7 +55,7 @@ export type DraftRelease = {
   readonly name: string;
   readonly previous: ReleaseLock['previous'];
   readonly asOf: string;
-  readonly rules: Readonly<Record<string, string>>;
+  readonly fingerprints: Readonly<Record<string, string>>;
   readonly roles: string;
   readonly funnel: Readonly<Record<string, Readonly<Record<string, number>>>>;
   readonly groups: {
@@ -167,14 +167,14 @@ export function assembleRelease(
   { sql, position, at }: SQLiteReading,
   {
     dataset,
-    rules,
+    fingerprints,
     roles,
     subsets,
     frozenDocuments,
     locks,
   }: {
     readonly dataset: string;
-    readonly rules: Readonly<Record<string, string>>;
+    readonly fingerprints: Readonly<Record<string, string>>;
     readonly roles: GroupRoles;
     readonly subsets: ReadonlyMap<DeclaredSubset, FrozenSubset>;
     readonly frozenDocuments: ReadonlyMap<View, readonly DocumentRow[]>;
@@ -199,7 +199,7 @@ export function assembleRelease(
     name: names.draft,
     previous: locks.at(-1)?.digest ?? null,
     asOf: position,
-    rules,
+    fingerprints,
     roles: roles.rule,
     funnel: Object.fromEntries(
       [...Map.groupBy(drafts, ({ queries }) => queries.table)].map(

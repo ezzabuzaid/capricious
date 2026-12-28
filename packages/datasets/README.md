@@ -165,7 +165,16 @@ output/ticket-duplicates/
   release.lock.json               counts, the sha256 of each file, what was left out and why, the checks
 ```
 
-`build` refuses a warehouse that elt's `readDerivedStatus` does not call complete: no derived table or view is on record, one is not `current`, or one has failed or pending inputs. Rows would be missing with no sign of it, so run the pipeline to the end first (`WarehouseNotReady`). It also refuses a computed table with no rule on record, since the lock could not say how the table was made: drop the table and run the pipeline again.
+`build` asks elt's `readDerivedStatus` for the views of the dataset (each corpus, queries and qrels view, and the groups) and for all that they read. It refuses the warehouse (`WarehouseNotReady`) in two cases:
+
+- One of them is missing, is not `current`, or has failed or pending inputs. Rows would be missing with no sign of it, so run the pipeline to the end first.
+- One of them is complete but has no fingerprint, so the lock could not say how it was made. Run the pipeline again: this occurs after a run that ended well, when a view gave no answer in time, and when an older elt refreshed the warehouse last. If the same names come back, elt cannot trace them. Declare a dataset that no pipeline declares any more, or drop its table, and look for datasets that read each other.
+
+A table or view that the dataset does not read stops nothing.
+
+`build` does not see rows that were copied after the last refresh (elt #11794). A program that calls `build` itself must run the whole pipeline first, as the command does.
+
+The lock keeps the fingerprint of each view of the dataset. It covers the definition of the view and of all that the view reads. The digest can move when nothing of the dataset changed: `asOf` moves with each run of the pipeline, and a changed comment in the SQL of a view moves its fingerprint.
 
 The next build replaces the draft. When a build fails or a check refuses it, the folder stays as it was.
 
@@ -277,7 +286,7 @@ One warns, and the lock counts it: `near-duplicates-on-two-sides`, two queries w
 | `ReleaseRefused`     | a check found rows that must not be in a release. `failures` names each check and its rows. Fix the data or the rule that made it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `InvalidDeclaration` | a declaration makes no sense: a name that is no plain folder name (letters, digits, dots, `_` and `-`, and not `.` or `..`), no subset, two subsets of one name, views of two warehouse files, a repo that is not `owner/name`, a dev share outside 0 to 1, a split or subset name that Hugging Face refuses, a feature name that is taken or that no column can have, a view that lacks a column that `build` reads, of the package or of a feature, two corpora over one view with other features, a split that names a release that does not exist, a declaration that a frozen release rules out, or `build` got an `output` that is empty, or that is or holds the working directory, the warehouse, the `releases` folder or the prose file, since a build replaces its output. Fix the declaration, or the path that `build` gets. |
 | `InvalidReleaseLock` | the record of an upload in the `releases` folder is not one, or the content of its lock does not hash to its digest. Take the file from git.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `WarehouseNotReady`  | the warehouse cannot be built from: nothing was loaded into it, a derived table or view is not complete, or a computed table has no rule on record. Run the pipeline to the end; for a table with no rule, drop it first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `WarehouseNotReady`  | the warehouse cannot be built from: nothing was loaded into it, or a view of the dataset, or a table or view that it reads, is missing, is not complete or has no fingerprint. Run the pipeline to the end; for a missing fingerprint, run it again, and read the message if it stays.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 `build` rejects with Node's `ENOENT` when `card.md` or the `releases` folder is not there. A person can fix each error of the table, so `report` of `@zukhruf/errors` gives its message and no stack.
 
@@ -394,7 +403,7 @@ export type ReleaseLockContent = {
   release: string;
   previous: string | null; // the digest of the newest frozen release, null when there is none
   asOf: string; // the point of the warehouse that was read
-  rules: Readonly<Record<string, string>>; // table → rule fingerprint
+  fingerprints: Readonly<Record<string, string>>; // view of the dataset → its fingerprint
   roles: string; // GroupRoles.rule
   card: string; // the sha256 of README.md
   tables: Readonly<Record<string, { rows: number; sha256: string }>>; // by file

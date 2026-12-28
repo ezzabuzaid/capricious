@@ -18,8 +18,8 @@ import { readFrozenSubset } from './release/frozen-subset.ts';
 import { downloadCopy } from './release/published-copy.ts';
 import type { ReleaseLock } from './release/release-lock.ts';
 import { readRecords } from './release/release-record.ts';
+import { readFingerprints } from './warehouse/view-fingerprints.ts';
 import { WarehouseNotReady } from './warehouse/warehouse-not-ready.ts';
-import { readRules } from './warehouse/warehouse-rules.ts';
 
 const repoId = /^[\w.-]+\/[\w.-]+$/;
 // The name is a folder of output and of releases. A name with a / would put one
@@ -142,12 +142,15 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
         `Dataset ${this.name} cannot read its warehouse: ${answer.expired}`,
       );
     using reading = answer;
-    // After the reading is open, so a pipeline that starts in between is seen
-    // as refreshing and refused.
-    const rules = readRules(this.#warehouse.path);
+    // After the reading is open, so a pipeline that still runs is seen as
+    // refreshing and refused. One that ends in between is not seen (elt #11793).
+    const fingerprints = readFingerprints(this.#warehouse.path, [
+      ...this.members,
+      this.roles.groups,
+    ]);
     const release = assembleRelease(reading, {
       dataset: this.name,
-      rules,
+      fingerprints,
       roles: this.roles,
       subsets,
       frozenDocuments,

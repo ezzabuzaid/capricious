@@ -96,6 +96,8 @@ export class ReleaseLock {
     // (undocumented)
     readonly digest: string;
     // (undocumented)
+    readonly fingerprints: ReleaseLockContent['fingerprints'];
+    // (undocumented)
     readonly funnel: ReleaseLockContent['funnel'];
     // (undocumented)
     readonly previous: ReleaseLockContent['previous'];
@@ -103,8 +105,6 @@ export class ReleaseLock {
     readonly release: ReleaseLockContent['release'];
     // (undocumented)
     readonly roles: ReleaseLockContent['roles'];
-    // (undocumented)
-    readonly rules: ReleaseLockContent['rules'];
     // (undocumented)
     readonly splits: ReleaseLockContent['splits'];
     // (undocumented)
@@ -116,7 +116,7 @@ export class ReleaseLock {
         release: string;
         previous: string | null;
         asOf: string;
-        rules: Readonly<Record<string, string>>;
+        fingerprints: Readonly<Record<string, string>>;
         roles: string;
         card: string;
         tables: Readonly<Record<string, {
@@ -146,7 +146,7 @@ export type ReleaseLockContent = {
     release: string;
     previous: string | null;
     asOf: string;
-    rules: Readonly<Record<string, string>>;
+    fingerprints: Readonly<Record<string, string>>;
     roles: string;
     card: string;
     tables: Readonly<Record<string, {
