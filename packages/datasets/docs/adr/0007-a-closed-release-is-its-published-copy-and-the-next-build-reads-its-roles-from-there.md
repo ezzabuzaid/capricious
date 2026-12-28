@@ -19,9 +19,9 @@ Decision-makers: Ezz (the owner), in the session bd8d860f. He asked for a survey
 
 The warehouse can be reset at any time, and the 30-day default does not matter for a release. An old release cannot be run again with corrected code. The published copy becomes an input of the next build: when the Hub loses it, its queries and roles are lost. Ezz accepted that, with no second copy.
 
-Open: a new query that links a released dev query and a released test query. No leader has a written rule for it. It is tracked in #9649.
+A new query that links a released dev query and a released test query stops the build, with the check `query-on-two-sides`, until a person resolves it. No leader has a written rule for the case. Ezz decided it on 2026-12-28 (#9649), and did not take the other option, to leave the query out and count it.
 
-`DatasetBuilder.build` does this since 2026-12-22 (#9393). In the open case it refuses the draft for now, with the check `query-on-two-sides`.
+`DatasetBuilder.build` does this since 2026-12-22 (#9393).
 
 ## Confirmation
 
