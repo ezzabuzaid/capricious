@@ -10,6 +10,7 @@ import {
 } from '@capricious/assessor';
 import type { PairSlice } from '@capricious/collections';
 
+import { folders } from './declaration-kinds.ts';
 import type {
   CountedJudge,
   Evaluation,
@@ -26,7 +27,7 @@ import {
   repeated,
   schemaProblems,
 } from './declared-files.ts';
-import { DeclarationError, UnknownEvaluationError } from './errors.ts';
+import { DeclarationError, UnknownNameError } from './errors.ts';
 
 export type LoadedEvaluationOf<E extends Evaluation<QueryType>> = {
   readonly name: string;
@@ -71,7 +72,7 @@ export class EvaluationLoader {
   }
 
   async list(): Promise<string[]> {
-    return (await declaredFiles(this.srcDir, 'evaluations')).map(
+    return (await declaredFiles(this.srcDir, folders.evaluation)).map(
       ({ name }) => name,
     );
   }
@@ -81,9 +82,18 @@ export class EvaluationLoader {
   }
 
   async #load(name: string): Promise<LoadedEvaluation> {
-    const imported = await importDeclared(this.srcDir, 'evaluations', name);
+    const imported = await importDeclared(
+      this.srcDir,
+      folders.evaluation,
+      name,
+    );
     if (imported.kind === 'missing')
-      throw new UnknownEvaluationError(imported.folder, name, imported.known);
+      throw new UnknownNameError(
+        this.srcDir,
+        ['evaluation'],
+        name,
+        imported.known,
+      );
     const { file, declared } = imported;
     const parsed = evaluation.safeParse(declared);
     const problems = schemaProblems(parsed.error?.issues ?? []);

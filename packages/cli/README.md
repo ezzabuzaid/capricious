@@ -40,10 +40,7 @@ An evaluation can declare `slices`, parts of its collection by the columns of th
 | Error                               | When                                                                                                                                                                                                                                      |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DeclarationError`                  | A declared file does not load, its default export does not have the declared shape, a collection file names a folder that is not there, or its `judgeLayout` lacks a query or a document of its split. It lists each problem of the file. |
-| `UnknownEvaluationError`            | No file of `evaluations/` has the name. `known` lists the names that the folder has.                                                                                                                                                      |
-| `UnknownComparisonError`            | No file of `comparisons/` has the name. `known` lists the names that the folder has.                                                                                                                                                      |
-| `UnknownDecisionError`              | No file of `decisions/` has the name. `known` lists the names that the folder has.                                                                                                                                                        |
-| `UnknownCheckError`                 | No file of `checks/` has the name. `known` lists the names that the folder has.                                                                                                                                                           |
+| `UnknownNameError`                  | No declared file has the name. `kinds` lists each kind that the name was looked up in, `declaration` is the name, and `known` lists the names of those kinds.                                                                             |
 | `TestCollectionError`               | The parts of a collection do not agree, a file of its layout is missing, or the layout refuses what a file holds. It lists each problem, and names the file system.                                                                       |
 | `UnknownSplitError`                 | A loader's `load(split)`, or `qrels --split`, names a split that the collection does not declare, or `qrels` names none of a collection of more than one. `known` lists the splits.                                                       |
 | `OtherRepositoryError`              | A comparison names a revision, and `GIT_DIR` names another repository than the root's folder is in, or that folder is in none.                                                                                                            |
@@ -97,10 +94,7 @@ export class CheckLoader {
   load(name: string): Promise<LoadedCheck>;
 }
 export class DeclarationError extends Error {}
-export class UnknownEvaluationError extends Error {}
-export class UnknownComparisonError extends Error {}
-export class UnknownDecisionError extends Error {}
-export class UnknownCheckError extends Error {}
+export class UnknownNameError extends Error {}
 export class OtherRepositoryError extends Error {}
 export class MissingRepositoryError extends Error {}
 

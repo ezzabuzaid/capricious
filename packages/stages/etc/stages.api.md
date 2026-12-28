@@ -833,17 +833,6 @@ export class UngradedTopicsError extends Error {
 }
 
 // @public (undocumented)
-export class UnknownNameError extends Error {
-    constructor(srcDir: string, nouns: readonly string[], name: string, known: readonly string[]);
-    // (undocumented)
-    readonly declaration: string;
-    // (undocumented)
-    readonly known: readonly string[];
-    // (undocumented)
-    readonly name = "UnknownNameError";
-}
-
-// @public (undocumented)
 export class UnknownStageError extends Error {
     constructor(stage: string);
     // (undocumented)

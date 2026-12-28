@@ -32,10 +32,6 @@ const command = { command: 'judge', name: 'scifact' };
 
 const cases = [
   {
-    name: 'UnknownNameError',
-    build: (m: Errors) => new m.UnknownNameError('src', ['check'], 'x', ['y']),
-  },
-  {
     name: 'UngradedTopicsError',
     build: (m: Errors) => new m.UngradedTopicsError('judged', 'scifact'),
   },

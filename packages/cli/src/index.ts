@@ -13,6 +13,7 @@ export type {
   CountedJudge,
   Decision,
   DecisionSplits,
+  DeclarationKind,
   DeclaredConfirmation,
   DeclaredFile,
   Evaluation,
@@ -66,10 +67,7 @@ export {
   DeclarationError,
   MissingRepositoryError,
   OtherRepositoryError,
-  UnknownCheckError,
-  UnknownComparisonError,
-  UnknownDecisionError,
-  UnknownEvaluationError,
+  UnknownNameError,
 } from '@capricious/declarations';
 export {
   CheckLoader,

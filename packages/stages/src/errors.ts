@@ -5,29 +5,6 @@ import plur from 'plur';
 
 const errors = new ErrorScope('@capricious/stages');
 
-export class UnknownNameError extends Error {
-  override readonly name = 'UnknownNameError';
-  static {
-    errors.brandOperational(this, 'UnknownNameError');
-  }
-  readonly declaration: string;
-  readonly known: readonly string[];
-
-  // nouns: the kinds of declaration that the name was looked up in.
-  constructor(
-    srcDir: string,
-    nouns: readonly string[],
-    name: string,
-    known: readonly string[],
-  ) {
-    super(
-      `${srcDir} has ${new Intl.ListFormat('en-GB').format(nouns.map((noun) => `no ${noun}`))} "${name}"; it has: ${known.length === 0 ? 'none' : known.join(', ')}`,
-    );
-    this.declaration = name;
-    this.known = known;
-  }
-}
-
 // An evaluation of a collection that no one graded, whose judge has graded
 // none of its pairs yet: trec_eval and BEIR score only the queries that the
 // qrels judge, and there is none.

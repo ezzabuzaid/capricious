@@ -72,7 +72,6 @@ export {
   TwoBatchRecordsError,
   UncollectedBatchError,
   UngradedTopicsError,
-  UnknownNameError,
   UnknownStageError,
   UnresolvedOperandError,
   type Blocked,

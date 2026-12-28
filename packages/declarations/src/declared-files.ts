@@ -5,6 +5,7 @@ import { report } from '@zukhruf/errors';
 import { DirFileSystem, glob } from '@zukhruf/fs';
 import type { z } from 'zod';
 
+import { type DeclarationKind, folders } from './declaration-kinds.ts';
 import { DeclarationError } from './errors.ts';
 
 export type DeclaredFile = { readonly name: string; readonly file: string };
@@ -33,7 +34,7 @@ export async function declaredFiles(
 // The default export of <folder>/<name>.ts of srcDir with its file, as c12's
 // loadConfig and Vite's loadConfigFromFile give a config with the file it
 // came from. A name that is no file's stem in the folder is missing, with the
-// names the folder has: each loader throws its own error for it, and loadConfig
+// names the folder has: a loader throws an UnknownNameError, and loadConfig
 // takes the defaults. Node gives a dangling link the error of a path with no
 // file, so the listing tells the two apart: a name that the folder lists is a
 // problem of its file.
@@ -119,29 +120,21 @@ export function schemaProblems(issues: readonly z.core.$ZodIssue[]): string[] {
   );
 }
 
-// The folders that plan, dag and judge-check look a name up in.
-const named = {
-  evaluations: 'an evaluation',
-  comparisons: 'a comparison',
-  decisions: 'a decision',
-  checks: 'a check',
-} as const;
-
 // The problems of a declaration whose name another declaration has too.
 export async function nameProblems(
   srcDir: string,
-  folder: keyof typeof named,
+  kind: DeclarationKind,
   name: string,
 ): Promise<string[]> {
   const problems: string[] = [];
-  for (const [other, noun] of Object.entries(named)) {
-    if (other === folder) continue;
-    const clash = (await declaredFiles(srcDir, other)).find(
+  for (const [other, folder] of Object.entries(folders)) {
+    if (other === kind) continue;
+    const clash = (await declaredFiles(srcDir, folder)).find(
       (each) => each.name === name,
     );
     if (clash !== undefined)
       problems.push(
-        `the file's name: is the name of ${noun} too, ${clash.file}`,
+        `the file's name: is the name of ${other === 'evaluation' ? 'an' : 'a'} ${other} too, ${clash.file}`,
       );
   }
   return problems;

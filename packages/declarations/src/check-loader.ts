@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { folders } from './declaration-kinds.ts';
 import type { Check, CheckPart, PassMark } from './declarations.ts';
 import {
   type DeclaredFile,
@@ -9,7 +10,7 @@ import {
   repeated,
   schemaProblems,
 } from './declared-files.ts';
-import { DeclarationError, UnknownCheckError } from './errors.ts';
+import { DeclarationError, UnknownNameError } from './errors.ts';
 import {
   collection,
   counted,
@@ -58,19 +59,19 @@ export class CheckLoader {
   }
 
   async list(): Promise<string[]> {
-    return (await declaredFiles(this.#srcDir, 'checks')).map(
+    return (await declaredFiles(this.#srcDir, folders.check)).map(
       ({ name }) => name,
     );
   }
 
   async load(name: string): Promise<LoadedCheck> {
-    const imported = await importDeclared(this.#srcDir, 'checks', name);
+    const imported = await importDeclared(this.#srcDir, folders.check, name);
     if (imported.kind === 'missing')
-      throw new UnknownCheckError(imported.folder, name, imported.known);
+      throw new UnknownNameError(this.#srcDir, ['check'], name, imported.known);
     const { file, declared } = imported;
     const parsed = check.safeParse(declared);
     const problems = schemaProblems(parsed.error?.issues ?? []);
-    problems.push(...(await nameProblems(this.#srcDir, 'checks', name)));
+    problems.push(...(await nameProblems(this.#srcDir, 'check', name)));
     const judgeOwner = await findOwner(this.#srcDir, declared, 'judge');
     if (judgeOwner.kind === 'not-owned') problems.push(judgeOwner.problem);
     if (!parsed.success || judgeOwner.kind !== 'owned')

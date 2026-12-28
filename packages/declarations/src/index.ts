@@ -1,6 +1,7 @@
 export type * from './collection-types.ts';
 export type * from './evaluation-types.ts';
 export type { Config } from './config.ts';
+export type { DeclarationKind } from './declaration-kinds.ts';
 export type { LoadedTopics } from './grades.ts';
 export {
   loadEachCollectionOnce,
@@ -15,9 +16,6 @@ export {
   DeclarationError,
   MissingRepositoryError,
   OtherRepositoryError,
-  UnknownCheckError,
-  UnknownComparisonError,
-  UnknownDecisionError,
-  UnknownEvaluationError,
+  UnknownNameError,
 } from './errors.ts';
 export type { UnknownSplitError } from './errors.ts';

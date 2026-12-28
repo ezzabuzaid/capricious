@@ -1,5 +1,4 @@
 import { EventEmitter, on } from 'node:events';
-import { join } from 'node:path';
 
 import { report } from '@zukhruf/errors';
 import { ComparisonDesign, type Qrels } from '@zukhruf/evals/ranking';
@@ -18,10 +17,9 @@ import {
 
 import {
   DeclarationError,
+  type DeclarationKind,
   type LoadCollection,
-  UnknownComparisonError,
-  UnknownDecisionError,
-  UnknownEvaluationError,
+  UnknownNameError,
   loadEachCollectionOnce,
   pickSplit,
 } from '@capricious/declarations';
@@ -65,7 +63,6 @@ import {
   NoVerdictError,
   NothingToDiffError,
   PaidStageError,
-  UnknownNameError,
   UnknownStageError,
 } from './errors.ts';
 import type {
@@ -979,28 +976,28 @@ class Root {
 
   #comparisonNamed(comparison: string): LoadedComparison {
     return declaredNamed(
+      this.#config.srcDir,
+      'comparison',
       this.#declared.comparisons,
       comparison,
-      join(this.#config.srcDir, 'comparisons'),
-      UnknownComparisonError,
     );
   }
 
   #decisionNamed(decision: string): LoadedDecision {
     return declaredNamed(
+      this.#config.srcDir,
+      'decision',
       this.#declared.decisions,
       decision,
-      join(this.#config.srcDir, 'decisions'),
-      UnknownDecisionError,
     );
   }
 
   #evaluationNamed(evaluation: string): LoadedEvaluation {
     return declaredNamed(
+      this.#config.srcDir,
+      'evaluation',
       this.#declared.evaluations,
       evaluation,
-      join(this.#config.srcDir, 'evaluations'),
-      UnknownEvaluationError,
     );
   }
 
@@ -1031,15 +1028,16 @@ class Root {
 }
 
 function declaredNamed<Loaded extends { readonly name: string }>(
+  srcDir: string,
+  kind: DeclarationKind,
   declarations: readonly Loaded[],
   name: string,
-  folder: string,
-  Unknown: new (folder: string, name: string, known: string[]) => Error,
 ): Loaded {
   const loaded = declarations.find((each) => each.name === name);
   if (loaded === undefined)
-    throw new Unknown(
-      folder,
+    throw new UnknownNameError(
+      srcDir,
+      [kind],
       name,
       declarations.map((each) => each.name),
     );

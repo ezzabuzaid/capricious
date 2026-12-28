@@ -4,6 +4,7 @@ import { ExitError } from '@zukhruf/process';
 import type { QueryType } from '@zukhruf/retrieval';
 import { z } from 'zod';
 
+import { folders } from './declaration-kinds.ts';
 import type { Comparison, Evaluation, SystemRef } from './declarations.ts';
 import {
   declaredFiles,
@@ -13,7 +14,7 @@ import {
   repeated,
   schemaProblems,
 } from './declared-files.ts';
-import { DeclarationError, UnknownComparisonError } from './errors.ts';
+import { DeclarationError, UnknownNameError } from './errors.ts';
 import type {
   EvaluationLoader,
   LoadedEvaluation,
@@ -43,27 +44,36 @@ export class ComparisonLoader {
   }
 
   async list(): Promise<string[]> {
-    return (await declaredFiles(this.#srcDir, 'comparisons')).map(
+    return (await declaredFiles(this.#srcDir, folders.comparison)).map(
       ({ name }) => name,
     );
   }
 
   async load(name: string): Promise<LoadedComparison> {
-    const imported = await importDeclared(this.#srcDir, 'comparisons', name);
+    const imported = await importDeclared(
+      this.#srcDir,
+      folders.comparison,
+      name,
+    );
     if (imported.kind === 'missing')
-      throw new UnknownComparisonError(imported.folder, name, imported.known);
+      throw new UnknownNameError(
+        this.#srcDir,
+        ['comparison'],
+        name,
+        imported.known,
+      );
     const { file, declared } = imported;
     const parsed = comparison.safeParse(declared);
     const problems = schemaProblems(parsed.error?.issues ?? []);
-    problems.push(...(await nameProblems(this.#srcDir, 'comparisons', name)));
+    problems.push(...(await nameProblems(this.#srcDir, 'comparison', name)));
     if (!parsed.success) throw new DeclarationError(file, problems);
 
     const [owner] = (
-      await findOwners(this.#srcDir, 'evaluations', parsed.data.evaluation)
+      await findOwners(this.#srcDir, folders.evaluation, parsed.data.evaluation)
     ).map(({ name }) => name);
     if (owner === undefined) {
       problems.push(
-        `evaluation: is not the default export of a file in ${join(this.#srcDir, 'evaluations')}`,
+        `evaluation: is not the default export of a file in ${join(this.#srcDir, folders.evaluation)}`,
       );
       throw new DeclarationError(file, problems);
     }

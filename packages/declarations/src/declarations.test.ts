@@ -11,13 +11,7 @@ import { JsonQrelsLayout } from '@capricious/collections';
 
 import { CollectionLoader } from './collection-loader.ts';
 import type { Evaluation, System } from './declarations.ts';
-import {
-  DeclarationError,
-  UnknownCheckError,
-  UnknownComparisonError,
-  UnknownDecisionError,
-  UnknownEvaluationError,
-} from './errors.ts';
+import { DeclarationError, UnknownNameError } from './errors.ts';
 import { HumanGrades, NoGrades } from './grades.ts';
 import {
   CheckLoader,
@@ -288,32 +282,12 @@ void test('loadConfig of a root that lists no config gives src and output', asyn
 
 void test.each(
   [
-    {
-      folder: 'evaluations',
-      noun: 'evaluation',
-      open: openEvaluations,
-      Refusal: UnknownEvaluationError,
-    },
-    {
-      folder: 'comparisons',
-      noun: 'comparison',
-      open: openComparisons,
-      Refusal: UnknownComparisonError,
-    },
-    {
-      folder: 'decisions',
-      noun: 'decision',
-      open: openDecisions,
-      Refusal: UnknownDecisionError,
-    },
-    {
-      folder: 'checks',
-      noun: 'check',
-      open: openChecks,
-      Refusal: UnknownCheckError,
-    },
-  ],
-  ({ folder, noun, open, Refusal }) =>
+    { kind: 'evaluation', folder: 'evaluations', open: openEvaluations },
+    { kind: 'comparison', folder: 'comparisons', open: openComparisons },
+    { kind: 'decision', folder: 'decisions', open: openDecisions },
+    { kind: 'check', folder: 'checks', open: openChecks },
+  ] as const,
+  ({ kind, folder, open }) =>
     test(`load of a name that ${folder} does not list names the files that it has`, async () => {
       // Arrange
       await using root = await new TemporaryFiles().directory('unlisted-', {
@@ -328,11 +302,14 @@ void test.each(
 
       // Assert
       await assert.rejects(loaded, (error) => {
-        assert.ok(error instanceof Refusal);
+        assert.ok(error instanceof UnknownNameError);
         assert.equal(
           error.message,
-          `${join(root.path, folder)} has no ${noun} "nope"; it has: a`,
+          `${root.path} has no ${kind} "nope"; it has: a`,
         );
+        assert.deepEqual(error.kinds, [kind]);
+        assert.equal(error.declaration, 'nope');
+        assert.deepEqual(error.known, ['a']);
         return true;
       });
     }),

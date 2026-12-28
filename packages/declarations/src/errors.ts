@@ -1,6 +1,8 @@
 import { ErrorScope } from '@zukhruf/errors';
 import plur from 'plur';
 
+import type { DeclarationKind } from './declaration-kinds.ts';
+
 const errors = new ErrorScope('@capricious/declarations');
 
 export class DeclarationError extends Error {
@@ -25,70 +27,27 @@ export class DeclarationError extends Error {
   }
 }
 
-export class UnknownEvaluationError extends Error {
-  override readonly name = 'UnknownEvaluationError';
+export class UnknownNameError extends Error {
+  override readonly name = 'UnknownNameError';
   static {
-    errors.brandOperational(this, 'UnknownEvaluationError');
+    errors.brandOperational(this, 'UnknownNameError');
   }
-  readonly evaluation: string;
+  // Each kind that the name was looked up in.
+  readonly kinds: readonly [DeclarationKind, ...DeclarationKind[]];
+  readonly declaration: string;
   readonly known: readonly string[];
 
-  constructor(folder: string, evaluation: string, known: readonly string[]) {
+  constructor(
+    srcDir: string,
+    kinds: readonly [DeclarationKind, ...DeclarationKind[]],
+    declaration: string,
+    known: readonly string[],
+  ) {
     super(
-      `${folder} has no evaluation "${evaluation}"; it has: ${known.length === 0 ? 'none' : known.join(', ')}`,
+      `${srcDir} has ${new Intl.ListFormat('en-GB').format(kinds.map((kind) => `no ${kind}`))} "${declaration}"; it has: ${known.length === 0 ? 'none' : known.join(', ')}`,
     );
-    this.evaluation = evaluation;
-    this.known = known;
-  }
-}
-
-export class UnknownComparisonError extends Error {
-  override readonly name = 'UnknownComparisonError';
-  static {
-    errors.brandOperational(this, 'UnknownComparisonError');
-  }
-  readonly comparison: string;
-  readonly known: readonly string[];
-
-  constructor(folder: string, comparison: string, known: readonly string[]) {
-    super(
-      `${folder} has no comparison "${comparison}"; it has: ${known.length === 0 ? 'none' : known.join(', ')}`,
-    );
-    this.comparison = comparison;
-    this.known = known;
-  }
-}
-
-export class UnknownDecisionError extends Error {
-  override readonly name = 'UnknownDecisionError';
-  static {
-    errors.brandOperational(this, 'UnknownDecisionError');
-  }
-  readonly decision: string;
-  readonly known: readonly string[];
-
-  constructor(folder: string, decision: string, known: readonly string[]) {
-    super(
-      `${folder} has no decision "${decision}"; it has: ${known.length === 0 ? 'none' : known.join(', ')}`,
-    );
-    this.decision = decision;
-    this.known = known;
-  }
-}
-
-export class UnknownCheckError extends Error {
-  override readonly name = 'UnknownCheckError';
-  static {
-    errors.brandOperational(this, 'UnknownCheckError');
-  }
-  readonly check: string;
-  readonly known: readonly string[];
-
-  constructor(folder: string, check: string, known: readonly string[]) {
-    super(
-      `${folder} has no check "${check}"; it has: ${known.length === 0 ? 'none' : known.join(', ')}`,
-    );
-    this.check = check;
+    this.kinds = kinds;
+    this.declaration = declaration;
     this.known = known;
   }
 }

@@ -19,7 +19,7 @@ import { test } from '@zukhruf/parameterized-test';
 import { Command, ExitError } from '@zukhruf/process';
 import { waitFor } from '@zukhruf/testing/async';
 
-import { DeclarationError } from '@capricious/declarations';
+import { DeclarationError, UnknownNameError } from '@capricious/declarations';
 
 import {
   ChangeNotSetError,
@@ -586,6 +586,89 @@ try {
     second.output,
   );
 });
+
+void test.each(
+  [
+    {
+      lookup: 'a score',
+      kinds: ['evaluation'],
+      known: ['tiny-eval'],
+      message: 'has no evaluation "nope"; it has: tiny-eval',
+      act: (loaded: Root, signal: AbortSignal) =>
+        Array.fromAsync(
+          loaded.run(
+            { stage: 'score', evaluation: 'nope' },
+            parallelism,
+            signal,
+          ),
+        ),
+    },
+    {
+      lookup: 'a compare',
+      kinds: ['comparison'],
+      known: [],
+      message: 'has no comparison "nope"; it has: none',
+      act: (loaded: Root, signal: AbortSignal) =>
+        Array.fromAsync(
+          loaded.run(
+            { stage: 'compare', comparison: 'nope' },
+            parallelism,
+            signal,
+          ),
+        ),
+    },
+    {
+      lookup: 'a confirm',
+      kinds: ['decision'],
+      known: [],
+      message: 'has no decision "nope"; it has: none',
+      act: (loaded: Root, signal: AbortSignal) =>
+        Array.fromAsync(loaded.confirm('nope', parallelism, signal)),
+    },
+    {
+      lookup: 'a judge-check',
+      kinds: ['evaluation', 'check'],
+      known: ['tiny-eval'],
+      message: 'has no evaluation and no check "nope"; it has: tiny-eval',
+      act: (loaded: Root, signal: AbortSignal) =>
+        Array.fromAsync(
+          loaded.run(
+            { stage: 'judge-check', name: 'nope' },
+            parallelism,
+            signal,
+          ),
+        ),
+    },
+    {
+      lookup: 'a plan',
+      kinds: ['evaluation', 'comparison', 'decision', 'check'],
+      known: ['tiny-eval'],
+      message:
+        'has no evaluation, no comparison, no decision and no check "nope"; it has: tiny-eval',
+      act: (loaded: Root) =>
+        loaded.plan({ kind: 'declaration', name: 'nope' }, 'check'),
+    },
+  ] as const,
+  ({ lookup, kinds, known, message, act }) =>
+    test(`${lookup} of an unknown name rejects with an UnknownNameError that gives the kinds it was looked up in`, async () => {
+      // Arrange
+      await using folder = await root();
+      const loaded = await openRoot(folder.path);
+
+      // Act
+      const result = act(loaded, new AbortController().signal);
+
+      // Assert
+      await assert.rejects(result, (error) => {
+        assert.ok(error instanceof UnknownNameError);
+        assert.equal(error.message, `${join(folder.path, 'src')} ${message}`);
+        assert.deepEqual(error.kinds, kinds);
+        assert.equal(error.declaration, 'nope');
+        assert.deepEqual(error.known, known);
+        return true;
+      });
+    }),
+);
 
 void test('an abort ends the event stream of a run with the reason of the signal', async () => {
   // Arrange

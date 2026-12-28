@@ -197,6 +197,9 @@ export class DeclarationError extends Error {
 }
 
 // @public (undocumented)
+export type DeclarationKind = 'evaluation' | 'comparison' | 'decision' | 'check';
+
+// @public (undocumented)
 export type DeclaredConfirmation<E extends ComparedEvaluation, HeldOut extends string> = {
     readonly splits: readonly [HeldOut, ...HeldOut[]];
     readonly rule: DecisionRule<MeasureNameOf<E>>;
@@ -372,47 +375,16 @@ export type UnjudgedEvaluation<Q extends QueryType = string> = ScoredSystems<Q> 
 };
 
 // @public (undocumented)
-export class UnknownCheckError extends Error {
-    constructor(folder: string, check: string, known: readonly string[]);
+export class UnknownNameError extends Error {
+    constructor(srcDir: string, kinds: readonly [DeclarationKind, ...DeclarationKind[]], declaration: string, known: readonly string[]);
     // (undocumented)
-    readonly check: string;
+    readonly declaration: string;
     // (undocumented)
-    readonly known: readonly string[];
-    // (undocumented)
-    readonly name = "UnknownCheckError";
-}
-
-// @public (undocumented)
-export class UnknownComparisonError extends Error {
-    constructor(folder: string, comparison: string, known: readonly string[]);
-    // (undocumented)
-    readonly comparison: string;
+    readonly kinds: readonly [DeclarationKind, ...DeclarationKind[]];
     // (undocumented)
     readonly known: readonly string[];
     // (undocumented)
-    readonly name = "UnknownComparisonError";
-}
-
-// @public (undocumented)
-export class UnknownDecisionError extends Error {
-    constructor(folder: string, decision: string, known: readonly string[]);
-    // (undocumented)
-    readonly decision: string;
-    // (undocumented)
-    readonly known: readonly string[];
-    // (undocumented)
-    readonly name = "UnknownDecisionError";
-}
-
-// @public (undocumented)
-export class UnknownEvaluationError extends Error {
-    constructor(folder: string, evaluation: string, known: readonly string[]);
-    // (undocumented)
-    readonly evaluation: string;
-    // (undocumented)
-    readonly known: readonly string[];
-    // (undocumented)
-    readonly name = "UnknownEvaluationError";
+    readonly name = "UnknownNameError";
 }
 
 // @public (undocumented)

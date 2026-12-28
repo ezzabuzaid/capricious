@@ -23,6 +23,7 @@ import { Decision } from '@capricious/declarations';
 import { DecisionLoader } from '@capricious/declarations/loaders';
 import { DecisionSplits } from '@capricious/declarations';
 import { DeclarationError } from '@capricious/declarations';
+import { DeclarationKind } from '@capricious/declarations';
 import { DeclaredConfirmation } from '@capricious/declarations';
 import { DeclaredFile } from '@capricious/declarations';
 import { Evaluation } from '@capricious/declarations';
@@ -80,10 +81,7 @@ import { UnfilledPairs } from '@capricious/assessor';
 import { UngradedTopics } from '@capricious/assessor';
 import { UnjudgedEvaluation } from '@capricious/declarations';
 import { UnjudgedLoadedEvaluation } from '@capricious/declarations/loaders';
-import { UnknownCheckError } from '@capricious/declarations';
-import { UnknownComparisonError } from '@capricious/declarations';
-import { UnknownDecisionError } from '@capricious/declarations';
-import { UnknownEvaluationError } from '@capricious/declarations';
+import { UnknownNameError } from '@capricious/declarations';
 
 export { AllPairs }
 
@@ -122,6 +120,8 @@ export { DecisionLoader }
 export { DecisionSplits }
 
 export { DeclarationError }
+
+export { DeclarationKind }
 
 export { DeclaredConfirmation }
 
@@ -237,13 +237,7 @@ export { UnjudgedEvaluation }
 
 export { UnjudgedLoadedEvaluation }
 
-export { UnknownCheckError }
-
-export { UnknownComparisonError }
-
-export { UnknownDecisionError }
-
-export { UnknownEvaluationError }
+export { UnknownNameError }
 
 // (No @packageDocumentation comment for this package)
 

@@ -33,20 +33,8 @@ const cases = [
     build: (m: Errors) => new m.DeclarationError('a.ts', ['no default export']),
   },
   {
-    name: 'UnknownEvaluationError',
-    build: (m: Errors) => new m.UnknownEvaluationError('src', 'x', ['y']),
-  },
-  {
-    name: 'UnknownComparisonError',
-    build: (m: Errors) => new m.UnknownComparisonError('src', 'x', ['y']),
-  },
-  {
-    name: 'UnknownDecisionError',
-    build: (m: Errors) => new m.UnknownDecisionError('src', 'x', ['y']),
-  },
-  {
-    name: 'UnknownCheckError',
-    build: (m: Errors) => new m.UnknownCheckError('src', 'x', ['y']),
+    name: 'UnknownNameError',
+    build: (m: Errors) => new m.UnknownNameError('src', ['check'], 'x', ['y']),
   },
   {
     name: 'UnknownSplitError',
@@ -179,5 +167,32 @@ void test.each(
 
       // Assert
       assert.equal(error.message, message);
+    }),
+);
+
+void test.each(
+  [
+    {
+      kinds: ['evaluation', 'check'],
+      known: ['a', 'b'],
+      message: 'src has no evaluation and no check "x"; it has: a, b',
+    },
+    {
+      kinds: ['evaluation', 'comparison', 'decision', 'check'],
+      known: [],
+      message:
+        'src has no evaluation, no comparison, no decision and no check "x"; it has: none',
+    },
+  ] as const,
+  ({ kinds, known, message }) =>
+    test(`an UnknownNameError of a lookup in ${kinds.length} kinds names each kind`, () => {
+      // Act
+      const error = new errors.UnknownNameError('src', kinds, 'x', known);
+
+      // Assert
+      assert.equal(error.message, message);
+      assert.deepEqual(error.kinds, kinds);
+      assert.equal(error.declaration, 'x');
+      assert.deepEqual(error.known, known);
     }),
 );
