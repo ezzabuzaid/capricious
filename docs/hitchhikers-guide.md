@@ -20,7 +20,7 @@ my-root/
 ├── capricious.lock.json      the lock: commit it
 ├── src/
 │   ├── collections/          the test collection: corpus, queries, qrels, splits
-│   ├── systems/              one file per search system
+│   ├── systems/              one file per search system, or a file that exports an object of them
 │   ├── judges/               the LLM judge: only when the qrels have holes
 │   ├── evaluations/          runs the systems and scores them: output is scores
 │   ├── comparisons/          reads those scores, tests one change: output is verdicts

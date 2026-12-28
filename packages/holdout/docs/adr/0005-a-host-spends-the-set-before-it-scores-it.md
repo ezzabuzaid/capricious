@@ -18,7 +18,7 @@ capricious writes its record after the confirm stage scores the split, so "a run
 
 ## Consequences
 
-- capricious's confirm stage spends before it scores, and can call `spendsMeeting` while it plans, so `plan` can show a spent split and a refused confirmation runs no stage (today it runs the run stages first). ADR 0007 points 7 and 8 change in their own amendment when capricious moves.
+- capricious's confirm stage spends before it scores, and can call `spendsMeeting` while it plans, so `plan` can show a spent split and a refused confirmation runs no stage (since 2026-12-28 capricious does both from its own records). ADR 0007 points 7 and 8 change in their own amendment when capricious moves.
 - A spend that the host never follows with a score is still a spend. That is the leaders' rule: an unlock is an unlock.
 
 ## Confirmation
