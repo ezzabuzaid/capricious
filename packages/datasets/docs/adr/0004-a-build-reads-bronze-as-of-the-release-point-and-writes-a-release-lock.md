@@ -8,6 +8,13 @@ Superseded in part on 2026-12-22 (#9393) for `build({ release })` and `ReleaseCl
 
 Superseded in part on 2026-12-22 (#9393) for the card. The card holds the prose of `card.md` and the files of each split; the counts and the funnel are in `release.lock.json` only.
 
+Amended on 2026-12-28 (#10455) for what the lock says of the roles. Ezz approved both decisions.
+
+- The text of `GroupRoles.rule` is in `roles`, a field of its own, and `rules` holds only the rule fingerprints of the computed tables. Before, the text was an entry of `rules` with the name `roles`. It replaced the fingerprint of a computed table with that name, and nothing showed it.
+- `GroupRoles.groups` takes a `View`, and a plain table does not compile. elt keeps no definition of a plain table, so the lock could not say what made the groups.
+
+No release was frozen before this change, so no record has the old form.
+
 Status: accepted, 2026-12-18 (Ezz ruled on the paper, #8990).
 
 ## Context

@@ -37,7 +37,7 @@ export default new DatasetBuilder({
   roles: new GroupRoles({
     salt: 'ticket-duplicates',
     devShare: 0.5,
-    groups: duplicateGroups, // a silver table: (query_id, group_key)
+    groups: duplicateGroups, // a silver view: (query_id, group_key)
   }),
   subsets: [
     new Subset({
@@ -353,13 +353,9 @@ export type FailedCheck = {
 };
 
 export class GroupRoles {
-  constructor(options: {
-    salt: string;
-    devShare: number;
-    groups: View | SQLiteTable;
-  });
-  readonly groups: View | SQLiteTable;
-  readonly rule: string; // what made the roles: the lock stores it as rules.roles
+  constructor(options: { salt: string; devShare: number; groups: View });
+  readonly groups: View;
+  readonly rule: string; // what made the roles: the lock stores it as roles
   // sha256(salt + ':' + group)[0] < devShare * 256 ? 'dev' : 'test'
   assignRole(group: string): Role;
 }
@@ -398,7 +394,8 @@ export type ReleaseLockContent = {
   release: string;
   previous: string | null; // the digest of the newest frozen release, null when there is none
   asOf: string; // the point of the warehouse that was read
-  rules: Readonly<Record<string, string>>; // table → rule fingerprint, and roles → GroupRoles.rule
+  rules: Readonly<Record<string, string>>; // table → rule fingerprint
+  roles: string; // GroupRoles.rule
   card: string; // the sha256 of README.md
   tables: Readonly<Record<string, { rows: number; sha256: string }>>; // by file
   // what was declared: features of the queries, documentFeatures of the corpus

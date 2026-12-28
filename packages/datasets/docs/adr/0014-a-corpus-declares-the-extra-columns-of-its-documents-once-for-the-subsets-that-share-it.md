@@ -42,6 +42,6 @@ A published document was `_id`, `title` and `text`, and the build dropped every 
 
 ## Confirmation
 
-- `src/dataset-builder.test.ts` publishes the features of a corpus that two subsets share and compares the files with the lock, refuses each of the three faults, and refuses each kind of view, and a table of groups, without a column of the package.
+- `src/dataset-builder.test.ts` publishes the features of a corpus that two subsets share and compares the files with the lock, refuses each of the three faults, and refuses each kind of view without a column of the package.
 - `src/declaration/subset.test.ts` refuses a `View` and a plain object as a corpus, and `src/command/cli.test.ts` reads the line that the command prints for a `View`.
 - `src/frozen-releases.test.ts` deletes an answered document after a release and finds it in the next draft with each declared column. It does the same after a release that lacks the columns. Two subsets that read other releases give one row and the same bytes in both orders of the declaration. The row comes from the release before the newest one when the newest has no corpus of the subset, a document id in two corpora keeps the row of each, and a document that one release holds in several corpora has the row that point 4 names. A frozen feature that has another type or another spelling is refused.

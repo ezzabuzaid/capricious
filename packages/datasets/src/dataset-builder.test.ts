@@ -1004,10 +1004,8 @@ test('the lock on the disk names the point, the rules, and the rows and sha256 o
   assert.ok(!('expired' in answer));
   using reading = answer;
   assert.equal(stored.asOf, reading.position);
-  assert.deepEqual(stored.rules, {
-    silver_clean: 'clean',
-    roles: roles.rule,
-  });
+  assert.deepEqual(stored.rules, { silver_clean: 'clean' });
+  assert.equal(stored.roles, roles.rule);
   assert.deepEqual(stored.checks, [
     { name: 'query-on-two-sides', severity: 'error', failing: 0 },
     { name: 'missing-or-doubled-row', severity: 'error', failing: 0 },
@@ -1249,6 +1247,40 @@ function cleanedDatasetIn(
   });
   return { destination, builder, derived: [groups, cleaned, builder], paths };
 }
+
+test('a computed dataset named roles keeps its rule in the lock, beside the text of the roles', async () => {
+  await using scratch = await scratchFolder();
+  const { destination, groups, corpus, queriesView, roles, options, paths } =
+    datasetIn(scratch.path);
+  const computed = new ComputedDataset({
+    into: destination,
+    name: 'roles',
+    description: 'A computed dataset with the name of a field of the lock.',
+    from: [groups],
+    compute: new CleanTexts((text) => ({ value: { clean: text } })),
+  });
+  const builder = new DatasetBuilder({
+    ...options,
+    subsets: [
+      new Subset({
+        name: 'keyword',
+        corpus,
+        queries: queriesView('gold_keyword', 'k'),
+        splits: bothRoles,
+      }),
+    ],
+  });
+  await load(
+    destination,
+    { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
+    [groups, computed, builder],
+  );
+
+  const lock = await builder.build(paths);
+
+  assert.deepEqual(lock.rules, { roles: 'clean' });
+  assert.equal(lock.roles, roles.rule);
+});
 
 const twelve: Rows = {
   documents: [document('d1')],
@@ -2107,40 +2139,6 @@ test('a corpus View that spells its columns in another case than a build does is
       filed: 'filed d1',
       Author: 'ann',
     },
-  });
-});
-
-test('a table of groups without the columns that a build reads is refused with one line that calls it a table and names the columns', async () => {
-  await using scratch = await scratchFolder();
-  const { destination, corpus, queriesView, options, paths } = datasetIn(
-    scratch.path,
-  );
-  const builder = new DatasetBuilder({
-    ...options,
-    roles: new GroupRoles({
-      salt: 'builder-test',
-      devShare: 0.5,
-      groups: destination.table('queries'),
-    }),
-    subsets: [
-      new Subset({
-        name: 'keyword',
-        corpus,
-        queries: queriesView('gold_keyword', 'k'),
-        splits: bothRoles,
-      }),
-    ],
-  });
-  await load(
-    destination,
-    { documents: [document('d1')], queries: manyQueries('k'), answers: [] },
-    [builder],
-  );
-
-  await assert.rejects(builder.build(paths), {
-    name: InvalidDeclaration.name,
-    message:
-      'Dataset gold reads columns that the table queries does not have: query_id.',
   });
 });
 

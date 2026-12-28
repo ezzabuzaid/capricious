@@ -56,6 +56,7 @@ export type DraftRelease = {
   readonly previous: ReleaseLock['previous'];
   readonly asOf: string;
   readonly rules: Readonly<Record<string, string>>;
+  readonly roles: string;
   readonly funnel: Readonly<Record<string, Readonly<Record<string, number>>>>;
   readonly groups: {
     readonly table: string;
@@ -198,7 +199,8 @@ export function assembleRelease(
     name: names.draft,
     previous: locks.at(-1)?.digest ?? null,
     asOf: position,
-    rules: { ...rules, roles: roles.rule },
+    rules,
+    roles: roles.rule,
     funnel: Object.fromEntries(
       [...Map.groupBy(drafts, ({ queries }) => queries.table)].map(
         ([table, ofView]) => [table, countLeftOut(ofView)],

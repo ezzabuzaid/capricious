@@ -2,11 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
 
 import { CompositeDataset } from '@eltjs/elt';
-import {
-  type SQLiteDestination,
-  type SQLiteTable,
-  View,
-} from '@eltjs/elt-sqlite';
+import type { SQLiteDestination, SQLiteTable, View } from '@eltjs/elt-sqlite';
 
 import { checkCopies, checkRelease } from './checks/release-checks.ts';
 import { DeclaredCorpora } from './declaration/corpus.ts';
@@ -70,8 +66,7 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
       throw new InvalidDeclaration(
         `Dataset ${name} needs at least one subset.`,
       );
-    const { groups } = roles;
-    const stray = [...rest, ...(groups instanceof View ? [groups] : [])].find(
+    const stray = [...rest, roles.groups].find(
       ({ into }) => into.path !== first.into.path,
     );
     if (stray !== undefined)

@@ -1,6 +1,6 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 
-import { type SQLiteTable, View } from '@eltjs/elt-sqlite';
+import type { View } from '@eltjs/elt-sqlite';
 import z from 'zod';
 
 import type { DeclaredCorpus } from '../declaration/corpus.ts';
@@ -47,7 +47,7 @@ export type AnswerRow = z.infer<typeof answerRow>;
 export type GroupRow = z.infer<typeof groupRow>;
 
 function parse<Row>(
-  { name }: View | SQLiteTable,
+  { name }: View,
   rows: ReturnType<StatementSync['all']>,
   schema: z.ZodType<Row>,
 ): readonly Row[] {
@@ -62,7 +62,7 @@ function parse<Row>(
   });
 }
 
-/** The rows of the Views of a dataset, and of its table of groups. */
+/** The rows of the Views of a dataset, and of the View of its groups. */
 export class GoldRows {
   readonly #dataset: string;
   readonly #sql: DatabaseSync;
@@ -108,16 +108,16 @@ export class GoldRows {
     );
   }
 
-  groups(table: View | SQLiteTable): readonly GroupRow[] {
+  groups(view: View): readonly GroupRow[] {
     return parse(
-      table,
-      this.#select(table, groupRow.shape, { order: ['query_id', 'group_key'] }),
+      view,
+      this.#select(view, groupRow.shape, { order: ['query_id', 'group_key'] }),
       groupRow,
     );
   }
 
   #select(
-    from: View | SQLiteTable,
+    from: View,
     shape: z.ZodRawShape,
     {
       features = new DeclaredFeatures(),
@@ -129,7 +129,7 @@ export class GoldRows {
     const missing = own.filter((name) => !present.has(name));
     if (missing.length > 0)
       throw new InvalidDeclaration(
-        `Dataset ${this.#dataset} reads columns that the ${from instanceof View ? 'view' : 'table'} ${from.name} does not have: ${missing.join(', ')}.`,
+        `Dataset ${this.#dataset} reads columns that the view ${from.name} does not have: ${missing.join(', ')}.`,
       );
     features.checkColumns(this.#dataset, from.name, present);
     // Without AS, SQLite names a column as the View spells it.
@@ -146,7 +146,7 @@ export class GoldRows {
 
   // SQLite would refuse a missing column with a code that many faults share,
   // and without the name of the View. It ignores the case of a column name.
-  #listColumns({ name: from }: View | SQLiteTable): ReadonlySet<string> {
+  #listColumns({ name: from }: View): ReadonlySet<string> {
     return new Set(
       this.#sql
         .prepare(`SELECT * FROM "${from}"`)

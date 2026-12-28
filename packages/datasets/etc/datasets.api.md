@@ -5,8 +5,8 @@
 ```ts
 
 import { CompositeDataset } from '@eltjs/elt';
-import { SQLiteTable } from '@eltjs/elt-sqlite';
-import { View } from '@eltjs/elt-sqlite';
+import type { SQLiteTable } from '@eltjs/elt-sqlite';
+import type { View } from '@eltjs/elt-sqlite';
 
 // @public
 export class Corpus {
@@ -63,12 +63,12 @@ export class GroupRoles {
     constructor(input: {
         salt: string;
         devShare: number;
-        groups: View | SQLiteTable;
+        groups: View;
     });
     // (undocumented)
     assignRole(group: string): Role;
     // (undocumented)
-    readonly groups: View | SQLiteTable;
+    readonly groups: View;
     readonly rule: string;
 }
 
@@ -102,6 +102,8 @@ export class ReleaseLock {
     // (undocumented)
     readonly release: ReleaseLockContent['release'];
     // (undocumented)
+    readonly roles: ReleaseLockContent['roles'];
+    // (undocumented)
     readonly rules: ReleaseLockContent['rules'];
     // (undocumented)
     readonly splits: ReleaseLockContent['splits'];
@@ -115,6 +117,7 @@ export class ReleaseLock {
         previous: string | null;
         asOf: string;
         rules: Readonly<Record<string, string>>;
+        roles: string;
         card: string;
         tables: Readonly<Record<string, {
             rows: number;
@@ -144,6 +147,7 @@ export type ReleaseLockContent = {
     previous: string | null;
     asOf: string;
     rules: Readonly<Record<string, string>>;
+    roles: string;
     card: string;
     tables: Readonly<Record<string, {
         rows: number;

@@ -11,6 +11,7 @@ export type ReleaseLockContent = {
   previous: string | null;
   asOf: string;
   rules: Readonly<Record<string, string>>;
+  roles: string;
   card: string;
   tables: Readonly<Record<string, { rows: number; sha256: string }>>;
   subsets: Readonly<
@@ -35,6 +36,7 @@ export const lockFile = z.strictObject({
   previous: z.string().nullable(),
   asOf: z.string(),
   rules: z.record(z.string(), z.string()),
+  roles: z.string(),
   card: z.string(),
   tables: z.record(
     z.string(),
@@ -91,6 +93,8 @@ export class ReleaseLock {
   readonly asOf: ReleaseLockContent['asOf'];
   // Table → rule fingerprint.
   readonly rules: ReleaseLockContent['rules'];
+  // The text of GroupRoles.rule, which is no elt rule.
+  readonly roles: ReleaseLockContent['roles'];
   // The sha256 of README.md.
   readonly card: ReleaseLockContent['card'];
   readonly tables: ReleaseLockContent['tables'];
@@ -109,6 +113,7 @@ export class ReleaseLock {
       previous,
       asOf,
       rules,
+      roles,
       card,
       tables,
       subsets,
@@ -120,6 +125,7 @@ export class ReleaseLock {
     this.previous = previous;
     this.asOf = asOf;
     this.rules = rules;
+    this.roles = roles;
     this.card = card;
     this.tables = tables;
     this.subsets = subsets;
@@ -133,6 +139,7 @@ export class ReleaseLock {
         previous,
         asOf,
         rules,
+        roles,
         card,
         tables,
         subsets,
@@ -150,6 +157,7 @@ export class ReleaseLock {
       previous: this.previous,
       asOf: this.asOf,
       rules: this.rules,
+      roles: this.roles,
       card: this.card,
       tables: this.tables,
       subsets: this.subsets,

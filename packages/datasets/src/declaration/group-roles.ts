@@ -1,13 +1,13 @@
 import { hash } from 'node:crypto';
 
-import type { SQLiteTable, View } from '@eltjs/elt-sqlite';
+import type { View } from '@eltjs/elt-sqlite';
 
 import { InvalidDeclaration } from './invalid-declaration.ts';
 
 export type Role = 'dev' | 'test';
 
 export class GroupRoles {
-  readonly groups: View | SQLiteTable;
+  readonly groups: View;
   /** What made the roles, as the release lock stores it. */
   readonly rule: string;
   readonly #salt: string;
@@ -20,7 +20,7 @@ export class GroupRoles {
   }: {
     salt: string;
     devShare: number;
-    groups: View | SQLiteTable;
+    groups: View;
   }) {
     if (!(devShare > 0 && devShare < 1))
       throw new InvalidDeclaration(

@@ -2,14 +2,18 @@ import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import test from 'node:test';
 
-import { SQLiteDestination } from '@eltjs/elt-sqlite';
+import { SQLiteDestination, View } from '@eltjs/elt-sqlite';
 
 import { GroupRoles, InvalidDeclaration } from '../index.ts';
 
 function groupRoles(options: { salt: string; devShare: number }) {
-  const groups = new SQLiteDestination({ path: ':memory:' }).table(
-    'query_groups',
-  );
+  const groups = new View({
+    into: new SQLiteDestination({ path: ':memory:' }),
+    name: 'query_groups',
+    description: 'The group of each query.',
+    columns: { query_id: 'The query.', group_key: 'Its group.' },
+    sql: "SELECT 'q1' AS query_id, 'g1' AS group_key",
+  });
   return new GroupRoles({ ...options, groups });
 }
 
@@ -76,6 +80,24 @@ test('the rule names the salt and the dev share, so another of either gives anot
   assert.equal(groupRoles({ salt: 'a', devShare: 0.5 }).rule, rule);
   assert.notEqual(groupRoles({ salt: 'b', devShare: 0.5 }).rule, rule);
   assert.notEqual(groupRoles({ salt: 'a', devShare: 0.4 }).rule, rule);
+});
+
+test('the groups are the View that was given, and a plain table does not compile', () => {
+  type Groups = ConstructorParameters<typeof GroupRoles>[0]['groups'];
+  type PlainTable = ReturnType<SQLiteDestination['table']>;
+  const groups = new View({
+    into: new SQLiteDestination({ path: ':memory:' }),
+    name: 'query_groups',
+    description: 'The group of each query.',
+    columns: { query_id: 'The query.', group_key: 'Its group.' },
+    sql: "SELECT 'q1' AS query_id, 'g1' AS group_key",
+  });
+
+  const roles = new GroupRoles({ salt: 'a', devShare: 0.5, groups });
+
+  assert.equal(roles.groups, groups);
+  // The typecheck proves that the types refuse a plain table.
+  true satisfies PlainTable extends Groups ? false : true;
 });
 
 test('a dev share of 0 is refused with InvalidDeclaration', () => {
