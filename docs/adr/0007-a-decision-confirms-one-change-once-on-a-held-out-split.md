@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-15 (backlog #8014, plan steps D3 and D4).
 
+Changed 2026-12-28 (#10731, Ezz approved the text), point 7: the line of a spent split ends with `replace it in confirm.splits with a new held-out split`, where it ended with `add a new held-out split`: `confirm` refuses a decision while one of its splits is spent, so a split that is added beside it is not enough.
+
 Changed 2026-12-28 (#11573), points 4, 6 and 7 and the non-standard part "The refusal comes in the confirm stage": one test tells whether two readings of data share a held-out query, and each place that asks it uses that test (`shareQuery`, `packages/stages/src/held-queries.ts`). Three places had three tests, so three ways were left to score or confirm a held-out split again.
 
 - **Point 6, the queries.** Two readings share a query when they share a digest of `[id, query]`, or, when their layouts read other query columns, when they share an id. When the data and the query column changed together, the key and each digest were new, and `confirm` wrote a second record. The record now holds two more fields: `queryIds`, the sorted digests of the ids alone, and `queryColumns`, the query columns that the split's layout reads, in alphabetical order, null for the default ones. Both are required, with no migration: a file without them does not read as a record. While the columns are the same, the values decide alone, so two collections that number their queries from 1 are not taken for one. When the columns differ, two such collections are taken for one, and the second is refused: a value of another column proves nothing.
