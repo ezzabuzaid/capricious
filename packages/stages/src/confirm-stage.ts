@@ -535,18 +535,14 @@ export class DeclaredConfirmations {
 
   // Loads no split, for plan --check (ADR 0010).
   byKeys(): Confirmations {
-    const told = this.#declaring.map((split) => ({
-      split,
-      found: foundByKey(split),
-    }));
-    const isUnread = ({ found }: { readonly found: Found | undefined }) =>
-      found === undefined;
-    return this.#confirmations(
-      told.flatMap(({ split, found }) =>
-        found === undefined ? [] : [{ split, found }],
-      ),
-      told.filter(isUnread).map(({ split }) => split),
-    );
+    const told: Told[] = [];
+    const unread: DecisionSplit[] = [];
+    for (const split of this.#declaring) {
+      const found = foundByKey(split);
+      if (found === undefined) unread.push(split);
+      else told.push({ split, found });
+    }
+    return this.#confirmations(told, unread);
   }
 
   // Loads a split only when a record of other data can tell of it.
@@ -655,7 +651,6 @@ async function foundByQueries(
     : { kind: 'spent', record: spending };
 }
 
-// The first record that confirmed one of the queries.
 function sharing(
   records: readonly WholeRecord[],
   queries: HeldQueries,

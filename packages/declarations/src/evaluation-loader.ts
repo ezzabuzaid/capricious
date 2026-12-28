@@ -119,8 +119,8 @@ export class EvaluationLoader {
   }
 }
 
-// The file of systems/ that exports each value. A file that only passes on the
-// system of another file does not take it from the file whose default it is.
+// A file that only passes on the system of another file does not take it from
+// the file whose default it is.
 async function systemExporters(
   srcDir: string,
 ): Promise<ReadonlyMap<unknown, string>> {
@@ -129,8 +129,7 @@ async function systemExporters(
   for await (const { declared, exports } of loadedFiles(srcDir, 'systems')) {
     byDefault.getOrInsert(exports.get('default'), declared.file);
     for (const exported of exports.values()) {
-      byAnyExport.getOrInsert(exported, declared.file);
-      for (const value of plainValues(exported))
+      for (const value of [exported, ...plainValues(exported)])
         byAnyExport.getOrInsert(value, declared.file);
     }
   }
