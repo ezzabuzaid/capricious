@@ -747,7 +747,7 @@ An evaluation can declare a `budget` in US dollars, beside a judge whose every r
 The bin exits 1, and stderr has one line for each split over its budget ([A stage that fails](#a-stage-that-fails)), the message of `OverBudgetError` (`packages/stages/src/errors.ts`) after the stage's name:
 
 ```text
-capricious: The stage "judge:<collection>@<split>/<judge>" failed: <pairs> pairs of <input tokens> input tokens and at most <output tokens> output tokens cost $<low> to $<high>, above the budget of $<budget> that <file> declares; nothing was sent
+capricious: The stage "judge:<collection>@<split>/<judge>" failed: the cost of <pairs> pairs, <input tokens> input tokens and at most <output tokens> output tokens, is $<low> to $<high>, above the budget of $<budget> that <file> declares; nothing was sent
 ```
 
 `<file>` is the file of the evaluation or the check that declares the lowest budget, relative to the current folder. The costs have 4 decimals (`usd`, `packages/stages/src/errors.ts`).

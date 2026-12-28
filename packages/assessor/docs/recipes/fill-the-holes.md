@@ -62,13 +62,13 @@ async function filling(
     const [firstAway] = away;
     if (firstAway !== undefined)
       console.warn(
-        `${file}: ${away.length} judged pairs are not in the collection and are not scored, the first query ${firstAway.query} and document ${firstAway.document}`,
+        `${file}: judged pairs not in the collection, so not scored: ${away.length}; the first is query ${firstAway.query} and document ${firstAway.document}`,
       );
     const holes = changed.filter((pair) => pair.judgments === id);
     const [firstHole] = holes;
     if (firstHole !== undefined)
       console.warn(
-        `${file}: ${holes.length} judged pairs are holes again, as their query, their passage, or the judge's model, sampling, settings, prompt or grades changed since they were graded, the first query ${firstHole.query} and document ${firstHole.document}; capricious judge ${name} grades them`,
+        `${file}: judged pairs that are holes again: ${holes.length}, as the query, the passage, or the judge's model, sampling, settings, prompt or grades changed since they were graded; the first is query ${firstHole.query} and document ${firstHole.document}; capricious judge ${name} grades them`,
       );
   }
   return { ...filled, judgeTopics: loaded.judgeTopics };
@@ -102,7 +102,7 @@ Of a collection that no one graded, one of `NoGrades`, its `fill` calls `fill({ 
 
 A judgments file written before judges declared their sampling ([ADR 0003](../adr/0003-a-judge-declares-its-sampling-and-each-grade-keeps-its-rationale.md)), whose judge has no `sampling` and whose grades keep no rationale, stops the stage with exit 1 and one line, a `JudgmentsFileError` of `JudgmentsFile.read`: `<file> is not a judgments file: judge.sampling: missing: the file was written before a judge declared its sampling and each grade kept its rationale (ADR 0003 of @capricious/assessor); delete it and judge its pairs again`. Every command that fills the qrels stops so: the score stage (`score`, and `compare` or `report` when they run it), the score of a past version, `confirm`, `qrels` and `judge`; `judge-check` and the agreement stage stop so for a file of the check's folder. `plan` does not stop: the line of a held judge stage says `pairs unknown: <the refusal>` in place of its estimate.
 
-Each judgments file that grades pairs outside the collection gets one line on stderr, for example `output/judgments/tiny/test/later.json: 2 judged pairs are not in the collection and are not scored, the first query q1 and document d-gone`; the `qrels` command prints the filled qrels on stdout as before. Each judgments file that holds changed pairs gets one line too, for example `output/judgments/tiny/test/judge/<id>.json: 2 judged pairs are holes again, as their query, their passage, or the judge's model, sampling, settings, prompt or grades changed since they were graded, the first query q1 and document d3; capricious judge tiny-eval grades them`.
+Each judgments file that grades pairs outside the collection gets one line on stderr, for example `output/judgments/tiny/test/later.json: judged pairs not in the collection, so not scored: 2; the first is query q1 and document d-gone`; the `qrels` command prints the filled qrels on stdout as before. Each judgments file that holds changed pairs gets one line too, for example `output/judgments/tiny/test/judge/<id>.json: judged pairs that are holes again: 2, as the query, the passage, or the judge's model, sampling, settings, prompt or grades changed since they were graded; the first is query q1 and document d3; capricious judge tiny-eval grades them`.
 
 `score` scores the runs against the filled qrels only, and `judge` pools them against the filled qrels too, so a hole a judge graded is not sent again. The human columns below were measured on 2026-12-09, when the scripts still scored both qrels.
 

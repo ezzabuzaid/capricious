@@ -216,7 +216,7 @@ async function confirmTwin(
 }
 
 const spentLine = (record: string) =>
-  `split 'test' of tiny is spent: decision pick confirmed tiny@test in ${record}; add a new held-out split\n`;
+  `split 'test' of tiny is spent: decision pick confirmed tiny@test in ${record}; replace it in confirm.splits with a new held-out split\n`;
 const blocksAsSpent = (record: string) =>
   `capricious: confirm:twin@test: blocked (manual): ${spentLine(record)}`;
 const failsAsSpent = (record: string) =>

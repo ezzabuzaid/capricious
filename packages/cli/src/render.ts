@@ -769,9 +769,9 @@ export function warningLine(warning: Warning): string {
     case 'unjudged':
       return `${warning.run}: ${warning.measure} ${Number(warning.mean.toFixed(4))} > 0: the top holds pairs no one graded; ${remedyLine(warning.remedy)}`;
     case 'pairs-outside':
-      return `${shown(warning.file)}: ${warning.pairs} judged pairs are not in the collection and are not scored, the first query ${warning.first.query} and document ${warning.first.document}`;
+      return `${shown(warning.file)}: judged pairs not in the collection, so not scored: ${warning.pairs}; the first is query ${warning.first.query} and document ${warning.first.document}`;
     case 'holes-again':
-      return `${shown(warning.file)}: ${warning.pairs} judged pairs are holes again, as their query, their passage, or the judge's model, sampling, settings, prompt or grades changed since they were graded, the first query ${warning.first.query} and document ${warning.first.document}; capricious judge ${warning.evaluation} grades them`;
+      return `${shown(warning.file)}: judged pairs that are holes again: ${warning.pairs}, as the query, the passage, or the judge's model, sampling, settings, prompt or grades changed since they were graded; the first is query ${warning.first.query} and document ${warning.first.document}; capricious judge ${warning.evaluation} grades them`;
   }
 }
 

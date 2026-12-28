@@ -1269,7 +1269,7 @@ void test.each(
         [confirmed.exitCode, confirmed.stderr],
         [
           1,
-          `capricious: confirm:twin@test: blocked (manual): split 'test' of tiny is spent: decision pick confirmed tiny@test at ${commit.slice(0, 12)}; add a new held-out split\n`,
+          `capricious: confirm:twin@test: blocked (manual): split 'test' of tiny is spent: decision pick confirmed tiny@test at ${commit.slice(0, 12)}; replace it in confirm.splits with a new held-out split\n`,
         ],
       );
     }),
@@ -1320,7 +1320,7 @@ void test.each(
           [confirmed.exitCode, confirmed.stderr, confirmed.stdout],
           [
             1,
-            `capricious: confirm:twin@test: blocked (manual): split 'test' of tiny is spent: decision pick confirmed tiny@test in ${shown}; add a new held-out split\n`,
+            `capricious: confirm:twin@test: blocked (manual): split 'test' of tiny is spent: decision pick confirmed tiny@test in ${shown}; replace it in confirm.splits with a new held-out split\n`,
             '',
           ],
         );

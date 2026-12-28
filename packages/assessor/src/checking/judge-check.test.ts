@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { report } from '@zukhruf/errors';
-import { JsonQrels } from '@zukhruf/evals/ranking';
+import { JsonQrels, Run } from '@zukhruf/evals/ranking';
 
 import { MemoryCorpus, TestCollection, Topics } from '@capricious/collections';
 
@@ -358,4 +358,42 @@ test("the pairs that a check holds are those it graded on the judge's own texts,
   assert.deepEqual(pairsHeld, [
     { query: 'q1', document: 'd1', human: 3, judge: 2 },
   ]);
+});
+
+test('a ranking of 0, 1 or 2 runs is refused as too few with a RangeError whose noun agrees with the count', async () => {
+  // Arrange
+  const collection = new TestCollection({
+    ...topicsOptions,
+    qrels: new JsonQrels().parse(JSON.stringify({ q1: { d1: 2 } })),
+  });
+  const judgeCheck = new JudgeCheck({
+    prompt: new UmbrelaJudge(),
+    models: [judgeModel],
+  });
+  const checks = [await check('current', judgeModel)];
+  const runs = ['words', 'vectors'].map((name) => new Run(new Map(), { name }));
+
+  // Act
+  const refused = await Promise.allSettled(
+    [0, 1, 2].map((count) =>
+      judgeCheck.agreement(
+        { collection, scale: { relevance: 'graded' }, judgeTopics: collection },
+        checks,
+        { kind: 'ranked', runs: runs.slice(0, count), measures: [] },
+      ),
+    ),
+  );
+
+  // Assert
+  assert.deepEqual(
+    refused.map(
+      (result): unknown => result.status === 'rejected' && result.reason,
+    ),
+    ['0 runs', '1 run', '2 runs'].map(
+      (counted) =>
+        new RangeError(
+          `A ranking of ${counted} is too few: fewer than 5 systems give no tau`,
+        ),
+    ),
+  );
 });

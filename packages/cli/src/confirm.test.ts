@@ -569,7 +569,7 @@ const blocked = (stage: string, reason: string) =>
 const spentIn = (path: string, stage: string, split = "'test' of tiny") =>
   blocked(
     stage,
-    `split ${split} is spent: decision pick confirmed tiny@test in ${path}; add a new held-out split`,
+    `split ${split} is spent: decision pick confirmed tiny@test in ${path}; replace it in confirm.splits with a new held-out split`,
   );
 
 // The root after pick confirmed test, which sends nothing, and the path of its
@@ -1380,7 +1380,7 @@ void test('a shallow clone blocks an open confirm, names git fetch --unshallow, 
   assert.equal(deep.exitCode, 1, deep.stdout);
   assert.equal(
     deep.stderr,
-    `capricious: confirm:twin@test: blocked (manual): split 'test' of tiny is spent: decision pick confirmed tiny@test at ${confirmedAt.slice(0, 12)}; add a new held-out split\n`,
+    `capricious: confirm:twin@test: blocked (manual): split 'test' of tiny is spent: decision pick confirmed tiny@test at ${confirmedAt.slice(0, 12)}; replace it in confirm.splits with a new held-out split\n`,
   );
   assert.equal(recordKey(record).length, 16);
 });
@@ -1491,7 +1491,7 @@ const spentScenes: readonly SpentScene[] = [
       await declareOnTest(folder, 'pick');
       return {
         decision: 'pick',
-        refusal: `confirm:pick@test: blocked (manual): split 'test' of tiny is spent: decision pick confirmed tiny@test at ${commit.slice(0, 12)}; add a new held-out split`,
+        refusal: `confirm:pick@test: blocked (manual): split 'test' of tiny is spent: decision pick confirmed tiny@test at ${commit.slice(0, 12)}; replace it in confirm.splits with a new held-out split`,
       };
     },
   },
@@ -1615,7 +1615,7 @@ export default { ...pick, evaluation };
       await declareOnTest(folder, 'pick');
       return {
         decision: 'pick',
-        refusal: `confirm:pick@test: blocked (manual): split 'test' of tiny is spent: decision pick confirmed tiny@test at ${commit.slice(0, 12)}; add a new held-out split`,
+        refusal: `confirm:pick@test: blocked (manual): split 'test' of tiny is spent: decision pick confirmed tiny@test at ${commit.slice(0, 12)}; replace it in confirm.splits with a new held-out split`,
       };
     },
   },
@@ -1656,7 +1656,7 @@ void test.each(
       state: 'whole',
       damage: (text: string) => text,
       refusal: (path: string) =>
-        `confirm:twin@test: blocked (manual): split 'test' of tiny is spent: decision pick confirmed tiny@test in ${path}; add a new held-out split`,
+        `confirm:twin@test: blocked (manual): split 'test' of tiny is spent: decision pick confirmed tiny@test in ${path}; replace it in confirm.splits with a new held-out split`,
     },
     {
       state: 'cut',

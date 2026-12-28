@@ -1,4 +1,5 @@
 import type { Measure, Run } from '@zukhruf/evals/ranking';
+import plur from 'plur';
 
 import {
   type Pair,
@@ -212,7 +213,7 @@ function refuseRanking(ranking: Ranking): void {
     case 'ranked':
       if (ranking.runs.length < rankingFloor)
         throw new RangeError(
-          `A ranking of ${ranking.runs.length} runs is too few: fewer than ${rankingFloor} systems give no tau`,
+          `A ranking of ${ranking.runs.length} ${plur('run', ranking.runs.length)} is too few: fewer than ${rankingFloor} systems give no tau`,
         );
       return;
   }

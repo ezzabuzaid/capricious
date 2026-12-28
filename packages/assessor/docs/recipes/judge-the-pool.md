@@ -110,7 +110,7 @@ async function grade(
 The refusal is the message of `OverBudgetError` (`packages/stages/src/errors.ts`), with each cost to 4 decimals and the file of the evaluation or the check with the lowest budget named from the working directory:
 
 ```text
-capricious: The stage "judge:<collection>@<split>/<judge>" failed: <pairs> pairs of <input tokens> input tokens and at most <output tokens> output tokens cost $<low> to $<high>, above the budget of $<budget> that <file> declares; nothing was sent
+capricious: The stage "judge:<collection>@<split>/<judge>" failed: the cost of <pairs> pairs, <input tokens> input tokens and at most <output tokens> output tokens, is $<low> to $<high>, above the budget of $<budget> that <file> declares; nothing was sent
 ```
 
 A budget beside a judge with a route, or a `LocalBatch`, that has no counter never reaches `grade`: the loader refuses it, because the cost of an uncounted send is not known before it is paid.

@@ -181,14 +181,14 @@ test: ship, exact against by-id
 exit 0
 
 $ npx capricious confirm pick --root .; echo "exit $?"
-capricious: confirm:pick@test: blocked (manual): split 'test' of fruit is spent: decision pick confirmed fruit@test at 1fdc1f4ffb91; add a new held-out split
+capricious: confirm:pick@test: blocked (manual): split 'test' of fruit is spent: decision pick confirmed fruit@test at 1fdc1f4ffb91; replace it in confirm.splits with a new held-out split
 exit 1
 
 $ git status --short
  M src/decisions/pick.ts
 
 $ npx capricious confirm other --root .; echo "exit $?"
-capricious: confirm:other@test: blocked (manual): split 'test' of fruit is spent: decision pick confirmed fruit@test at 1fdc1f4ffb91; add a new held-out split
+capricious: confirm:other@test: blocked (manual): split 'test' of fruit is spent: decision pick confirmed fruit@test at 1fdc1f4ffb91; replace it in confirm.splits with a new held-out split
 exit 1
 
 $ npx capricious confirm pick --root .; echo "exit $?"

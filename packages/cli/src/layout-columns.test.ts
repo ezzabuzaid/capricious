@@ -205,7 +205,7 @@ void test('a second decision whose collection file reads its queries from anothe
   assert.equal(twin.exitCode, 1, twin.stdout);
   assert.ok(
     twin.stderr.endsWith(
-      `split 'test' of other is spent: decision pick confirmed tiny@test in ${record}; add a new held-out split\n`,
+      `split 'test' of other is spent: decision pick confirmed tiny@test in ${record}; replace it in confirm.splits with a new held-out split\n`,
     ),
     twin.stderr,
   );
@@ -247,7 +247,7 @@ void test.each(
         t.signal,
       );
       const before = await ofTest(folder.path);
-      const line = `confirm:twin@test: blocked (manual): split 'test' of other is spent: decision pick confirmed tiny@test in ${record}; add a new held-out split`;
+      const line = `confirm:twin@test: blocked (manual): split 'test' of other is spent: decision pick confirmed tiny@test in ${record}; replace it in confirm.splits with a new held-out split`;
 
       // Act
       const ran = await capricious(...command, '--root', folder.path);
@@ -296,7 +296,7 @@ void test('judge runs no system on a held-out split whose queries another decisi
   assert.deepEqual(await ofTest(folder.path), before);
   assert.ok(
     planned.lines.includes(
-      `confirm:twin@test: blocked (manual): split 'test' of other is spent: decision pick confirmed tiny@test in ${record}; add a new held-out split`,
+      `confirm:twin@test: blocked (manual): split 'test' of other is spent: decision pick confirmed tiny@test in ${record}; replace it in confirm.splits with a new held-out split`,
     ),
     planned.stdout,
   );

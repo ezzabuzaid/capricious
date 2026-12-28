@@ -93,7 +93,7 @@ Each error is under `ErrorScope('@capricious/holdout')` of `@zukhruf/errors`, so
 - **It does not scan git history for leaked held-out content.** That is offers-evals' `history-scan`, a data-hygiene question, not a count of uses (#9422).
 - **It does not blind a held-out split before a change is chosen.** That is capricious's engine (ADR 0007 point 5).
 - **It does not hash declarations or items.** The host knows what its declaration and its items are; the ledger takes their digests ([ADR 0002](./docs/adr/0002-a-held-out-set-is-the-digests-of-its-items-and-two-sets-meet-on-one-shared-item.md)).
-- **It does not decide what a spent set becomes.** offers-evals moves spent rows to tuning; capricious says "add a new held-out split". Each repo keeps its policy.
+- **It does not decide what a spent set becomes.** offers-evals moves spent rows to tuning; capricious says "replace it in confirm.splits with a new held-out split". Each repo keeps its policy.
 - **It does not commit.** The host commits the record, as a capricious root commits its decision record today (ADR 0007, Consequences). Until then, a record that is deleted before any commit spends nothing.
 - **It does not see a deliberate copy.** A copy of the held-out data with one byte changed per item has other digests. capricious ADR 0007 names the same limit.
 - **It does not order two spends that run at the same moment in one working tree.** Two different declarations that both read "no spend" and then both write leave two records; the oldest `spentAt` wins from then on, and the other declaration is refused at its next call ([ADR 0003](./docs/adr/0003-a-use-is-its-declaration-and-a-repeat-of-it-returns-the-first-record.md)).

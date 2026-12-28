@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
 
 import { test } from '@zukhruf/parameterized-test';
 import { Command } from '@zukhruf/process';
@@ -196,5 +197,41 @@ void test.each(
       // Assert
       assert.equal(result.stderr, '');
       assert.equal(result.stdout, `6 pairs, not counted: ${printed}\n`);
+    }),
+);
+
+void test.each(
+  [1, 2].flatMap((pairs) => [
+    {
+      pairs,
+      type: 'pairs-outside' as const,
+      printed: `judged pairs not in the collection, so not scored: ${pairs}; the first is query q1 and document d1`,
+    },
+    {
+      pairs,
+      type: 'holes-again' as const,
+      printed: `judged pairs that are holes again: ${pairs}, as the query, the passage, or the judge's model, sampling, settings, prompt or grades changed since they were graded; the first is query q1 and document d1; capricious judge tiny-eval grades them`,
+    },
+  ]),
+  ({ pairs, type, printed }) =>
+    test(`a warning ${type} reads right at a count of ${pairs}`, async () => {
+      // Arrange
+      const file = resolve('judgments.json');
+      const found = { file, pairs, first: { query: 'q1', document: 'd1' } };
+      const event: StagesEvent =
+        type === 'pairs-outside'
+          ? { type, ...found }
+          : { type, ...found, evaluation: 'tiny-eval' };
+
+      // Act
+      const result = await new Command(
+        process.execPath,
+        ['--input-type=module', '--eval', printEvent, JSON.stringify(event)],
+        { env: process.env, clock: globalThis },
+      ).run();
+
+      // Assert
+      assert.equal(result.stdout, '');
+      assert.equal(result.stderr, `judgments.json: ${printed}\n`);
     }),
 );

@@ -191,7 +191,7 @@ export class OverBudgetError extends Error {
     },
   ) {
     super(
-      `${estimate.pairs} pairs of ${estimate.inputTokens} input tokens and at most ${estimate.maxOutputTokens} output tokens cost ${usd(estimate.low)} to ${usd(estimate.high)}, above the budget of ${usd(budget)} that ${file} declares; nothing was sent`,
+      `the cost of ${estimate.pairs} ${plur('pair', estimate.pairs)}, ${estimate.inputTokens} input tokens and at most ${estimate.maxOutputTokens} output tokens, is ${usd(estimate.low)} to ${usd(estimate.high)}, above the budget of ${usd(budget)} that ${file} declares; nothing was sent`,
     );
     this.file = file;
     this.budget = budget;
@@ -284,7 +284,7 @@ export class SpentSplitError extends Error {
     },
   ) {
     super(
-      `split '${split}' of ${collection} is spent: decision ${confirmed.decision} confirmed ${confirmed.collection}@${confirmed.split} ${confirmed.where}; add a new held-out split`,
+      `split '${split}' of ${collection} is spent: decision ${confirmed.decision} confirmed ${confirmed.collection}@${confirmed.split} ${confirmed.where}; replace it in confirm.splits with a new held-out split`,
     );
     this.collection = collection;
     this.split = split;

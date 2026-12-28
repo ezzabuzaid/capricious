@@ -292,3 +292,43 @@ void test.each(
       assert.equal(error.message, message);
     }),
 );
+
+void test.each(
+  [
+    { pairs: 1, counted: '1 pair' },
+    { pairs: 2, counted: '2 pairs' },
+  ],
+  ({ pairs, counted }) =>
+    test(`the message of an OverBudgetError reads right at a count of ${counted}`, () => {
+      // Act
+      const error = new errors.OverBudgetError('e.ts', 1, {
+        pairs,
+        inputTokens: 100,
+        maxOutputTokens: 10,
+        low: 2,
+        high: 3,
+      });
+
+      // Assert
+      assert.equal(
+        error.message,
+        `the cost of ${counted}, 100 input tokens and at most 10 output tokens, is $2.0000 to $3.0000, above the budget of $1.0000 that e.ts declares; nothing was sent`,
+      );
+    }),
+);
+
+void test('the message of a SpentSplitError says to replace the split in confirm.splits', () => {
+  // Act
+  const error = new errors.SpentSplitError('scifact', 'test', {
+    decision: 'd',
+    collection: 'scifact',
+    split: 'test',
+    where: 'at abc123',
+  });
+
+  // Assert
+  assert.equal(
+    error.message,
+    "split 'test' of scifact is spent: decision d confirmed scifact@test at abc123; replace it in confirm.splits with a new held-out split",
+  );
+});
