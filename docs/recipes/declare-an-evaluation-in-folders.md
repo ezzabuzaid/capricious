@@ -8,7 +8,7 @@
 
 1. Make a root folder. It holds the lock, `capricious.lock.json`, and an optional `capricious.config.ts`.
 2. In the srcDir, write the collection file in `collections/`.
-3. Write one file for each system in `systems/`.
+3. Write the systems in `systems/`: a file for each one, or a file that exports an object of them.
 4. Write the judge file in `judges/`, when the collection's qrels have holes for a judge to grade. A collection whose qrels are complete needs none.
 5. Write the evaluation file in `evaluations/`. It imports the collection, the systems and the judge, if it has one.
 6. Write one file for each comparison in `comparisons/`. Each one imports its evaluation.
@@ -82,7 +82,7 @@ The file systems and the layouts are in [Load a test collection](../../packages/
 
 ### A system
 
-A system file default-exports a `System` (`packages/declarations/src/declarations.ts`):
+A system file exports a `System` (`packages/declarations/src/declarations.ts`), as its default export if it holds one:
 
 ```ts
 export type System<Q extends QueryType = string> = (
@@ -409,7 +409,7 @@ proven: the judge agrees with people on 2 of 2 pairs in it and 1 of 3 outside it
 
 - A query whose row does not match leaves the mean, and a document whose row does not match leaves the qrels and every run before any measure ([Score a run on a slice of the pairs](../../packages/collections/README.md#score-a-run-on-a-slice-of-the-pairs)). So compare systems inside the slice, and never its level with that of the whole split.
 - **A slice describes and decides nothing.** It has no p, no interval and no verdict, and it is no part of a decision's rule ([ADR 0022](../adr/0022-a-slice-of-a-collection-is-scored-beside-the-whole-and-decides-nothing.md)).
-- A slice that is added, changed or removed asks the judge nothing and runs no system again, but for a system that the evaluation's own file builds: its runs are keyed by that file, so any edit of the file makes them stale and they run again. A system with a file of its own under `systems/` is not touched. Its columns are those of the rows that `layout` reads, not of `judgeLayout`.
+- A slice that is added, changed or removed asks the judge nothing and runs no system again, but for a system that no file of `systems/` exports, such as one that the evaluation's own file builds: its runs are keyed by the evaluation's file, so any edit of that file makes them stale and they run again. A file of `systems/` exports a system as its default export, by a name, or as a value of an object. Its columns are those of the rows that `layout` reads, not of `judgeLayout`.
 - A null is "not known", so it is no match, and the counts say how many rows it leaves unknown.
 - A slice with no relevant pair prints `<slice>: no score: <reason>`, where the reason counts the queries and the documents that match, and the command goes on. A column that the files lack, a value of another type, or a value that no row has fails the score stage after the whole split is written. A `confirm` then writes no record, so the split is not spent. Such a column, or a value that no row has, fails the agreement stage of `judge-check` too, after the agreement of every pair is written, and no slice is counted.
 
@@ -577,7 +577,7 @@ An evaluation (`packages/declarations/src/evaluation-loader.ts`). To find the ch
 | A default export that is a list, a string, a number or `null`, or no default export                                                  | `the default export: Invalid input: expected object, received array`, `… received string`, `… received number`, `… received null`, or `… received undefined` for none (zod's messages)                                                                                                                     |
 | A key that the type does not have                                                                                                    | `the default export: Unrecognized key: "<key>"`, or `… Unrecognized keys: "<key>", "<key>"` for more than one; a key inside a field has that field, such as `judge: Unrecognized key: "<key>"` (zod's messages)                                                                                            |
 
-A system does not have to be in `systems/`. The loader then records the evaluation's own file as its file (`EvaluationLoader.load`, `packages/declarations/src/evaluation-loader.ts`). A judge has to be in `judges/`, as a collection has to be in `collections/`: the name of its file names the folder of its grades, `judgments/<collection>/<split>/<judge>/` (`findOwner`, `packages/declarations/src/evaluation-loader.ts`, #7862).
+The file of a system is the file of `systems/` that exports it: as its default export, by a name, or as a value of an object that it exports, such as a grid of systems, `export const grid = { 'k1-0.6': bm25({ k1: 0.6 }) }`. The loader looks one level into such an object, at its plain values: not into a list, and not at what a getter gives. An evaluation must not add a system to such an object: the loader then takes the object's file for the file of the system, so an edit of the evaluation does not make its runs stale. If more than one file exports the system, the file whose default export it is comes first. A system does not have to be in `systems/`: the loader records the evaluation's own file as the file of a system that no file of `systems/` exports, so each edit of the evaluation makes its runs stale (`EvaluationLoader.load`, `packages/declarations/src/evaluation-loader.ts`). A judge has to be in `judges/`, as a collection has to be in `collections/`: the name of its file names the folder of its grades, `judgments/<collection>/<split>/<judge>/` (`findOwner`, `packages/declarations/src/evaluation-loader.ts`, #7862).
 
 A comparison (`packages/declarations/src/comparison-loader.ts`). To find the check of a row, search that file for the message text of the row in the same way; the code also fills in `system` and `measure` before `of the evaluation`. The text of the two `split` rows is in `packages/declarations/src/errors.ts`, and that of the two rows of the file's name is in `nameProblems` of `packages/declarations/src/declared-files.ts`, which the loaders of a comparison, a decision and a check share. For the `ExitError`, search for `git rev-parse`. For a message of zod, search in the same way as for an evaluation:
 
@@ -638,7 +638,7 @@ So two evaluations of one collection and one judge read one folder of judgments 
 
 ## Things to know
 
-- **The bin reads only the `*.ts` files directly in each folder.** It reads `evaluations/`, `comparisons/`, `decisions/` and `checks/` to find the declarations, and `collections/`, `systems/` and `judges/` to find the file that declares each piece, by identity (`declaredFiles` and `findOwners`, `packages/declarations/src/declared-files.ts`). Other folders of the srcDir, such as SciFact's `indexing/`, are plain modules.
-- **A file holds data and instances only.** A system file holds one function. The behaviour stays in the public pieces, which a script can also call: `Runner`, `DepthPool` and `RetrievalEvaluator` of `@capricious/collections`, `compareRuns` of `@zukhruf/evals/ranking`, the judge, `HoleFilling`, `timedLog` and `ReportPage` ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
+- **The bin reads only the `*.ts` files directly in each folder.** It reads `evaluations/`, `comparisons/`, `decisions/` and `checks/` to find the declarations, and `collections/`, `systems/` and `judges/` to find the file that declares each piece, by identity (`declaredFiles`, `loadedFiles` and `findOwners`, `packages/declarations/src/declared-files.ts`). Other folders of the srcDir, such as SciFact's `indexing/`, are plain modules.
+- **A file holds data and instances only.** A system file holds one function, or an object of them. The behaviour stays in the public pieces, which a script can also call: `Runner`, `DepthPool` and `RetrievalEvaluator` of `@capricious/collections`, `compareRuns` of `@zukhruf/evals/ranking`, the judge, `HoleFilling`, `timedLog` and `ReportPage` ([ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
 - **One evaluation serves many comparisons.** A third system adds one run file. A new question about the scores is a new comparison file, with its own baseline.
 - **Run the stages with the bin.** `plan`, `run`, `score`, `compare`, `report` and `repro [<stage>]` are in [Run a declared evaluation](./run-a-declared-evaluation.md) and [Compare declared evaluations](./compare-declared-evaluations.md), `confirm <decision>` is in [Confirm a decision](./confirm-a-decision.md), and `judge-check <check>` is in [Check a judge against a pass mark](./check-a-judge-against-a-pass-mark.md). `judge` and `judge-check` send paid calls, and no other command runs them. `plan` shows each stale judge stage with its pairs and their estimated cost when the judge has a counter and the runs are up to date, and only counts: the count calls are free.

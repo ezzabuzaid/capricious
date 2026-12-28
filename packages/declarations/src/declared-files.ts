@@ -61,7 +61,11 @@ export async function importDeclared(
     return { kind: 'missing', folder: directory, known: await names() };
   const file = join(directory, `${name}.ts`);
   try {
-    return { kind: 'found', file, declared: await defaultExport(file) };
+    return {
+      kind: 'found',
+      file,
+      declared: (await importFile(file)).get('default'),
+    };
   } catch (error) {
     if (!isNotFound(error, file)) throw error;
     const known = await names();
@@ -77,22 +81,25 @@ export async function importDeclared(
   }
 }
 
+type Exports = ReadonlyMap<string, unknown>;
+
 // A file that throws while Node loads it (a syntax error, a throw at the top
 // level) is a problem of that file, so a command that loads every file names
 // each one that fails. The cause keeps the error and its stack.
-async function defaultExport(file: string): Promise<unknown> {
-  let module: unknown;
+async function importFile(file: string): Promise<Exports> {
   try {
-    module = await import(pathToFileURL(file).href);
+    const module: unknown = await import(pathToFileURL(file).href);
+    return new Map(
+      typeof module === 'object' && module !== null
+        ? Object.entries(module)
+        : [],
+    );
   } catch (error) {
     if (isNotFound(error, file)) throw error;
     throw new DeclarationError(file, [`does not load: ${loadFailure(error)}`], {
       cause: error,
     });
   }
-  return typeof module === 'object' && module !== null && 'default' in module
-    ? module.default
-    : undefined;
 }
 
 // The whole message of an error that a person can fix, as the reason can be on
@@ -147,26 +154,38 @@ export function repeated(names: readonly string[]): Set<string> {
   return new Set(names.filter((name, at) => names.indexOf(name) !== at));
 }
 
+// A file that does not load exports nothing, so it owns no value; its own load
+// names its problem.
+export async function* loadedFiles(
+  srcDir: string,
+  folder: string,
+): AsyncGenerator<{
+  readonly declared: DeclaredFile;
+  readonly exports: Exports;
+}> {
+  for (const declared of await declaredFiles(srcDir, folder)) {
+    let exports: Exports;
+    try {
+      exports = await importFile(declared.file);
+    } catch (error) {
+      if (error instanceof DeclarationError || isNotFound(error, declared.file))
+        continue;
+      throw error;
+    }
+    yield { declared, exports };
+  }
+}
+
 // An ES module is evaluated once, so identity finds the file that declares
-// value. A file that does not load exports nothing, so it owns no value; its
-// own load names its problem.
+// value.
 export async function findOwners(
   srcDir: string,
   folder: string,
   value: unknown,
 ): Promise<DeclaredFile[]> {
   const owners: DeclaredFile[] = [];
-  for (const declared of await declaredFiles(srcDir, folder)) {
-    let exported: unknown;
-    try {
-      exported = await defaultExport(declared.file);
-    } catch (error) {
-      if (error instanceof DeclarationError || isNotFound(error, declared.file))
-        continue;
-      throw error;
-    }
-    if (exported === value) owners.push(declared);
-  }
+  for await (const { declared, exports } of loadedFiles(srcDir, folder))
+    if (exports.get('default') === value) owners.push(declared);
   return owners;
 }
 

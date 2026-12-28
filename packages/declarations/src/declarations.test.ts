@@ -368,6 +368,22 @@ export default {
       problem: 'collection: is not a CollectionLoader: it has no grades object',
     },
     {
+      name: 'a collection that its file exports by a name alone',
+      evaluation: `import { named } from '../collections/named.ts';
+import judge from '../judges/judge.ts';
+export default {
+  collection: named,
+  systems: { words() {} },
+  depth: 10,
+  pool: { depth: 10 },
+  judge,
+  measures: [],
+};
+`,
+      problem:
+        'collection: is not the default export of a file in collections/',
+    },
+    {
       name: 'a pool deeper than its depth',
       evaluation: `import collection from '../collections/topics.ts';
 import judge from '../judges/judge.ts';
@@ -391,6 +407,13 @@ export default {
         files: {
           'package.json': '{ "type": "module" }',
           'collections/tiny.ts': `export default { load() {}, peopleGraded() {}, splits: ['test'], grades: null };\n`,
+          'collections/named.ts': `export const named = {
+  load() {},
+  peopleGraded() {},
+  splits: ['test'],
+  grades: { name: 'NoGrades', judgeProblems() { return []; } },
+};
+`,
           'collections/topics.ts': `export default {
   load() {},
   peopleGraded() {},
@@ -427,6 +450,137 @@ export default {
         return true;
       });
     }),
+);
+
+const systemPlaces: readonly {
+  readonly name: string;
+  readonly systems: Readonly<Record<string, string>>;
+  readonly declared: string;
+  readonly file: string;
+}[] = [
+  {
+    name: 'the default export of a file',
+    systems: {
+      'systems/words.ts': 'export default function words() {}\n',
+    },
+    declared: `import found from '../systems/words.ts';`,
+    file: 'systems/words.ts',
+  },
+  {
+    name: 'a named export of a file',
+    systems: { 'systems/words.ts': 'export function words() {}\n' },
+    declared: `import { words as found } from '../systems/words.ts';`,
+    file: 'systems/words.ts',
+  },
+  {
+    name: 'a value of an object that a file exports by a name',
+    systems: {
+      'systems/grid.ts': `export const grid = { 'k1-0.6': () => {} };\n`,
+    },
+    declared: `import { grid } from '../systems/grid.ts';
+const found = grid['k1-0.6'];`,
+    file: 'systems/grid.ts',
+  },
+  {
+    name: 'a value of an object that is the default export of a file',
+    systems: {
+      'systems/grid.ts': `export default { 'k1-0.6': () => {} };\n`,
+    },
+    declared: `import grid from '../systems/grid.ts';
+const found = grid['k1-0.6'];`,
+    file: 'systems/grid.ts',
+  },
+  {
+    name: 'the default export of a file and another export of the file before it',
+    systems: {
+      'systems/all.ts': `import words from './words.ts';
+export { words };
+export const grid = { words };
+`,
+      'systems/words.ts': 'export default function words() {}\n',
+    },
+    declared: `import { words as found } from '../systems/all.ts';`,
+    file: 'systems/words.ts',
+  },
+  {
+    name: 'a named export of a file beside a file that does not load',
+    systems: {
+      'systems/broken.ts': `throw new Error('broken');\n`,
+      'systems/words.ts': 'export function words() {}\n',
+    },
+    declared: `import { words as found } from '../systems/words.ts';`,
+    file: 'systems/words.ts',
+  },
+  {
+    name: 'a value of an object beside an export that throws when it is read',
+    systems: {
+      'systems/client.ts': `const refuse = () => { throw new Error('no key'); };
+export const client = new Proxy({}, { get: refuse });
+export const lazy = { get index() { return refuse(); } };
+export const nothing = null;
+`,
+      'systems/grid.ts': `export const grid = { 'k1-0.6': () => {} };\n`,
+    },
+    declared: `import '../systems/client.ts';
+import { grid } from '../systems/grid.ts';
+const found = grid['k1-0.6'];`,
+    file: 'systems/grid.ts',
+  },
+  {
+    name: 'an item of a list that a file exports',
+    systems: { 'systems/list.ts': 'export const list = [() => {}];\n' },
+    declared: `import { list } from '../systems/list.ts';
+const [found] = list;`,
+    file: 'evaluations/tiny-eval.ts',
+  },
+  {
+    name: 'built in the file of the evaluation',
+    systems: {
+      'systems/words.ts': 'export default function words() {}\n',
+    },
+    declared: `import words from '../systems/words.ts';
+const found = () => words();`,
+    file: 'evaluations/tiny-eval.ts',
+  },
+  {
+    name: 'two levels deep in an object that a file exports',
+    systems: {
+      'systems/grid.ts': 'export const grids = { bm25: { words() {} } };\n',
+    },
+    declared: `import { grids } from '../systems/grid.ts';
+const found = grids.bm25.words;`,
+    file: 'evaluations/tiny-eval.ts',
+  },
+];
+
+void test.each(systemPlaces, ({ name, systems, declared, file }) =>
+  test(`load gives ${file} as the file of a system that is ${name}`, async () => {
+    // Arrange
+    await using root = await new TemporaryFiles().directory('system-file-', {
+      files: {
+        'package.json': '{ "type": "module" }',
+        'collections/tiny.ts': `export default {
+  load() {},
+  peopleGraded() { return [this]; },
+  splits: ['test'],
+  grades: { name: 'HumanGrades', scale: { relevance: 'graded' }, judgeProblems() { return []; } },
+};
+`,
+        ...systems,
+        'evaluations/tiny-eval.ts': `import collection from '../collections/tiny.ts';
+${declared}
+
+export default { collection, systems: { found }, depth: 10, measures: [] };
+`,
+      },
+    });
+
+    // Act
+    const { systemFiles } = await openEvaluations(root.path).load('tiny-eval');
+
+    // Assert
+    assert.deepEqual(systemFiles, { found: join(root.path, file) });
+  }),
 );
 
 void test('the type of an evaluation takes a pool and a judge together or neither, and neither only of a graded collection', () => {

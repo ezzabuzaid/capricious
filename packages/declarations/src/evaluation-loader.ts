@@ -22,6 +22,7 @@ import {
   declaredFiles,
   findOwners,
   importDeclared,
+  loadedFiles,
   repeated,
   schemaProblems,
 } from './declared-files.ts';
@@ -34,8 +35,8 @@ export type LoadedEvaluationOf<E extends Evaluation<QueryType>> = {
   // of its collection as the collection's layout read it.
   readonly evaluation: E;
   readonly collection: DeclaredFile;
-  // The file of systems/ that default-exports each, else this evaluation's
-  // own file.
+  // The file of systems/ that exports each, by any name or in an exported
+  // object, else this evaluation's own file.
   readonly systemFiles: Readonly<Record<string, string>>;
 };
 
@@ -98,11 +99,10 @@ export class EvaluationLoader {
       owners.collection.kind !== 'owned'
     )
       throw new DeclarationError(file, problems);
+    const exporters = await systemExporters(this.srcDir);
     const systemFiles: Record<string, string> = {};
-    for (const [system, declared] of Object.entries(parsed.data.systems)) {
-      const [first] = await findOwners(this.srcDir, 'systems', declared);
-      systemFiles[system] = first?.file ?? file;
-    }
+    for (const [system, declared] of Object.entries(parsed.data.systems))
+      systemFiles[system] = exporters.get(declared) ?? file;
     const loaded = {
       name,
       file,
@@ -117,6 +117,36 @@ export class EvaluationLoader {
       throw new TypeError(`${file}: its judge parsed with no owner`);
     return { ...loaded, evaluation: data, judge: owners.judge.file };
   }
+}
+
+// The file of systems/ that exports each value. A file that only passes on the
+// system of another file does not take it from the file whose default it is.
+async function systemExporters(
+  srcDir: string,
+): Promise<ReadonlyMap<unknown, string>> {
+  const byDefault = new Map<unknown, string>();
+  const byAnyExport = new Map<unknown, string>();
+  for await (const { declared, exports } of loadedFiles(srcDir, 'systems')) {
+    byDefault.getOrInsert(exports.get('default'), declared.file);
+    for (const exported of exports.values()) {
+      byAnyExport.getOrInsert(exported, declared.file);
+      for (const value of plainValues(exported))
+        byAnyExport.getOrInsert(value, declared.file);
+    }
+  }
+  return new Map([...byAnyExport, ...byDefault]);
+}
+
+// Through the descriptors, as a read of a property runs its getter or the trap
+// of a Proxy: a lazy client that throws with no key would fail the load of
+// every evaluation.
+function plainValues(exported: unknown): readonly unknown[] {
+  if (typeof exported !== 'object' || exported === null) return [];
+  const prototype: unknown = Object.getPrototypeOf(exported);
+  if (prototype !== Object.prototype && prototype !== null) return [];
+  return Object.values(Object.getOwnPropertyDescriptors(exported)).map(
+    ({ value }): unknown => value,
+  );
 }
 
 // A TREC run line holds the run name as one field, split on white space. A slice
