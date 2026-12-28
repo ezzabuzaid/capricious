@@ -51,8 +51,8 @@
     "@eltjs/elt-sqlite": "^0.24.104"
   },
   "devDependencies": {
-    "@eltjs/elt": "^0.24.104",
-    "@eltjs/elt-sqlite": "^0.24.104",
+    "@eltjs/elt": "^0.24.106",
+    "@eltjs/elt-sqlite": "^0.24.106",
     "@types/node": "26.6.11",
     "@zukhruf/parameterized-test": "^0.8.859"
   }
