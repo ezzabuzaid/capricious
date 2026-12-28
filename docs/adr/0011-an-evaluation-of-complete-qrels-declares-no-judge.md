@@ -4,6 +4,8 @@ Superseded in part on 2026-12-17 (#8252) for decisions 1 and 2's `TopicsLoader`.
 
 Status: Accepted 2026-12-16 (backlog #8014, Tier 2 change 7).
 
+Changed 2026-12-28 (#10705, [ADR 0023](./0023-one-loader-loads-each-kind-of-declaration-by-a-strategy.md)), decision 2: the strategy of an evaluation, `packages/declarations/src/evaluation.ts`, refuses these declarations, where the text names `evaluation-loader.ts`.
+
 Changed 2026-12-18 (#9220 step C5, Ezz approved the design on 2026-12-18): the engine left `@capricious/cli` for `@capricious/stages` ([ADR 0013](./0013-the-engine-is-capricious-stages-the-bin-parses-renders-and-exits.md)). `NoJudgeError` is an error of `@capricious/stages`, thrown by `Root`. The engine's code that this record names under `packages/cli/src/` is under `packages/stages/src/`, and `stages.ts` is split into modules: `stages.ts` declares the stages and is the code that every stage lists, and the stage bodies are `run-stage.ts`, `judge-stage.ts`, `agreement-stage.ts`, `score-stage.ts`, `operands.ts`, `compare-stage.ts` and `confirm-stage.ts`. The pointers below name the new paths; what the record tells of the code as it was stays as written.
 
 Decision-makers: Ezz, on the change and its design (2026-12-16, through the coordinating session): `Evaluation` becomes a union of a judged evaluation, with its pool and its judge, and one with neither, told apart by its judge, with no judge stage and a score of the collection's own qrels; the implementer session, on the rest from the evidence below.
