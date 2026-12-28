@@ -9,7 +9,11 @@ import type {
 } from '@capricious/declarations/loaders';
 
 import type { Place } from './confirmation-ledger.ts';
-import type { FileContentError, ShallowRepositoryError } from './errors.ts';
+import type {
+  FileContentError,
+  ShallowRepositoryError,
+  SpentSplitError,
+} from './errors.ts';
 import type { DecisionSplit, HeldOut } from './held-out.ts';
 
 export type Declared = {
@@ -36,13 +40,14 @@ export type Confirmed = {
 };
 
 // A held-out split that a record spent or can have spent and that no record
-// tells to be confirmed: a cut record, one in a folder that cannot be read, one
-// that a shallow clone lacks, or one of other data while the split does not
-// load. It has no stage and its confirm is blocked.
+// tells to be confirmed: a whole record of another declaration, a cut record,
+// one in a folder that cannot be read, one that a shallow clone lacks, or one of
+// other data while the split does not load. It has no stage and its confirm is
+// blocked.
 export type Unconfirmable = {
   readonly decision: LoadedDecision;
   readonly split: string;
-  readonly reason: FileContentError | ShallowRepositoryError;
+  readonly reason: FileContentError | ShallowRepositoryError | SpentSplitError;
 };
 
 // A held-out split that no record spent, and what keeps its confirm from an

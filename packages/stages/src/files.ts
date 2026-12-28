@@ -540,10 +540,10 @@ export async function readSpeed(
 
 // What a decision's record holds beside evals' JsonDecision (ADR 0007): the
 // collection and the split as declared, the split's key, the declaration and
-// the queries it confirmed, the commit that HEAD was at, the splits of the
-// data that had scores before it, the keys of the lost records that the
-// decision accepted, the slices that its evaluation declared (none in a record
-// with no such key), and the digest of the record without the digest.
+// the queries it confirmed (HeldQueries), the commit that HEAD was at, the
+// splits of the data that had scores before it, the keys of the lost records
+// that the decision accepted, the slices that its evaluation declared (none in
+// a record with no such key), and the digest of the record without the digest.
 const confirmation = z.strictObject({
   collection: z.string(),
   split: z.string(),
@@ -553,6 +553,8 @@ const confirmation = z.strictObject({
   ),
   declaration: z.string(),
   queries: z.array(z.string()),
+  queryIds: z.array(z.string()),
+  queryColumns: z.array(z.string()).readonly().nullable(),
   commit: z.string().nullable(),
   foreknowledge: z.array(z.string()),
   lost: z.tuple([z.string()], z.string()).readonly().optional(),

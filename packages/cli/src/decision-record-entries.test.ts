@@ -602,29 +602,26 @@ confirm:twin@test: running
 `;
 
 // Each command reads the records when it opens the root, and confirm again
-// before it scores: the second read.
+// before it scores. The entry takes the place of the record between the two: the
+// folder of the decision is listed on its own and with the whole tree at the
+// first, so the third list of it is that of the second read.
 void test.each(
   [
     {
-      change:
-        'the file that a link with the name of the record leads to goes away',
-      linked: true,
-      run: "const to = fs.realpathSync(at); fs.renameSync(to, to + '.away');",
+      change: 'a link to nothing',
+      leadsTo: (store: string) => join(store, 'nothing'),
     },
     {
-      change:
-        'a folder takes the place of the file that a link with the name of the record leads to',
-      linked: true,
-      run: "const to = fs.realpathSync(at); fs.renameSync(to, to + '.away'); fs.mkdirSync(to);",
+      change: 'a link to a folder',
+      leadsTo: (store: string) => store,
     },
     {
-      change: 'a link to itself takes the place of the record',
-      linked: false,
-      run: 'fs.rmSync(at); fs.symlinkSync(at, at);',
+      change: 'a link to itself',
+      leadsTo: (_: string, record: string) => record,
     },
   ],
-  ({ change, linked, run }) =>
-    test(`confirm of a second decision is refused in one line when ${change} right before the read`, async (t) => {
+  ({ change, leadsTo }) =>
+    test(`confirm of a second decision is refused in one line when ${change} with the name of the record appears right before the second read`, async (t) => {
       // Arrange
       await using resources = new AsyncDisposableStack();
       const folder = resources.use(await confirmedRoot(t.signal));
@@ -632,15 +629,12 @@ void test.each(
         await new TemporaryFiles().directory('capricious-store-'),
       );
       const at = join(folder.path, folder.record);
-      if (linked) {
-        await rename(at, join(store, 'record'));
-        await symlink(join(store, 'record'), at);
-      }
+      await rm(at);
       const environment = await racing(store, {
-        before: 'readFile',
-        nth: 2,
-        path: folder.record,
-        run,
+        before: 'readdir',
+        nth: 3,
+        path: dirname(folder.record),
+        run: `fs.symlinkSync(${JSON.stringify(leadsTo(store, at))}, ${JSON.stringify(at)});`,
       });
 
       // Act
@@ -1275,7 +1269,7 @@ void test.each(
         [confirmed.exitCode, confirmed.stderr],
         [
           1,
-          `capricious: The stage "confirm:twin@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test at ${commit.slice(0, 12)}; add a new held-out split\n`,
+          `capricious: confirm:twin@test: blocked (manual): split 'test' of tiny is spent: decision pick confirmed tiny@test at ${commit.slice(0, 12)}; add a new held-out split\n`,
         ],
       );
     }),
@@ -1326,8 +1320,8 @@ void test.each(
           [confirmed.exitCode, confirmed.stderr, confirmed.stdout],
           [
             1,
-            `capricious: The stage "confirm:twin@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test in ${shown}; add a new held-out split\n`,
-            runsOfTwin,
+            `capricious: confirm:twin@test: blocked (manual): split 'test' of tiny is spent: decision pick confirmed tiny@test in ${shown}; add a new held-out split\n`,
+            '',
           ],
         );
       },

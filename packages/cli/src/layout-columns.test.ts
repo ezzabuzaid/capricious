@@ -128,6 +128,12 @@ async function outputs(path: string): Promise<string[]> {
   return readdir(join(path, 'output'), { recursive: true });
 }
 
+async function ofTest(path: string): Promise<string[]> {
+  return (await outputs(path))
+    .filter((each) => /(?:^|\/)test(?:\/|\.|$)/.test(each))
+    .toSorted();
+}
+
 void test('a confirmed held-out split stays confirmed when its collection reads its queries from another column: confirm runs nothing and keeps the one record', async (t) => {
   // Arrange
   await using folder = await root();
@@ -207,6 +213,231 @@ void test('a second decision whose collection file reads its queries from anothe
     code: 'ENOENT',
   });
 });
+
+// The decision twin over a second collection file, whose evaluation has a judge
+// that would send the pair with no grade.
+const twin = (formats: string) => ({
+  ...another(formats),
+  'src/judges/judge.ts': fakeJudge({ batches: [[2], [2]] }),
+  'src/evaluations/other-eval.ts': evaluation('other')
+    .replace(
+      'export default {',
+      "import judge from '../judges/judge.ts';\n\n$&",
+    )
+    .replace('depth: 2,', '$& pool: { depth: 2 }, judge,'),
+  'src/decisions/twin.ts': decision('other'),
+  'data/qrels/test.tsv': 'query-id\tcorpus-id\tscore\nq2\td2\t1\n',
+});
+
+void test.each(
+  [
+    { column: 'the same column', formats: plain },
+    { column: 'another column', formats: filedQueries },
+  ].flatMap((each) =>
+    [['judge', 'other-eval'], ['repro'], ['confirm', 'twin']].map(
+      (command) => ({ ...each, command }),
+    ),
+  ),
+  ({ column, formats, command }) =>
+    test(`${command.join(' ')} runs no system, sends nothing and writes nothing of a held-out split that another decision confirmed, when the twin's collection file reads its queries from ${column}, and plan names the block`, async (t) => {
+      // Arrange
+      await using folder = await root(twin(formats));
+      const record = await new DecisionRecords(folder.path).confirm(
+        'pick',
+        t.signal,
+      );
+      const before = await ofTest(folder.path);
+      const line = `confirm:twin@test: blocked (manual): split 'test' of other is spent: decision pick confirmed tiny@test in ${record}; add a new held-out split`;
+
+      // Act
+      const ran = await capricious(...command, '--root', folder.path);
+      const planned = await capricious('plan', '--root', folder.path);
+      const checked = await capricious(
+        'plan',
+        '--check',
+        '--root',
+        folder.path,
+      );
+
+      // Assert
+      if (command[0] === 'confirm') {
+        assert.equal(ran.exitCode, 1, ran.stdout);
+        assert.equal(ran.stderr, `capricious: ${line}\n`);
+      } else assert.equal(ran.exitCode, 0, ran.stderr);
+      assert.doesNotMatch(ran.stdout, /other@test/);
+      assert.deepEqual(await ofTest(folder.path), before);
+      for (const { lines, stdout } of [planned, checked]) {
+        assert.ok(lines.includes(line), stdout);
+        assert.doesNotMatch(stdout, /other@test/);
+      }
+    }),
+);
+
+void test('judge runs no system on a held-out split whose queries another decision confirmed before a document was added, and sends nothing for it, and plan names the block, which plan --check leaves unchecked', async (t) => {
+  // Arrange
+  await using folder = await root(twin(plain));
+  const record = await new DecisionRecords(folder.path).confirm(
+    'pick',
+    t.signal,
+  );
+  await writeFile(
+    join(folder.path, 'data/corpus.jsonl'),
+    rows('d1', 'd2', 'd3'),
+  );
+  const before = await ofTest(folder.path);
+
+  // Act
+  const judged = await capricious('judge', 'other-eval', '--root', folder.path);
+  const planned = await capricious('plan', '--root', folder.path);
+  const checked = await capricious('plan', '--check', '--root', folder.path);
+
+  // Assert
+  assert.equal(judged.exitCode, 0, judged.stderr);
+  assert.deepEqual(await ofTest(folder.path), before);
+  assert.ok(
+    planned.lines.includes(
+      `confirm:twin@test: blocked (manual): split 'test' of other is spent: decision pick confirmed tiny@test in ${record}; add a new held-out split`,
+    ),
+    planned.stdout,
+  );
+  assert.match(
+    checked.stdout,
+    /^manual stages not checked: .*confirm:twin@test/m,
+  );
+  for (const { stdout } of [judged, planned, checked])
+    assert.doesNotMatch(stdout, /other@test/);
+});
+
+void test('a confirmed held-out split stays confirmed when its data and the column of its queries change together: confirm runs nothing and keeps the one record', async (t) => {
+  // Arrange
+  await using folder = await root();
+  const records = new DecisionRecords(folder.path);
+  const record = await records.confirm('pick', t.signal);
+  const before = await ofTest(folder.path);
+  await writeFile(
+    join(folder.path, 'src/collections/tiny.ts'),
+    collection(filedQueries),
+  );
+  await writeFile(
+    join(folder.path, 'data/corpus.jsonl'),
+    rows('d1', 'd2', 'd3'),
+  );
+
+  // Act
+  const again = await capricious('confirm', 'pick', '--root', folder.path);
+
+  // Assert
+  assert.equal(again.exitCode, 3, again.stderr);
+  assert.ok(
+    again.lines.includes(`confirm:pick@test: confirmed in ${record}`),
+    again.stdout,
+  );
+  assert.doesNotMatch(again.stdout, /running/);
+  assert.equal(await records.only('pick'), record);
+  assert.deepEqual(await ofTest(folder.path), before);
+});
+
+// The decision third, over data of its own whose queries have the ids of data/
+// and the text given.
+const third = (textOf: (id: string) => string) => ({
+  'data2/corpus.jsonl': rows('d1', 'd2'),
+  'data2/queries.jsonl': ['q1', 'q2']
+    .map((id) => `${JSON.stringify({ _id: id, text: textOf(id) })}\n`)
+    .join(''),
+  'data2/qrels/dev.tsv': 'query-id\tcorpus-id\tscore\nq1\td1\t0\nq1\td2\t1\n',
+  'data2/qrels/test.tsv': 'query-id\tcorpus-id\tscore\nq2\td1\t0\nq2\td2\t1\n',
+  'src/collections/third.ts': collection(plain).replace(
+    '../../data',
+    '../../data2',
+  ),
+  'src/evaluations/third-eval.ts': evaluation('third'),
+  'src/decisions/third.ts': decision('third'),
+});
+
+// A format of queries that are records, whose fields are in the order given.
+const recordQueries = (...names: readonly string[]) => `queries: {
+  fields: ${JSON.stringify(names)}.map((name) => [
+    { name, type: 'BYTE_ARRAY', converted_type: 'UTF8', repetition_type: 'REQUIRED' },
+  ]),
+  parse: ({ text, filed }) => ({ text, filed }),
+  stringify: (query) => query,
+}`;
+
+void test('a decision over other data whose queries have the ids and the columns of a confirmed split, in another order, still confirms', async (t) => {
+  // Arrange
+  const files = third((id) => `${id} of other data`);
+  await using folder = await root({
+    ...files,
+    'data2/queries.jsonl': rows('q1', 'q2').replaceAll('now', 'elsewhere'),
+    'src/collections/tiny.ts': collection(recordQueries('text', 'filed')),
+    'src/collections/third.ts': collection(
+      recordQueries('filed', 'text'),
+    ).replace('../../data', '../../data2'),
+  });
+  const records = new DecisionRecords(folder.path);
+  await records.confirm('pick', t.signal);
+
+  // Act
+  const confirmed = await capricious('confirm', 'third', '--root', folder.path);
+
+  // Assert
+  assert.equal(confirmed.exitCode, 3, confirmed.stderr);
+  await records.only('third');
+});
+
+void test('a decision over other data whose queries have the ids and the column of a confirmed split, and other values, still confirms', async (t) => {
+  // Arrange
+  await using folder = await root(third((id) => `${id} of other data`));
+  const records = new DecisionRecords(folder.path);
+  await records.confirm('pick', t.signal);
+
+  // Act
+  const confirmed = await capricious('confirm', 'third', '--root', folder.path);
+
+  // Assert
+  assert.equal(confirmed.exitCode, 3, confirmed.stderr);
+  await records.only('third');
+});
+
+void test.each(
+  [
+    { name: 'aaa', side: 'before' },
+    { name: 'zzz', side: 'after' },
+  ],
+  ({ name, side }) =>
+    test(`a decision that shares its queries with a second reader of the data of a cut record is refused when the file of that reader comes ${side} the one that the record confirmed`, async (t) => {
+      // Arrange
+      await using folder = await root({
+        ...third((id) => `${id} as filed`),
+        [`src/collections/${name}.ts`]: collection(filedQueries),
+        [`src/evaluations/${name}-eval.ts`]: evaluation(name),
+      });
+      const record = await new DecisionRecords(folder.path).confirm(
+        'pick',
+        t.signal,
+      );
+      await writeFile(join(folder.path, record), '{');
+
+      // Act
+      const refused = await capricious(
+        'confirm',
+        'third',
+        '--root',
+        folder.path,
+      );
+
+      // Assert
+      assert.equal(refused.exitCode, 1, refused.stdout);
+      assert.equal(
+        refused.stderr,
+        `capricious: The stage "confirm:third@test" failed: ${record}: does not read as a decision record, and its key is that of the declared split 'test', which shares queries with split 'test' of third, so both are spent: restore the file from git or a backup, or add a new held-out split\n`,
+      );
+      await assert.rejects(
+        readdir(join(folder.path, 'output/decisions/third')),
+        { code: 'ENOENT' },
+      );
+    }),
+);
 
 // A root with a stage of each kind that reads a text of its split.
 const everyReader = (formats: string, judgeFormats?: string) => ({

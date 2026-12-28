@@ -36,7 +36,6 @@ import {
   type Records,
   type WholeRecord,
   digest,
-  shortDigest,
 } from './confirmation-ledger.ts';
 import { type SliceScores, declaredSlices } from './declared-slice.ts';
 import {
@@ -67,6 +66,7 @@ import {
 } from './files.ts';
 import { git } from './git.ts';
 import type { DecisionSplit, HeldOut } from './held-out.ts';
+import { type HeldQueries, heldQueries, shareQuery } from './held-queries.ts';
 import {
   type JudgeStage,
   grading,
@@ -233,7 +233,11 @@ export async function confirmSplit(
     split,
     loadCollection,
   );
-  const queries = queryDigests(topics.queries);
+  const queries = heldQueries(
+    loaded.evaluation.collection,
+    split,
+    topics.queries,
+  );
   const ledger = new ConfirmationLedger({ root, outDir });
   const records = await ledger.read();
   const { whole, cut } = records;
@@ -251,8 +255,12 @@ export async function confirmSplit(
       emit({ type: 'record-restored', path: record });
     return;
   }
-  const spending = { collection: loaded.collection.name, split, key, queries };
-  refuseSpent(whole, spending);
+  const spending = { collection: loaded.collection.name, split, queries };
+  // The record of the same data names the refusal before one of a shared query;
+  // of either, the oldest commit, else the file.
+  const spent =
+    whole.find((each) => each.key === key) ?? sharing(whole, queries);
+  if (spent !== undefined) throw spentBy(spent, spending);
   const refusal =
     unconfirmable(records, heldOut, { decision, split }) ??
     (await sharingCut(cut, heldOut, spending, loadCollection)) ??
@@ -341,7 +349,7 @@ export async function confirmSplit(
       split,
       snapshot: collectionKey,
       declaration,
-      queries,
+      ...queries,
       commit,
       foreknowledge: await foreknowledge(outDir, evaluations, {
         snapshot,
@@ -412,12 +420,6 @@ async function waitingPairs(
   }
 }
 
-// A split is spent by the queries it holds, whatever its name: each is the
-// digest of its id and its value.
-function queryDigests(queries: ReadonlyMap<string, QueryType>): string[] {
-  return [...queries].map((query) => shortDigest(query)).toSorted();
-}
-
 // The record of a confirmed split, read in full only to be shown: a record
 // that this version cannot read names its commit and path, and stays final.
 export function confirmedRecord({
@@ -444,17 +446,29 @@ async function headCommit(root: string): Promise<string | null> {
   return resolved.stdout.trim();
 }
 
-// A held-out split of a decision whose change is set, and the whole records of
-// its own declaration, the oldest first: that of its key, which confirmed it,
-// and those of other data. A record outlives a change of the data (a new grade,
-// a new document), and another root over other data can have the same
-// declaration, so one of other data confirmed the split only when they share a
-// query.
+// A held-out split of a decision whose change is set, and the whole records,
+// the oldest first, by declaration and by data. One of the split's data tells
+// by its key alone: of the own declaration it confirmed the split, of another it
+// spent it. A record outlives a change of the data (a new grade, a new
+// document), and another root can hold other data, so one of other data tells
+// only when the two share a query.
 type Declaring = DecisionSplit & {
   readonly obstruction: Obstructed['obstruction'] | undefined;
-  readonly ofItsKey: WholeRecord | undefined;
-  readonly ofOtherData: readonly WholeRecord[];
+  readonly own: RecordsByData;
+  readonly others: RecordsByData;
 };
+
+type RecordsByData = {
+  readonly sameData: WholeRecord | undefined;
+  readonly otherData: readonly WholeRecord[];
+};
+
+function byData(records: readonly WholeRecord[], key: string): RecordsByData {
+  return {
+    sameData: records.find((each) => each.key === key),
+    otherData: records.filter((each) => each.key !== key),
+  };
+}
 
 // One search of git and disk, made only when a decision's change is set, finds
 // every record.
@@ -480,17 +494,19 @@ export async function findConfirmations(
       : await new ConfirmationLedger(folders).read();
   const declaring: Declaring[] = [];
   for (const { decision, split, change, declaration, key } of declared) {
-    const own = records.whole.filter(
-      (each) => each.confirmation.declaration === declaration,
-    );
-    const ofItsKey = own.find((each) => each.key === key);
+    const isOwn = (each: WholeRecord) =>
+      each.confirmation.declaration === declaration;
+    const own = byData(records.whole.filter(isOwn), key);
     declaring.push({
       decision,
       split,
-      ofItsKey,
-      ofOtherData: own.filter((each) => each.key !== key),
+      own,
+      others: byData(
+        records.whole.filter((each) => !isOwn(each)),
+        key,
+      ),
       obstruction:
-        ofItsKey === undefined
+        own.sameData === undefined
           ? await firstRefusal(
               confirmPlaces(folders.outDir, decision, { split, change }),
               (path) => posixPath(folders.root, path) || '.',
@@ -519,24 +535,29 @@ export class DeclaredConfirmations {
 
   // Loads no split, for plan --check (ADR 0010).
   byKeys(): Confirmations {
-    const isUnread = (each: Declaring) =>
-      each.ofItsKey === undefined && each.ofOtherData.length > 0;
+    const told = this.#declaring.map((split) => ({
+      split,
+      found: foundByKey(split),
+    }));
+    const isUnread = ({ found }: { readonly found: Found | undefined }) =>
+      found === undefined;
     return this.#confirmations(
-      this.#declaring
-        .filter((each) => !isUnread(each))
-        .map((split) => ({ split, found: split.ofItsKey })),
-      this.#declaring.filter(isUnread),
+      told.flatMap(({ split, found }) =>
+        found === undefined ? [] : [{ split, found }],
+      ),
+      told.filter(isUnread).map(({ split }) => split),
     );
   }
 
-  // Loads a split only when each record of its declaration is of other data.
+  // Loads a split only when a record of other data can tell of it.
   async byQueries(): Promise<Confirmations> {
     const loadCollection = loadEachCollectionOnce();
     const told: Told[] = [];
     for (const split of this.#declaring)
       told.push({
         split,
-        found: split.ofItsKey ?? (await sharingData(split, loadCollection)),
+        found:
+          foundByKey(split) ?? (await foundByQueries(split, loadCollection)),
       });
     return this.#confirmations(told, []);
   }
@@ -555,11 +576,20 @@ export class DeclaredConfirmations {
       const obstruction =
         misplacedError(this.#records.misplaced, decision.name) ??
         each.obstruction;
-      if (found !== undefined && !(found instanceof FileContentError)) {
-        confirmed.push(confirmedBy(decision, split, found));
+      if (found.kind === 'confirmed') {
+        confirmed.push(confirmedBy(decision, split, found.record));
         continue;
       }
-      const reason = found ?? unconfirmable(this.#records, this.#heldOut, each);
+      // What can be put right goes before the record that spent the split.
+      const reason =
+        (found.kind === 'unknown' ? found.reason : undefined) ??
+        unconfirmable(this.#records, this.#heldOut, each) ??
+        (found.kind === 'spent'
+          ? spentBy(found.record, {
+              collection: decision.evaluation.collection.name,
+              split,
+            })
+          : undefined);
       if (reason !== undefined) blocked.push({ decision, split, reason });
       else if (obstruction !== undefined)
         obstructed.push({ decision, split, obstruction });
@@ -568,46 +598,69 @@ export class DeclaredConfirmations {
   }
 }
 
-// A split with the record that confirmed it, or why that cannot be told.
-type Told = {
-  readonly split: Declaring;
-  readonly found: WholeRecord | FileContentError | undefined;
-};
+type Told = { readonly split: Declaring; readonly found: Found };
 
-async function sharingData(
-  { decision, split, ofOtherData }: Declaring,
+// What the whole records tell of a split.
+type Found =
+  | { readonly kind: 'open' }
+  | { readonly kind: 'confirmed'; readonly record: WholeRecord }
+  | { readonly kind: 'spent'; readonly record: WholeRecord }
+  | { readonly kind: 'unknown'; readonly reason: FileContentError };
+
+// Undefined when only the queries of the split can tell.
+function foundByKey({ own, others }: Declaring): Found | undefined {
+  if (own.sameData !== undefined)
+    return { kind: 'confirmed', record: own.sameData };
+  // Of an earlier state of the data, which can have confirmed the split.
+  if (own.otherData.length > 0) return undefined;
+  if (others.sameData !== undefined)
+    return { kind: 'spent', record: others.sameData };
+  return others.otherData.length > 0 ? undefined : { kind: 'open' };
+}
+
+async function foundByQueries(
+  { decision, split, own, others }: Declaring,
   loadCollection: LoadCollection,
-): Promise<WholeRecord | FileContentError | undefined> {
-  const [first] = ofOtherData;
-  if (first === undefined) return undefined;
+): Promise<Found> {
   const { collection, evaluation } = decision.evaluation;
+  let queries: HeldQueries;
   try {
     const { topics } = await systemTopics(
       evaluation.collection,
       split,
       loadCollection,
     );
-    return sharing(ofOtherData, queryDigests(topics.queries));
+    queries = heldQueries(evaluation.collection, split, topics.queries);
   } catch (error) {
     if (!(error instanceof TestCollectionError)) throw error;
-    return new FileContentError(fileAt(first.place), {
-      cause: new Error(
-        `confirmed other data for this declaration, and whether that data shares a query with split '${split}' of ${collection.name} is unknown, as the split does not load: ${error.problems.join('; ')}`,
-        { cause: error },
-      ),
-    });
+    const [first] = own.otherData;
+    // Its run stage fails on the same load, before a system or a judge runs.
+    if (first === undefined) return { kind: 'open' };
+    return {
+      kind: 'unknown',
+      reason: new FileContentError(fileAt(first.place), {
+        cause: new Error(
+          `confirmed other data for this declaration, and whether that data shares a query with split '${split}' of ${collection.name} is unknown, as the split does not load: ${error.problems.join('; ')}`,
+          { cause: error },
+        ),
+      }),
+    };
   }
+  const confirming = sharing(own.otherData, queries);
+  if (confirming !== undefined)
+    return { kind: 'confirmed', record: confirming };
+  const spending = others.sameData ?? sharing(others.otherData, queries);
+  return spending === undefined
+    ? { kind: 'open' }
+    : { kind: 'spent', record: spending };
 }
 
 // The first record that confirmed one of the queries.
 function sharing(
   records: readonly WholeRecord[],
-  queries: readonly string[],
+  queries: HeldQueries,
 ): WholeRecord | undefined {
-  const confirming = new Set(queries);
-  return records.find(({ confirmation }) =>
-    confirmation.queries.some((query) => confirming.has(query)),
-  );
+  return records.find(({ confirmation }) => shareQuery(confirmation, queries));
 }
 
 // Why a split that no whole record of its declaration confirmed cannot be
@@ -698,7 +751,7 @@ function blockingCut(
   const unknown = cut.find(
     (each) =>
       lost?.includes(each.key) !== true &&
-      heldOut.withRecordKey(each.key) === undefined,
+      heldOut.withRecordKey(each.key).length === 0,
   );
   if (unknown === undefined) return undefined;
   return cutError(
@@ -708,28 +761,32 @@ function blockingCut(
 }
 
 // Why a cut key of another declared split refuses a split: the two share a
-// query, which reading both splits tells.
+// query, which reading both splits tells. Nothing says which collection file
+// the cut record confirmed, so each one over its data is read.
 async function sharingCut(
   cut: readonly CutKey[],
   heldOut: HeldOut,
   { collection, split, queries }: Spending,
   loadCollection: LoadCollection,
 ): Promise<FileContentError | undefined> {
-  const confirming = new Set(queries);
-  for (const each of cut) {
-    const declared = heldOut.withRecordKey(each.key);
-    if (declared === undefined) continue;
-    const { topics } = await systemTopics(
-      declared.collection,
-      declared.split,
-      loadCollection,
-    );
-    if (queryDigests(topics.queries).some((query) => confirming.has(query)))
-      return cutError(
-        each,
-        `its key is that of the declared split '${declared.split}', which shares queries with split '${split}' of ${collection}, so both are spent: restore the file from git or a backup, or add a new held-out split`,
+  for (const each of cut)
+    for (const declared of heldOut.withRecordKey(each.key)) {
+      const { topics } = await systemTopics(
+        declared.collection,
+        declared.split,
+        loadCollection,
       );
-  }
+      const confirmed = heldQueries(
+        declared.collection,
+        declared.split,
+        topics.queries,
+      );
+      if (shareQuery(confirmed, queries))
+        return cutError(
+          each,
+          `its key is that of the declared split '${declared.split}', which shares queries with split '${split}' of ${collection}, so both are spent: restore the file from git or a backup, or add a new held-out split`,
+        );
+    }
   return undefined;
 }
 
@@ -756,32 +813,22 @@ function confirmedBy(
   };
 }
 
-// The queries that a confirmation would spend, and the split that holds them,
-// with the key of its data.
+// The queries that a confirmation would spend, and the split that holds them.
 type Spending = {
   readonly collection: string;
   readonly split: string;
-  readonly key: string;
-  readonly queries: readonly string[];
+  readonly queries: HeldQueries;
 };
 
-// A held-out query is confirmed once (ADR 0007): refuses a split whose data a
-// record confirmed, or that a record confirmed a query of. Both are needed, as a
-// collection that reads another column of a query gives it another digest. A
-// record of the same data names the refusal before one of a shared query; of
-// either, the oldest commit, else the file.
-function refuseSpent(
-  whole: readonly WholeRecord[],
-  { collection, split, key, queries }: Spending,
-): void {
-  const spending =
-    whole.find((each) => each.key === key) ?? sharing(whole, queries);
-  if (spending === undefined) return;
-  const { place } = spending;
-  throw new SpentSplitError(collection, split, {
-    decision: spending.name,
-    collection: spending.confirmation.collection,
-    split: spending.confirmation.split,
+// A held-out query is confirmed once (ADR 0007), whatever the declaration.
+function spentBy(
+  { name, confirmation, place }: WholeRecord,
+  { collection, split }: Pick<Spending, 'collection' | 'split'>,
+): SpentSplitError {
+  return new SpentSplitError(collection, split, {
+    decision: name,
+    collection: confirmation.collection,
+    split: confirmation.split,
     where:
       place.kind === 'commit'
         ? `at ${place.commit.slice(0, 12)}`
@@ -804,7 +851,7 @@ async function foreknowledge(
   }: {
     readonly snapshot: string;
     readonly splits: readonly string[];
-    readonly queries: readonly string[];
+    readonly queries: HeldQueries;
     readonly whole: readonly WholeRecord[];
   },
 ): Promise<string[]> {
@@ -826,11 +873,10 @@ async function foreknowledge(
         if (await exists(paths.scores(system))) scored.add(split);
     }
   }
-  const confirming = new Set(queries);
   for (const { confirmation } of whole)
     if (
       confirmation.snapshot.snapshot === snapshot &&
-      !confirmation.queries.some((query) => confirming.has(query))
+      !shareQuery(confirmation, queries)
     )
       scored.add(confirmation.split);
   const order = (split: string) =>

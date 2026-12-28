@@ -5567,7 +5567,7 @@ async function committedPick(folder: string): Promise<string> {
 }
 
 const spentAtCommit =
-  /^capricious: The stage "confirm:pick@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test at [\da-f]{12}; add a new held-out split\n$/;
+  /^capricious: confirm:pick@test: blocked \(manual\): split 'test' of tiny is spent: decision pick confirmed tiny@test at [\da-f]{12}; add a new held-out split\n$/;
 
 // The line of a held-out split that the committed record of its declaration
 // confirmed.
@@ -5701,7 +5701,7 @@ void test('confirm of a renamed decision with another declaration refuses the sp
   assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
-    /^capricious: The stage "confirm:pick-again@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test at [\da-f]{12}; add a new held-out split\n$/,
+    /^capricious: confirm:pick-again@test: blocked \(manual\): split 'test' of tiny is spent: decision pick confirmed tiny@test at [\da-f]{12}; add a new held-out split\n$/,
   );
   await assert.rejects(
     readdir(join(folder.path, 'output/decisions/pick-again')),
@@ -5727,7 +5727,7 @@ void test('confirm of a second decision on a held-out split that a record on dis
   assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
-    /^capricious: The stage "confirm:other@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.[\da-f]{16}\.json; add a new held-out split\n$/,
+    /^capricious: confirm:other@test: blocked \(manual\): split 'test' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.[\da-f]{16}\.json; add a new held-out split\n$/,
   );
   await assert.rejects(readdir(join(folder.path, 'output/decisions/other')), {
     code: 'ENOENT',
@@ -5825,8 +5825,9 @@ void test('confirm of a renamed held-out split of the same queries refuses, and 
   assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
-    /^capricious: The stage "confirm:pick@holdout" failed: split 'holdout' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.[\da-f]{16}\.json; add a new held-out split\n$/,
+    /^capricious: confirm:pick@holdout: blocked \(manual\): split 'holdout' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.[\da-f]{16}\.json; add a new held-out split\n$/,
   );
+  assert.equal(result.stdout, '');
 });
 
 void test('confirm of a decision with another declaration under another outDir refuses the record of the first outDir', async () => {
@@ -5854,7 +5855,7 @@ void test('confirm of a decision with another declaration under another outDir r
   assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
-    /^capricious: The stage "confirm:pick@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.[\da-f]{16}\.json; add a new held-out split\n$/,
+    /^capricious: confirm:pick@test: blocked \(manual\): split 'test' of tiny is spent: decision pick confirmed tiny@test in \S*output\/decisions\/pick\/test\.[\da-f]{16}\.json; add a new held-out split\n$/,
   );
   await assert.rejects(readdir(join(folder.path, 'out2/decisions')), {
     code: 'ENOENT',
@@ -6015,7 +6016,7 @@ void test('confirm of a second root of the same repository over the same data is
   assert.equal(result.exitCode, 1, result.stdout);
   assert.match(
     result.stderr,
-    /^capricious: The stage "confirm:other@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test at [\da-f]{12}; add a new held-out split\n$/,
+    /^capricious: confirm:other@test: blocked \(manual\): split 'test' of tiny is spent: decision pick confirmed tiny@test at [\da-f]{12}; add a new held-out split\n$/,
   );
 });
 

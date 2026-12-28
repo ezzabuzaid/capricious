@@ -215,8 +215,12 @@ async function confirmTwin(
   return { path, record, said: [exitCode, stderr, stdout] };
 }
 
-const spent = (record: string) =>
-  `capricious: The stage "confirm:twin@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test in ${record}; add a new held-out split\n`;
+const spentLine = (record: string) =>
+  `split 'test' of tiny is spent: decision pick confirmed tiny@test in ${record}; add a new held-out split\n`;
+const blocksAsSpent = (record: string) =>
+  `capricious: confirm:twin@test: blocked (manual): ${spentLine(record)}`;
+const failsAsSpent = (record: string) =>
+  `capricious: The stage "confirm:twin@test" failed: ${spentLine(record)}`;
 
 void test.each(rows, ({ entry, turn, reason, ...row }) =>
   test(`confirm of a second decision is refused in one line when ${entry} ${turn} as the walk comes to it`, async (t) => {
@@ -249,6 +253,7 @@ void test.each(
       at: undefined,
       after: own,
       list: firstList,
+      refusal: blocksAsSpent,
       standIns: ['folder', 'pipe'] as const,
     },
     {
@@ -257,6 +262,7 @@ void test.each(
       at: undefined,
       after: other,
       list: firstList,
+      refusal: blocksAsSpent,
       standIns: ['pipe'] as const,
     },
     {
@@ -265,6 +271,7 @@ void test.each(
       at: own,
       after: dirname(own),
       list: ownList,
+      refusal: failsAsSpent,
       standIns: ['file', 'pipe'] as const,
     },
     {
@@ -273,6 +280,7 @@ void test.each(
       at: dirname(other),
       after: dirname(dirname(other)),
       list: treeList,
+      refusal: failsAsSpent,
       standIns: ['file', 'pipe', 'dead link'] as const,
     },
     {
@@ -281,12 +289,13 @@ void test.each(
       at: other,
       after: dirname(other),
       list: treeList,
+      refusal: failsAsSpent,
       standIns: ['file', 'pipe', 'dead link'] as const,
     },
   ].flatMap(({ standIns, ...row }) =>
     standIns.map((standIn) => ({ ...row, standIn })),
   ),
-  ({ entry, holds, at, after, list, standIn }) =>
+  ({ entry, holds, at, after, list, refusal, standIn }) =>
     test(`confirm of a second decision is refused when ${entry} is back right after a list that gives a ${standIn} in its place`, async (t) => {
       // Act
       const { record, said } = await confirmTwin(t.signal, {
@@ -297,7 +306,7 @@ void test.each(
       });
 
       // Assert
-      assert.deepEqual(said.slice(0, 2), [1, spent(record)]);
+      assert.deepEqual(said.slice(0, 2), [1, refusal(record)]);
     }),
 );
 
@@ -315,7 +324,7 @@ void test('confirm of a second decision is refused on a disk that lists each ent
   );
 
   // Assert
-  assert.deepEqual([exitCode, stderr], [1, spent(folder.record)]);
+  assert.deepEqual([exitCode, stderr], [1, blocksAsSpent(folder.record)]);
 });
 
 void test('a decision is confirmed on a disk that lists each entry without its type', async (t) => {

@@ -562,8 +562,8 @@ void test('a second decision on a held-out split is refused as spent with GIT_LI
 const root = await openRoot(${JSON.stringify(folder.path)});
 try {
   await Array.fromAsync(root.confirm('twin', ${JSON.stringify(parallelism)}, new AbortController().signal));
-} catch ({ cause }) {
-  console.log(cause.name + ': ' + cause.message);
+} catch ({ blocked: [{ reason }] }) {
+  console.log(reason.name + ': ' + reason.message);
 }
 `;
 

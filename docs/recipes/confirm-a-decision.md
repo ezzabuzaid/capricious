@@ -133,7 +133,7 @@ test: ship, exact against by-id
 exit 0
 ```
 
-The record holds the `JsonDecision` of `@zukhruf/evals` and capricious's `confirmation` key. The names of the record on this page and its `digest` are of a run on 2026-12-25:
+The record holds the `JsonDecision` of `@zukhruf/evals` and capricious's `confirmation` key. The names of the record on this page are of a run on 2026-12-25, and its fields and `digest` of one on 2026-12-28:
 
 ```json title="output/decisions/pick/test.995a83708006b5f3.json (its confirmation key)"
 "confirmation": {
@@ -151,11 +151,21 @@ The record holds the `JsonDecision` of `@zukhruf/evals` and capricious's `confir
     "809e7ad5fcc62a1f",
     "b0a090f783d19232"
   ],
+  "queryIds": [
+    "4b824221a02549ba",
+    "8f6c258a5d2efe3d",
+    "a96dece7cc9285b3",
+    "dbf1bdba02122b2a",
+    "eb793a6f75d6cfe4"
+  ],
+  "queryColumns": null,
   "commit": null,
   "foreknowledge": ["dev"],
-  "digest": "sha256:f06c4b9ec1e5da8672b4eff0c83e8dfd741c2e9f38ce308978e852a7248fe867"
+  "digest": "sha256:09510fdfc96d8e13966d9347c7a59ee0a807e37e792dc916772e433929110d17"
 }
 ```
+
+`queries` holds a digest of each query's id and value, `queryIds` one of each id alone, and `queryColumns` the columns that the layout reads for a query, null for the default ones. With them a later `confirm` tells whether another split holds one of these queries.
 
 When the evaluation declares `slices`, the key also holds `slices`, a list with one entry for each: its `name`, `query` and `document` as declared, then `kind: "scored"` with its `counts` and, in `measures`, the `measure`, `baseline`, `change` and `difference` of each measure of the rule, or `kind: "unscored"` with a `reason`; the decision does not read them ([ADR 0022](../adr/0022-a-slice-of-a-collection-is-scored-beside-the-whole-and-decides-nothing.md)).
 
@@ -171,24 +181,14 @@ test: ship, exact against by-id
 exit 0
 
 $ npx capricious confirm pick --root .; echo "exit $?"
-run:fruit@test/by-id: up to date
-run:fruit@test/exact: up to date
-confirm:pick@test: running
-capricious: The stage "confirm:pick@test" failed: split 'test' of fruit is spent: decision pick confirmed fruit@test at 1fdc1f4ffb91; add a new held-out split
+capricious: confirm:pick@test: blocked (manual): split 'test' of fruit is spent: decision pick confirmed fruit@test at 1fdc1f4ffb91; add a new held-out split
 exit 1
 
 $ git status --short
  M src/decisions/pick.ts
 
 $ npx capricious confirm other --root .; echo "exit $?"
-run:fruit@test/by-id: up to date
-run:fruit@test/reverse: running
-reverse: indexed in 0 ms
-output/runs/fruit/test/reverse.txt: 5 queries
-output/runs/fruit/test/reverse.json: 5 query times
-run:fruit@test/reverse: done
-confirm:other@test: running
-capricious: The stage "confirm:other@test" failed: split 'test' of fruit is spent: decision pick confirmed fruit@test at 1fdc1f4ffb91; add a new held-out split
+capricious: confirm:other@test: blocked (manual): split 'test' of fruit is spent: decision pick confirmed fruit@test at 1fdc1f4ffb91; add a new held-out split
 exit 1
 
 $ npx capricious confirm pick --root .; echo "exit $?"
@@ -219,7 +219,7 @@ exit 3
 - **`exact` won on nDCG@10**: its superiority test reads the low end of a one-sided cut of the bootstrap differences, 0.6017 on 2026-12-16 (a percentile cut then; a BCa cut since @zukhruf 0.8.661, evals ADR 0023), above 0 at 1 − 0.05 / 1, one success measure. RR is reported and never decides. The rule, the tests and the statuses are `@zukhruf/evals`' (`decideRuns`, evals ADR 0020); capricious prints them as the record holds them.
 - **`reverse` lost on nDCG@10**: its deterioration test's high end of a one-sided cut of change − baseline, −0.0198 on 2026-12-16, lies below 0, so the decision is `dont-ship` and the bin exits 3.
 - **The record names what it knew**: `foreknowledge` lists `dev`, scored before this confirmation; `commit` is null before the first commit of the root, and holds `HEAD` after it.
-- **The commit confirmed `test` for good.** The bin reads the record of every decision in every commit of the repository that a ref or a reflog reaches, a side that a merge did not keep included, then those on disk, in the root's outDir and in the repository's working tree. A file under `decisions/` with no key in its name is no record, and the bin never opens it. The committed record has the declaration of `pick` on `test` and the split's key, so the split has no stage left: `confirm` prints the record, from git when it is not on disk, and the edited `exact` ran nothing. The edited rule is another declaration, so its confirm stage is built, and it refuses before it scores: the committed record has `test`'s key. The second decision, `other`, is refused by the same record: the key is the data's, not a decision's. A record with another key refuses a split too when the two share a query. Its run stage of `reverse` ran first, upstream of the refusal; no score of it was made.
+- **The commit confirmed `test` for good.** The bin reads the record of every decision in every commit of the repository that a ref or a reflog reaches, a side that a merge did not keep included, then those on disk, in the root's outDir and in the repository's working tree. A file under `decisions/` with no key in its name is no record, and the bin never opens it. The committed record has the declaration of `pick` on `test` and the split's key, so the split has no stage left: `confirm` prints the record, from git when it is not on disk, and the edited `exact` ran nothing. The edited rule is another declaration, and the committed record has `test`'s key, so its confirm stage is blocked and nothing runs. The second decision, `other`, is blocked by the same record: the key is the data's, not a decision's. So `reverse` never ran on `test`, `judge` sends nothing for it, and `plan` prints the same line. A record with another key refuses a split too when the two share a query. Only the loaded split tells that, so the bin loads the split when a record of other data exists, and prints the same line; `plan --check` loads none and names the stage in `manual stages not checked`.
 
 ## Things to know
 
@@ -247,7 +247,7 @@ exit 3
   `judge` reads that batch only while the judge, the change and the pooled systems are those that it was sent with. After an edit of one of them, `judge` refuses too: put them back, run `judge`, and make the edit again.
 
 - **Check the judge on the selection split.** A held-out split has no judge-check stage and no agreement stage, and a check with a part on it does not load: a judge that was tuned on those answers would then grade the holes that the confirmation scores. A judge check that was paid for before the decision held the split out keeps its files.
-- **A held-out split is the data's.** It is held out by its snapshot key, the collection's snapshot and the split's layout, so an evaluation over a copy of the collection file runs and scores no held-out split. A comparison of `test`, and `capricious qrels <evaluation> --split test`, are refused with a `DeclarationError` that names the decision, and so is a decision whose selection split another decision holds out. Two decisions may declare one held-out split, but the first confirmation spends its data and its queries: the second is refused, also when its collection file reads another column of the same data, so that the two share no query digest. A second root of the repository over other data, with other queries, confirms its own split, even with the same names. A deliberate copy of the held-out data (an alias split over a copy of its qrels file, its queries under new ids, a copy with one byte changed) is outside what the guard sees; keep such data outside the repository, as offers-evals does.
+- **A held-out split is the data's.** It is held out by its snapshot key, the collection's snapshot and the split's layout, so an evaluation over a copy of the collection file runs and scores no held-out split. A comparison of `test`, and `capricious qrels <evaluation> --split test`, are refused with a `DeclarationError` that names the decision, and so is a decision whose selection split another decision holds out. Two decisions may declare one held-out split, but the first confirmation spends its data and its queries: the second is refused before a system runs, also when its collection file reads another column of the same data. When the data changed too, two collection files that read other query columns share a query when they share its id. A second root of the repository over other data, with other queries, confirms its own split, even with the same names. A deliberate copy of the held-out data (an alias split over a copy of its qrels file, its queries under new ids, a copy with one byte changed) is outside what the guard sees; keep such data outside the repository, as offers-evals does.
 - **A relative margin needs a baseline mean above 0** on the held-out split: otherwise `decideRuns` refuses it, and the confirmation fails with a `DeclarationError` of the decision file at `confirm.rule`, and writes no record.
 
 | Exit | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |

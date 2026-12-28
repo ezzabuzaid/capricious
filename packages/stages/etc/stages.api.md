@@ -61,7 +61,7 @@ export class BatchRecordNotMovedError extends Error {
 export type Blocked = {
     readonly stage: string;
     readonly trigger: Stage['trigger'];
-    readonly reason: ChangeNotSetError | FileContentError | ShallowRepositoryError | UnresolvedOperandError | MissingSpeedRecordError;
+    readonly reason: ChangeNotSetError | FileContentError | ShallowRepositoryError | SpentSplitError | UnresolvedOperandError | MissingSpeedRecordError;
 };
 
 // @public (undocumented)
@@ -892,7 +892,7 @@ export type Warning = {
 
 // Warnings were encountered during analysis:
 //
-// src/files.ts:564:3 - (ae-forgotten-export) The symbol "confirmation" needs to be exported by the entry point index.d.ts
+// src/files.ts:566:3 - (ae-forgotten-export) The symbol "confirmation" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

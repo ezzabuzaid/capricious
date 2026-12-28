@@ -24,7 +24,7 @@ import {
 import { git } from './testing/git.ts';
 
 const spent = (where: string) =>
-  `capricious: The stage "confirm:twin@test" failed: split 'test' of tiny is spent: decision pick confirmed tiny@test ${where}; add a new held-out split\n`;
+  `capricious: confirm:twin@test: blocked (manual): split 'test' of tiny is spent: decision pick confirmed tiny@test ${where}; add a new held-out split\n`;
 
 async function commitAll(folder: string): Promise<string> {
   await git(folder, 'add', '--all');

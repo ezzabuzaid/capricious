@@ -37,6 +37,8 @@ const recorded = z.looseObject({
     snapshot: z.looseObject({ snapshot: z.string() }),
     declaration: z.string(),
     queries: z.array(z.string()).min(1),
+    queryIds: z.array(z.string()).min(1),
+    queryColumns: z.array(z.string()).nullable(),
     digest: z.string(),
   }),
 });

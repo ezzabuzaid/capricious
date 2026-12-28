@@ -1064,10 +1064,12 @@ const recordBefore = {
     declaration:
       'sha256:d19e88cd79576f5f7df5f8cc4a0ac7aaca33349c1d3b74ad3ef00e888ed44e05',
     queries: ['2a5494bac1cc6682', '458a48034df3a0c1'],
+    queryIds: ['4ce6e0a412b5c4ad', '6e14051745f7649a'],
+    queryColumns: null,
     commit: null,
     foreknowledge: ['dev'],
     digest:
-      'sha256:65e0df0f40707fffe5bfda10fb1580d00790c670abf915e1c68b9db299b476eb',
+      'sha256:17a6aecdff4705912018b7471757265893367e61fba47a61e8bdc1887f948a6f',
   },
 };
 

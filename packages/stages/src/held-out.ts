@@ -114,16 +114,16 @@ export class HeldOut {
     return confirmationKey(key);
   }
 
-  // The first declared split whose record has the key in its name: each other
-  // one is the same data. Undefined when no declaration reads that data.
+  // Each declared split whose record has the key in its name: all are the same
+  // data, and each can read other query columns of it.
   withRecordKey(
     key: string,
-  ): { readonly collection: Collection; readonly split: string } | undefined {
-    for (const [collection, splits] of this.#keys)
-      for (const split of splits.keys())
-        if (this.recordKey(collection, split) === key)
-          return { collection, split };
-    return undefined;
+  ): readonly { readonly collection: Collection; readonly split: string }[] {
+    return [...this.#keys].flatMap(([collection, splits]) =>
+      [...splits.keys()]
+        .filter((split) => this.recordKey(collection, split) === key)
+        .map((split) => ({ collection, split })),
+    );
   }
 
   // The decisions that hold out the split of the collection.

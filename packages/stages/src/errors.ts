@@ -557,6 +557,7 @@ export type Blocked = {
     | ChangeNotSetError
     | FileContentError
     | ShallowRepositoryError
+    | SpentSplitError
     | UnresolvedOperandError
     | MissingSpeedRecordError;
 };
