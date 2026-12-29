@@ -2,7 +2,7 @@
 
 **Use case.** An LLM judge grades pairs that no person graded, and your scores depend on its grades. So you want to know if the judge is good enough, and you want a command to say yes or no. `judge-check <evaluation>` prints how far the judge agrees with people, but a person must then decide if the numbers are good. When you see the numbers first, it is easy to accept them. A **check** states the rule first: this judge, these pairs that people graded, and at most this many wrong answers. `capricious judge-check <check>` asks the judge, counts the wrong answers and exits 0 for a pass or 3 for a fail ([ADR 0019](../adr/0019-a-judge-is-checked-against-a-pass-mark-that-a-check-declares.md)).
 
-**What you need.** A root with a judge in `judges/` and a collection of `HumanGrades` on a binary scale in `collections/` ([Declare an evaluation in folders](./declare-an-evaluation-in-folders.md)). You need no system and no evaluation. For a judge of a real provider, you need its API key in an env file: the first run of a check sends paid requests.
+**What you need.** A root with a judge in `judges/` and a collection of `HumanGrades` on a binary scale in `collections/` ([Declare an evaluation in folders](./declare-an-evaluation-in-folders.md)). You need no system and no evaluation. For a judge of a real provider, you need its API key, in the environment or in an env file: the first run of a check sends paid requests.
 
 ## The steps
 

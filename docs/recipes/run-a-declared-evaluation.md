@@ -2,7 +2,7 @@
 
 **Use case.** A root declares an evaluation in files: the collection, the systems, the judge and the measures. You want the run files and the scores, and you do not want to write a script that names each step and each path. You also do not want a step to run again when nothing that it used changed, because a run of every system takes minutes and a judge costs money. The `capricious` bin of `@capricious/cli` derives the stages of each evaluation from its files, runs the stages that are stale, and skips the others by its lock. It never runs the judge for you ([ADR 0001](../adr/0001-the-scifact-evaluation-runs-in-six-targets-and-the-judge-runs-by-hand.md), [ADR 0002](../adr/0002-a-declared-evaluation-is-evaluations-and-comparisons-run-by-a-runner-that-only-orders-public-pieces.md)).
 
-**What you need.** A root that declares an evaluation, such as SciFact's, `apps/scifact`, this repo's example root. How to write its files is in [Declare an evaluation in folders](./declare-an-evaluation-in-folders.md). The bin is `packages/cli/bin/capricious.js`, and it runs `packages/cli/dist/cli.js`, so build it first with `npx nx run cli:build`. For `judge` and `judge-check`, an API key of the judge's provider, in an env file.
+**What you need.** A root that declares an evaluation, such as SciFact's, `apps/scifact`, this repo's example root. How to write its files is in [Declare an evaluation in folders](./declare-an-evaluation-in-folders.md). The bin is `packages/cli/bin/capricious.js`, and it runs `packages/cli/dist/cli.js`, so build it first with `npx nx run cli:build`. For `judge` and `judge-check`, an API key of the judge's provider, in the environment or in an env file. SciFact's is in the secret store of the OS: `npx nx run scifact:judge` and `npx nx run scifact:judge-check` read it.
 
 ## The steps
 
@@ -80,10 +80,10 @@ flowchart TD
 
 No run file leads into the judge check: its pairs come from the collection's qrels, which are a declaration and no file of the root. A collection that no one graded has no judge-check stage and no agreement stage, and neither has a split that a decision holds out, as its confirmation reads neither ([ADR 0007](../adr/0007-a-decision-confirms-one-change-once-on-a-held-out-split.md)).
 
-Then the plan of every stage of the root. `--env-file` gives the judge's provider its key, for the count calls of an estimate, of a judge whose every route, or whose `LocalBatch`, has a counter:
+Then the plan of every stage of the root. A judge whose every route, or whose `LocalBatch`, has a counter needs its provider's key for the count calls of an estimate, which `--env-file <file>` gives. SciFact's judge has no counter, so its plan needs no key:
 
 ```sh
-npx capricious plan --root apps/scifact --env-file .env
+npx capricious plan --root apps/scifact
 ```
 
 Output (2026-12-12; it reads the lock, so it changes when a declared file or an output changes):

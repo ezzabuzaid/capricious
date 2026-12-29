@@ -18,6 +18,8 @@
     "@zukhruf/sqlite-transaction": "0.8.874"
   },
   "devDependencies": {
-    "@types/node": "26.6.11"
+    "@types/node": "26.6.11",
+    "@zukhruf/keyring": "0.8.875",
+    "varlock": "1.26.0"
   }
 }

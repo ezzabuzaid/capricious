@@ -16,14 +16,12 @@
     "@typescript/native": "npm:typescript@7.1.2",
     "@zukhruf/eslint": "0.8.874",
     "@zukhruf/git-hooks": "0.8.874",
-    "@zukhruf/keyring": "0.8.875",
     "@zukhruf/nx": "0.8.874",
     "eslint": "10.16.0",
     "nx": "24.1.1",
     "prettier": "3.10.1",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "typescript-eslint": "8.74.0",
-    "varlock": "1.26.0"
+    "typescript-eslint": "8.74.0"
   },
   "type": "module",
   "workspaces": [

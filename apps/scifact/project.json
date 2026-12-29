@@ -11,6 +11,20 @@
       "options": {
         "command": "capricious repro --root apps/scifact"
       }
+    },
+    "judge": {
+      "command": "varlock run -- capricious judge scifact-bm25",
+      "dependsOn": ["^build"],
+      "options": {
+        "cwd": "{projectRoot}"
+      }
+    },
+    "judge-check": {
+      "command": "varlock run -- capricious judge-check scifact-bm25",
+      "dependsOn": ["^build"],
+      "options": {
+        "cwd": "{projectRoot}"
+      }
     }
   }
 }
