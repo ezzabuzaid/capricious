@@ -49,7 +49,7 @@ export function readFingerprints(
     const untraced = unknown.filter(({ traced }) => !traced);
     const named = untraced.length > 0 ? untraced : unknown;
     causes.push(
-      `The warehouse has no fingerprint of ${named.map(({ dataset }) => dataset).join(', ')}: run the pipeline again. If the same names come back, elt cannot trace them: declare a dataset that no pipeline declares any more, or drop its table, and look for datasets that read each other.`,
+      `The warehouse has no fingerprint of ${named.map(({ dataset }) => dataset).join(', ')}: run the pipeline again. If the same names come back, elt cannot trace them: declare a dataset that no pipeline declares any more, or drop its table, look for datasets that read each other, and for a computed dataset that keeps a row of an older rule since its input is gone: bring the input back or remove its row.`,
     );
   }
   if (causes.length > 0) throw new WarehouseNotReady(causes.join(' '));

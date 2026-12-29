@@ -1625,7 +1625,7 @@ test('a build over a dataset that elt could not trace names that dataset, and no
 
   await assert.rejects(
     builder.build(paths),
-    /^WarehouseNotReady: The warehouse has no fingerprint of silver_clean: run the pipeline again\. If the same names come back, elt cannot trace them: /,
+    /^WarehouseNotReady: The warehouse has no fingerprint of silver_clean: run the pipeline again\. If the same names come back, elt cannot trace them: .*, and for a computed dataset that keeps a row of an older rule since its input is gone: bring the input back or remove its row\.$/,
   );
 });
 

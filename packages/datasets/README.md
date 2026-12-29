@@ -168,7 +168,7 @@ output/ticket-duplicates/
 `build` asks elt's `readDerivedStatus` for the views of the dataset (each corpus, queries and qrels view, and the groups) and for all that they read. It refuses the warehouse (`WarehouseNotReady`) in two cases:
 
 - One of them is missing, is not `current`, or has failed or pending inputs. Rows would be missing with no sign of it, so run the pipeline to the end first.
-- One of them is complete but has no fingerprint, so the lock could not say how it was made. Run the pipeline again: this occurs after a run that ended well, when a view gave no answer in time, and when an older elt refreshed the warehouse last. If the same names come back, elt cannot trace them. Declare a dataset that no pipeline declares any more, or drop its table, and look for datasets that read each other.
+- One of them is complete but has no fingerprint, so the lock could not say how it was made. Run the pipeline again: this occurs after a run that ended well, when a view gave no answer in time, and when an older elt refreshed the warehouse last. If the same names come back, elt cannot trace them. Declare a dataset that no pipeline declares any more, or drop its table, and look for datasets that read each other. A computed dataset also has no fingerprint while it keeps a row that an older rule may have made, such as the row of an input that is gone, for example a file that the storage lost. Bring the input back, or remove its row, and run again.
 
 A table or view that the dataset does not read stops nothing.
 
