@@ -38,9 +38,16 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Changed: nothing.
 - Why: `@zukhruf/sql` quotes a name and not a text. Its item zukhruf #12059 gives it the function, and this copy goes then.
 
-**A test's bronze table, refreshed views and rows (test code).**
+**A test's bronze tables and refreshed views (test code).**
 
-- Places: the load and read helpers of `src/dataset-builder.test.ts`, the source, and those of `src/tool-calls/tool-calls.test.ts` (#12051, 2026-12-30).
-- Same: an `IterableSource` with one stream, copied by a `Pipeline` that refreshes the views of the test.
-- Changed: the stream has the columns of a tool call.
+- Places: the load helpers of `src/dataset-builder.test.ts`, the source, `src/checks/release-checks.test.ts` and `src/tool-calls/tool-calls.test.ts` (#12051, 2026-12-30), and `src/testing/build-declaration.ts`.
+- Same: an `IterableSource`, copied by a `Pipeline` that refreshes the views of the test.
+- Changed: the streams and their columns.
+- A fix to the same part is made in every place, and the commit names each file. Four places are past strike 3, so the extraction is due: #12063.
+
+**A build in its own process, and the freeze of what it wrote (test code).**
+
+- Places: the run and freeze steps of `src/frozen-releases.test.ts`, the source, and their copy in one test of `src/checks/release-checks.test.ts` (#12055, 2026-12-30).
+- Same: `src/testing/build-declaration.ts` runs with its own cache of `hf`, and the folder that it wrote moves into that cache as a published commit, with its record in `releases`.
+- Changed: the copy has one subset and one release.
 - Why: these two files are all, so it waits for a third place. A fix to one copy is made in both, and the commit names both files.

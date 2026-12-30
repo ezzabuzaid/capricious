@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
-import { readFile, readdir } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 
@@ -14,7 +14,9 @@ import {
 import { SemaphoreSlim } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { DatasetCard } from '@zukhruf/hugging-face';
+import { Command } from '@zukhruf/process';
 import { open } from '@zukhruf/sqlite-open';
+import z from 'zod';
 
 import {
   Corpus,
@@ -24,6 +26,10 @@ import {
   Split,
   Subset,
 } from '../index.ts';
+import { lockFile } from '../release/release-lock.ts';
+import type { Declaration, SubsetRows } from '../testing/build-declaration.ts';
+
+const builtFile = z.strictObject({ locks: z.tuple([lockFile]) });
 
 type QueryRow = { id: string; text: string; reason: string | null };
 type AnswerRow = readonly [query: string, document: string];
@@ -448,6 +454,92 @@ test('a kept query with no answer in a subset with qrels is refused, and the las
   );
 });
 
+test('a subset whose queries View has no row is refused beside a sound one, and the last folder stays as it was', async () => {
+  await assertRefused(
+    { ...sound, subsets: { asked, later: { queries: [], splits: bothRoles } } },
+    {
+      'subset-with-no-query': [
+        'The subset later has no query: gold_later keeps no row and leaves out 0.',
+      ],
+    },
+  );
+});
+
+test('a subset whose queries View has a reason for every row is refused beside a sound one, and the last folder stays as it was', async () => {
+  const queries = ['q3', 'q4'].map((id) => ({
+    ...query(id),
+    reason: 'too short',
+  }));
+  await assertRefused(
+    { ...sound, subsets: { asked, later: { queries, splits: bothRoles } } },
+    {
+      'subset-with-no-query': [
+        'The subset later has no query: gold_later keeps no row and leaves out 2.',
+      ],
+    },
+  );
+});
+
+test('a subset whose every query is in a frozen release and gone from the View is built', async () => {
+  await using scratch = await scratchFolder();
+  const { path } = scratch;
+  const output = join(path, 'output');
+  const cache = join(path, 'cache');
+  // A process of its own, since `hf` takes its cache from the environment.
+  const buildWith = async (queries: SubsetRows['queries']) => {
+    const declaration: Declaration = {
+      salt: 'checks-test',
+      documents: { d1: 'The first' },
+      subsets: {
+        asked: {
+          queries,
+          splits: [
+            { name: 'dev', role: 'dev', releases: 'all' },
+            { name: 'test', role: 'test', releases: 'all' },
+          ],
+        },
+      },
+    };
+    const run = await new Command(
+      process.execPath,
+      [
+        '--conditions=@capricious/source',
+        '--no-warnings',
+        join(import.meta.dirname, '../testing/build-declaration.ts'),
+        JSON.stringify({ path, outputs: [output], declaration }),
+      ],
+      {
+        env: {
+          ...process.env,
+          NODE_TEST_CONTEXT: undefined,
+          HF_HUB_OFFLINE: '1',
+          HF_HUB_CACHE: cache,
+        },
+        clock: globalThis,
+      },
+    ).run();
+    assert.equal(run.exitCode, 0, run.output);
+    return builtFile.parse(JSON.parse(run.stdout)).locks[0];
+  };
+  const at = '2026-12-01T10:00:00.000Z';
+  const lock = await buildWith([
+    { ...query('q1'), group: devGroup, at },
+    { ...query('q2'), group: testGroup, at },
+  ]);
+  const commit = hash('sha1', 'checked');
+  const snapshots = join(cache, 'datasets--owner--gold/snapshots');
+  await mkdir(snapshots, { recursive: true });
+  await rename(output, join(snapshots, commit));
+  await writeFile(
+    join(path, 'releases', `${lock.release}.json`),
+    JSON.stringify({ commit, lock }),
+  );
+
+  const { splits } = await buildWith([]);
+
+  assert.deepEqual(splits, { asked: { dev: 1, test: 1 } });
+});
+
 test('a refused first build makes no output folder', async () => {
   await using scratch = await scratchFolder();
   const builder = await builderOver(scratch.path, { ...sound, groups: [] });
@@ -517,6 +609,7 @@ test('the answers of a query that is left out are no fault', async () => {
   assert.deepEqual(lock.checks, [
     { name: 'query-on-two-sides', severity: 'error', failing: 0 },
     { name: 'missing-or-doubled-row', severity: 'error', failing: 0 },
+    { name: 'subset-with-no-query', severity: 'error', failing: 0 },
     { name: 'published-copy-changed', severity: 'error', failing: 0 },
     { name: 'near-duplicates-on-two-sides', severity: 'warn', failing: 0 },
   ]);

@@ -374,12 +374,13 @@ The lock says what was declared, so a later declaration can add a subset, add a 
 
 ## The checks
 
-`build` runs four checks before it writes. Three refuse the draft with `ReleaseRefused`:
+`build` runs five checks before it writes. Four refuse the draft with `ReleaseRefused`:
 
 | Check                    | Fails when                                                                                                          |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | `query-on-two-sides`     | a query is on `dev` and on `test`                                                                                   |
 | `missing-or-doubled-row` | an id is there twice, a query has no group or no answer, or an answer names a query or a document that is not there |
+| `subset-with-no-query`   | the view of a subset keeps no query, and no frozen release has one of it                                            |
 | `published-copy-changed` | a file of a frozen release, the card too, is missing or differs from its record                                     |
 
 One warns, and the lock counts it: `near-duplicates-on-two-sides`, two queries with almost the same words (token Jaccard 0.6 or more) on different sides.

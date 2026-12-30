@@ -8,6 +8,7 @@ import { findMissingOrDoubledRows } from './missing-or-doubled-row.ts';
 import { findNearDuplicates } from './near-duplicates-on-two-sides.ts';
 import { findQueriesOnTwoSides } from './query-on-two-sides.ts';
 import { ReleaseRefused } from './release-refused.ts';
+import { findSubsetsWithNoQuery } from './subset-with-no-query.ts';
 
 const publishedCopyChanged = 'published-copy-changed';
 
@@ -21,6 +22,11 @@ const checks = [
     name: 'missing-or-doubled-row',
     severity: 'error',
     findRows: findMissingOrDoubledRows,
+  },
+  {
+    name: 'subset-with-no-query',
+    severity: 'error',
+    findRows: findSubsetsWithNoQuery,
   },
   {
     name: publishedCopyChanged,

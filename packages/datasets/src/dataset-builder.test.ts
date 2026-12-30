@@ -1013,6 +1013,7 @@ test('the lock on the disk names the point, the views, and the rows and sha256 o
   assert.deepEqual(stored.checks, [
     { name: 'query-on-two-sides', severity: 'error', failing: 0 },
     { name: 'missing-or-doubled-row', severity: 'error', failing: 0 },
+    { name: 'subset-with-no-query', severity: 'error', failing: 0 },
     { name: 'published-copy-changed', severity: 'error', failing: 0 },
     { name: 'near-duplicates-on-two-sides', severity: 'warn', failing: 0 },
   ]);
