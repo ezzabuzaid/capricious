@@ -389,6 +389,38 @@ test.each<{
     }),
 );
 
+test('a failed call of another value is not there, and a failed call that where cannot test stays', async () => {
+  await using scratch = await scratchFolder();
+  const calls = callsIn(scratch.path);
+  const queries = new ToolCallQueries({
+    name: 'gold_queries',
+    calls,
+    tool: 'search',
+    query: 'question',
+    where: { corpus: 'staff' },
+  });
+  const failed = (id: string, given: object) =>
+    call(id, {
+      arguments: JSON.stringify({ question: 'words', ...given }),
+      failed: 1,
+    });
+
+  await load(
+    calls,
+    [
+      failed('same', { corpus: 'staff' }),
+      failed('other', { corpus: 'proposals' }),
+      failed('missing', {}),
+    ],
+    [queries],
+  );
+
+  assert.deepEqual(readReasons(queries), {
+    same: 'call_failed',
+    missing: 'call_failed',
+  });
+});
+
 test('a query argument and a tool whose names have a dot, a quote or an apostrophe are read as they are', async () => {
   await using scratch = await scratchFolder();
   const calls = callsIn(scratch.path);
@@ -528,6 +560,35 @@ test('an inactivity gap keeps two users in the same minutes apart, and takes the
     b2: 'call:b1',
     n1: 'call:n1',
     n2: 'call:n1',
+  });
+});
+
+test('the calls of another user do not fill the pause of a user, and the pause of a user does not split another', async () => {
+  await using scratch = await scratchFolder();
+  const calls = callsIn(scratch.path);
+  const groups = new ConversationGroups({
+    name: 'silver_query_groups',
+    calls,
+    withoutConversation: new InactivityGap({ minutes: 15 }),
+  });
+  const at = (minute: string) => `2026-12-01T10:${minute}:00.000Z`;
+
+  await load(
+    calls,
+    [
+      call('a1', { user_id: 'ann', at: at('00') }),
+      call('b1', { user_id: 'bob', at: at('10') }),
+      call('a2', { user_id: 'ann', at: at('20') }),
+      call('b2', { user_id: 'bob', at: at('24') }),
+    ],
+    [groups],
+  );
+
+  assert.deepEqual(readGroups(groups), {
+    a1: 'call:a1',
+    a2: 'call:a2',
+    b1: 'call:b1',
+    b2: 'call:b1',
   });
 });
 
@@ -797,6 +858,8 @@ test('the arguments of a tool say which names and values query and where take', 
     corpus?: 'staff' | 'proposals';
     limit: number;
     tags: string[];
+    hint: string | null;
+    exact?: boolean | null;
   };
   const base = { name: 'gold_queries', calls, tool: 'search' };
 
@@ -805,6 +868,11 @@ test('the arguments of a tool say which names and values query and where take', 
       ...base,
       query: 'question',
       where: { corpus: 'staff', limit: 5 },
+    }),
+    new ToolCallQueries<SearchArguments>({
+      ...base,
+      query: 'hint',
+      where: { exact: true },
     }),
     // @ts-expect-error the tool has no such argument
     new ToolCallQueries<SearchArguments>({ ...base, query: 'text' }),
@@ -832,6 +900,6 @@ test('the arguments of a tool say which names and values query and where take', 
     });
 
   // The type checker asserts the rest: each @ts-expect-error is an error.
-  assert.equal(declared.length, 5);
+  assert.equal(declared.length, 6);
   assert.throws(compareList, InvalidDeclaration);
 });

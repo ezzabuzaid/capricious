@@ -15,10 +15,7 @@ export type TextArgument<Arguments extends object> =
   string extends keyof Arguments
     ? string
     : {
-        [Name in keyof Arguments]-?: Exclude<
-          Arguments[Name],
-          undefined
-        > extends string
+        [Name in keyof Arguments]-?: NonNullable<Arguments[Name]> extends string
           ? Name
           : never;
       }[keyof Arguments] &
@@ -30,13 +27,12 @@ export type ArgumentFilter<Arguments extends object> =
     ? Readonly<Record<string, ArgumentValue>>
     : {
         readonly [
-          Name in keyof Arguments as Exclude<
-            Arguments[Name],
-            undefined
+          Name in keyof Arguments as NonNullable<
+            Arguments[Name]
           > extends ArgumentValue
             ? Name
             : never
-        ]?: Exclude<Arguments[Name], undefined>;
+        ]?: NonNullable<Arguments[Name]>;
       };
 
 /** The queries of a Subset: each call of one tool, by one of its arguments. */

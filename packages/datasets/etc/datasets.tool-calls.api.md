@@ -12,7 +12,7 @@ export type AnyArguments = Readonly<Record<string, unknown>>;
 
 // @public
 export type ArgumentFilter<Arguments extends object> = string extends keyof Arguments ? Readonly<Record<string, ArgumentValue>> : {
-    readonly [Name in keyof Arguments as Exclude<Arguments[Name], undefined> extends ArgumentValue ? Name : never]?: Exclude<Arguments[Name], undefined>;
+    readonly [Name in keyof Arguments as NonNullable<Arguments[Name]> extends ArgumentValue ? Name : never]?: NonNullable<Arguments[Name]>;
 };
 
 // @public
@@ -48,7 +48,7 @@ export class OwnGroup implements WithoutConversation {
 
 // @public
 export type TextArgument<Arguments extends object> = string extends keyof Arguments ? string : {
-    [Name in keyof Arguments]-?: Exclude<Arguments[Name], undefined> extends string ? Name : never;
+    [Name in keyof Arguments]-?: NonNullable<Arguments[Name]> extends string ? Name : never;
 }[keyof Arguments] & string;
 
 // @public
