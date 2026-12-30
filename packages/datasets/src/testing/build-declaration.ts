@@ -21,6 +21,7 @@ import {
   DatasetBuilder,
   type Features,
   GroupRoles,
+  LinkedGroups,
   type ReleaseLock,
   ReleaseRefused,
   Split,
@@ -75,6 +76,12 @@ const declarationFile = z.strictObject({
   otherCorpora: z
     .record(z.string(), z.record(z.string(), z.string()))
     .optional(),
+  // The article of each query, or null. With them, the groups are the linked
+  // groups of the articles, and the group of a query is not read.
+  links: z
+    .array(z.tuple([z.string(), z.string().nullable()]).readonly())
+    .readonly()
+    .optional(),
   subsets: z.record(z.string(), subsetRows),
 });
 const request = z.strictObject({
@@ -108,6 +115,7 @@ async function builderOver(
       values: {},
     },
     otherCorpora = {},
+    links,
     subsets,
   }: Declaration,
 ): Promise<DatasetBuilder> {
@@ -136,6 +144,9 @@ async function builderOver(
           .map(({ id, group }) => [id, { id, group }]),
       ).values(),
     ],
+    ...(links && {
+      links: links.map(([query, article]) => ({ query, article })),
+    }),
     ...Object.fromEntries(
       Object.entries(subsets).flatMap(
         ([name, { queries, answers = [] }]): [string, readonly unknown[]][] => [
@@ -196,6 +207,15 @@ async function builderOver(
     query_id: "value ->> 'id'",
     group_key: "value ->> 'group'",
   });
+  const articles = declareView('links', {
+    query_id: "value ->> 'query'",
+    group_key: "value ->> 'article'",
+  });
+  const linked = new LinkedGroups({
+    name: 'silver_question',
+    description: 'The queries that share an article.',
+    from: [articles],
+  });
   const declareCorpus = (view: string, features: Features) =>
     new Corpus({
       view: declareView(view, {
@@ -245,7 +265,11 @@ async function builderOver(
   );
   const builder = new DatasetBuilder({
     name: 'gold',
-    roles: new GroupRoles({ salt, devShare: 0.5, groups }),
+    roles: new GroupRoles({
+      salt,
+      devShare: 0.5,
+      groups: links === undefined ? groups : linked.groups,
+    }),
     subsets: declared,
     repo: 'owner/gold',
   });
@@ -266,7 +290,8 @@ async function builderOver(
         ],
       }),
     ],
-    derived: [groups, builder],
+    derived:
+      links === undefined ? [groups, builder] : [articles, linked, builder],
     admission: new SemaphoreSlim(1),
   }).run();
   return builder;
@@ -281,7 +306,7 @@ async function buildHere(
   try {
     return {
       locks: await Array.fromAsync(outputs, async (output) => {
-        const lock = await builder.build({
+        const { lock } = await builder.build({
           output,
           releases: join(path, 'releases'),
           card: { prose: join(path, 'card.md') },

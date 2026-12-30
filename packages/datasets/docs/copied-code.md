@@ -33,17 +33,17 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 
 **A text as SQLite reads it in a query (source code).**
 
-- Places: `literal` in elt's `packages/destinations/sqlite/src/sqlite-as-of.ts`, the source, which `@eltjs/elt-sqlite` does not export, and its copy in `src/tool-calls/literal.ts` (#12051, 2026-12-30). elt has the same line in four more files.
+- Places: `literal` in elt's `packages/destinations/sqlite/src/sqlite-as-of.ts`, the source, which `@eltjs/elt-sqlite` does not export, and its copy in `src/warehouse/literal.ts` (#12051, 2026-12-30). elt has the same line in four more files.
 - Same: the text between apostrophes, with each apostrophe in it doubled.
 - Changed: nothing.
 - Why: `@zukhruf/sql` quotes a name and not a text. Its item zukhruf #12059 gives it the function, and this copy goes then.
 
 **A test's bronze tables and refreshed views (test code).**
 
-- Places: the load helpers of `src/dataset-builder.test.ts`, the source, `src/checks/release-checks.test.ts` and `src/tool-calls/tool-calls.test.ts` (#12051, 2026-12-30), and `src/testing/build-declaration.ts`.
+- Places: the load helpers of `src/dataset-builder.test.ts`, the source, `src/checks/release-checks.test.ts` and `src/tool-calls/tool-calls.test.ts` (#12051, 2026-12-30), `src/linked-groups/linked-groups.test.ts` (#12105, 2026-12-30), and `src/testing/build-declaration.ts`.
 - Same: an `IterableSource`, copied by a `Pipeline` that refreshes the views of the test.
 - Changed: the streams and their columns.
-- A fix to the same part is made in every place, and the commit names each file. Four places are past strike 3, so the extraction is due: #12063.
+- A fix to the same part is made in every place, and the commit names each file. Five places are past strike 3, so the extraction is due: #12063.
 
 **A build in its own process, and the freeze of what it wrote (test code).**
 

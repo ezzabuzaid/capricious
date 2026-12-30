@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import test from 'node:test';
 
 import { Connection, Copy, IterableSource, Pipeline } from '@eltjs/elt';
 import {
@@ -11,6 +10,7 @@ import {
   View,
   warehouse,
 } from '@eltjs/elt-sqlite';
+import { test } from '@testrig/parameterized';
 import { SemaphoreSlim } from '@zukhruf/async';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { DatasetCard } from '@zukhruf/hugging-face';
@@ -262,14 +262,16 @@ async function expectRefusal(
   return outcome.reason;
 }
 
-async function countNearDuplicates(rows: Rows): Promise<number | undefined> {
+async function countFailing(
+  check: string,
+  rows: Rows,
+): Promise<number | undefined> {
   await using scratch = await scratchFolder();
   const builder = await builderOver(scratch.path, rows);
-  const lock = await builder.build(pathsIn(scratch.path));
+  const { lock } = await builder.build(pathsIn(scratch.path));
   const written = await readdir(join(scratch.path, 'output', 'checked'));
   assert.ok(written.includes('release.lock.json'));
-  return lock.checks.find(({ name }) => name === 'near-duplicates-on-two-sides')
-    ?.failing;
+  return lock.checks.find(({ name }) => name === check)?.failing;
 }
 
 const asked = {
@@ -316,7 +318,7 @@ test('a query with a dev group and a test group is refused, and the last folder 
     { ...sound, groups: [...sound.groups, ['q1', testGroup]] },
     {
       'query-on-two-sides': [
-        'The query q1 of gold_asked is in dev and in test.',
+        'The query q1 of gold_asked is in dev and in test: its group group-2 is in dev, and its group group-0 is in test.',
       ],
       'missing-or-doubled-row': ['silver_groups has 2 rows for the query q1.'],
     },
@@ -604,7 +606,7 @@ test('the answers of a query that is left out are no fault', async () => {
     },
   });
 
-  const lock = await builder.build(pathsIn(scratch.path));
+  const { lock } = await builder.build(pathsIn(scratch.path));
 
   assert.deepEqual(lock.checks, [
     { name: 'query-on-two-sides', severity: 'error', failing: 0 },
@@ -612,6 +614,7 @@ test('the answers of a query that is left out are no fault', async () => {
     { name: 'subset-with-no-query', severity: 'error', failing: 0 },
     { name: 'published-copy-changed', severity: 'error', failing: 0 },
     { name: 'near-duplicates-on-two-sides', severity: 'warn', failing: 0 },
+    { name: 'group-holds-most-queries', severity: 'warn', failing: 0 },
   ]);
   assert.equal(lock.tables['qrels/asked/dev.parquet']?.rows, 1);
   assert.equal(lock.tables['qrels/asked/test.parquet']?.rows, 1);
@@ -636,13 +639,13 @@ async function assertNearDuplicates({
     ],
   };
 
-  const inOne = await countNearDuplicates({
+  const inOne = await countFailing('near-duplicates-on-two-sides', {
     ...shared,
     subsets: {
       asked: { queries: [...devQueries, ...testQueries], splits: bothRoles },
     },
   });
-  const testFirst = await countNearDuplicates({
+  const testFirst = await countFailing('near-duplicates-on-two-sides', {
     ...shared,
     subsets: {
       first: { queries: testQueries, splits: bothRoles },
@@ -715,7 +718,7 @@ test('one text that is near two texts of the other side is two pairs', async () 
 });
 
 test('a near text that no split of the folder takes is no pair', async () => {
-  const count = await countNearDuplicates({
+  const count = await countFailing('near-duplicates-on-two-sides', {
     documents: ['d1'],
     groups: sound.groups,
     subsets: {
@@ -743,7 +746,7 @@ async function assertOnlyDev(
     subsets: { asked: subset },
   });
 
-  const lock = await builder.build(pathsIn(scratch.path));
+  const { lock } = await builder.build(pathsIn(scratch.path));
 
   const card = DatasetCard.parse(
     'README.md',
@@ -826,7 +829,7 @@ test('a subset with no query in any split has no entry in the card', async () =>
     subsets: { later: { queries: [query('q2')], splits: [frozen] }, asked },
   });
 
-  const lock = await builder.build(pathsIn(scratch.path));
+  const { lock } = await builder.build(pathsIn(scratch.path));
 
   const card = DatasetCard.parse(
     'README.md',
@@ -841,4 +844,99 @@ test('a subset with no query in any split has no entry in the card', async () =>
     later: { frozen: 0 },
     asked: { dev: 1, test: 1 },
   });
+});
+
+test.each<{
+  readonly name: string;
+  readonly groups: readonly string[];
+  readonly failing: number;
+}>(
+  [
+    {
+      name: 'a group with three of five queries is a warning',
+      groups: ['a', 'a', 'a', 'b', 'c'],
+      failing: 1,
+    },
+    {
+      name: 'a group with half of the queries is no warning',
+      groups: ['a', 'a', 'b', 'c'],
+      failing: 0,
+    },
+    {
+      name: 'a group with both of two queries is a warning',
+      groups: ['a', 'a'],
+      failing: 1,
+    },
+    {
+      name: 'the one query of a subset is no warning',
+      groups: ['a'],
+      failing: 0,
+    },
+  ],
+  ({ name, groups, failing }) =>
+    test(name, async () => {
+      const grouped = groups.map(
+        (group, index) => [`q${index}`, group] as const,
+      );
+
+      const counted = await countFailing('group-holds-most-queries', {
+        documents: ['d1'],
+        groups: grouped,
+        subsets: {
+          asked: {
+            queries: grouped.map(([id]) => query(id)),
+            splits: bothRoles,
+          },
+        },
+      });
+
+      assert.equal(counted, failing);
+    }),
+);
+
+test('a build returns the rows of each warning that has some, and the lock only their count', async () => {
+  await using scratch = await scratchFolder();
+  const builder = await builderOver(scratch.path, {
+    documents: ['d1'],
+    groups: [
+      ['q1', 'a'],
+      ['q2', 'a'],
+      ['q3', 'b'],
+    ],
+    subsets: {
+      asked: {
+        queries: ['q1', 'q2', 'q3'].map((id) => query(id)),
+        splits: bothRoles,
+      },
+    },
+  });
+
+  const { lock, warnings } = await builder.build(pathsIn(scratch.path));
+
+  assert.deepEqual(
+    warnings.map(({ check, rows }) => [check, rows.length]),
+    [['group-holds-most-queries', 1]],
+  );
+  assert.match(warnings[0]?.rows[0] ?? '', /group a .* 2 of the 3 queries/);
+  assert.ok(!JSON.stringify(lock).includes('2 of the 3'));
+});
+
+test('a group that holds most queries of one subset and not of another is one warning', async () => {
+  const queries = ['q1', 'q2', 'q3', 'q4'].map((id) => query(id));
+
+  const counted = await countFailing('group-holds-most-queries', {
+    documents: ['d1'],
+    groups: [
+      ['q1', 'a'],
+      ['q2', 'a'],
+      ['q3', 'b'],
+      ['q4', 'c'],
+    ],
+    subsets: {
+      few: { queries: queries.slice(0, 3), splits: bothRoles },
+      all: { queries, splits: bothRoles },
+    },
+  });
+
+  assert.equal(counted, 1);
 });

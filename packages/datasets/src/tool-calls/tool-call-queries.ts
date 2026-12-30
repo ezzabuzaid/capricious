@@ -1,7 +1,7 @@
 import { View } from '@eltjs/elt-sqlite';
 
 import { InvalidDeclaration } from '../declaration/invalid-declaration.ts';
-import { literal } from './literal.ts';
+import { literal } from '../warehouse/literal.ts';
 import { ToolCalls } from './tool-calls.ts';
 
 /** What `where` can compare an argument with. */

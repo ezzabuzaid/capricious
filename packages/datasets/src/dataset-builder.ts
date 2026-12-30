@@ -5,6 +5,7 @@ import { CompositeDataset } from '@eltjs/elt';
 import type { SQLiteDestination, SQLiteTable, View } from '@eltjs/elt-sqlite';
 
 import { checkCopies, checkRelease } from './checks/release-checks.ts';
+import type { FailedCheck } from './checks/release-refused.ts';
 import { DeclaredCorpora } from './declaration/corpus.ts';
 import type { GroupRoles } from './declaration/group-roles.ts';
 import { InvalidDeclaration } from './declaration/invalid-declaration.ts';
@@ -30,6 +31,12 @@ function isOrHolds(folder: string, path: string): boolean {
   const way = relative(folder, path);
   return way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way);
 }
+
+export type BuildResult = {
+  readonly lock: ReleaseLock;
+  /** The warnings that have rows. The lock holds only the count of each. */
+  readonly warnings: readonly FailedCheck[];
+};
 
 export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
   readonly name: string;
@@ -103,7 +110,7 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     output: string;
     releases: string;
     card: { prose: string };
-  }): Promise<ReleaseLock> {
+  }): Promise<BuildResult> {
     if (output.trim() === '')
       throw new InvalidDeclaration(
         `Dataset ${this.name} needs an output folder.`,
@@ -156,9 +163,10 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
       frozenDocuments,
       locks,
     });
-    const checks = checkRelease(this.name, release, copies);
-    return await replaceFolder(output, (folder) =>
+    const { checks, warnings } = checkRelease(this.name, release, copies);
+    const lock = await replaceFolder(output, (folder) =>
       writeRelease(release, { checks, prose, folder }),
     );
+    return { lock, warnings };
   }
 }

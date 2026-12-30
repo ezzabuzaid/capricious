@@ -322,6 +322,48 @@ test('a new query takes the side of a frozen query that is in its group under a 
   assert.equal(held['q3']?.['group'], otherDevGroup);
 });
 
+test('a frozen query that moved to another group gives no side to the group that has its old key', async () => {
+  await using scratch = await scratchFolder();
+  await freeze(scratch.path, await build(scratch.path, keyword([q1, q2])));
+
+  await build(
+    scratch.path,
+    keyword([
+      query('q1', testGroup),
+      query('q2', otherDevGroup),
+      query('q3', testGroup),
+    ]),
+  );
+
+  const output = join(scratch.path, 'output');
+  assert.deepEqual(Object.keys(await readSplit(output, 'keyword', 'dev')), [
+    'q1',
+    'q3',
+  ]);
+  assert.deepEqual(Object.keys(await readSplit(output, 'keyword', 'test')), [
+    'q2',
+  ]);
+});
+
+test('the frozen queries of one group that left the views still count as most of the subset', async () => {
+  await using scratch = await scratchFolder();
+  const frozen = ['q1', 'q3', 'q4'].map((id) => query(id, devGroup));
+  await freeze(
+    scratch.path,
+    await build(scratch.path, keyword([...frozen, q2])),
+  );
+
+  const { checks } = await build(
+    scratch.path,
+    keyword([query('q5', otherDevGroup)]),
+  );
+
+  assert.deepEqual(
+    checks.find(({ name }) => name === 'group-holds-most-queries'),
+    { name: 'group-holds-most-queries', severity: 'warn', failing: 1 },
+  );
+});
+
 test('a new query whose group holds a frozen dev query and a frozen test query is refused', async () => {
   await using scratch = await scratchFolder();
   await freeze(scratch.path, await build(scratch.path, keyword([q1, q2])));
@@ -338,9 +380,62 @@ test('a new query whose group holds a frozen dev query and a frozen test query i
   assert.deepEqual(failures, [
     {
       check: 'query-on-two-sides',
-      rows: ['The query q3 of gold_keyword_queries is in dev and in test.'],
+      rows: [
+        'The query q3 of gold_keyword_queries is in dev and in test: its group joined is in dev with the frozen query q1, and its group joined is in test with the frozen query q2.',
+      ],
     },
   ]);
+});
+
+test('a new link between a frozen dev query and a frozen test query is refused, and the message names the group and both', async () => {
+  await using scratch = await scratchFolder();
+  // The salt puts the group q3 in dev and the group q4 in test.
+  const frozen = [query('q3', 'unread'), query('q4', 'unread')];
+  const apart = [
+    ['q3', 'reset'],
+    ['q4', 'plan'],
+  ] as const;
+  await freeze(
+    scratch.path,
+    await build(scratch.path, { ...keyword(frozen), links: apart }),
+  );
+
+  const { failures } = await fail(scratch.path, {
+    ...keyword([...frozen, query('q5', 'unread')]),
+    links: [...apart, ['q5', 'reset'], ['q5', 'plan']],
+  });
+
+  assert.deepEqual(failures, [
+    {
+      check: 'query-on-two-sides',
+      rows: [
+        'The query q5 of gold_keyword_queries is in dev and in test: its group q3 is in dev with the frozen query q3, and its group q3 is in test with the frozen query q4.',
+      ],
+    },
+  ]);
+});
+
+test('a group that holds most queries under its new key is a warning, although its frozen queries have the old key', async () => {
+  await using scratch = await scratchFolder();
+  const countWarnings = ({ checks }: LockFile) =>
+    checks.find(({ name }) => name === 'group-holds-most-queries')?.failing;
+  const frozen = ['q5', 'q6', 'q7', 'q8'].map((id) => query(id, 'unread'));
+  const links = [
+    ['q5', 'reset'],
+    ['q6', 'reset'],
+    ['q7', null],
+    ['q8', null],
+  ] as const;
+  const first = await build(scratch.path, { ...keyword(frozen), links });
+  await freeze(scratch.path, first);
+
+  const next = await build(scratch.path, {
+    ...keyword([...frozen, query('q3', 'unread')]),
+    links: [...links, ['q3', 'reset']],
+  });
+
+  assert.equal(countWarnings(first), 0);
+  assert.equal(countWarnings(next), 1);
 });
 
 test('a frozen query that another subset takes keeps its side there', async () => {
@@ -1268,7 +1363,9 @@ test('two frozen releases that give one query two sides are refused', async () =
   assert.deepEqual(failures, [
     {
       check: 'query-on-two-sides',
-      rows: ['The query q1 of gold_keyword_queries is in dev and in test.'],
+      rows: [
+        'The query q1 of gold_keyword_queries is in dev and in test: its group group-2 is in dev with the frozen query q1, and its group group-0 is in test with the frozen query q1.',
+      ],
     },
   ]);
 });

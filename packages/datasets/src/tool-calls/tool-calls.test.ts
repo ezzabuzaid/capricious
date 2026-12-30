@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import {
   Connection,
   Copy,
-  type DerivedDataset,
+  type DeclaredDataset,
   IterableSource,
   Pipeline,
 } from '@eltjs/elt';
@@ -27,6 +27,7 @@ import {
   DatasetBuilder,
   GroupRoles,
   InvalidDeclaration,
+  LinkedGroups,
   Split,
   Subset,
 } from '../index.ts';
@@ -82,7 +83,7 @@ const nullableText = {
 async function load(
   calls: ToolCalls,
   rows: readonly Call[],
-  derived: readonly (DerivedDataset<SQLiteTable> | DatasetBuilder)[],
+  derived: readonly DeclaredDataset<SQLiteTable>[],
 ) {
   const source = new IterableSource({
     identity: 'tool-calls-test',
@@ -785,7 +786,7 @@ test('two subsets on two tools of one ToolCalls build with one ConversationGroup
     [groups, builder],
   );
 
-  const lock = await builder.build({
+  const { lock } = await builder.build({
     output: join(scratch.path, 'output', 'tools'),
     releases: join(scratch.path, 'releases'),
     card: { prose: join(scratch.path, 'card.md') },
@@ -904,4 +905,95 @@ test('the arguments of a tool say which names and values query and where take', 
   // The type checker asserts the rest: each @ts-expect-error is an error.
   assert.equal(declared.length, 6);
   assert.throws(compareList, InvalidDeclaration);
+});
+
+test('linked groups join two conversations that read one article, and a build publishes them', async () => {
+  await using scratch = await new TemporaryFiles().directory('tool-calls-', {
+    files: { 'card.md': '# Linked\n', 'releases/.gitkeep': '' },
+  });
+  const calls = callsIn(scratch.path);
+  const { into } = calls;
+  const conversations = new ConversationGroups({
+    name: 'silver_conversations',
+    calls,
+    withoutConversation: new OwnGroup(),
+  });
+  const articles = new View({
+    into,
+    name: 'silver_call_articles',
+    description: 'The article that each call was made from.',
+    columns: { query_id: 'The call.', group_key: 'The article.' },
+    sql: `SELECT call_id AS query_id, arguments ->> '$.article' AS group_key FROM "${calls.name}"`,
+  });
+  const linked = new LinkedGroups({
+    name: 'silver_call',
+    description: 'Calls that share a conversation or an article.',
+    from: [conversations, articles],
+  });
+  const builder = new DatasetBuilder({
+    name: 'linked-calls',
+    roles: new GroupRoles({
+      salt: 'linked-calls',
+      devShare: 0.5,
+      groups: linked.groups,
+    }),
+    subsets: [
+      new Subset({
+        name: 'search',
+        corpus: new Corpus({
+          view: new View({
+            into,
+            name: 'gold_corpus',
+            description: 'The documents.',
+            columns: { _id: 'The id.', title: 'The title.', text: 'The text.' },
+            sql: "SELECT 'd1' AS _id, NULL AS title, 'An article' AS text",
+          }),
+        }),
+        queries: new ToolCallQueries({
+          name: 'gold_queries',
+          calls,
+          tool: 'search',
+          query: 'question',
+        }),
+        splits: [
+          new Split({ name: 'dev', role: 'dev' }),
+          new Split({ name: 'test', role: 'test' }),
+        ],
+      }),
+    ],
+    repo: 'example/linked-calls',
+  });
+  const asked = (id: string, conversation_id: string, article: string | null) =>
+    call(id, {
+      conversation_id,
+      arguments: JSON.stringify({ question: `words of ${id}`, article }),
+    });
+  await load(
+    calls,
+    [
+      asked('c1', 'one', null),
+      asked('c2', 'one', 'reset'),
+      asked('c3', 'two', 'reset'),
+      asked('c4', 'three', null),
+      asked('c5', 'four', 'plan'),
+      asked('c6', 'five', null),
+    ],
+    [conversations, articles, linked, builder],
+  );
+
+  const { lock } = await builder.build({
+    output: join(scratch.path, 'output'),
+    releases: join(scratch.path, 'releases'),
+    card: { prose: join(scratch.path, 'card.md') },
+  });
+
+  assert.deepEqual(readGroups(linked.groups), {
+    c1: 'c1',
+    c2: 'c1',
+    c3: 'c1',
+    c4: 'c4',
+    c5: 'c5',
+    c6: 'c6',
+  });
+  assert.deepEqual(lock.splits, { search: { dev: 2, test: 4 } });
 });

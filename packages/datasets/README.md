@@ -66,6 +66,48 @@ A view gives these columns, by name:
 | qrels   | `query-id`, `corpus-id`, `score`                                              |
 | groups  | `query_id`, `group_key`                                                       |
 
+### Keep linked queries on one side
+
+`GroupRoles` keeps each group on one side. Often the project does not know the groups, but it knows links: questions 1 and 2 were written from article A, and questions 2 and 3 from article B. All three belong on one side. `LinkedGroups` finds such groups:
+
+```ts
+// src/silver/question-groups.ts
+import { LinkedGroups } from '@capricious/datasets';
+
+import questionArticles from './question-articles.ts';
+
+// a view: (query_id, group_key)
+
+export default new LinkedGroups({
+  name: 'silver_question',
+  description: 'Questions that share an article, directly or through others.',
+  from: [questionArticles],
+});
+```
+
+The dataset takes its view `groups`:
+
+```ts
+const roles = new GroupRoles({
+  salt: 'help-desk',
+  devShare: 0.5,
+  groups: questionGroups.groups,
+});
+```
+
+A view of `from` has one row for each link, so a query can have several rows. `from` takes any groups view, such as `ConversationGroups` or the `groups` of other linked groups. A file default-exports each of them. A key counts within its own view: conversation `12` and article `12` do not join.
+
+| Input                                                                         | Result                                                        |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `group_key` is NULL                                                           | the row links nothing; a query with no other link is alone    |
+| a query is in no view                                                         | `missing-or-doubled-row` refuses the build and names it       |
+| `group_key` is empty or not text, or `query_id` is missing, empty or not text | the refresh fails, and the message names the view and the row |
+| a row is there twice                                                          | one link                                                      |
+
+The key of a group is the smallest id of its queries, the shorter id first. The release publishes that key and no link. The key can be the id of a query that the release leaves out, so keep a query whose id is private out of the views of `from`. Keep the links of a frozen query in the views: without them, a new query of the same source can get the other side with no error.
+
+It is an elt `CompositeDataset` of `<name>_links`, `<name>_components` and `<name>_groups`. The last one has one row for each query, and any view can read it. The decisions are in [ADR 0016](./docs/adr/0016-linked-groups-join-the-queries-that-share-a-source-directly-or-through-others.md).
+
 ### Publish more facts of each query
 
 A published query has `_id`, `text`, `at`, `release`, `role` and `group`. A subset can add its own facts, so that an evaluation can filter by them:
@@ -222,13 +264,13 @@ npx capricious-datasets build
 
 In a project that also has `@capricious/cli`, `npx capricious datasets build` starts the same command. The command finds the declarations by their folder, refreshes every table in one run of elt, and builds each dataset:
 
-| File                          | Its default export                                                |
-| ----------------------------- | ----------------------------------------------------------------- |
-| `src/bronze/<name>.ts`        | a `Connection` of elt                                             |
-| `src/silver/<name>.ts`        | a derived dataset of elt, such as a `View` or a `ComputedDataset` |
-| `src/gold/<folder>/<name>.ts` | the same, or a `DatasetBuilder` with `card.md` beside its file    |
+| File                          | Its default export                                                                  |
+| ----------------------------- | ----------------------------------------------------------------------------------- |
+| `src/bronze/<name>.ts`        | a `Connection` of elt                                                               |
+| `src/silver/<name>.ts`        | a derived dataset of elt, such as a `View`, a `ComputedDataset` or a `LinkedGroups` |
+| `src/gold/<folder>/<name>.ts` | the same, or a `DatasetBuilder` with `card.md` beside its file                      |
 
-A file one folder deeper is a helper, and the command never loads it. A file directly in `src/gold` is refused, with the place to move it to. Two datasets with one name or one `repo` are refused, since they would replace each other. A folder of `src/gold` can be a symbolic link; Node then finds the imports of its files from their real place. The view that a dataset takes its groups from is default-exported by a file too, as the refresh would not make it otherwise. Every declaration writes one SQLite file, whose folder the command closes to other users (mode 0700). elt puts each table after what it reads.
+A file one folder deeper is a helper, and the command never loads it. A file directly in `src/gold` is refused, with the place to move it to. Two datasets with one name or one `repo` are refused, since they would replace each other. A folder of `src/gold` can be a symbolic link; Node then finds the imports of its files from their real place. The view that a dataset takes its groups from is default-exported by a file too, and so is each view of `from` of a `LinkedGroups`, as the refresh would not make it otherwise. Every declaration writes one SQLite file, whose folder the command closes to other users (mode 0700). elt puts each table after what it reads.
 
 | Command   | What it does                                                                                         |
 | --------- | ---------------------------------------------------------------------------------------------------- |
@@ -245,6 +287,17 @@ A file one folder deeper is a helper, and the command never loads it. A file dir
 | `--env-file <file>` | loads the variables of a file before the declarations load; relative to the working directory                               |
 
 A dataset goes to `output/<dataset>`, and its upload records are in `releases/<dataset>`, a folder that must be there. Results are on stdout and errors on stderr.
+
+For each dataset, `build` prints the queries of each split, then each warning that has rows, with its count ([The checks](#the-checks)), then what was left out, the digest and the folder:
+
+```
+help-desk
+  asked: dev 2, test 1
+  warn group-holds-most-queries: 1
+  left out of gold_help_desk_queries: empty 1
+  digest 7e48…
+  output/help-desk
+```
 
 `--no-refresh` is refused when the last refresh did not finish, or when a `.ts` file of `src` changed since; `card.md` can change. The command keeps what it refreshed in `<warehouse>.refreshed.json`. It does not see a change of a package, of an environment variable or of any other file, so run without `--no-refresh` after one.
 
@@ -374,7 +427,7 @@ The lock says what was declared, so a later declaration can add a subset, add a 
 
 ## The checks
 
-`build` runs five checks before it writes. Four refuse the draft with `ReleaseRefused`:
+`build` runs six checks before it writes. Four refuse the draft with `ReleaseRefused`:
 
 | Check                    | Fails when                                                                                                          |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
@@ -383,7 +436,14 @@ The lock says what was declared, so a later declaration can add a subset, add a 
 | `subset-with-no-query`   | the view of a subset keeps no query, and no frozen release has one of it                                            |
 | `published-copy-changed` | a file of a frozen release, the card too, is missing or differs from its record                                     |
 
-One warns, and the lock counts it: `near-duplicates-on-two-sides`, two queries with almost the same words (token Jaccard 0.6 or more) on different sides.
+`query-on-two-sides` names the group of each side, and the frozen query that put it there, when there is one.
+
+Two warn. The lock counts their rows, and the command `build` prints each count that is not 0:
+
+| Warning                        | Counts                                                                                                                                                                                                                                                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `near-duplicates-on-two-sides` | the pairs of queries with almost the same words (token Jaccard 0.6 or more) on different sides                                                                                                                                                                                       |
+| `group-holds-most-queries`     | the subsets in which one group of two or more queries has more than half of the queries, frozen ones too, so it alone decides the side of most of them. It does not look at a split that takes only the `newest` release. Often one default source or one shared template links them |
 
 ## Errors
 
@@ -455,7 +515,10 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     output: string; // the folder that an upload sends
     releases: string; // the folder with one record for each frozen release
     card: { prose: string }; // path of card.md
-  }): Promise<ReleaseLock>;
+  }): Promise<{
+    lock: ReleaseLock;
+    warnings: readonly FailedCheck[]; // the lock has only their counts
+  }>;
 }
 
 export class WarehouseNotReady extends Error {}
@@ -476,6 +539,16 @@ export class GroupRoles {
   assignRole(group: string): Role;
 }
 export type Role = 'dev' | 'test';
+
+export class LinkedGroups extends CompositeDataset<SQLiteTable> {
+  constructor(options: {
+    name: string;
+    description: string; // of the view groups
+    from: readonly [View, ...View[]]; // views of query_id and group_key
+  });
+  readonly from: readonly [View, ...View[]];
+  readonly groups: View; // one row for each query, for GroupRoles
+}
 
 export class Split {
   constructor(options: {
@@ -609,6 +682,7 @@ export class OwnGroup implements WithoutConversation {}
 - [ADR 0013](./docs/adr/0013-publish-uploads-a-draft-with-hf-and-writes-its-record.md): publish uploads a draft with hf and writes its record.
 - [ADR 0014](./docs/adr/0014-a-corpus-declares-the-extra-columns-of-its-documents-once-for-the-subsets-that-share-it.md): a corpus declares the extra columns of its documents, once for the subsets that share it.
 - [ADR 0015](./docs/adr/0015-the-queries-of-a-dataset-can-be-the-tool-calls-that-a-product-recorded.md): the queries of a dataset can be the tool calls that a product recorded.
+- [ADR 0016](./docs/adr/0016-linked-groups-join-the-queries-that-share-a-source-directly-or-through-others.md): linked groups join the queries that share a source, directly or through others.
 
 **Copied code**
 

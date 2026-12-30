@@ -4,10 +4,11 @@ import {
   findChangedCopies,
 } from '../release/published-copy.ts';
 import type { ReleaseLock } from '../release/release-lock.ts';
+import { findGroupsWithMostQueries } from './group-holds-most-queries.ts';
 import { findMissingOrDoubledRows } from './missing-or-doubled-row.ts';
 import { findNearDuplicates } from './near-duplicates-on-two-sides.ts';
 import { findQueriesOnTwoSides } from './query-on-two-sides.ts';
-import { ReleaseRefused } from './release-refused.ts';
+import { type FailedCheck, ReleaseRefused } from './release-refused.ts';
 import { findSubsetsWithNoQuery } from './subset-with-no-query.ts';
 
 const publishedCopyChanged = 'published-copy-changed';
@@ -39,6 +40,11 @@ const checks = [
     severity: 'warn',
     findRows: findNearDuplicates,
   },
+  {
+    name: 'group-holds-most-queries',
+    severity: 'warn',
+    findRows: findGroupsWithMostQueries,
+  },
 ] as const;
 
 /** Refuses the build before anything is read from a copy that is not the one of its record. */
@@ -55,19 +61,27 @@ export function checkRelease(
   dataset: string,
   release: DraftRelease,
   copies: readonly PublishedCopy[],
-): ReleaseLock['checks'] {
+): {
+  readonly checks: ReleaseLock['checks'];
+  readonly warnings: readonly FailedCheck[];
+} {
   const results = checks.map(({ name, severity, findRows }) => ({
     name,
     severity,
     rows: findRows(release, copies),
   }));
-  const failures = results
-    .filter(({ severity, rows }) => severity === 'error' && rows.length > 0)
-    .map(({ name, rows }) => ({ check: name, rows }));
+  const failed = (wanted: 'error' | 'warn') =>
+    results
+      .filter(({ severity, rows }) => severity === wanted && rows.length > 0)
+      .map(({ name, rows }) => ({ check: name, rows }));
+  const failures = failed('error');
   if (failures.length > 0) throw new ReleaseRefused(dataset, failures);
-  return results.map(({ name, severity, rows }) => ({
-    name,
-    severity,
-    failing: rows.length,
-  }));
+  return {
+    checks: results.map(({ name, severity, rows }) => ({
+      name,
+      severity,
+      failing: rows.length,
+    })),
+    warnings: failed('warn'),
+  };
 }

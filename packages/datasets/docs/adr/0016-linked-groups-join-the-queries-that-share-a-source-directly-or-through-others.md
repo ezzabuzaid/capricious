@@ -39,14 +39,13 @@ It is a `CompositeDataset` of elt, whose relations are `<name>_links`, `<name>_c
 | `group_key` is empty, or `query_id` is missing | the refresh fails and names the view: an empty key would join all |
 | a row is there twice                           | one link                                                          |
 
-**The key of a group is the smallest id of its queries, the shorter id first.** Query ids are published already, and a link can be an address or a private id, so no link is published. With ids that count up, a new query then never takes over the key.
+**The key of a group is the smallest id of its queries, the shorter id first.** A link can be an address or a private id, so no link is published. The key can be the id of a query that the release leaves out, so a host keeps a query whose id is private out of the views. With ids that count up, a new query then never takes over the key.
 
 **The components are computed in JavaScript, not in SQL.** This departs from [ADR 0003](./0003-roles-are-assigned-once-per-group-by-an-elt-rule-and-splits-are-sql-selections.md), where relating rows is SQL. A recursive query collects each pair of a group, so its time grows with the square of the group: 1.7 s for 1,000 queries that share one source, 7 s for 2,000 and 29 s for 4,000. In JavaScript 20,000 queries take under 20 ms.
 
 **The build shows what linking can do wrong.**
 
-- A new warning, `group-holds-most-queries`: one group has more than half of the queries of a subset, so no share can be met. One default source or one shared template does that. Today the build reports success with `test 0`.
-- `build` prints each warning with its count. Today a warning is only in the lock, where no one sees it.
+- A new warning, `group-holds-most-queries`: one group has more than half of the queries of a subset, so it alone decides the side of most of them. One default source or one shared template does that. Today the build reports success with `test 0`.
 - `query-on-two-sides` names the group and one frozen query of each side.
 
 ## Proof

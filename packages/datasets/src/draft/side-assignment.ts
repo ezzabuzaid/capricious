@@ -2,7 +2,12 @@ import type { GroupRoles, Role } from '../declaration/group-roles.ts';
 import type { FrozenSubset } from '../release/frozen-subset.ts';
 import type { GroupRow } from '../warehouse/gold-rows.ts';
 
-export type Assignment = { readonly group: string; readonly role: Role };
+export type Assignment = {
+  readonly group: string;
+  readonly role: Role;
+  /** The frozen query that gave the group its role; none when the salt did. */
+  readonly frozenQuery?: string;
+};
 
 function readFrozenSides(
   subsets: Iterable<FrozenSubset>,
@@ -12,23 +17,29 @@ function readFrozenSides(
     for (const [id, { group, role }] of readings)
       sides
         .getOrInsertComputed(id, () => new Map())
-        .getOrInsert(role, { group, role });
+        .getOrInsert(role, { group, role, frozenQuery: id });
   return sides;
 }
 
 // A group can get a new key when a query joins it, so its frozen queries are
-// those that were published under the key and those that are under it now.
+// those that are under the key now. One that has left the groups view counts
+// for the key that it was published under. One of them is kept for each role.
 function collectFrozenRoles(
   frozen: ReadonlyMap<string, ReadonlyMap<Role, Assignment>>,
   rows: readonly GroupRow[],
-): Map<string, Set<Role>> {
-  const rolesOf = new Map<string, Set<Role>>();
-  const add = (group: string, role: Role) =>
-    rolesOf.getOrInsertComputed(group, () => new Set()).add(role);
-  for (const sides of frozen.values())
-    for (const { group, role } of sides.values()) add(group, role);
+): Map<string, Map<Role, Assignment>> {
+  const rolesOf = new Map<string, Map<Role, Assignment>>();
+  const add = (group: string, role: Role, frozenQuery: string) =>
+    rolesOf
+      .getOrInsertComputed(group, () => new Map())
+      .getOrInsert(role, { group, role, frozenQuery });
+  const present = new Set(rows.map(({ query_id }) => query_id));
+  for (const [id, sides] of frozen)
+    if (!present.has(id))
+      for (const { group, role } of sides.values()) add(group, role, id);
   for (const { query_id, group_key } of rows)
-    for (const role of frozen.get(query_id)?.keys() ?? []) add(group_key, role);
+    for (const role of frozen.get(query_id)?.keys() ?? [])
+      add(group_key, role, query_id);
   return rolesOf;
 }
 
@@ -46,10 +57,14 @@ export function assignSides(
   const frozenRoles = collectFrozenRoles(frozen, rows);
   const assignments = new Map<string, Assignment[]>();
   for (const [group, members] of Map.groupBy(rows, (row) => row.group_key)) {
-    const sides = frozenRoles.get(group) ?? [roles.assignRole(group)];
+    const sides = [
+      ...(frozenRoles.get(group)?.values() ?? [
+        { group, role: roles.assignRole(group) },
+      ]),
+    ];
     for (const { query_id } of members) {
       const ofQuery = assignments.getOrInsertComputed(query_id, () => []);
-      for (const role of sides) ofQuery.push({ group, role });
+      ofQuery.push(...sides);
     }
   }
   for (const [id, sides] of frozen) assignments.set(id, [...sides.values()]);

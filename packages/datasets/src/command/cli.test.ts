@@ -42,6 +42,32 @@ async function lockIn(root: string, dataset: string) {
   );
 }
 
+function questionArticles(up: string): string {
+  return viewFile(
+    'silver_question_articles',
+    ['query_id', 'group_key'],
+    'SELECT id AS query_id, article AS group_key FROM questions',
+    up,
+  );
+}
+
+function questionLinks(
+  articles: string,
+  datasets = '@capricious/datasets',
+): string {
+  return `
+    import { LinkedGroups } from '${datasets}';
+
+    import articles from '${articles}';
+
+    export default new LinkedGroups({
+      name: 'silver_linked',
+      description: 'Questions that share an article.',
+      from: [articles],
+    });
+  `;
+}
+
 function missing(path: string) {
   return assert.rejects(access(path), { code: 'ENOENT' });
 }
@@ -69,6 +95,8 @@ void test('build refreshes the tables and writes each dataset of the project tha
     'questions: 4 written, 0 deleted',
     'help-desk-faq',
     '  asked: dev 2, test 1',
+    '  warn group-holds-most-queries: 1',
+    '    - The group ann of silver_question_groups has 2 of the 3 queries of the subset asked, so it alone decides the side of most of them.',
     '  left out of gold_faq_queries: empty 1',
     `  digest ${lock.digest}`,
     '  output/help-desk-faq',
@@ -96,11 +124,30 @@ void test('a dataset whose queries are all published prints no line of what was 
   assert.deepEqual(run.stdout.split('\n').slice(3), [
     'help-desk-faq',
     '  asked: dev 2, test 1',
+    '  warn group-holds-most-queries: 1',
+    '    - The group ann of silver_question_groups has 2 of the 3 queries of the subset asked, so it alone decides the side of most of them.',
     `  digest ${lock.digest}`,
     '  output/help-desk-faq',
     '1 built, 0 failed',
     '',
   ]);
+});
+
+void test('a build in which no warning has a row prints no line of a warning', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/silver/question-groups.ts': viewFile(
+      'silver_question_groups',
+      ['query_id', 'group_key'],
+      'SELECT id AS query_id, id AS group_key FROM questions',
+    ),
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 0, run.stderr);
+  assert.match(run.stdout, /\n {2}asked: .*\n {2}left out of /);
+  assert.doesNotMatch(run.stdout, /warn/);
 });
 
 void test('a declaration that gives a View as the corpus of a subset is refused with one line that says what to write, and nothing is refreshed', async () => {
@@ -375,11 +422,82 @@ void test('groups that no file declares are refused, as no refresh would make th
   assert.equal(run.exitCode, 1);
   assert.ok(
     run.stderr.includes(
-      'src/gold/faq/faq.ts has 1 problem:\n- its groups are the view "silver_groups", which no file of src/silver or src/gold default-exports, so no refresh makes it: default-export it from a file of src/silver\n',
+      'src/gold/faq/faq.ts has 1 problem:\n- its groups are the view "silver_groups", which no file of src/silver or src/gold default-exports, so no refresh makes it: default-export it, or the dataset that it is a member of, such as its LinkedGroups, from a file of src/silver\n',
     ),
     run.stderr,
   );
   await missing(join(project.path, 'output'));
+});
+
+void test('linked groups refresh with the project and give a dataset its groups', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/silver/question-articles.ts': questionArticles('..'),
+    'src/silver/a-question.ts': questionLinks('./question-articles.ts'),
+  });
+  const faq = join(project.path, 'src/gold/faq/faq.ts');
+  await writeFile(
+    faq,
+    (await readFile(faq, 'utf8'))
+      .replace('import groups from', 'import linked from')
+      .replace('question-groups.ts', 'a-question.ts')
+      .replace('groups }),', 'groups: linked.groups }),'),
+  );
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 0, run.stderr);
+  assert.match(run.stdout, /^silver_linked_components: 1 computed, /m);
+  const { fingerprints } = await lockIn(project.path, 'help-desk-faq');
+  assert.ok('silver_linked_groups' in fingerprints);
+});
+
+void test('a view of linked groups that no file declares is refused by name', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/silver/parts/question-articles.ts': questionArticles('../..'),
+    'src/silver/a-question.ts': questionLinks('./parts/question-articles.ts'),
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.ok(
+    run.stderr.includes(
+      'src/silver/a-question.ts has 1 problem:\n- it takes links from the view "silver_question_articles", which no file of src/silver or src/gold default-exports, so no refresh makes it: default-export it, or the dataset that it is a member of, such as its LinkedGroups, from a file of src/silver\n',
+    ),
+    run.stderr,
+  );
+  await missing(join(project.path, 'output'));
+});
+
+void test('linked groups made with another copy of this package are refused, and the text names npm ls', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/silver/question-articles.ts': questionArticles('..'),
+    'src/silver/a-question.ts': questionLinks(
+      './question-articles.ts',
+      '../../datasets-copy/dist/index.js',
+    ),
+  });
+  await cp(
+    dirname(
+      fileURLToPath(import.meta.resolve('@capricious/datasets/package.json')),
+    ),
+    join(project.path, 'datasets-copy'),
+    {
+      recursive: true,
+      filter: (path) => !/\/(?:src|docs|node_modules)$/.test(path),
+    },
+  );
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.match(
+    run.stderr,
+    /a-question\.ts has 1 problem:\n- the default export is \[LinkedGroups\] of another copy of @capricious\/datasets /,
+  );
 });
 
 void test('a file of gold in no folder of its own is refused, with the place to move it to', async () => {

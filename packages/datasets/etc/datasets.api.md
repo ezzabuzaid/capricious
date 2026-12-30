@@ -5,8 +5,15 @@
 ```ts
 
 import { CompositeDataset } from '@eltjs/elt';
-import type { SQLiteTable } from '@eltjs/elt-sqlite';
-import type { View } from '@eltjs/elt-sqlite';
+import { ComputedDataset } from '@eltjs/elt-sqlite';
+import { SQLiteTable } from '@eltjs/elt-sqlite';
+import { View } from '@eltjs/elt-sqlite';
+
+// @public (undocumented)
+export type BuildResult = {
+    readonly lock: ReleaseLock;
+    readonly warnings: readonly FailedCheck[];
+};
 
 // @public
 export class Corpus {
@@ -35,7 +42,7 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
         card: {
             prose: string;
         };
-    }): Promise<ReleaseLock>;
+    }): Promise<BuildResult>;
     // (undocumented)
     readonly members: readonly [View, ...View[]];
     // (undocumented)
@@ -82,6 +89,22 @@ export class InvalidDeclaration extends Error {
 export class InvalidReleaseLock extends Error {
     // (undocumented)
     readonly name = "InvalidReleaseLock";
+}
+
+// @public
+export class LinkedGroups extends CompositeDataset<SQLiteTable> {
+    constructor(input: {
+        name: string;
+        description: string;
+        from: readonly [View, ...View[]];
+    });
+    // (undocumented)
+    readonly from: readonly [View, ...View[]];
+    readonly groups: View;
+    // (undocumented)
+    readonly members: readonly [View, ComputedDataset<string>, View];
+    // (undocumented)
+    readonly name: string;
 }
 
 // @public (undocumented)

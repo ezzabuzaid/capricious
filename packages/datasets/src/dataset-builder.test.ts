@@ -397,7 +397,7 @@ test('two subsets that share a corpus and have no qrels give one corpus file, a 
     [groups, builder],
   );
 
-  const lock = await builder.build(paths);
+  const { lock } = await builder.build(paths);
 
   const files = Object.keys(await hashFiles(paths.output));
   assert.deepEqual(files, [
@@ -474,7 +474,7 @@ test('a second corpus goes to a file with the name of its subset', async () => {
     [groups, builder],
   );
 
-  const lock = await builder.build(paths);
+  const { lock } = await builder.build(paths);
 
   assert.deepEqual(
     Object.keys(lock.tables).filter((path) => path.startsWith('corpus')),
@@ -522,7 +522,7 @@ test('a dataset with qrels keeps both answers of one query and drops the answers
     [groups, builder],
   );
 
-  const lock = await builder.build(paths);
+  const { lock } = await builder.build(paths);
 
   const answers = new Map<string, Record<string, number>>();
   for (const split of ['dev', 'test']) {
@@ -618,7 +618,7 @@ test('a query with a reason is left out and counted by its reason', async () => 
     [groups, builder],
   );
 
-  const lock = await builder.build(paths);
+  const { lock } = await builder.build(paths);
 
   const published = [
     ...(await readQueries(paths.output, 'keyword', 'dev')).keys(),
@@ -665,7 +665,7 @@ test('a query with a reason is left out whatever the reason says, and its text a
     [groups, builder],
   );
 
-  const lock = await builder.build(paths);
+  const { lock } = await builder.build(paths);
 
   const { published } = await readSides(paths.output, 'keyword');
   assert.deepEqual(published, publishedRows('k', lock.release));
@@ -847,7 +847,7 @@ test('a kept query that no split takes is counted as no_split', async () => {
     [groups, builder],
   );
 
-  const lock = await builder.build(paths);
+  const { lock } = await builder.build(paths);
 
   const held = lock.splits['keyword']?.['test'] ?? 0;
   assert.ok(held > 0);
@@ -885,7 +885,7 @@ test('a query that one of two subsets of a View takes is not counted as no_split
     [groups, builder],
   );
 
-  const lock = await builder.build(paths);
+  const { lock } = await builder.build(paths);
 
   assert.deepEqual(lock.funnel, { gold_keyword: {} });
 });
@@ -926,7 +926,7 @@ test('all and newest take the queries of the draft, a list takes them by its nam
     [groups, builder],
   );
 
-  const lock = await builder.build(paths);
+  const { lock } = await builder.build(paths);
 
   const every = await readQueries(paths.output, 'keyword', 'every');
   assert.equal(lock.release, today);
@@ -994,7 +994,7 @@ test('the lock on the disk names the point, the views, and the rows and sha256 o
     [groups, computed, builder],
   );
 
-  const lock = await builder.build(paths);
+  const { lock } = await builder.build(paths);
 
   const stored = lockFile.parse(
     JSON.parse(await readFile(join(paths.output, 'release.lock.json'), 'utf8')),
@@ -1016,6 +1016,7 @@ test('the lock on the disk names the point, the views, and the rows and sha256 o
     { name: 'subset-with-no-query', severity: 'error', failing: 0 },
     { name: 'published-copy-changed', severity: 'error', failing: 0 },
     { name: 'near-duplicates-on-two-sides', severity: 'warn', failing: 0 },
+    { name: 'group-holds-most-queries', severity: 'warn', failing: 0 },
   ]);
   const files = await hashFiles(paths.output);
   assert.deepEqual(
@@ -1056,8 +1057,8 @@ test('two builds from one point give the same digest and the same bytes', async 
     [groups, builder],
   );
 
-  const one = await builder.build(paths);
-  const other = await builder.build({
+  const { lock: one } = await builder.build(paths);
+  const { lock: other } = await builder.build({
     ...paths,
     output: join(scratch.path, 'again'),
   });
@@ -1090,7 +1091,7 @@ test('a build after new rows replaces the folder and keeps the side of each old 
     { documents, queries: manyQueries('k'), answers: [] },
     [groups, builder],
   );
-  const before = await builder.build(paths);
+  const { lock: before } = await builder.build(paths);
   const oldDev = await readQueries(paths.output, 'keyword', 'dev');
   const oldTest = await readQueries(paths.output, 'keyword', 'test');
   await writeFile(join(paths.output, 'stray.txt'), 'of the old folder');
@@ -1100,7 +1101,7 @@ test('a build after new rows replaces the folder and keeps the side of each old 
     [groups, builder],
   );
 
-  const after = await builder.build(paths);
+  const { lock: after } = await builder.build(paths);
 
   const dev = await readQueries(paths.output, 'keyword', 'dev');
   const held = await readQueries(paths.output, 'keyword', 'test');
@@ -1341,7 +1342,7 @@ test('a View named roles keeps its fingerprint in the lock, beside the text of t
     [groups, builder],
   );
 
-  const lock = await builder.build(paths);
+  const { lock } = await builder.build(paths);
 
   assert.match(String(lock.fingerprints['roles']), /^[0-9a-f]{64}$/);
   assert.equal(lock.roles, roles.rule);
@@ -1369,16 +1370,16 @@ test('a changed rule of a computed dataset that only a second dataset reads move
     new CleanTexts((text) => ({ value: { clean: text } })),
   );
   await load(before.destination, answered, before.derived);
-  const first = await before.first.build(before.paths);
-  const second = await before.second.build(before.neighborPaths);
+  const { lock: first } = await before.first.build(before.paths);
+  const { lock: second } = await before.second.build(before.neighborPaths);
   const after = neighborsIn(
     scratch.path,
     new LoudTexts((text) => ({ value: { clean: `${text}!` } })),
   );
   await load(after.destination, answered, after.derived);
 
-  const firstAgain = await after.first.build(after.paths);
-  const secondAgain = await after.second.build(after.neighborPaths);
+  const { lock: firstAgain } = await after.first.build(after.paths);
+  const { lock: secondAgain } = await after.second.build(after.neighborPaths);
 
   assert.deepEqual(firstAgain.fingerprints, first.fingerprints);
   assert.deepEqual(firstAgain.tables, first.tables);
@@ -1402,7 +1403,7 @@ test('a rule that failed on one input stops the build of the dataset that reads 
     );
   await load(destination, answered, derived);
 
-  const lock = await first.build(paths);
+  const { lock } = await first.build(paths);
 
   assert.equal(lock.tables['corpus.parquet']?.rows, 1);
   await assert.rejects(
@@ -1419,7 +1420,7 @@ test('the lock has a fingerprint of each corpus, queries, qrels and groups View,
   );
   await load(destination, answered, derived);
 
-  const lock = await second.build(neighborPaths);
+  const { lock } = await second.build(neighborPaths);
 
   assert.deepEqual(Object.keys(lock.fingerprints).sort(), [
     'gold_clean',
@@ -1446,7 +1447,8 @@ test('a changed SQL of a View moves its own fingerprint and the digest, also whe
       ],
     });
     await load(destination, twelve, [groups, builder]);
-    return await builder.build(paths);
+    const { lock } = await builder.build(paths);
+    return lock;
   };
   const before = await buildWith('k');
 
@@ -1560,7 +1562,7 @@ test('a failed dataset whose relation is gone does not stop the build', async ()
     database.exec('DROP VIEW silver_dropped');
   }
 
-  const lock = await builder.build(paths);
+  const { lock } = await builder.build(paths);
 
   assert.equal(lock.tables['corpus.parquet']?.rows, 1);
 });
@@ -2007,7 +2009,7 @@ test('a subset publishes a column for each of its features, and a subset without
     [groups, builder],
   );
 
-  const lock = await builder.build(paths);
+  const { lock } = await builder.build(paths);
 
   const keyword = await readSides(paths.output, 'keyword');
   const similar = await readSides(paths.output, 'similar');
@@ -2070,7 +2072,7 @@ test('a feature can be named kept, and the build publishes it and leaves out no 
     [groups, builder],
   );
 
-  const lock = await builder.build(paths);
+  const { lock } = await builder.build(paths);
 
   const { published } = await readSides(paths.output, 'keyword');
   assert.deepEqual(
@@ -2120,7 +2122,7 @@ test('two subsets that share a corpus publish its features once, as typed column
     [groups, builder],
   );
 
-  const lock = await builder.build(paths);
+  const { lock } = await builder.build(paths);
 
   const keyword = await readDocuments(paths.output, 'keyword');
   assert.deepEqual(Object.keys(keyword['d1'] ?? {}), [

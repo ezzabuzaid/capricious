@@ -7,9 +7,10 @@ import { isErrno, isMissingFileError } from '@zukhruf/fs';
 import { Shutdown } from '@zukhruf/shutdown';
 import plur from 'plur';
 
+import { describeCheck } from '../checks/release-refused.ts';
+import type { BuildResult } from '../dataset-builder.ts';
 import { readDraft } from '../release/draft.ts';
 import { hfUpload } from '../release/hf-upload.ts';
-import type { ReleaseLock } from '../release/release-lock.ts';
 import {
   type CommandLine,
   UsageError,
@@ -117,12 +118,12 @@ async function build(
     const { name } = dataset;
     const output = join('output', name);
     try {
-      const lock = await dataset.build({
+      const result = await dataset.build({
         output,
         releases: join('releases', name),
         card: { prose: join(dirname(file), 'card.md') },
       });
-      console.log(resultText(name, output, lock));
+      console.log(resultText(name, output, result));
     } catch (error) {
       failed += 1;
       printError(`${name}: ${errorText(error)}`);
@@ -244,18 +245,15 @@ function counted(count: number, noun: string): string {
 function resultText(
   name: string,
   output: string,
-  { splits, checks, funnel, digest }: ReleaseLock,
+  { lock: { splits, funnel, digest }, warnings }: BuildResult,
 ): string {
   const lines = [
     ...Object.entries(splits).map(
       ([subset, queries]) => `${subset}: ${countsText(queries)}`,
     ),
-    ...checks
-      .filter(({ failing }) => failing > 0)
-      .map(
-        ({ name: check, severity, failing }) =>
-          `${severity} ${check}: ${failing}`,
-      ),
+    ...warnings.flatMap((warning) =>
+      `warn ${describeCheck(warning)}`.split('\n'),
+    ),
     ...Object.entries(funnel)
       .filter(([, reasons]) => Object.keys(reasons).length > 0)
       .map(([view, reasons]) => `left out of ${view}: ${countsText(reasons)}`),
