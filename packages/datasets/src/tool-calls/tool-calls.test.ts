@@ -227,23 +227,23 @@ test.each<{
     },
     {
       name: 'a call with no query',
-      changes: { arguments: '{"corpus":"staff"}' },
+      changes: { arguments: '{"corpus":"tickets"}' },
       reason: 'query_not_text',
     },
     {
       name: 'a call whose query is a number',
-      changes: { arguments: '{"corpus":"staff","question":5}' },
+      changes: { arguments: '{"corpus":"tickets","question":5}' },
       reason: 'query_not_text',
     },
     {
       name: 'a call whose query is null',
-      changes: { arguments: '{"corpus":"staff","question":null}' },
+      changes: { arguments: '{"corpus":"tickets","question":null}' },
       reason: 'query_not_text',
     },
     {
       name: 'a call whose query is only spaces and line ends',
       changes: {
-        arguments: String.raw`{"corpus":"staff","question":" \t\r\n"}`,
+        arguments: String.raw`{"corpus":"tickets","question":" \t\r\n"}`,
       },
       reason: 'empty_query',
     },
@@ -257,13 +257,15 @@ test.each<{
         calls,
         tool: 'search',
         query: 'question',
-        where: { corpus: 'staff' },
+        where: { corpus: 'tickets' },
       });
 
       await load(
         calls,
         [
-          call('good', { arguments: '{"corpus":"staff","question":"words"}' }),
+          call('good', {
+            arguments: '{"corpus":"tickets","question":"words"}',
+          }),
           call('left-out', changes),
         ],
         [queries],
@@ -285,14 +287,14 @@ test.each<{
   [
     {
       name: 'a text',
-      where: { corpus: 'staff' },
-      same: { corpus: 'staff' },
-      other: { corpus: 'proposals' },
+      where: { corpus: 'tickets' },
+      same: { corpus: 'tickets' },
+      other: { corpus: 'articles' },
     },
     {
       name: 'a text, and not null',
-      where: { corpus: 'staff' },
-      same: { corpus: 'staff' },
+      where: { corpus: 'tickets' },
+      same: { corpus: 'tickets' },
       other: { corpus: null },
     },
     {
@@ -333,27 +335,27 @@ test.each<{
     },
     {
       name: 'a value with an apostrophe',
-      where: { corpus: "the staff's" },
-      same: { corpus: "the staff's" },
-      other: { corpus: 'the staffs' },
+      where: { corpus: "the ticket's" },
+      same: { corpus: "the ticket's" },
+      other: { corpus: 'the tickets' },
     },
     {
       name: 'a name with a dot, which is no path',
-      where: { 'filter.corpus': 'staff' },
-      same: { 'filter.corpus': 'staff', filter: { corpus: 'proposals' } },
-      other: { 'filter.corpus': 'proposals', filter: { corpus: 'staff' } },
+      where: { 'filter.corpus': 'tickets' },
+      same: { 'filter.corpus': 'tickets', filter: { corpus: 'articles' } },
+      other: { 'filter.corpus': 'articles', filter: { corpus: 'tickets' } },
     },
     {
       name: 'a name with quotes and a backslash',
-      where: { [String.raw`a"b'c\d`]: 'staff' },
-      same: { [String.raw`a"b'c\d`]: 'staff' },
-      other: { [String.raw`a"b'c\d`]: 'proposals' },
+      where: { [String.raw`a"b'c\d`]: 'tickets' },
+      same: { [String.raw`a"b'c\d`]: 'tickets' },
+      other: { [String.raw`a"b'c\d`]: 'articles' },
     },
     {
       name: 'both of two arguments',
-      where: { corpus: 'staff', page: 1 },
-      same: { corpus: 'staff', page: 1 },
-      other: { corpus: 'staff', page: 2 },
+      where: { corpus: 'tickets', page: 1 },
+      same: { corpus: 'tickets', page: 1 },
+      other: { corpus: 'tickets', page: 2 },
     },
   ],
   ({ name, where, same, other }) =>
@@ -397,7 +399,7 @@ test('a failed call of another value is not there, and a failed call that where 
     calls,
     tool: 'search',
     query: 'question',
-    where: { corpus: 'staff' },
+    where: { corpus: 'tickets' },
   });
   const failed = (id: string, given: object) =>
     call(id, {
@@ -408,8 +410,8 @@ test('a failed call of another value is not there, and a failed call that where 
   await load(
     calls,
     [
-      failed('same', { corpus: 'staff' }),
-      failed('other', { corpus: 'proposals' }),
+      failed('same', { corpus: 'tickets' }),
+      failed('other', { corpus: 'articles' }),
       failed('missing', {}),
     ],
     [queries],
@@ -427,7 +429,7 @@ test('a query argument and a tool whose names have a dot, a quote or an apostrop
   const queries = new ToolCallQueries({
     name: 'gold_queries',
     calls,
-    tool: "staff's search",
+    tool: "ticket's search",
     query: `the "user's" q.text`,
   });
 
@@ -435,7 +437,7 @@ test('a query argument and a tool whose names have a dot, a quote or an apostrop
     calls,
     [
       call('c1', {
-        tool: "staff's search",
+        tool: "ticket's search",
         arguments: JSON.stringify({ [`the "user's" q.text`]: 'words' }),
       }),
     ],
@@ -855,7 +857,7 @@ test('the arguments of a tool say which names and values query and where take', 
   const calls = callsIn(scratch.path);
   type SearchArguments = {
     question: string;
-    corpus?: 'staff' | 'proposals';
+    corpus?: 'tickets' | 'articles';
     limit: number;
     tags: string[];
     hint: string | null;
@@ -867,7 +869,7 @@ test('the arguments of a tool say which names and values query and where take', 
     new ToolCallQueries<SearchArguments>({
       ...base,
       query: 'question',
-      where: { corpus: 'staff', limit: 5 },
+      where: { corpus: 'tickets', limit: 5 },
     }),
     new ToolCallQueries<SearchArguments>({
       ...base,

@@ -158,19 +158,19 @@ An MCP server can answer a failed tool with status 200 and `isError` in the resu
 Then the queries view of a subset takes the calls of one tool:
 
 ```ts
-// src/gold/proposals-search/queries.ts
+// src/gold/article-search/queries.ts
 import { ToolCallQueries } from '@capricious/datasets/tool-calls';
 
 import calls from '../../silver/tool-calls.ts';
 
-type SearchArguments = { question: string; corpus: 'staff' | 'proposals' };
+type SearchArguments = { question: string; corpus: 'articles' | 'tickets' };
 
 export default new ToolCallQueries<SearchArguments>({
-  name: 'gold_proposals_search_queries',
+  name: 'gold_article_search_queries',
   calls,
   tool: 'search',
   query: 'question', // the argument that is the text of the query
-  where: { corpus: 'proposals' }, // leave it out to take every call of the tool
+  where: { corpus: 'articles' }, // leave it out to take every call of the tool
 });
 ```
 
@@ -418,7 +418,7 @@ Two builds from one point of the warehouse give one digest and the same bytes. E
 | Consumer                                          | How                                                      | Record |
 | ------------------------------------------------- | -------------------------------------------------------- | ------ |
 | agent-backlog `apps/eval/dataset-builder` (first) | the main entry, with the command                         | #8990  |
-| semantic-layer `apps/eval/dataset-builder`        | the main entry, the command and the subpath `tool-calls` | #12060 |
+| a private repo                                    | the main entry, the command and the subpath `tool-calls` | #12060 |
 | agent-plugin memory-curator eval (later)          | `DatasetBuilder`, `GroupRoles`                           | #10136 |
 
 ## The same concepts in other systems

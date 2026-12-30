@@ -4,7 +4,7 @@ Status: accepted, 2026-12-30 (Ezz ruled on the paper, #12051).
 
 ## Context
 
-A search tool that a model calls, over MCP or inside an agent, gets its query as an argument of the call. A dataset of real questions reads them from where the calls were recorded. Today each host writes that in SQL: DataHub's `proposals-search` parses JSON-RPC bodies in one view, tags the failed and empty calls in a second and groups them by conversation in a third.
+A search tool that a model calls, over MCP or inside an agent, gets its query as an argument of the call. A dataset of real questions reads them from where the calls were recorded. Today each host writes that in SQL: one private project parses JSON-RPC bodies in one view, tags the failed and empty calls in a second and groups them by conversation in a third.
 
 Langfuse, LangSmith and Phoenix each make a dataset from recorded traces. This package has nothing for it.
 
@@ -30,15 +30,15 @@ export default new ConversationGroups({
   withoutConversation: new InactivityGap({ minutes: 15 }), // or new OwnGroup()
 });
 
-// gold/proposals-search/queries.ts: the queries view of a subset
-type SearchArguments = { question: string; corpus: 'staff' | 'proposals' };
+// gold/article-search/queries.ts: the queries view of a subset
+type SearchArguments = { question: string; corpus: 'articles' | 'tickets' };
 
 export default new ToolCallQueries<SearchArguments>({
-  name: 'gold_proposals_search_queries',
+  name: 'gold_article_search_queries',
   calls,
   tool: 'search',
   query: 'question',
-  where: { corpus: 'proposals' },
+  where: { corpus: 'articles' },
 });
 ```
 
@@ -79,11 +79,10 @@ export default new ToolCallQueries<SearchArguments>({
 - A late call can join two gap groups that a release froze on different sides. The check `query-on-two-sides` then stops the build.
 - One call is one query. agent-backlog's searches do not fit, since one Bash call can hold several.
 - A host adds features with its own `View` over `ToolCallQueries`.
-- `proposals-search` splits its reason `empty_question` in `query_not_text` and `empty_query`. It has no frozen release.
 
 ## Rejected
 
 - **A primitive for MCP.** MCP says how a call is made, not where it is stored.
 - **A class here that maps spans.** A store decides where an attribute is and what a missing one looks like: ClickHouse gives an empty text (probed 2026-12-30), so every call without a conversation would share one.
 - **A package of its own.** Both outputs are this package's own shapes, and no other package may import this one ([ADR 0017](../../../../docs/adr/0017-the-dataset-framework-is-capricious-datasets-and-no-other-package-imports-it.md)), so one contract would live in two packages that cannot see each other.
-- **`tool` on `ConversationGroups`.** On DataHub's log, groups over every tool leave the 17 proposals searches without a conversation in 10 groups, as groups over `search` alone do (2026-12-30).
+- **`tool` on `ConversationGroups`.** On a real log, groups over every tool leave the searches without a conversation in the same groups as groups over that one tool.
