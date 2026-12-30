@@ -3,8 +3,8 @@ import { chmod, lstat, mkdir, readFile, rm, symlink } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { test } from '@testrig/parameterized';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 import { Command } from '@zukhruf/process';
 
 import { FileContentError, openRoot } from './index.ts';

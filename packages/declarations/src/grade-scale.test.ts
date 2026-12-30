@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
+import { test } from '@testrig/parameterized';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 
 import type { GradeScale } from '@capricious/assessor';
 import { JsonQrelsLayout } from '@capricious/collections';

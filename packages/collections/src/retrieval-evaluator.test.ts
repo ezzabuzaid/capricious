@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 
+import { test } from '@testrig/parameterized';
 import {
   NormalizedDcg,
   RankedPrecision,
@@ -8,7 +9,6 @@ import {
   TrecQrels,
   TrecRun,
 } from '@zukhruf/evals/ranking';
-import { test } from '@zukhruf/parameterized-test';
 
 import { MemoryCorpus, RetrievalEvaluator, TestCollection } from './index.ts';
 

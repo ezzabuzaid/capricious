@@ -13,8 +13,8 @@ import {
 import { createServer } from 'node:net';
 import { dirname, join, relative } from 'node:path';
 
+import { test } from '@testrig/parameterized';
 import { TemporaryFiles, isErrno } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 import { Command, ExitError } from '@zukhruf/process';
 
 import { capricious, cli } from './testing/capricious.ts';

@@ -18,6 +18,7 @@ import { dirname, join, relative } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 
+import { test } from '@testrig/parameterized';
 import {
   type BatchApi,
   BatchMismatchError,
@@ -26,7 +27,6 @@ import {
 } from '@zukhruf/batch';
 import { JsonDecision, TrecRes } from '@zukhruf/evals/ranking';
 import { isErrno } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 import { Command } from '@zukhruf/process';
 import { z } from 'zod';
 

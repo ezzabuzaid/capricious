@@ -15,8 +15,8 @@ import { createServer } from 'node:net';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { test } from '@testrig/parameterized';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 import { Command, ExitError } from '@zukhruf/process';
 
 import {

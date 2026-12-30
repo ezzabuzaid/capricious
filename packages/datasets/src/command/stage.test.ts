@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { test } from '@testrig/parameterized';
 import { poll } from '@zukhruf/async';
-import { test } from '@zukhruf/parameterized-test';
 
 import { lockFile } from '../release/release-lock.ts';
 import { faqProject, goldFolder } from '../testing/dataset-project.ts';

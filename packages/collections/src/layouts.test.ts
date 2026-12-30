@@ -10,6 +10,7 @@ import {
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { test } from '@testrig/parameterized';
 import { RefusedDataError } from '@zukhruf/evals/ranking';
 import {
   type DirEntry,
@@ -18,7 +19,6 @@ import {
   type FileSystem,
   TemporaryFiles,
 } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 
 import {
   BeirLayout,

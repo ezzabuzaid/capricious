@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 
+import { test } from '@testrig/parameterized';
 import {
   NormalizedDcg,
   Qrels,
@@ -10,7 +11,6 @@ import {
   Unjudged,
 } from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 
 import {
   type ColumnValues,

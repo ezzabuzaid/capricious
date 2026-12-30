@@ -9,7 +9,7 @@ import {
 } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 
-import { test } from '@zukhruf/parameterized-test';
+import { test } from '@testrig/parameterized';
 import { Command } from '@zukhruf/process';
 import { z } from 'zod';
 

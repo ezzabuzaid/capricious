@@ -8,10 +8,10 @@ import { setImmediate } from 'node:timers/promises';
 import { inspect } from 'node:util';
 import { BroadcastChannel, type Worker } from 'node:worker_threads';
 
+import { test } from '@testrig/parameterized';
 import { untilAborted } from '@zukhruf/async';
 import type { ModelCall } from '@zukhruf/evals';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 import type { QueryType, RetrieveOptions } from '@zukhruf/retrieval';
 
 import { MemoryCorpus, Topics } from '@capricious/collections';

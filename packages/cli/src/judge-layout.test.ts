@@ -3,8 +3,8 @@ import { hash } from 'node:crypto';
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { test } from '@testrig/parameterized';
 import { DirFileSystem } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 
 import { UmbrelaJudge } from '@capricious/assessor';
 import { JsonQrelsLayout } from '@capricious/collections';

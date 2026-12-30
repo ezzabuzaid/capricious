@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 
+import { test } from '@testrig/parameterized';
 import { report } from '@zukhruf/errors';
 import { RefusedDataError } from '@zukhruf/evals/ranking';
 import { DirFileSystem, type FileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { RefusedCardError } from '@zukhruf/hugging-face';
-import { test } from '@zukhruf/parameterized-test';
 
 import {
   BeirLayout,

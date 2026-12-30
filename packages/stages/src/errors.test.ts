@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 
+import { test } from '@testrig/parameterized';
 import { report } from '@zukhruf/errors';
 import { CorruptJournalError } from '@zukhruf/journal';
-import { test } from '@zukhruf/parameterized-test';
 
 import * as errors from './errors.ts';
 

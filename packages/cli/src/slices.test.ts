@@ -4,8 +4,8 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
+import { test } from '@testrig/parameterized';
 import { DirFileSystem } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 import { z } from 'zod';
 
 import { capricious } from './testing/capricious.ts';

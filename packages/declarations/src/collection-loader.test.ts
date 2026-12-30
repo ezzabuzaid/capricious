@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { test } from '@testrig/parameterized';
 import { NormalizedDcg, RefusedDataError } from '@zukhruf/evals/ranking';
 import {
   DirFileSystem,
@@ -9,7 +10,6 @@ import {
   type FileSystem,
   TemporaryFiles,
 } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 
 import { JsonQrelsLayout, MemoryCorpus } from '@capricious/collections';
 

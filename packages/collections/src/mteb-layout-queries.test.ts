@@ -14,10 +14,10 @@ import {
 } from 'node:fs/promises';
 import { dirname, join, posix } from 'node:path';
 
+import { test } from '@testrig/parameterized';
 import { Qrels, RefusedDataError } from '@zukhruf/evals/ranking';
 import { DirFileSystem, FileNotFoundError, TemporaryFiles } from '@zukhruf/fs';
 import { DatasetCard } from '@zukhruf/hugging-face';
-import { test } from '@zukhruf/parameterized-test';
 import { Command } from '@zukhruf/process';
 import { parquetMetadata } from 'hyparquet';
 import { parquetWriteBuffer } from 'hyparquet-writer';

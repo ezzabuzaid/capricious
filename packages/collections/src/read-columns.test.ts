@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 
+import { test } from '@testrig/parameterized';
 import { RefusedDataError } from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 import { parquetWriteBuffer } from 'hyparquet-writer';
 
 import { BeirLayout, JsonQrelsLayout, MtebLayout } from './index.ts';

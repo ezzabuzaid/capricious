@@ -6,10 +6,10 @@ import {
   GatewayRateLimitError,
   GatewayResponseError,
 } from '@ai-sdk/gateway';
+import { test } from '@testrig/parameterized';
 import type { Clock } from '@zukhruf/async';
 import { report } from '@zukhruf/errors';
 import { JsonQrels, TrecRun } from '@zukhruf/evals/ranking';
-import { test } from '@zukhruf/parameterized-test';
 import {
   FusionRetriever,
   type Passage,

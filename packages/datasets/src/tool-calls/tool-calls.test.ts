@@ -15,9 +15,9 @@ import {
   View,
   warehouse,
 } from '@eltjs/elt-sqlite';
+import { test } from '@testrig/parameterized';
 import { SemaphoreSlim } from '@zukhruf/async';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 import { open } from '@zukhruf/sqlite-open';
 
 import { MtebLayout, type RowFormat } from '@capricious/collections';

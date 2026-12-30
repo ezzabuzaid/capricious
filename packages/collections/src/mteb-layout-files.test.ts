@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { gzipSync, zstdCompressSync } from 'node:zlib';
 
+import { test } from '@testrig/parameterized';
 import { JsonQrels, RefusedDataError } from '@zukhruf/evals/ranking';
 import {
   type DirEntry,
@@ -12,7 +13,6 @@ import {
   type FileSystem,
   TemporaryFiles,
 } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 import {
   type ColumnMetaData,
   type FileMetaData,

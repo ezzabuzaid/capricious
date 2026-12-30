@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 
-import { test } from '@zukhruf/parameterized-test';
+import { test } from '@testrig/parameterized';
 import { Command } from '@zukhruf/process';
 
 import type { StagesEvent } from '@capricious/stages';

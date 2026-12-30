@@ -11,8 +11,8 @@ import {
 import { devNull } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 
+import { test } from '@testrig/parameterized';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 import { Command, ProgramNotFoundError } from '@zukhruf/process';
 
 import { capricious, cli } from './testing/capricious.ts';

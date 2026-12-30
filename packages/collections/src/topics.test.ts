@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
+import { test } from '@testrig/parameterized';
 import { RefusedDataError } from '@zukhruf/evals/ranking';
-import { test } from '@zukhruf/parameterized-test';
 
 import { MemoryCorpus, Topics } from './index.ts';
 

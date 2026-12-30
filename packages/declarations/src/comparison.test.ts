@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 
+import { test } from '@testrig/parameterized';
 import { Ratio } from '@zukhruf/evals';
 import {
   HitRate,
@@ -9,7 +10,6 @@ import {
   ReciprocalRank,
 } from '@zukhruf/evals/ranking';
 import { DirFileSystem } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 
 import { JsonQrelsLayout } from '@capricious/collections';
 

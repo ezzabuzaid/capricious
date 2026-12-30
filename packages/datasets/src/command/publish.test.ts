@@ -9,8 +9,8 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { test } from '@testrig/parameterized';
 import { poll } from '@zukhruf/async';
-import { test } from '@zukhruf/parameterized-test';
 
 import { ReleaseLock } from '../index.ts';
 import { lockFile } from '../release/release-lock.ts';

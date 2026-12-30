@@ -3,9 +3,9 @@ import { readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { test } from '@testrig/parameterized';
 import { TemporaryFiles } from '@zukhruf/fs';
 import { StageFailedError } from '@zukhruf/incremental';
-import { test } from '@zukhruf/parameterized-test';
 import { z } from 'zod';
 
 import {

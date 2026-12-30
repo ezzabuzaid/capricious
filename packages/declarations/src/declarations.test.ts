@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { chmod, mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { test } from '@testrig/parameterized';
 import { NormalizedDcg } from '@zukhruf/evals/ranking';
 import { DirFileSystem, FileNotFoundError, TemporaryFiles } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 
 import type { Judge } from '@capricious/assessor';
 import { JsonQrelsLayout } from '@capricious/collections';

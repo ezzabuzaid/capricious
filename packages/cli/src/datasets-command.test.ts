@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readdir, realpath } from 'node:fs/promises';
 
+import { test } from '@testrig/parameterized';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 import { Command } from '@zukhruf/process';
 
 import { cli } from './testing/capricious.ts';

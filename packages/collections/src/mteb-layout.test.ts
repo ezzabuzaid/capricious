@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { test } from '@testrig/parameterized';
 import { JsonQrels, Qrels } from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { DatasetCard, DatasetRepository } from '@zukhruf/hugging-face';
-import { test } from '@zukhruf/parameterized-test';
 import { parquetMetadata, parquetReadObjects } from 'hyparquet';
 import { parse } from 'yaml';
 import { z } from 'zod';

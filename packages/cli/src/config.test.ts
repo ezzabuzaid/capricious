@@ -17,6 +17,7 @@ import { join, relative } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { stripVTControlCharacters } from 'node:util';
 
+import { test } from '@testrig/parameterized';
 import {
   JsonQrels,
   JsonVerdicts,
@@ -24,7 +25,6 @@ import {
   TrecRun,
 } from '@zukhruf/evals/ranking';
 import { TemporaryFiles } from '@zukhruf/fs';
-import { test } from '@zukhruf/parameterized-test';
 import { z } from 'zod';
 
 import { blocksAsCut } from './testing/blocked-lines.ts';

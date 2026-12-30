@@ -11,7 +11,7 @@ import {
 
 await prePush([
   new MergeUpstream(),
-  new NewestRelease({ scopes: ['@zukhruf', '@eltjs'] }),
+  new NewestRelease({ scopes: ['@zukhruf', '@eltjs', '@testrig'] }),
   new Build({
     targets: ['lint', 'build', 'typecheck', 'api-report'],
     env: { NODE_ENV: 'production' },

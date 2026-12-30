@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { glob, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { test } from '@zukhruf/parameterized-test';
+import { test } from '@testrig/parameterized';
 
 import { JudgmentsFile } from '@capricious/assessor';
 
