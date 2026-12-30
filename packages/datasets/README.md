@@ -1,6 +1,6 @@
 # @capricious/datasets
 
-Builds a versioned evaluation dataset from raw sources in three layers, and writes each release as a Hugging Face dataset folder with a lock file. The layers are bronze (the source as it was copied), silver (facts of the domain) and gold (one consumer's shape). [elt](https://github.com/ezzabuzaid/elt) runs the copies and the derived tables; `MtebLayout` of [`@capricious/collections`](../collections) writes the Hugging Face layout, and `@zukhruf/hugging-face` the card. This package adds what turns tables into a dataset release: the sides (`dev` and `test`), splits, subsets, releases, the checks and the lock file.
+Builds a versioned evaluation dataset from raw sources in three layers, and writes each release as a Hugging Face dataset folder with a lock file. The layers are bronze (the source as it was copied), silver (facts of the domain) and gold (one consumer's shape). [elt](https://github.com/ezzabuzaid/elt) runs the copies and the derived tables; `MtebLayout` of [`@capricious/collections`](../collections) writes the Hugging Face layout, and `@zukhruf/hugging-face` the card. This package adds what turns tables into a dataset release: the sides (`dev` and `test`), splits, subsets, releases, the checks and the lock file. Its subpath `@capricious/datasets/tool-calls` makes the queries and the groups of a dataset from recorded tool calls.
 
 The words in these documents have one meaning each. See the glossary in [GLOSSARY.md](./GLOSSARY.md).
 
@@ -408,17 +408,17 @@ Two builds from one point of the warehouse give one digest and the same bytes. E
 
 ## What the package does not do
 
-- **It does not copy, derive tables, read as of a point or redact.** elt does these ([ADR 0002](./docs/adr/0002-a-dataset-builder-composes-an-elt-pipeline-and-owns-no-sql-engine.md)).
+- **It does not copy, refresh tables, read as of a point or redact.** elt does these ([ADR 0002](./docs/adr/0002-a-dataset-builder-composes-an-elt-pipeline-and-owns-no-sql-engine.md)). `ToolCallQueries` and `ConversationGroups` hold the SQL of their views, and elt runs it.
 - **It does not write the Hugging Face layout or card.** `@capricious/collections` writes the layout and `@zukhruf/hugging-face` the card (card metadata fields: zukhruf #9389).
 - **It has no client of Hugging Face, and it does not judge.** `stage` and `publish` start the `hf` CLI, and the evaluation judges.
 - **It does not look for secrets yet** (#9395). `publish` does not stop for one, so do not publish a dataset whose data can hold a secret before it does.
 
 ## Who uses it
 
-| Consumer                                          | How                            | Record |
-| ------------------------------------------------- | ------------------------------ | ------ |
-| agent-backlog `apps/eval/dataset-builder` (first) | everything, with the command   | #8990  |
-| agent-plugin memory-curator eval (later)          | `DatasetBuilder`, `GroupRoles` | #10136 |
+| Consumer                                          | How                              | Record |
+| ------------------------------------------------- | -------------------------------- | ------ |
+| agent-backlog `apps/eval/dataset-builder` (first) | the main entry, with the command | #8990  |
+| agent-plugin memory-curator eval (later)          | `DatasetBuilder`, `GroupRoles`   | #10136 |
 
 ## The same concepts in other systems
 
@@ -537,7 +537,7 @@ export class ReleaseLock {
 }
 ```
 
-A split takes the queries of its role from `all` releases, from the frozen ones (`closed`), from the draft alone (`newest`), or from the releases it names. A split with no query is not in the folder, and the lock counts 0 for it. When no split of any subset has a query, `build` writes no draft and throws `The release <name> is not a Hugging Face dataset: README.md: the config "default" names no data_files, and the search of datasets finds no data file`. A kept query that no split takes is in the funnel, as `no_split`.
+A split takes the queries of its role from `all` releases, from the frozen ones (`closed`), from the draft alone (`newest`), or from the releases it names. A split with no query is not in the folder, and the lock counts 0 for it. When the subsets have queries and no split takes one, `build` writes no draft and throws `The release <name> is not a Hugging Face dataset: README.md: the config "default" names no data_files, and the search of datasets finds no data file`. A kept query that no split takes is in the funnel, as `no_split`.
 
 `@capricious/datasets/tool-calls`:
 
@@ -594,7 +594,7 @@ export class OwnGroup implements WithoutConversation {}
 **Decisions**
 
 - [ADR 0001](./docs/adr/0001-the-package-is-named-datasets-and-its-classes-follow-hugging-face-tfds-dagster-and-dbt.md): the package is named datasets, and its classes follow Hugging Face, TFDS, Dagster and dbt (superseded in part on 2026-12-24: the later name is `@capricious/datasets`).
-- [ADR 0002](./docs/adr/0002-a-dataset-builder-composes-an-elt-pipeline-and-owns-no-sql-engine.md): a dataset builder composes an elt pipeline and owns no SQL engine (superseded in part by ADR 0008: a builder takes no pipeline).
+- [ADR 0002](./docs/adr/0002-a-dataset-builder-composes-an-elt-pipeline-and-owns-no-sql-engine.md): a dataset builder composes an elt pipeline and owns no SQL engine (superseded in part by ADR 0008: a builder takes no pipeline; and by ADR 0015: the views of tool calls need this package).
 - [ADR 0003](./docs/adr/0003-roles-are-assigned-once-per-group-by-an-elt-rule-and-splits-are-sql-selections.md): roles are assigned once per group by an elt rule, and splits are SQL selections (superseded in part by ADR 0006 to ADR 0009, and on 2026-12-23: the roles are no elt rule).
 - [ADR 0004](./docs/adr/0004-a-build-reads-bronze-as-of-the-release-point-and-writes-a-release-lock.md): a build reads bronze as of the release point and writes a release lock (superseded in part by ADR 0007 to ADR 0009).
 - [ADR 0005](./docs/adr/0005-rules-tag-rows-and-a-blocking-check-stops-the-build-before-it-writes.md): rules tag rows, and a blocking check stops the build before it writes (superseded in part on 2026-12-22: the checks run in `build`, and the list of blocking checks changed).
