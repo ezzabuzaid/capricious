@@ -26,17 +26,17 @@ import {
   Corpus,
   DatasetBuilder,
   GroupRoles,
-  LinkedGroups,
   Split,
   Subset,
-} from '../index.ts';
+} from '../../index.ts';
+import { LinkedGroups } from '../linked-groups/index.ts';
 import {
   ConversationGroups,
   InactivityGap,
   OwnGroup,
   ToolCallQueries,
   ToolCalls,
-} from '../tool-calls.ts';
+} from './index.ts';
 
 type Call = {
   readonly call_id: string;

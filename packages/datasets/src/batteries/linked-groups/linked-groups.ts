@@ -1,7 +1,7 @@
 import { CompositeDataset } from '@eltjs/elt';
 import { ComputedDataset, type SQLiteTable, View } from '@eltjs/elt-sqlite';
 
-import { literal } from '../warehouse/literal.ts';
+import { literal } from '../literal.ts';
 import { LinkedComponents } from './linked-components.ts';
 
 // SQLite reads a blob as JSONB, so one could pass as NULL or as a text. An

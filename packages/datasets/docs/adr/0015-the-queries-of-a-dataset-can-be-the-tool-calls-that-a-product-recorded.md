@@ -1,6 +1,6 @@
 # 15. The queries of a dataset can be the tool calls that a product recorded
 
-Status: accepted, 2026-12-30 (Ezz ruled on the paper, #12051).
+Status: accepted, 2026-12-30 (Ezz ruled on the paper, #12051). Amended on 2026-12-31 by [ADR 0018](./0018-a-battery-makes-a-view-for-a-place-of-the-core-and-the-core-knows-no-battery.md): the classes are in `src/batteries/tool-calls`, and import nothing of the core.
 
 ## Context
 

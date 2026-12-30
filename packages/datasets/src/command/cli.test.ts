@@ -20,6 +20,9 @@ import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 
 import { test } from '@testrig/parameterized';
+import { DirFileSystem } from '@zukhruf/fs';
+
+import { MtebLayout } from '@capricious/collections';
 
 import { lockFile } from '../release/release-lock.ts';
 import {
@@ -53,7 +56,7 @@ function questionArticles(up: string): string {
 
 function questionLinks(articles: string): string {
   return `
-    import { LinkedGroups } from '@capricious/datasets';
+    import { LinkedGroups } from '@capricious/datasets/linked-groups';
 
     import articles from '${articles}';
 
@@ -449,6 +452,71 @@ void test('linked groups refresh with the project and give a dataset its groups'
   assert.ok('silver_linked_groups' in fingerprints);
 });
 
+void test('a battery that a project wrote gives a dataset its groups, and its own error refuses a wrong option', async () => {
+  const silver = (separator: string) => `
+    import { destination } from '../destination.ts';
+    import { FirstWordGroups } from '../lib/first-word-groups.ts';
+
+    export default new FirstWordGroups({
+      into: destination,
+      name: 'silver_first_words',
+      separator: '${separator}',
+    });
+  `;
+  await using project = await datasetProject({
+    ...faqProject,
+    // Two customers begin with one word, so their groups are not these.
+    'src/bronze/help-desk.ts': faqProject['src/bronze/help-desk.ts'].replace(
+      'cheaper plan',
+      'forgot plan',
+    ),
+    'src/lib/first-word-groups.ts': `
+      import { View } from '@eltjs/elt-sqlite';
+
+      export class FirstWordGroups extends View {
+        constructor({ into, name, separator }) {
+          if (separator === '')
+            throw new RangeError(\`The groups \${name} have an empty separator: give the text that ends a word.\`);
+          super({
+            into,
+            name,
+            description: 'Questions that begin with one word.',
+            columns: { query_id: 'The question.', group_key: 'Its first word.' },
+            sql: \`SELECT id AS query_id, substr(text, 1, instr(text || '\${separator}', '\${separator}') - 1) AS group_key FROM questions WHERE text <> ''\`,
+          });
+        }
+      }
+    `,
+    'src/silver/question-groups.ts': silver(' '),
+  });
+  const build = () => capriciousDatasets(project.path, 'build').run();
+
+  const built = await build();
+  const sides = await Promise.all(
+    ['dev', 'test'].map(async (split) => {
+      const { queries } = await new MtebLayout({ subset: 'asked', split }).read(
+        new DirFileSystem(join(project.path, 'output/help-desk-faq')),
+      );
+      return [...queries.keys()].toSorted();
+    }),
+  );
+  await writeFile(
+    join(project.path, 'src/silver/question-groups.ts'),
+    silver(''),
+  );
+  const refused = await build();
+
+  assert.equal(built.exitCode, 0, built.stderr);
+  assert.deepEqual(sides, [['10', '12'], ['11']]);
+  assert.equal(refused.exitCode, 1);
+  assert.ok(
+    refused.stderr.includes(
+      'src/silver/question-groups.ts has 1 problem:\n- does not load: RangeError: The groups silver_first_words have an empty separator: give the text that ends a word.\n',
+    ),
+    refused.stderr,
+  );
+});
+
 void test('a view of linked groups that no file declares is refused by name', async () => {
   await using project = await datasetProject({
     ...faqProject,
@@ -701,7 +769,7 @@ void test('linked groups of a view of another warehouse are refused, and the fil
       '../other',
     ),
     'src/silver/linked.ts': `
-      import { LinkedGroups } from '@capricious/datasets';
+      import { LinkedGroups } from '@capricious/datasets/linked-groups';
 
       import articles from './question-articles.ts';
       import tickets from './question-tickets.ts';

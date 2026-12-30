@@ -1,6 +1,6 @@
 # @capricious/datasets
 
-Builds a versioned evaluation dataset from raw sources in three layers, and writes each release as a Hugging Face dataset folder with a lock file. The layers are bronze (the source as it was copied), silver (facts of the domain) and gold (one consumer's shape). [elt](https://github.com/ezzabuzaid/elt) runs the copies and the derived tables; `MtebLayout` of [`@capricious/collections`](../collections) writes the Hugging Face layout, and `@zukhruf/hugging-face` the card. This package adds what turns tables into a dataset release: the sides (`dev` and `test`), splits, subsets, releases, the checks and the lock file. Its subpath `@capricious/datasets/tool-calls` makes the queries and the groups of a dataset from recorded tool calls.
+Builds a versioned evaluation dataset from raw sources in three layers, and writes each release as a Hugging Face dataset folder with a lock file. The layers are bronze (the source as it was copied), silver (facts of the domain) and gold (one consumer's shape). [elt](https://github.com/ezzabuzaid/elt) runs the copies and the derived tables; `MtebLayout` of [`@capricious/collections`](../collections) writes the Hugging Face layout, and `@zukhruf/hugging-face` the card. This package adds what turns tables into a dataset release: the sides (`dev` and `test`), splits, subsets, releases, the checks and the lock file. That is its core, the main entry. [Batteries](#batteries) make some of the views that a dataset needs, and each has an entry of its own.
 
 The words in these documents have one meaning each. See the glossary in [GLOSSARY.md](./GLOSSARY.md).
 
@@ -66,47 +66,7 @@ A view gives these columns, by name:
 | qrels   | `query-id`, `corpus-id`, `score`                                              |
 | groups  | `query_id`, `group_key`                                                       |
 
-### Keep linked queries on one side
-
-`GroupRoles` keeps each group on one side. Often the project does not know the groups, but it knows links: questions 1 and 2 were written from article A, and questions 2 and 3 from article B. All three belong on one side. `LinkedGroups` finds such groups:
-
-```ts
-// src/silver/question-groups.ts
-import { LinkedGroups } from '@capricious/datasets';
-
-import questionArticles from './question-articles.ts';
-
-// a view: (query_id, group_key)
-
-export default new LinkedGroups({
-  name: 'silver_question',
-  description: 'Questions that share an article, directly or through others.',
-  from: [questionArticles],
-});
-```
-
-The dataset takes its view `groups`:
-
-```ts
-const roles = new GroupRoles({
-  salt: 'help-desk',
-  devShare: 0.5,
-  groups: questionGroups.groups,
-});
-```
-
-A view of `from` has one row for each link, so a query can have several rows. `from` takes any groups view, such as `ConversationGroups` or the `groups` of other linked groups. A file default-exports each of them. A key counts within its own view: conversation `12` and article `12` do not join.
-
-| Input                                                                         | Result                                                        |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `group_key` is NULL                                                           | the row links nothing; a query with no other link is alone    |
-| a query is in no view                                                         | `missing-or-doubled-row` refuses the build and names it       |
-| `group_key` is empty or not text, or `query_id` is missing, empty or not text | the refresh fails, and the message names the view and the row |
-| a row is there twice                                                          | one link                                                      |
-
-The key of a group is the smallest id of its queries, the shorter id first. The release publishes that key and no link. The key can be the id of a query that the release leaves out, so keep a query whose id is private out of the views of `from`. Keep the links of a frozen query in the views: without them, a new query of the same source can get the other side with no error.
-
-It is an elt `CompositeDataset` of `<name>_links`, `<name>_components` and `<name>_groups`. The last one has one row for each query, and any view can read it. The decisions are in [ADR 0016](./docs/adr/0016-linked-groups-join-the-queries-that-share-a-source-directly-or-through-others.md).
+Each view is SQL that you write, or comes from a [battery](#batteries). A dataset can use one for its groups and your own SQL for its queries: a build sees views and not where they come from.
 
 ### Publish more facts of each query
 
@@ -150,6 +110,59 @@ const subsets = [
 The rules of a feature are those of a query's. Here the taken names are `_id`, `id`, `title` and `text`. Subsets that share a corpus have one corpus file, so they name one `Corpus`: two corpora over one view are refused, unless they give the same features with the same types in the same order.
 
 An evaluation reads the columns with a `documents` format of [`MtebLayout`](../collections), such as `new TextDocument({ text: 'filed' })`, which refuses a document whose `filed` is null.
+
+## Batteries
+
+A battery is a ready-made class for a job that many datasets have. It makes an elt `View`, or a composite that holds one, with the columns that one place of a dataset reads ([the table](#declare-a-dataset)).
+
+| Entry                                | Gives                                                     | Use it when                                         |
+| ------------------------------------ | --------------------------------------------------------- | --------------------------------------------------- |
+| `@capricious/datasets/linked-groups` | [the groups](#keep-linked-queries-on-one-side)            | you know which queries share a source               |
+| `@capricious/datasets/tool-calls`    | [queries and groups](#use-recorded-tool-calls-as-queries) | the queries are arguments of calls to a search tool |
+
+When none fits, write the view yourself.
+
+### Keep linked queries on one side
+
+`GroupRoles` keeps each group on one side. Often the project does not know the groups, but it knows links: questions 1 and 2 were written from article A, and questions 2 and 3 from article B. All three belong on one side. `LinkedGroups` finds such groups:
+
+```ts
+// src/silver/question-groups.ts
+import { LinkedGroups } from '@capricious/datasets/linked-groups';
+
+import questionArticles from './question-articles.ts';
+
+// a view: (query_id, group_key)
+
+export default new LinkedGroups({
+  name: 'silver_question',
+  description: 'Questions that share an article, directly or through others.',
+  from: [questionArticles],
+});
+```
+
+The dataset takes its view `groups`:
+
+```ts
+const roles = new GroupRoles({
+  salt: 'help-desk',
+  devShare: 0.5,
+  groups: questionGroups.groups,
+});
+```
+
+A view of `from` has one row for each link, so a query can have several rows. `from` takes any groups view, such as `ConversationGroups` or the `groups` of other linked groups. A file default-exports each of them. A key counts within its own view: conversation `12` and article `12` do not join.
+
+| Input                                                                         | Result                                                        |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `group_key` is NULL                                                           | the row links nothing; a query with no other link is alone    |
+| a query is in no view                                                         | `missing-or-doubled-row` refuses the build and names it       |
+| `group_key` is empty or not text, or `query_id` is missing, empty or not text | the refresh fails, and the message names the view and the row |
+| a row is there twice                                                          | one link                                                      |
+
+The key of a group is the smallest id of its queries, the shorter id first. The release publishes that key and no link. The key can be the id of a query that the release leaves out, so keep a query whose id is private out of the views of `from`. Keep the links of a frozen query in the views: without them, a new query of the same source can get the other side with no error.
+
+It is an elt `CompositeDataset` of `<name>_links`, `<name>_components` and `<name>_groups`. The last one has one row for each query, and any view can read it. The decisions are in [ADR 0016](./docs/adr/0016-linked-groups-join-the-queries-that-share-a-source-directly-or-through-others.md).
 
 ### Use recorded tool calls as queries
 
@@ -256,6 +269,38 @@ A known conversation is one group, with the key `conversation:<id>`. The key is 
 
 The decisions are in [ADR 0015](./docs/adr/0015-the-queries-of-a-dataset-can-be-the-tool-calls-that-a-product-recorded.md).
 
+### Write your own battery
+
+When several of your datasets need the same view, put it in a class of your own. It needs elt alone, and nothing registers it:
+
+```ts
+// src/lib/author-groups.ts: a helper, so the command does not load it
+import { type SQLiteDestination, View } from '@eltjs/elt-sqlite';
+
+/** The groups of GroupRoles: the queries of one author. */
+export class AuthorGroups extends View {
+  constructor({
+    into,
+    name,
+    from,
+  }: {
+    into: SQLiteDestination;
+    name: string;
+    from: View; // gives query_id and author
+  }) {
+    super({
+      into,
+      name,
+      description: `Each query of ${from.name} with its author as its group.`,
+      columns: { query_id: 'The query.', group_key: 'Its author.' },
+      sql: `SELECT query_id, author AS group_key FROM "${from.name}"`,
+    });
+  }
+}
+```
+
+A file of `src/silver` default-exports `new AuthorGroups({ … })`, and `GroupRoles` takes it. For a wrong option, throw a `TypeError` or a `RangeError` with one line that says what to do: the command prints it with the file. The decisions are in [ADR 0018](./docs/adr/0018-a-battery-makes-a-view-for-a-place-of-the-core-and-the-core-knows-no-battery.md).
+
 ## Build the datasets of a project
 
 ```sh
@@ -270,7 +315,7 @@ In a project that also has `@capricious/cli`, `npx capricious datasets build` st
 | `src/silver/<name>.ts`        | a derived dataset of elt, such as a `View`, a `ComputedDataset` or a `LinkedGroups` |
 | `src/gold/<folder>/<name>.ts` | the same, or a `DatasetBuilder` with `card.md` beside its file                      |
 
-A file one folder deeper is a helper, and the command never loads it. A file directly in `src/gold` is refused, with the place to move it to. Two datasets with one name or one `repo` are refused, since they would replace each other. A folder of `src/gold` can be a symbolic link; Node then finds the imports of its files from their real place. The view that a dataset takes its groups from is default-exported by a file too, and so is each view of `from` of a `LinkedGroups`, as the refresh would not make it otherwise. Every declaration writes one SQLite file, whose folder the command closes to other users (mode 0700). elt puts each table after what it reads.
+A file one folder deeper is a helper, and the command never loads it. A file directly in `src/gold` is refused, with the place to move it to. Two datasets with one name or one `repo` are refused, since they would replace each other. A folder of `src/gold` can be a symbolic link; Node then finds the imports of its files from their real place. A file default-exports each view and table that a dataset or another view reads, also the groups, as no refresh makes it otherwise. After the refresh the command asks elt what the declared datasets read, at any depth. It refuses the build when no file declares one of them, for example because its file was deleted, and names what reads it. Every declaration writes one SQLite file, whose folder the command closes to other users (mode 0700). elt puts each table after what it reads.
 
 | Command   | What it does                                                                                         |
 | --------- | ---------------------------------------------------------------------------------------------------- |
@@ -457,7 +502,7 @@ These warn. The lock counts their rows, and the command `build` prints each coun
 
 `build` rejects with Node's `ENOENT` when `card.md` or the `releases` folder is not there. A person can fix each error of the table, so `report` of `@zukhruf/errors` gives its message and no stack.
 
-Catch `InvalidDeclaration` for each refused declaration, or one class of the family when its next step matters. The main entry exports them all, also those that the subpath `tool-calls` throws ([ADR 0017](./docs/adr/0017-a-declaration-that-makes-no-sense-is-refused-by-a-family-with-one-leaf-for-each-next-step.md)).
+Catch `InvalidDeclaration` for each refused declaration of the core, or one class of the family when its next step matters. The main entry exports them all. A battery refuses a wrong option with the `TypeError` or `RangeError` of JavaScript, as elt refuses a wrong `View` ([ADR 0017](./docs/adr/0017-a-declaration-that-makes-no-sense-is-refused-by-a-family-with-one-leaf-for-each-next-step.md)).
 
 ## Prove a build is deterministic
 
@@ -471,7 +516,7 @@ Two builds from one point of the warehouse give one digest and the same bytes. E
 
 ## What the package does not do
 
-- **It does not copy, refresh tables, read as of a point or redact.** elt does these ([ADR 0002](./docs/adr/0002-a-dataset-builder-composes-an-elt-pipeline-and-owns-no-sql-engine.md)). `ToolCallQueries`, `ConversationGroups` and `LinkedGroups` hold the SQL and the rule of their relations, and elt runs them.
+- **It does not copy, refresh tables, read as of a point or redact.** elt does these ([ADR 0002](./docs/adr/0002-a-dataset-builder-composes-an-elt-pipeline-and-owns-no-sql-engine.md)). A battery holds the SQL and the rule of its relations, and elt runs them.
 - **It does not write the Hugging Face layout or card.** `@capricious/collections` writes the layout and `@zukhruf/hugging-face` the card (card metadata fields: zukhruf #9389).
 - **It has no client of Hugging Face, and it does not judge.** `stage` and `publish` start the `hf` CLI, and the evaluation judges.
 - **It does not look for secrets yet** (#9395). `publish` does not stop for one, so do not publish a dataset whose data can hold a secret before it does.
@@ -545,16 +590,6 @@ export class GroupRoles {
 }
 export type Role = 'dev' | 'test';
 
-export class LinkedGroups extends CompositeDataset<SQLiteTable> {
-  constructor(options: {
-    name: string;
-    description: string; // of the view groups
-    from: readonly [View, ...View[]]; // views of query_id and group_key
-  });
-  readonly from: readonly [View, ...View[]];
-  readonly groups: View; // one row for each query, for GroupRoles
-}
-
 export class Split {
   constructor(options: {
     name: string;
@@ -617,6 +652,19 @@ export class ReleaseLock {
 ```
 
 A split takes the queries of its role from `all` releases, from the frozen ones (`closed`), from the draft alone (`newest`), or from the releases it names. A split with no query is not in the folder, and the lock counts 0 for it. When the subsets have queries and no split takes one, `build` writes no draft and throws `The release <name> is not a Hugging Face dataset: README.md: the config "default" names no data_files, and the search of datasets finds no data file`. A kept query that no split takes is in the funnel, as `no_split`.
+
+`@capricious/datasets/linked-groups`:
+
+```ts
+export class LinkedGroups extends CompositeDataset<SQLiteTable> {
+  constructor(options: {
+    name: string;
+    description: string; // of the view groups
+    from: readonly [View, ...View[]]; // views of query_id and group_key
+  });
+  readonly groups: View; // one row for each query, for GroupRoles
+}
+```
 
 `@capricious/datasets/tool-calls`:
 
@@ -682,13 +730,14 @@ export class OwnGroup implements WithoutConversation {}
 - [ADR 0008](./docs/adr/0008-a-builder-describes-one-dataset-and-each-subset-holds-its-own-splits.md): a builder describes one dataset, and each subset holds its own splits (superseded in part by ADR 0009, and on 2026-12-26: `build` gets the output, the releases folder and the card).
 - [ADR 0009](./docs/adr/0009-build-makes-the-release-and-the-upload-freezes-it.md): build makes the release, and the upload freezes it (superseded in part on 2026-12-23: the builder has no `warehouse` option, and on 2026-12-26: `build` gets the output, the releases folder and the card; amended by ADR 0013: `publish` uploads and writes the record).
 - [ADR 0010](./docs/adr/0010-a-subset-declares-the-extra-fields-of-its-queries-as-features.md): a subset declares the extra fields of its queries as features (amended by ADR 0014: `build` refuses a feature that its view has no column for).
-- [ADR 0011](./docs/adr/0011-one-command-finds-the-declarations-by-their-folder-refreshes-every-table-and-builds-the-datasets.md): one command finds the declarations by their folder, refreshes every table and builds the datasets (superseded in part by ADR 0012: `build` is not the one verb).
+- [ADR 0011](./docs/adr/0011-one-command-finds-the-declarations-by-their-folder-refreshes-every-table-and-builds-the-datasets.md): one command finds the declarations by their folder, refreshes every table and builds the datasets (superseded in part by ADR 0012: `build` is not the one verb; amended by ADR 0018: a view that no file declares is refused after the refresh).
 - [ADR 0012](./docs/adr/0012-stage-uploads-a-draft-to-a-trial-server-that-the-command-starts-itself.md): stage uploads a draft to a trial server that the command starts itself.
 - [ADR 0013](./docs/adr/0013-publish-uploads-a-draft-with-hf-and-writes-its-record.md): publish uploads a draft with hf and writes its record.
 - [ADR 0014](./docs/adr/0014-a-corpus-declares-the-extra-columns-of-its-documents-once-for-the-subsets-that-share-it.md): a corpus declares the extra columns of its documents, once for the subsets that share it.
 - [ADR 0015](./docs/adr/0015-the-queries-of-a-dataset-can-be-the-tool-calls-that-a-product-recorded.md): the queries of a dataset can be the tool calls that a product recorded.
-- [ADR 0016](./docs/adr/0016-linked-groups-join-the-queries-that-share-a-source-directly-or-through-others.md): linked groups join the queries that share a source, directly or through others.
-- [ADR 0017](./docs/adr/0017-a-declaration-that-makes-no-sense-is-refused-by-a-family-with-one-leaf-for-each-next-step.md): a declaration that makes no sense is refused by a family with one leaf for each next step
+- [ADR 0016](./docs/adr/0016-linked-groups-join-the-queries-that-share-a-source-directly-or-through-others.md): linked groups join the queries that share a source, directly or through others (superseded in part by ADR 0018: they have an entry of their own).
+- [ADR 0017](./docs/adr/0017-a-declaration-that-makes-no-sense-is-refused-by-a-family-with-one-leaf-for-each-next-step.md): a declaration that makes no sense is refused by a family with one leaf for each next step (superseded in part by ADR 0018: a battery refuses with `TypeError` or `RangeError`).
+- [ADR 0018](./docs/adr/0018-a-battery-makes-a-view-for-a-place-of-the-core-and-the-core-knows-no-battery.md): a battery makes a view for a place of the core, and the core knows no battery.
 
 **Copied code**
 

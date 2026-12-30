@@ -5,16 +5,35 @@ export default [
   ...modernNodeRecommended,
   {
     files: ['src/**/*.ts'],
-    ignores: ['src/tool-calls.ts', 'src/tool-calls/**'],
+    // The programs of the tests stand outside the core, as a host does.
+    ignores: ['src/batteries/**', 'src/testing/**'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
           patterns: [
             {
-              group: ['**/tool-calls', '**/tool-calls.*', '**/tool-calls/**'],
+              regex: '(^|/)batteries/',
               message:
-                'The subpath tool-calls may import the rest of the package, and the rest never imports it (ADR 0015).',
+                'The core imports no battery, so a new battery changes no file of the core (ADR 0018).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/batteries/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^\\.\\./(?!literal\\.ts$)',
+              message:
+                'A battery imports packages, its own folder and ../literal.ts: no file of the core and no other battery (ADR 0018).',
             },
           ],
         },

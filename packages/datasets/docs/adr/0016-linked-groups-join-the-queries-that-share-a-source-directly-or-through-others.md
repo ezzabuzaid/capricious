@@ -1,6 +1,6 @@
 # 16. Linked groups join the queries that share a source, directly or through others
 
-Status: accepted, 2026-12-30 (Ezz ruled on the paper, #12105).
+Status: accepted, 2026-12-30 (Ezz ruled on the paper, #12105). Superseded in part on 2026-12-31 by [ADR 0018](./0018-a-battery-makes-a-view-for-a-place-of-the-core-and-the-core-knows-no-battery.md): `LinkedGroups` has the entry `@capricious/datasets/linked-groups`, and no longer the main one.
 
 ## Context
 

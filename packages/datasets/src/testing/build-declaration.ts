@@ -15,13 +15,13 @@ import { SemaphoreSlim } from '@zukhruf/async';
 import { open } from '@zukhruf/sqlite-open';
 import z from 'zod';
 
+import { LinkedGroups } from '../batteries/linked-groups/index.ts';
 import { featureType } from '../declaration/features.ts';
 import {
   Corpus,
   DatasetBuilder,
   type Features,
   GroupRoles,
-  LinkedGroups,
   type ReleaseLock,
   ReleaseRefused,
   Split,

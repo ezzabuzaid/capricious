@@ -25,11 +25,11 @@ import {
   Corpus,
   DatasetBuilder,
   GroupRoles,
-  LinkedGroups,
   ReleaseLock,
   Split,
   Subset,
-} from '../index.ts';
+} from '../../index.ts';
+import { LinkedGroups } from './index.ts';
 
 type Link = readonly [query: unknown, key: unknown];
 

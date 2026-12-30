@@ -20,11 +20,17 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./linked-groups": {
+      "@capricious/source": "./src/batteries/linked-groups/index.ts",
+      "types": "./dist/batteries/linked-groups/index.d.ts",
+      "import": "./dist/batteries/linked-groups/index.js",
+      "default": "./dist/batteries/linked-groups/index.js"
+    },
     "./tool-calls": {
-      "@capricious/source": "./src/tool-calls.ts",
-      "types": "./dist/tool-calls.d.ts",
-      "import": "./dist/tool-calls.js",
-      "default": "./dist/tool-calls.js"
+      "@capricious/source": "./src/batteries/tool-calls/index.ts",
+      "types": "./dist/batteries/tool-calls/index.d.ts",
+      "import": "./dist/batteries/tool-calls/index.js",
+      "default": "./dist/batteries/tool-calls/index.js"
     }
   },
   "files": [

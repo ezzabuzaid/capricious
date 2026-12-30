@@ -1,6 +1,6 @@
 # 17. A declaration that makes no sense is refused by a family with one leaf for each next step
 
-Status: accepted, 2026-12-30 (#12047, the rule is Ezz's: an error class names one situation with one next step and writes its own sentence).
+Status: accepted, 2026-12-30 (#12047, the rule is Ezz's: an error class names one situation with one next step and writes its own sentence). Superseded in part on 2026-12-31 by [ADR 0018](./0018-a-battery-makes-a-view-for-a-place-of-the-core-and-the-core-knows-no-battery.md): the family is for a declaration of the core, and a battery refuses with `TypeError` or `RangeError`.
 
 ## Context
 

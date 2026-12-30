@@ -23,7 +23,6 @@ export {
   FrozenDeclarationError,
 } from './invalid-declaration/frozen-declaration-error.ts';
 export type { FeatureType, Features } from './declaration/features.ts';
-export { LinkedGroups } from './linked-groups/linked-groups.ts';
 export {
   InvalidReleaseLock,
   type ReleaseLockFault,

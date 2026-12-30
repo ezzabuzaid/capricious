@@ -5,10 +5,9 @@
 ```ts
 
 import { CompositeDataset } from '@eltjs/elt';
-import { ComputedDataset } from '@eltjs/elt-sqlite';
 import type { DerivedDatasetStatus } from '@eltjs/elt-sqlite';
-import { SQLiteTable } from '@eltjs/elt-sqlite';
-import { View } from '@eltjs/elt-sqlite';
+import type { SQLiteTable } from '@eltjs/elt-sqlite';
+import type { View } from '@eltjs/elt-sqlite';
 import z from 'zod';
 
 // @public (undocumented)
@@ -174,20 +173,6 @@ export class InvalidReleaseLock extends Error {
     constructor(path: string, fault: ReleaseLockFault);
     // (undocumented)
     readonly name = "InvalidReleaseLock";
-}
-
-// @public
-export class LinkedGroups extends CompositeDataset<SQLiteTable> {
-    constructor(input: {
-        name: string;
-        description: string;
-        from: readonly [View, ...View[]];
-    });
-    readonly groups: View;
-    // (undocumented)
-    readonly members: readonly [View, ComputedDataset<string>, View];
-    // (undocumented)
-    readonly name: string;
 }
 
 // @public
