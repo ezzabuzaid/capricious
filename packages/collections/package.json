@@ -28,10 +28,10 @@
     "access": "public"
   },
   "dependencies": {
-    "@zukhruf/errors": "^0.8.899",
-    "@zukhruf/evals": "^0.8.899",
-    "@zukhruf/fs": "^0.8.899",
-    "@zukhruf/hugging-face": "^0.8.899",
+    "@zukhruf/errors": "^0.8.900",
+    "@zukhruf/evals": "^0.8.900",
+    "@zukhruf/fs": "^0.8.900",
+    "@zukhruf/hugging-face": "^0.8.900",
     "hyparquet": "^1.35.3",
     "hyparquet-compressors": "^1.1.5",
     "hyparquet-writer": "^0.18.12"
@@ -39,7 +39,7 @@
   "devDependencies": {
     "@testrig/parameterized": "^0.1.5",
     "@types/node": "26.6.11",
-    "@zukhruf/process": "^0.8.899",
+    "@zukhruf/process": "^0.8.900",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   }
