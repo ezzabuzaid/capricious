@@ -415,10 +415,11 @@ Two builds from one point of the warehouse give one digest and the same bytes. E
 
 ## Who uses it
 
-| Consumer                                          | How                              | Record |
-| ------------------------------------------------- | -------------------------------- | ------ |
-| agent-backlog `apps/eval/dataset-builder` (first) | the main entry, with the command | #8990  |
-| agent-plugin memory-curator eval (later)          | `DatasetBuilder`, `GroupRoles`   | #10136 |
+| Consumer                                          | How                                                      | Record |
+| ------------------------------------------------- | -------------------------------------------------------- | ------ |
+| agent-backlog `apps/eval/dataset-builder` (first) | the main entry, with the command                         | #8990  |
+| semantic-layer `apps/eval/dataset-builder`        | the main entry, the command and the subpath `tool-calls` | #12060 |
+| agent-plugin memory-curator eval (later)          | `DatasetBuilder`, `GroupRoles`                           | #10136 |
 
 ## The same concepts in other systems
 
