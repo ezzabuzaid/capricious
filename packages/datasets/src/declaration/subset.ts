@@ -52,7 +52,7 @@ export class Subset {
     if (!configName.test(name))
       throw new DeclaredNameError({ of: 'subset', fault: 'form', name });
     // A declaration runs with no typecheck, so it can give a View here.
-    if (!(corpus instanceof Corpus)) throw new WrongPartError('subset', name);
+    if (!(corpus instanceof Corpus)) throw new WrongPartError(name);
     if (splits.length === 0) throw new MissingPartError('split', name);
     const splitNames = splits.map((split) => split.name);
     if (new Set(splitNames).size !== splitNames.length)

@@ -26,7 +26,6 @@ import {
   Corpus,
   DatasetBuilder,
   GroupRoles,
-  InvalidDeclaration,
   LinkedGroups,
   Split,
   Subset,
@@ -454,7 +453,7 @@ test('a query argument and a tool whose names have a dot, a quote or an apostrop
 test.each(
   [{ value: Number.NaN }, { value: Infinity }, { value: null }, { value: [] }],
   ({ value }) =>
-    test(`where refuses the value ${value === null ? 'null' : `${typeof value} ${String(value)}`} with InvalidDeclaration`, async () => {
+    test(`where refuses the value ${value === null ? 'null' : `${typeof value} ${String(value)}`} with a TypeError`, async () => {
       await using scratch = await scratchFolder();
       const calls = callsIn(scratch.path);
 
@@ -469,7 +468,11 @@ test.each(
               where: { corpus: value },
             },
           ]),
-        InvalidDeclaration,
+        {
+          name: TypeError.name,
+          message:
+            'The queries gold_queries compare the argument corpus with a value that is no text, finite number or boolean.',
+        },
       );
     }),
 );
@@ -678,8 +681,11 @@ test('OwnGroup gives each call without a conversation a group of its own', async
 test.each(
   [0, -1, Number.NaN, Infinity].map((minutes) => ({ minutes })),
   ({ minutes }) =>
-    test(`an inactivity gap of ${minutes} minutes is refused with InvalidDeclaration`, () => {
-      assert.throws(() => new InactivityGap({ minutes }), InvalidDeclaration);
+    test(`an inactivity gap of ${minutes} minutes is refused with a RangeError`, () => {
+      assert.throws(() => new InactivityGap({ minutes }), {
+        name: RangeError.name,
+        message: `The minutes of an inactivity gap must be finite and above 0; got ${minutes}.`,
+      });
     }),
 );
 
@@ -814,7 +820,7 @@ test('two subsets on two tools of one ToolCalls build with one ConversationGroup
   assert.deepEqual(lock.funnel.gold_search, { empty_query: 1 });
 });
 
-test('a plain View as calls is refused with InvalidDeclaration, by the type checker and at runtime', async () => {
+test('a plain View as calls is refused with a TypeError, by the type checker and at runtime', async () => {
   await using scratch = await scratchFolder();
   const view = new View({
     into: new SQLiteDestination({
@@ -838,7 +844,11 @@ test('a plain View as calls is refused with InvalidDeclaration, by the type chec
           query: 'question',
         },
       ]),
-    InvalidDeclaration,
+    {
+      name: TypeError.name,
+      message:
+        'The queries gold_queries have calls that are not ToolCalls: write new ToolCalls({ into, name, description, sql }).',
+    },
   );
   assert.throws(
     () =>
@@ -849,7 +859,11 @@ test('a plain View as calls is refused with InvalidDeclaration, by the type chec
           withoutConversation: new OwnGroup(),
         },
       ]),
-    InvalidDeclaration,
+    {
+      name: TypeError.name,
+      message:
+        'The groups silver_query_groups have calls that are not ToolCalls: write new ToolCalls({ into, name, description, sql }).',
+    },
   );
 });
 
@@ -904,7 +918,11 @@ test('the arguments of a tool say which names and values query and where take', 
 
   // The type checker asserts the rest: each @ts-expect-error is an error.
   assert.equal(declared.length, 6);
-  assert.throws(compareList, InvalidDeclaration);
+  assert.throws(compareList, {
+    name: TypeError.name,
+    message:
+      'The queries gold_queries compare the argument tags with a value that is no text, finite number or boolean.',
+  });
 });
 
 test('linked groups join two conversations that read one article, and a build publishes them', async () => {

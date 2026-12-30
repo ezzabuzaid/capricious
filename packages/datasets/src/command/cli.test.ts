@@ -687,6 +687,45 @@ void test('declarations that write two warehouses are refused, and both files ar
   await missing(join(project.path, 'output'));
 });
 
+void test('linked groups of a view of another warehouse are refused, and the file of the view is named', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/other/destination.ts': `
+      import { SQLiteDestination } from '@eltjs/elt-sqlite';
+      export const destination = new SQLiteDestination({ path: 'output/other.sqlite' });`,
+    'src/silver/question-articles.ts': questionArticles('..'),
+    'src/silver/question-tickets.ts': viewFile(
+      'silver_question_tickets',
+      ['query_id', 'group_key'],
+      "SELECT 'q1' AS query_id, 't1' AS group_key",
+      '../other',
+    ),
+    'src/silver/linked.ts': `
+      import { LinkedGroups } from '@capricious/datasets';
+
+      import articles from './question-articles.ts';
+      import tickets from './question-tickets.ts';
+
+      export default new LinkedGroups({
+        name: 'silver_linked',
+        description: 'Questions that share an article or a ticket.',
+        from: [articles, tickets],
+      });
+    `,
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.ok(
+    run.stderr.includes(
+      `src/silver/question-tickets.ts has 1 problem:\n- it writes ${join(project.path, 'output/other.sqlite')}, and src/bronze/help-desk.ts writes ${join(project.path, 'output/warehouse.sqlite')}`,
+    ),
+    run.stderr,
+  );
+  await missing(join(project.path, 'output'));
+});
+
 void test('a failed copy builds nothing, also when the tables of an earlier run are there', async () => {
   await using project = await datasetProject({
     ...faqProject,

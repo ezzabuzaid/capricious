@@ -1,9 +1,6 @@
 import { CompositeDataset } from '@eltjs/elt';
 import { ComputedDataset, type SQLiteTable, View } from '@eltjs/elt-sqlite';
 
-import { MissingPartError } from '../invalid-declaration/missing-part-error.ts';
-import { TwoWarehousesError } from '../invalid-declaration/two-warehouses-error.ts';
-import { WrongPartError } from '../invalid-declaration/wrong-part-error.ts';
 import { literal } from '../warehouse/literal.ts';
 import { LinkedComponents } from './linked-components.ts';
 
@@ -23,7 +20,6 @@ export class LinkedGroups extends CompositeDataset<SQLiteTable> {
   readonly members: readonly [View, ComputedDataset<string>, View];
   /** One row for each query: its `query_id`, and the `group_key` of its group. */
   readonly groups: View;
-  readonly from: readonly [View, ...View[]];
 
   constructor({
     name,
@@ -37,18 +33,15 @@ export class LinkedGroups extends CompositeDataset<SQLiteTable> {
     super();
     // A declaration runs with no typecheck, so it can give no view here, or
     // another value.
-    if (from.length === 0) throw new MissingPartError('view', name);
+    if (from.length === 0)
+      throw new TypeError(
+        `The linked groups ${name} need at least one view in from.`,
+      );
     if (!from.every((view) => view instanceof View))
-      throw new WrongPartError('linked groups', name);
-    const [first] = from;
-    const { into } = first;
-    const stray = from.find((view) => view.into.path !== into.path);
-    if (stray !== undefined)
-      throw new TwoWarehousesError({
-        owner: 'linked groups',
-        name,
-        views: [first, stray],
-      });
+      throw new TypeError(
+        `The linked groups ${name} have a value in from that is not a View: write new View({ into, name, description, columns, sql }), and give the view groups of other linked groups.`,
+      );
+    const [{ into }] = from;
     const rows = from.map(
       (view) =>
         `SELECT ${literal(view.name)} AS view, query_id, group_key FROM "${view.name}"`,
@@ -91,7 +84,6 @@ export class LinkedGroups extends CompositeDataset<SQLiteTable> {
       sql: `SELECT query_id, group_key FROM "${components.name}_parts"`,
     });
     this.members = Object.freeze([links, components, this.groups] as const);
-    this.from = Object.freeze([...from] as const);
     Object.freeze(this);
   }
 }

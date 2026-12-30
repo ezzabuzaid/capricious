@@ -94,12 +94,8 @@ export type DeclaredValue = {
     readonly split: string;
     readonly given: string;
 } | {
-    readonly of: 'dev share' | 'minutes';
+    readonly of: 'dev share';
     readonly given: number;
-} | {
-    readonly of: 'argument';
-    readonly queries: string;
-    readonly argument: string;
 };
 
 // @public
@@ -187,8 +183,6 @@ export class LinkedGroups extends CompositeDataset<SQLiteTable> {
         description: string;
         from: readonly [View, ...View[]];
     });
-    // (undocumented)
-    readonly from: readonly [View, ...View[]];
     readonly groups: View;
     // (undocumented)
     readonly members: readonly [View, ComputedDataset<string>, View];
@@ -210,7 +204,7 @@ export class MissingColumnsError extends InvalidDeclaration {
 
 // @public
 export class MissingPartError extends InvalidDeclaration {
-    constructor(part: 'subset' | 'output' | 'split' | 'release' | 'view', owner: string);
+    constructor(part: 'subset' | 'output' | 'split' | 'release', owner: string);
     // (undocumented)
     readonly name = "MissingPartError";
 }
@@ -409,8 +403,7 @@ export class TwoCorporaError extends InvalidDeclaration {
 // @public
 export class TwoWarehousesError extends InvalidDeclaration {
     constructor(input: {
-        readonly owner: 'dataset' | 'linked groups';
-        readonly name: string;
+        readonly dataset: string;
         readonly views: readonly [View, View];
     });
     // (undocumented)
@@ -447,7 +440,7 @@ export class WarehouseNotReady extends Error {
 
 // @public
 export class WrongPartError extends InvalidDeclaration {
-    constructor(owner: 'subset' | 'linked groups' | 'conversation groups' | 'tool call queries', name: string);
+    constructor(subset: string);
     // (undocumented)
     readonly name = "WrongPartError";
 }

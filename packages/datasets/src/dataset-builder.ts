@@ -76,11 +76,7 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
       ({ into }) => into.path !== first.into.path,
     );
     if (stray !== undefined)
-      throw new TwoWarehousesError({
-        owner: 'dataset',
-        name,
-        views: [first, stray],
-      });
+      throw new TwoWarehousesError({ dataset: name, views: [first, stray] });
     const subsetNames = subsets.map((subset) => subset.name);
     if (new Set(subsetNames).size !== subsetNames.length)
       throw new RepeatedNameError({

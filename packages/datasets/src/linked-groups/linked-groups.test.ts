@@ -25,9 +25,7 @@ import {
   Corpus,
   DatasetBuilder,
   GroupRoles,
-  InvalidDeclaration,
   LinkedGroups,
-  MissingPartError,
   ReleaseLock,
   Split,
   Subset,
@@ -472,13 +470,9 @@ test('linked groups can link the groups of other linked groups', async () => {
   assert.deepEqual(readGroups(both.groups), { q1: 'q1', q2: 'q1', q3: 'q1' });
 });
 
-test('linked groups take one view or more of one warehouse, and nothing else', async () => {
+test('linked groups take one view or more, and nothing else', async () => {
   await using scratch = await scratchFolder();
   const articles = linksView(warehouseIn(scratch.path), 'silver_articles');
-  const elsewhere = linksView(
-    warehouseIn(scratch.path, 'other.sqlite'),
-    'silver_tickets',
-  );
   const shared = {
     name: 'silver_question',
     description: 'Questions that share an article.',
@@ -497,7 +491,7 @@ test('linked groups take one view or more of one warehouse, and nothing else', a
     // @ts-expect-error linked groups have at least one view
     () => new LinkedGroups({ ...shared, from: [] }),
     {
-      name: MissingPartError.name,
+      name: TypeError.name,
       message:
         'The linked groups silver_question need at least one view in from.',
     },
@@ -505,10 +499,10 @@ test('linked groups take one view or more of one warehouse, and nothing else', a
   assert.throws(
     // @ts-expect-error the name of a view is no view
     () => new LinkedGroups({ ...shared, from: ['silver_articles'] }),
-    InvalidDeclaration,
-  );
-  assert.throws(
-    () => new LinkedGroups({ ...shared, from: [articles, elsewhere] }),
-    /two warehouses: silver_articles is in .*, and silver_tickets is in /,
+    {
+      name: TypeError.name,
+      message:
+        'The linked groups silver_question have a value in from that is not a View: write new View({ into, name, description, columns, sql }), and give the view groups of other linked groups.',
+    },
   );
 });

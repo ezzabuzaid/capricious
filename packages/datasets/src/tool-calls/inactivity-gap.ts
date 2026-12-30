@@ -1,4 +1,3 @@
-import { DeclaredValueError } from '../invalid-declaration/declared-value-error.ts';
 import type { WithoutConversation } from './without-conversation.ts';
 
 /** The calls of one user without a conversation are one group until a pause. */
@@ -8,7 +7,9 @@ export class InactivityGap implements WithoutConversation {
 
   constructor({ minutes }: { minutes: number }) {
     if (!(Number.isFinite(minutes) && minutes > 0))
-      throw new DeclaredValueError({ of: 'minutes', given: minutes });
+      throw new RangeError(
+        `The minutes of an inactivity gap must be finite and above 0; got ${minutes}.`,
+      );
     this.#minutes = minutes;
     this.description = `The calls of one user without a conversation are one group until a pause of more than ${minutes} minutes. Calls with no user count as one user, so a group can join several people.`;
   }
