@@ -10,6 +10,8 @@ Superseded in part on 2026-12-22 (#9393) for the declared releases. `build` make
 
 Superseded in part on 2026-12-23 for the elt rule. The roles are no elt rule any more: `GroupRoles` is a plain class that `build` asks for the role of each group, since no pipeline ran it as a rule after [ADR 0009](./0009-build-makes-the-release-and-the-upload-freezes-it.md) moved the sides into `build`. The hash is the same.
 
+Superseded in part on 2026-12-30 (#12105) for relating rows in SQL. `LinkedGroups` joins linked queries with a JavaScript rule of elt, since a recursive query takes the square of the size of a group ([ADR 0016](./0016-linked-groups-join-the-queries-that-share-a-source-directly-or-through-others.md)).
+
 Status: accepted, 2026-12-18 (Ezz ruled on the paper, #8990).
 
 ## Context

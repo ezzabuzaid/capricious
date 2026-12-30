@@ -14,6 +14,8 @@ Superseded in part on 2026-12-23 for the lookup that silver tags `answer_missing
 
 Superseded in part on 2026-12-26 (#11186) for the column `kept`: the queries view gives `reason` alone. A query counts when its `reason` is NULL, and any text leaves it out under that reason; an empty text is refused, since it says nothing in the funnel. Two columns said one thing, so they could disagree: `kept` 1 with a reason published the query and ignored the reason, and `kept` 0 with no reason stopped the build. Measured on 2026-12-26 on the warehouses of agent-backlog and semantic-layer: in 22,268 rows of 7 queries views, `kept` never differed from `reason IS NULL`. The precedent is Databricks Auto Loader, which leaves `_rescued_data` and `_corrupt_record` NULL for a clean row and has pipelines test for NULL ([best practices](https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/best-practices)). A `reason` column of our own is our step from it, not theirs.
 
+Amended on 2026-12-30 (#12105): a second warning, `group-holds-most-queries`, and `build` prints each warning with its count, which only the lock held before ([ADR 0016](./0016-linked-groups-join-the-queries-that-share-a-source-directly-or-through-others.md)).
+
 Amended on 2026-12-30 (#12055): one more blocking check, `subset-with-no-query`. It refuses a subset whose queries view keeps no row and that has no query in a frozen release. A split still has no minimum ([ADR 0008](./0008-a-builder-describes-one-dataset-and-each-subset-holds-its-own-splits.md)), and a kept query that no split takes is still counted as `no_split`.
 
 Status: accepted, 2026-12-18 (Ezz ruled on the paper, #8990).
