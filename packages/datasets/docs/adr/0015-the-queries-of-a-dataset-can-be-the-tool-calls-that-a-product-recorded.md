@@ -10,9 +10,16 @@ Langfuse, LangSmith and Phoenix each make a dataset from recorded traces. This p
 
 ## Decision
 
-Three classes extend elt's `View`, so `Subset`, `GroupRoles` and the command take them as they are.
+Three classes extend elt's `View`, so `Subset`, `GroupRoles` and the command take them as they are. They are the subpath `@capricious/datasets/tool-calls` (Ezz, 2026-12-30), and the main entry does not export them: it says what a dataset is, and this subpath is one origin of its queries. The subpath may import the rest of the package, and the rest never imports it.
 
 ```ts
+import {
+  ConversationGroups,
+  InactivityGap,
+  ToolCallQueries,
+  ToolCalls,
+} from '@capricious/datasets/tool-calls';
+
 // silver/tool-calls.ts: the host maps its own record to tool calls
 export default new ToolCalls({ into, name, description, sql });
 
