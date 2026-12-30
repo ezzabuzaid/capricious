@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { test } from '@testrig/parameterized';
-import { Qrels, RefusedDataError } from '@zukhruf/evals/ranking';
+import { Qrels } from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { parquetMetadata, parquetReadObjects } from 'hyparquet';
 import { parquetWriteBuffer } from 'hyparquet-writer';
@@ -14,6 +14,8 @@ import {
   type Layout,
   MemoryCorpus,
   MtebLayout,
+  RefusedFieldError,
+  RefusedRowError,
   type RowFormat,
   TestCollection,
   TextQuery,
@@ -206,7 +208,7 @@ void test.each(layouts, ({ name, topic, queries }) =>
 );
 
 void test.each(layouts, ({ name, topic, queries }) =>
-  test(`${name}.read refuses a row that its RowFormat does not parse with a RefusedDataError that names the line and keeps the format's error as its cause`, async () => {
+  test(`${name}.read refuses a row that its RowFormat does not parse with a RefusedRowError that names the line and keeps the format's error as its cause`, async () => {
     // Arrange
     await using folder = await new TemporaryFiles().directory('unparsed-');
     const layout = topic();
@@ -221,7 +223,7 @@ void test.each(layouts, ({ name, topic, queries }) =>
 
     // Assert
     await assert.rejects(read, (error: unknown) => {
-      assert.ok(error instanceof RefusedDataError);
+      assert.ok(error instanceof RefusedRowError);
       assert.equal(
         error.message,
         `${queries.place}: keywords is a list of strings, not "warfarin"`,
@@ -304,7 +306,7 @@ void test('mtebLayout.read gives its RowFormat the fields of the row without its
   );
 });
 
-void test('mtebLayout.read refuses a query text that is a parquet INT64 with a RefusedDataError that names the row and shows the number', async () => {
+void test('mtebLayout.read refuses a query text that is a parquet INT64 with a RefusedRowError that names the row and shows the number', async () => {
   // Arrange
   await using folder = await new TemporaryFiles().directory('int64-');
   await new MtebLayout({ split: 'test', queries: topicFormat }).write(
@@ -330,7 +332,7 @@ void test('mtebLayout.read refuses a query text that is a parquet INT64 with a R
 
   // Assert
   await assert.rejects(read, (error: unknown) => {
-    assert.ok(error instanceof RefusedDataError);
+    assert.ok(error instanceof RefusedRowError);
     assert.equal(
       error.message,
       'queries.parquet: row 1: text is a string, not 7',
@@ -350,6 +352,11 @@ const refusedTexts: { name: string; text: unknown; message: RegExp }[] = [
     text: nested,
     message: /^text is a string, not \[/,
   },
+  {
+    name: 'a list wider than a line that holds arrays nested 5,000 deep',
+    text: ['a'.repeat(80), nested],
+    message: /^text is a string, not \[ 'a{80}', \[.*\]$/,
+  },
   { name: 'a bigint', text: 7n, message: /^text is a string, not 7$/ },
   { name: 'a number', text: 1.5, message: /^text is a string, not 1\.5$/ },
   { name: 'null', text: null, message: /^text is a string, not null$/ },
@@ -361,7 +368,7 @@ const refusedTexts: { name: string; text: unknown; message: RegExp }[] = [
 ];
 
 void test.each(refusedTexts, ({ name, text, message }) =>
-  test(`textQuery.parse refuses a text that is ${name} with a RefusedDataError that shows it`, () => {
+  test(`textQuery.parse refuses a text that is ${name} with a RefusedFieldError that shows it`, () => {
     // Arrange
     const format = new TextQuery();
 
@@ -370,7 +377,7 @@ void test.each(refusedTexts, ({ name, text, message }) =>
 
     // Assert
     assert.throws(parse, (error: unknown) => {
-      assert.ok(error instanceof RefusedDataError);
+      assert.ok(error instanceof RefusedFieldError);
       assert.match(error.message, message);
       return true;
     });

@@ -44,6 +44,7 @@ export default new CollectionLoader(
 );
 `,
     'src/systems/grid.ts': `const finds = (id) => async () => ({
+  unavailable: [],
   retrieve: async () => ({
     passages: [{ passage: { id, source: id, content: '' } }],
     failures: new Map(),

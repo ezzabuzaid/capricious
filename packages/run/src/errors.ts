@@ -1,4 +1,4 @@
-import { ErrorScope } from '@zukhruf/errors';
+import { type ErrorReport, ErrorScope } from '@zukhruf/errors';
 import plur from 'plur';
 
 const errors = new ErrorScope('@capricious/run');
@@ -48,12 +48,17 @@ export class OwnDocumentError extends Error {
 }
 
 // A system that cannot run, for a reason that a person can fix: a model call
-// that failed, no key, no file. It keeps no cause, as the error of a model call
-// holds the request, and its message is the same from a worker thread.
+// that failed, no key, no file. It relays the sentence that the class of that
+// error wrote and cannot hold the error itself, which can carry the request.
+// Its message is the same from a worker thread.
 export class SystemFailedError extends Error {
   override readonly name = 'SystemFailedError';
   static {
     errors.brandOperational(this, 'SystemFailedError');
+  }
+
+  constructor(reported: Extract<ErrorReport, { kind: 'operational' }>) {
+    super(reported.message);
   }
 }
 

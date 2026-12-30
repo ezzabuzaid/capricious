@@ -390,7 +390,7 @@ void test.each(
       layout: new MtebLayout({ subset: 'nope', split: 'test' }),
       files: AGENT_BACKLOG,
       error:
-        /^RefusedDataError: README\.md: the card has no config "nope-corpus"; its configs are search-corpus, search-queries, search-qrels, similar-corpus/,
+        /^NotInCardError: README\.md: the card has no config "nope-corpus"; its configs are search-corpus, search-queries, search-qrels, similar-corpus/,
     },
     {
       name: 'no default and no qrels config',
@@ -400,14 +400,14 @@ void test.each(
         'README.md': SCIFACT['README.md'].replace('default', 'judgments'),
       },
       error:
-        /^RefusedDataError: README\.md: the card has no config "default" or "qrels" for the qrels; its configs are judgments, corpus, queries$/,
+        /^NotInCardError: README\.md: the card has no config "default" or "qrels" for the qrels; its configs are judgments, corpus, queries$/,
     },
     {
       name: 'a split that the config lacks, which has more than one split',
       layout: new MtebLayout({ subset: 'search', split: 'train' }),
       files: AGENT_BACKLOG,
       error:
-        /^RefusedDataError: README\.md: the config "search-qrels" has no split "train", and more than one split: dev, test$/,
+        /^NotInCardError: README\.md: the config "search-qrels" has no split "train", and more than one split: dev, test$/,
     },
     {
       name: 'a glob that matches no file',
@@ -420,7 +420,7 @@ void test.each(
         ),
       },
       error:
-        /^RefusedDataError: README\.md: the split "test" of the config "default" names "qrels\/test-\*", which matches no data file$/,
+        /^UnresolvedFilesError: README\.md: the split "test" of the config "default" names "qrels\/test-\*", which matches no data file$/,
     },
     {
       name: 'a file that is not in the folder',
@@ -433,7 +433,7 @@ void test.each(
         ),
       },
       error:
-        /^RefusedDataError: README\.md: the split "test" of the config "default" names "qrels\/gone\.jsonl", which matches no data file$/,
+        /^UnresolvedFilesError: README\.md: the split "test" of the config "default" names "qrels\/gone\.jsonl", which matches no data file$/,
     },
     {
       name: 'a config whose two paths match no file',
@@ -445,7 +445,7 @@ void test.each(
           .replace('qrels/test.jsonl', 'qrels/gone.jsonl'),
       },
       error:
-        /^RefusedDataError: README\.md: the split "train" of the config "default" names "qrels\/lost\.jsonl", which matches no data file; README\.md: the split "test" of the config "default" names "qrels\/gone\.jsonl", which matches no data file$/,
+        /^UnresolvedFilesError: README\.md: the split "train" of the config "default" names "qrels\/lost\.jsonl", which matches no data file; README\.md: the split "test" of the config "default" names "qrels\/gone\.jsonl", which matches no data file$/,
     },
     {
       name: 'a config with no data_files whose files the search cannot place',
@@ -458,7 +458,7 @@ void test.each(
         ),
       },
       error:
-        /^RefusedDataError: README\.md: the config "corpus" names no data_files, and the search of datasets leaves out "corpus\.jsonl", "queries\.jsonl"$/,
+        /^UnresolvedFilesError: README\.md: the config "corpus" names no data_files, and the search of datasets leaves out "corpus\.jsonl", "queries\.jsonl"$/,
     },
     {
       name: 'a config with no data_files whose data_dir is no supported pattern',
@@ -471,7 +471,7 @@ void test.each(
         ),
       },
       error:
-        /^RefusedDataError: README\.md: the config "corpus" has the data_dir "\[!a\]", which holds \[\^x\], \[!x\], \[\[:class:\]\], a backslash or a \*\* inside a part, and is not supported$/,
+        /^UnresolvedFilesError: README\.md: the config "corpus" has the data_dir "\[!a\]", which holds \[\^x\], \[!x\], \[\[:class:\]\], a backslash or a \*\* inside a part, and is not supported$/,
     },
     {
       name: 'a file that is neither JSON Lines nor parquet',
@@ -485,7 +485,7 @@ void test.each(
         'qrels/test.tsv': 'q1\td1\t1\n',
       },
       error:
-        /^RefusedDataError: qrels\/test\.tsv: the file is neither JSON Lines \(\.jsonl\) nor parquet \(\.parquet\), and the split "test" of the config "default" names it$/,
+        /^SplitFormatError: qrels\/test\.tsv: the file is neither JSON Lines \(\.jsonl\) nor parquet \(\.parquet\), and the split "test" of the config "default" names it$/,
     },
     {
       name: 'a split whose files have two extensions',
@@ -499,7 +499,7 @@ void test.each(
         'qrels/more.parquet': 'PAR1',
       },
       error:
-        /^RefusedDataError: qrels\/test\.jsonl, qrels\/more\.parquet: the split "test" of the config "default" names files of the extensions \.jsonl and \.parquet, and one split is read in one form$/,
+        /^SplitFormatError: qrels\/test\.jsonl, qrels\/more\.parquet: the split "test" of the config "default" names files of the extensions \.jsonl and \.parquet, and one split is read in one form$/,
     },
     {
       name: 'a path of .huggingface.yaml that matches no file',
@@ -510,7 +510,7 @@ void test.each(
           'configs:\n- config_name: default\n  data_files: qrels/gone.jsonl\n- config_name: corpus\n  data_files: corpus.jsonl\n- config_name: queries\n  data_files: queries.jsonl\n',
       },
       error:
-        /^RefusedDataError: \.huggingface\.yaml: the split "train" of the config "default" names "qrels\/gone\.jsonl", which matches no data file$/,
+        /^UnresolvedFilesError: \.huggingface\.yaml: the split "train" of the config "default" names "qrels\/gone\.jsonl", which matches no data file$/,
     },
     {
       name: 'a split that a config of .huggingface.yaml lacks',
@@ -521,28 +521,28 @@ void test.each(
           'configs:\n- config_name: default\n  data_files:\n  - split: dev\n    path: qrels/test.jsonl\n  - split: train\n    path: qrels/train.jsonl\n- config_name: corpus\n  data_files: corpus.jsonl\n- config_name: queries\n  data_files: queries.jsonl\n',
       },
       error:
-        /^RefusedDataError: \.huggingface\.yaml: the config "default" has no split "test", and more than one split: dev, train$/,
+        /^NotInCardError: \.huggingface\.yaml: the config "default" has no split "test", and more than one split: dev, train$/,
     },
     {
       name: 'an empty list of configs in .huggingface.yaml',
       layout: new MtebLayout({ split: 'test' }),
       files: { ...SCIFACT, '.huggingface.yaml': 'configs: []\n' },
       error:
-        /^RefusedDataError: \.huggingface\.yaml: the card has no config "default" or "qrels" for the qrels; it names no configs$/,
+        /^NotInCardError: \.huggingface\.yaml: the card has no config "default" or "qrels" for the qrels; it names no configs$/,
     },
     {
       name: 'a card with no front matter',
       layout: new MtebLayout({ split: 'test' }),
       files: { ...SCIFACT, 'README.md': '# SciFact\n' },
       error:
-        /^RefusedDataError: README\.md: the card has no config "default" or "qrels" for the qrels; it names no configs$/,
+        /^NotInCardError: README\.md: the card has no config "default" or "qrels" for the qrels; it names no configs$/,
     },
     {
       name: 'a folder with no README.md',
       layout: new MtebLayout({ subset: 'search', split: 'test' }),
       files: { 'corpus.jsonl': SCIFACT['corpus.jsonl'] },
       error:
-        /^RefusedDataError: README\.md: the card has no config "search-corpus"; it names no configs$/,
+        /^NotInCardError: README\.md: the card has no config "search-corpus"; it names no configs$/,
     },
   ],
   ({ name, layout, files, error }) =>

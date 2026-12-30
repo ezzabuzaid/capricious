@@ -1,6 +1,7 @@
 import { View } from '@eltjs/elt-sqlite';
 
-import { InvalidDeclaration } from '../declaration/invalid-declaration.ts';
+import { DeclaredValueError } from '../invalid-declaration/declared-value-error.ts';
+import { WrongPartError } from '../invalid-declaration/wrong-part-error.ts';
 import { literal } from '../warehouse/literal.ts';
 import { ToolCalls } from './tool-calls.ts';
 
@@ -54,9 +55,7 @@ export class ToolCallQueries<
   }) {
     // A declaration runs with no typecheck, so it can give a View here.
     if (!(calls instanceof ToolCalls))
-      throw new InvalidDeclaration(
-        `The queries ${name} have calls that are not ToolCalls: write new ToolCalls({ into, name, description, sql }).`,
-      );
+      throw new WrongPartError('tool call queries', name);
     const queryArgument = argument(query);
     const filters =
       where === undefined
@@ -145,7 +144,9 @@ function equals({
   if (typeof value === 'boolean') return `${type} = '${String(value)}'`;
   if (typeof value === 'number' && Number.isFinite(value))
     return `(${type} IN ('integer', 'real') AND ${found} = ${value})`;
-  throw new InvalidDeclaration(
-    `The queries ${name} compare the argument ${key} with a value that is no text, finite number or boolean.`,
-  );
+  throw new DeclaredValueError({
+    of: 'argument',
+    queries: name,
+    argument: key,
+  });
 }

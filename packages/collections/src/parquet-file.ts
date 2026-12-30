@@ -1,6 +1,6 @@
 import type { FileHandle } from 'node:fs/promises';
 
-import { RefusedDataError, Row } from '@zukhruf/evals/ranking';
+import { Row } from '@zukhruf/evals/ranking';
 import { type FileSystem, RandomAccessFile } from '@zukhruf/fs';
 import {
   type AsyncBuffer,
@@ -13,6 +13,7 @@ import {
 } from 'hyparquet';
 import { compressors } from 'hyparquet-compressors';
 
+import { UndecodableParquetError } from './errors.ts';
 import type { Placed, RowFile } from './row-file.ts';
 import { valueText } from './value-text.ts';
 
@@ -94,11 +95,6 @@ export class ParquetFile implements RowFile {
 function columnNames(metadata: FileMetaData): readonly string[] {
   return parquetSchema(metadata).children.map(({ element }) => element.name);
 }
-
-// hyparquet refuses a file that holds no parquet footer, such as one cut short
-// after the read, with these messages (src/metadata.js).
-const NOT_PARQUET =
-  /^parquet (?:file invalid|file is too short|metadata length)/;
 
 // hyparquet does not check the place of a column chunk: for one that lacks its
 // offset and its size it asks for the bytes at NaN.
@@ -265,15 +261,7 @@ class Decoder {
       return await decode();
     } catch (error) {
       if (!Error.isError(error) || this.#readErrors.has(error)) throw error;
-      const refusal = NOT_PARQUET.test(error.message)
-        ? 'not a parquet file'
-        : 'cannot be decoded as parquet';
-      throw new RefusedDataError(
-        `${this.#name}: ${refusal}: ${error.message}`,
-        {
-          cause: error,
-        },
-      );
+      throw new UndecodableParquetError(this.#name, error);
     }
   }
 }

@@ -2,7 +2,7 @@ import { hash } from 'node:crypto';
 
 import type { View } from '@eltjs/elt-sqlite';
 
-import { InvalidDeclaration } from './invalid-declaration.ts';
+import { DeclaredValueError } from '../invalid-declaration/declared-value-error.ts';
 
 export type Role = 'dev' | 'test';
 
@@ -23,9 +23,7 @@ export class GroupRoles {
     groups: View;
   }) {
     if (!(devShare > 0 && devShare < 1))
-      throw new InvalidDeclaration(
-        `The dev share must be between 0 and 1, exclusive; got ${devShare}.`,
-      );
+      throw new DeclaredValueError({ of: 'dev share', given: devShare });
     this.#salt = salt;
     this.#devShare = devShare;
     this.groups = groups;

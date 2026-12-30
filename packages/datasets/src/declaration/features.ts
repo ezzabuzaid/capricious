@@ -2,7 +2,9 @@ import z from 'zod';
 
 import type { RowFormat } from '@capricious/collections';
 
-import { InvalidDeclaration } from './invalid-declaration.ts';
+import { DeclaredNameError } from '../invalid-declaration/declared-name-error.ts';
+import { MissingColumnsError } from '../invalid-declaration/missing-columns-error.ts';
+import { RepeatedNameError } from '../invalid-declaration/repeated-name-error.ts';
 
 export type FeatureType = 'string' | 'bool';
 
@@ -39,6 +41,13 @@ export type FeatureValues = Readonly<Record<string, string | boolean | null>>;
 const featureName = /^[a-z_]\w*$/i;
 // MtebLayout reads a column id as the id of the row and drops its value.
 const idNames: ReadonlySet<string> = new Set(['_id', 'id']);
+
+type Feature = { readonly name: string; readonly type: FeatureType };
+
+type FeatureChange = {
+  readonly frozen: Feature;
+  readonly declared: Feature;
+};
 
 /** The columns that a corpus or a subset declares beside those that a build reads itself. */
 export class DeclaredFeatures {
@@ -79,23 +88,30 @@ export class DeclaredFeatures {
     const seen = new Set<string>();
     for (const name of this.names) {
       if (!featureName.test(name))
-        throw new InvalidDeclaration(
-          `${owner} has the feature ${JSON.stringify(name)}; a feature name is letters, digits and '_', and starts with no digit.`,
-        );
+        throw new DeclaredNameError({
+          of: 'feature',
+          fault: 'form',
+          owner,
+          name,
+        });
       if (name === '__proto__')
-        throw new InvalidDeclaration(
-          `${owner} has the feature ${name}, a name that the object of a row cannot hold.`,
-        );
+        throw new DeclaredNameError({
+          of: 'feature',
+          fault: 'unstorable',
+          owner,
+          name,
+        });
       // SQLite ignores the case of a column name.
       const column = name.toLowerCase();
       if (idNames.has(column) || taken.has(column))
-        throw new InvalidDeclaration(
-          `${owner} has the feature ${name}, but a build gives the column ${column} its own meaning.`,
-        );
+        throw new DeclaredNameError({
+          of: 'feature',
+          fault: 'taken',
+          owner,
+          name,
+        });
       if (seen.has(column))
-        throw new InvalidDeclaration(
-          `${owner} names the feature ${name} more than once, since SQLite ignores the case of a column name.`,
-        );
+        throw new RepeatedNameError({ kind: 'feature', owner, name });
       seen.add(column);
     }
   }
@@ -110,9 +126,12 @@ export class DeclaredFeatures {
       (name) => !columns.has(name.toLowerCase()),
     );
     if (missing.length > 0)
-      throw new InvalidDeclaration(
-        `Dataset ${dataset} declares features that the view ${view} has no column for: ${missing.join(', ')}.`,
-      );
+      throw new MissingColumnsError({
+        dataset,
+        view,
+        columns: missing,
+        wantedBy: 'features',
+      });
   }
 
   /** The first feature that has another type or place in `other`, or that one of the two lacks. */
@@ -124,22 +143,22 @@ export class DeclaredFeatures {
     return others.find(differs) ?? names.find(differs);
   }
 
-  /** One sentence for each feature of a frozen release that has another type or spelling here. */
-  findChanges(owner: string, frozen: Features): string[] {
+  /** The features of a frozen release that have another type or spelling here. */
+  findChanges(frozen: Features): FeatureChange[] {
     // SQLite ignores the case of a column name, and a read of a release does not.
     const columns = new Map(
       Object.entries(this.types).map(
         ([name, type]) => [name.toLowerCase(), { name, type }] as const,
       ),
     );
-    return Object.entries(frozen).flatMap(([feature, type]) => {
-      const now = columns.get(feature.toLowerCase());
-      if (now === undefined || (now.name === feature && now.type === type))
+    return Object.entries(frozen).flatMap(([name, type]) => {
+      const declared = columns.get(name.toLowerCase());
+      if (
+        declared === undefined ||
+        (declared.name === name && declared.type === type)
+      )
         return [];
-      const spelled = now.name === feature ? '' : `, spelled ${now.name}`;
-      return [
-        `${owner} has the feature ${feature} as ${type}, and the declaration has it as ${now.type}${spelled}.`,
-      ];
+      return [{ frozen: { name, type }, declared }];
     });
   }
 

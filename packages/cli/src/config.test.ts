@@ -103,6 +103,7 @@ export default {
 function system(name: string, scores: string): string {
   return `export default async function ${name}(collection) {
   return {
+    unavailable: [],
     retrieve: async (query) => ({
       passages: (await Array.fromAsync(collection.corpus))
         .map(([id, doc]) => ({
@@ -760,6 +761,7 @@ export default new CollectionLoader(
 `,
   'src/systems/words.ts': `export default async function target(collection) {
   return {
+    unavailable: [],
     retrieve: async (query) => ({
       passages: (await Array.fromAsync(collection.corpus)).map(([id]) => id)
         .map((id) => ({
@@ -816,6 +818,7 @@ import { APICallError, LoadAPIKeyError } from 'ai';
 
 export default async function words() {
   return {
+    unavailable: [],
     retrieve: async () => {
       ${statements}
     },
@@ -1665,7 +1668,10 @@ void test('a system that retrieves nothing for every query writes an empty run f
   await using folder = await temporaryRoot({
     ...declarations('src'),
     'src/systems/reverse.ts': `export default async function reverse() {
-  return { retrieve: async () => ({ passages: [], failures: new Map() }) };
+  return {
+    unavailable: [],
+    retrieve: async () => ({ passages: [], failures: new Map() }),
+  };
 }
 `,
   });

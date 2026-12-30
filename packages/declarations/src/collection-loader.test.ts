@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { test } from '@testrig/parameterized';
+import { ErrorScope } from '@zukhruf/errors';
 import { NormalizedDcg, RefusedDataError } from '@zukhruf/evals/ranking';
 import {
   DirFileSystem,
@@ -11,7 +12,15 @@ import {
   TemporaryFiles,
 } from '@zukhruf/fs';
 
-import { JsonQrelsLayout, MemoryCorpus } from '@capricious/collections';
+import {
+  EmptyCollectionError,
+  JsonQrelsLayout,
+  MemoryCorpus,
+  RefusedQrelsError,
+  RefusedRowError,
+  RepeatedRowError,
+  UnmatchedQrelsError,
+} from '@capricious/collections';
 
 import { CollectionLoader } from './collection-loader.ts';
 import type { Comparison, System } from './declarations.ts';
@@ -34,6 +43,19 @@ const valid = {
   ]),
   'qrels.json': JSON.stringify({ q1: { d1: 2, d2: 0 }, q2: { d2: 1 } }),
 };
+
+const hostErrors = new ErrorScope('@example/host');
+
+class RowWithoutTextError extends Error {
+  override readonly name = 'RowWithoutTextError';
+  static {
+    hostErrors.brandOperational(this, 'RowWithoutTextError');
+  }
+
+  constructor(row: number) {
+    super(`Row ${row} has no text`);
+  }
+}
 
 // A layout of a host whose read fails with the error.
 class FailingLayout extends JsonQrelsLayout {
@@ -77,7 +99,7 @@ void test.each(
       problems: [
         'the qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks',
       ],
-      cause: RefusedDataError,
+      cause: UnmatchedQrelsError,
     },
     {
       name: 'a row that is no JSON',
@@ -89,7 +111,7 @@ void test.each(
       name: 'a text of the wrong kind',
       files: { 'corpus.jsonl': jsonl([{ _id: 'd1', title: '', text: 7 }]) },
       problems: ['corpus.jsonl: line 1: text is a string, not 7'],
-      cause: RefusedDataError,
+      cause: RefusedRowError,
     },
     {
       name: 'a qrels.json that is cut short',
@@ -97,7 +119,7 @@ void test.each(
       problems: [
         "qrels.json: not JSON: Expected ',' or '}' after property value in JSON at position 13 (line 1 column 14)",
       ],
-      cause: RefusedDataError,
+      cause: RefusedQrelsError,
     },
     {
       name: 'a grade that is not a whole number',
@@ -105,7 +127,7 @@ void test.each(
       problems: [
         'qrels.json: the grade of "d1" for the query "q1" is a whole number from -9007199254740991 to 9007199254740991, not 1.5',
       ],
-      cause: RefusedDataError,
+      cause: RefusedQrelsError,
     },
     {
       name: 'a corpus of no document',
@@ -113,14 +135,20 @@ void test.each(
       problems: [
         'the corpus of a test collection holds one document or more, not none',
       ],
-      cause: RefusedDataError,
+      cause: EmptyCollectionError,
     },
   ] satisfies readonly {
     name: string;
     files?: Readonly<Record<string, string>>;
     missing?: keyof typeof valid;
     problems: readonly string[];
-    cause: typeof FileNotFoundError | typeof RefusedDataError;
+    cause:
+      | typeof EmptyCollectionError
+      | typeof FileNotFoundError
+      | typeof RefusedDataError
+      | typeof RefusedQrelsError
+      | typeof RefusedRowError
+      | typeof UnmatchedQrelsError;
   }[],
   ({ name, files, missing, problems, cause }) =>
     test(`load refuses ${name}, and names it`, async () => {
@@ -174,18 +202,18 @@ test('load gives the refusal of a file that @capricious/collections reads as the
   // Assert
   await assert.rejects(opened, (error) => {
     assert.ok(error instanceof TestCollectionError);
-    assert.ok(error.cause instanceof RefusedDataError);
+    assert.ok(error.cause instanceof RepeatedRowError);
     assert.deepEqual(error.problems, [error.cause.message]);
     return true;
   });
 });
 
-test('load gives the RefusedDataError of a host layout as the problem, with that error as its cause', async () => {
+test('load gives the operational error of a host layout, of a class of the host, as the problem, with that error as its cause', async () => {
   // Arrange
   await using folder = await new TemporaryFiles().directory('collection-', {
     files: valid,
   });
-  const refusal = new RefusedDataError('Row 3 has no text');
+  const refusal = new RowWithoutTextError(3);
 
   // Act
   const opened = new CollectionLoader(
@@ -206,6 +234,7 @@ test('load gives the RefusedDataError of a host layout as the problem, with that
 
 void test.each<{ readonly error: Error }>(
   [
+    { error: new Error('an error with no brand') },
     { error: new TypeError('a bug of the layout') },
     { error: new RangeError('a bug of the layout') },
     { error: new SyntaxError('a bug of the layout') },

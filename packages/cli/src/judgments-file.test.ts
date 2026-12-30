@@ -26,6 +26,7 @@ export default new CollectionLoader(
     'src/judges/judge.ts': fakeJudge({ batches: [[2]] }),
     'src/systems/first.ts': `export default async function first() {
   return {
+    unavailable: [],
     retrieve: async () => ({
       passages: [{ passage: { id: 'd1', source: 'd1', content: '' }, score: 1 }],
       failures: new Map(),

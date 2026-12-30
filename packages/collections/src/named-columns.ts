@@ -1,7 +1,8 @@
-import { RefusedDataError, type Row } from '@zukhruf/evals/ranking';
+import type { Row } from '@zukhruf/evals/ranking';
 import type { FileSystem } from '@zukhruf/fs';
 
 import { newId } from './collection-row.ts';
+import { MissingColumnError } from './errors.ts';
 import type { IdFields, RowFile } from './row-file.ts';
 import { isId } from './row-format.ts';
 
@@ -78,9 +79,11 @@ class NamedColumns {
       if (columns.length === 0) continue;
       const lacked = this.#names.find((name) => !columns.includes(name));
       if (lacked !== undefined)
-        throw new RefusedDataError(
-          `${file.name}: the file has no column "${lacked}"; its columns are ${columns.join(', ')}`,
-        );
+        throw new MissingColumnError({
+          file: file.name,
+          column: lacked,
+          columns,
+        });
     }
   }
 

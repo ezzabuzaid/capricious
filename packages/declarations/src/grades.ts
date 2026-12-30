@@ -59,14 +59,16 @@ export type LoadedTopics<Q = string> = LoadedSplit<Q, 'NoGrades'>;
 // layout or of evals mapped to one TestCollectionError, and whether the
 // queries are documents of the corpus.
 export type SplitFiles<Q> = {
-  // A layout stops at the first missing file, or at the first problem of a
-  // text with a RefusedDataError. Any other error of the read is no refusal,
-  // such as a mistake in the layout's code, and passes as it is.
+  // A layout stops at the first missing file, or at its first problem with an
+  // error that a person can fix, of any class that brandOperational of
+  // @zukhruf/errors marked. Any other error of the read is no refusal, such as
+  // a mistake in the layout's code, and passes as it is.
   read<D>(
     read: (layout: Layout<Q>, fileSystem: FileSystem) => Promise<D>,
   ): Promise<D>;
-  // collections stops at its first problem with a RefusedDataError, refused
-  // with the part's own problems of the data; problems alone are refused too.
+  // collections stops at its first problem with an error of the same kind,
+  // refused with the part's own problems of the data; problems alone are
+  // refused too.
   build<C>(
     build: (ignoreIdenticalIds: boolean) => C,
     problems: readonly string[],

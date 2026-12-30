@@ -1,6 +1,4 @@
-import { RefusedDataError } from '@zukhruf/evals/ranking';
-
-import { emptyId } from './empty-id.ts';
+import { EmptyIdError } from './errors.ts';
 
 /** A document of a corpus: its `title`, which a row may lack, and its `text`. */
 export type Document = {
@@ -28,14 +26,14 @@ export interface Corpus<D extends Document = Document> {
 /**
  * The corpus of a `Map`, in the order of the map, for tests and for hosts that
  * build topics in code. It copies the map, so a later change to the host's map
- * does not change the corpus. An empty id is a `RefusedDataError`.
+ * does not change the corpus. An empty id is an `EmptyIdError`.
  */
 export class MemoryCorpus<D extends Document = Document> implements Corpus<D> {
   readonly #documents: ReadonlyMap<string, D>;
 
   constructor(documents: ReadonlyMap<string, D>) {
     if (documents.has(''))
-      throw new RefusedDataError(emptyId('a document id of the corpus'));
+      throw new EmptyIdError({ kind: 'document-of-corpus' });
     this.#documents = new Map(documents);
   }
 

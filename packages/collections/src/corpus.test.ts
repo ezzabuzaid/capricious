@@ -130,9 +130,9 @@ void test.each(
       name: 'for await over',
       use: ({ corpus }: TopicsData): Promise<unknown> =>
         Array.fromAsync(corpus),
-      refusal: new RefusedDataError(
+      refusal: RefusedDataError,
+      message:
         'corpus.jsonl: line 1: _id is a non-empty string or a number, not ""',
-      ),
     },
     {
       name: 'beirLayout.write of',
@@ -143,19 +143,19 @@ void test.each(
           copy.path,
         );
       },
-      refusal: new RefusedDataError(
+      refusal: RefusedDataError,
+      message:
         'corpus.jsonl: line 1: _id is a non-empty string or a number, not ""',
-      ),
     },
     {
       name: 'get of',
       use: ({ corpus }: TopicsData): Promise<unknown> => corpus.get('d1'),
-      refusal: new Error(
+      refusal: Error,
+      message:
         'corpus.jsonl: line at byte 0: the file changed after the read and no longer holds the row of "d1" here',
-      ),
     },
   ],
-  ({ name, use, refusal }) =>
+  ({ name, use, refusal, message }) =>
     test(`${name} a corpus whose row got an empty id after the read rejects, and names the file`, async () => {
       // Arrange
       await using folder = await new TemporaryFiles().directory('emptied-', {
@@ -176,6 +176,10 @@ void test.each(
       const used = use(topics);
 
       // Assert
-      await assert.rejects(used, refusal);
+      await assert.rejects(used, (error: unknown) => {
+        assert.ok(error instanceof refusal);
+        assert.equal(error.message, message);
+        return true;
+      });
     }),
 );

@@ -16,6 +16,13 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Changed: this copy ends with 1, as a build with a cut report is not said to be done. The source ends with the exit code that is set.
 - A fix to one copy is made in both, and the commit names both files. A third bin moves it into one place.
 
+**Two errors of a wrong command line, in two bins (source code).**
+
+- Places: `CommandNameError` and `UnreadableArgumentsError` in `packages/cli/src/errors.ts`, the source, and their copies of the same names in `src/command/usage-error.ts` (#12047, 2026-12-30).
+- Same: the first says `give a command` or `unknown command "<name>"`, and the second has the message of `parseArgs`, with its error as the cause. Each is a leaf of a family `UsageError`, whose errors end the bin with 2.
+- Changed: the scope that brands them, as each package has its own.
+- A fix to one copy is made in both, and the commit names both files. A third bin moves them into one place.
+
 **The hash of each file of a folder (test code).**
 
 - Places: `hashFiles` in `src/dataset-builder.test.ts`, the source, and its copy in `src/checks/release-checks.test.ts` (2026-12-22, agent-backlog 4a787ab, before this package moved here).

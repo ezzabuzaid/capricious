@@ -36,11 +36,18 @@ import {
 import {
   Corpus,
   DatasetBuilder,
+  DeclaredNameError,
   type Features,
   GroupRoles,
   InvalidDeclaration,
+  MissingColumnsError,
+  MissingPartError,
+  OutputFolderError,
   Split,
   Subset,
+  TwoCorporaError,
+  TwoWarehousesError,
+  UnknownReleaseError,
 } from './index.ts';
 import { ReleaseLock, lockFile } from './release/release-lock.ts';
 
@@ -959,7 +966,7 @@ test('a split that names a release the dataset does not have stops the build wit
     [groups, builder],
   );
 
-  await assert.rejects(builder.build(paths), InvalidDeclaration);
+  await assert.rejects(builder.build(paths), UnknownReleaseError);
 });
 
 test('the lock on the disk names the point, the views, and the rows and sha256 of each parquet file', async () => {
@@ -1723,7 +1730,7 @@ test('groups that are a View of another warehouse are refused with InvalidDeclar
         roles: new GroupRoles({ salt: 'other', devShare: 0.5, groups }),
         subsets: [subset],
       }),
-    { name: InvalidDeclaration.name, message: /silver_groups/ },
+    { name: TwoWarehousesError.name, message: /silver_groups/ },
   );
 });
 
@@ -1847,6 +1854,7 @@ async function assertOutputRefused(
     releases: string;
     prose: string;
   }) => string,
+  refusal: typeof MissingPartError | typeof OutputFolderError,
   words: RegExp,
 ) {
   await using scratch = await scratchFolder();
@@ -1868,29 +1876,46 @@ async function assertOutputRefused(
       releases,
       card: { prose },
     }),
-    { name: InvalidDeclaration.name, message: words },
+    { name: refusal.name, message: words },
   );
 }
 
 test('an empty output is refused with InvalidDeclaration', async () => {
-  await assertOutputRefused(() => '', /needs an output folder/);
+  await assertOutputRefused(
+    () => '',
+    MissingPartError,
+    /needs an output folder/,
+  );
 });
 
 test('a blank output is refused with InvalidDeclaration', async () => {
-  await assertOutputRefused(() => '  ', /needs an output folder/);
+  await assertOutputRefused(
+    () => '  ',
+    MissingPartError,
+    /needs an output folder/,
+  );
 });
 
 test('an output that is the working directory is refused with InvalidDeclaration', async () => {
-  await assertOutputRefused(() => '.', /is or holds the working directory/);
+  await assertOutputRefused(
+    () => '.',
+    OutputFolderError,
+    /is or holds the working directory/,
+  );
 });
 
 test('an output that holds the working directory is refused with InvalidDeclaration', async () => {
-  await assertOutputRefused(() => '..', /is or holds the working directory/);
+  await assertOutputRefused(
+    () => '..',
+    OutputFolderError,
+    /is or holds the working directory/,
+  );
 });
 
 test('an output that holds the warehouse is refused with InvalidDeclaration', async () => {
   await assertOutputRefused(
     ({ warehouse }) => dirname(warehouse),
+    OutputFolderError,
     /is or holds its warehouse/,
   );
 });
@@ -1898,6 +1923,7 @@ test('an output that holds the warehouse is refused with InvalidDeclaration', as
 test('an output that is the releases folder is refused with InvalidDeclaration', async () => {
   await assertOutputRefused(
     ({ releases }) => `${releases}/`,
+    OutputFolderError,
     /is or holds its releases folder/,
   );
 });
@@ -1905,17 +1931,23 @@ test('an output that is the releases folder is refused with InvalidDeclaration',
 test('an output that holds the releases folder is refused with InvalidDeclaration', async () => {
   await assertOutputRefused(
     ({ releases }) => dirname(releases),
+    OutputFolderError,
     /is or holds its releases folder/,
   );
 });
 
 test('an output that is the prose file is refused with InvalidDeclaration', async () => {
-  await assertOutputRefused(({ prose }) => prose, /is or holds its prose file/);
+  await assertOutputRefused(
+    ({ prose }) => prose,
+    OutputFolderError,
+    /is or holds its prose file/,
+  );
 });
 
 test('an output that holds the prose file is refused with InvalidDeclaration', async () => {
   await assertOutputRefused(
     ({ prose }) => dirname(prose),
+    OutputFolderError,
     /is or holds its prose file/,
   );
 });
@@ -2218,7 +2250,7 @@ test('a corpus feature that its View has no column for is refused with one line 
   );
 
   await assert.rejects(builder.build(paths), {
-    name: InvalidDeclaration.name,
+    name: MissingColumnsError.name,
     message:
       'Dataset gold declares features that the view gold_tickets has no column for: closed.',
   });
@@ -2250,7 +2282,7 @@ test('a query feature that its View has no column for is refused with one line t
   const before = await writeOldOutput(paths.output);
 
   await assert.rejects(builder.build(paths), {
-    name: InvalidDeclaration.name,
+    name: MissingColumnsError.name,
     message:
       'Dataset gold declares features that the view gold_keyword has no column for: project.',
   });
@@ -2330,7 +2362,7 @@ test.each(
       const before = await writeOldOutput(paths.output);
 
       await assert.rejects(builder.build(paths), {
-        name: InvalidDeclaration.name,
+        name: MissingColumnsError.name,
         message: `Dataset gold reads columns that the view gold_narrow does not have: ${missing}.`,
       });
 
@@ -2402,7 +2434,7 @@ test('a corpus feature named __proto__ is refused with one line that names the d
   });
 
   assert.throws(() => new DatasetBuilder({ ...options, subsets: [subset] }), {
-    name: InvalidDeclaration.name,
+    name: DeclaredNameError.name,
     message:
       'Dataset gold: the corpus gold_tickets has the feature __proto__, a name that the object of a row cannot hold.',
   });
@@ -2427,7 +2459,7 @@ test.each(
       assert.throws(
         () => new DatasetBuilder({ ...options, subsets: [subset] }),
         {
-          name: InvalidDeclaration.name,
+          name: DeclaredNameError.name,
           message: `Dataset gold: the corpus gold_tickets has the feature ${name}, but a build gives the column ${name.toLowerCase()} its own meaning.`,
         },
       );
@@ -2465,7 +2497,7 @@ test.each<{ how: string; other: Features; column: string }>(
       assert.throws(
         () => new DatasetBuilder({ ...options, subsets: [keyword, similar] }),
         {
-          name: InvalidDeclaration.name,
+          name: TwoCorporaError.name,
           message: `Dataset gold has two corpora over the view gold_tickets that differ on the feature ${column}: declare one Corpus, and give it to each subset.`,
         },
       );
@@ -2492,7 +2524,7 @@ test('two corpora over one View that give the same features in another order are
   assert.throws(
     () => new DatasetBuilder({ ...options, subsets: [keyword, similar] }),
     {
-      name: InvalidDeclaration.name,
+      name: TwoCorporaError.name,
       message:
         'Dataset gold has two corpora over the view gold_tickets that differ on the feature proven: declare one Corpus, and give it to each subset.',
     },

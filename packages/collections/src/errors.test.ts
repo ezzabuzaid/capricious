@@ -2,11 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { report } from '@zukhruf/errors';
-import { RefusedDataError } from '@zukhruf/evals/ranking';
 
-import * as errors from './empty-slice-error.ts';
+import * as errors from './errors.ts';
 
 type Errors = typeof errors;
+
+const EMPTY = {
+  slice: 'proven',
+  queries: { matching: 0, of: 2 },
+  documents: { matching: 1, of: 3 },
+};
 
 function isErrors(module: unknown): module is Errors {
   return (
@@ -29,8 +34,8 @@ void test('an EmptySliceError of another copy of the package is an EmptySliceErr
   const copy = await otherCopy();
 
   // Act
-  const fromCopy = new copy.EmptySliceError('0 of 2 queries match');
-  const fromThis = new errors.EmptySliceError('0 of 2 queries match');
+  const fromCopy = new copy.EmptySliceError(EMPTY);
+  const fromThis = new errors.EmptySliceError(EMPTY);
 
   // Assert
   assert.notEqual(copy.EmptySliceError, errors.EmptySliceError);
@@ -38,19 +43,19 @@ void test('an EmptySliceError of another copy of the package is an EmptySliceErr
   assert.ok(fromThis instanceof copy.EmptySliceError);
 });
 
-void test('an EmptySliceError is not a RefusedDataError, and a RefusedDataError is not an EmptySliceError', () => {
+void test('an EmptySliceError is not a RefusedCollectionError, and a RefusedCollectionError is not an EmptySliceError', () => {
   // Act
-  const empty: unknown = new errors.EmptySliceError('0 of 2 queries match');
-  const refused: unknown = new RefusedDataError('no row has the value');
+  const empty: unknown = new errors.EmptySliceError(EMPTY);
+  const refused: unknown = new errors.UnjudgedQueryError('q1');
 
   // Assert
-  assert.equal(empty instanceof RefusedDataError, false);
+  assert.equal(empty instanceof errors.RefusedCollectionError, false);
   assert.equal(refused instanceof errors.EmptySliceError, false);
 });
 
 void test('report gives the message of an EmptySliceError, as a person can fix it', () => {
   // Arrange
-  const error = new errors.EmptySliceError('0 of 2 queries match');
+  const error = new errors.EmptySliceError(EMPTY);
 
   // Act
   const reported = report(error);
@@ -58,6 +63,7 @@ void test('report gives the message of an EmptySliceError, as a person can fix i
   // Assert
   assert.deepEqual(reported, {
     kind: 'operational',
-    message: '0 of 2 queries match',
+    message:
+      'no query of the slice "proven" has a relevant pair in it, so no measure has a value: 0 of 2 queries match, and 1 of 3 documents',
   });
 });

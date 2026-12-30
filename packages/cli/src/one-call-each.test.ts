@@ -151,6 +151,7 @@ export default new CollectionLoader(
     'src/judges/judge.ts': judgeFile,
     'src/systems/every.ts': `export default async function every() {
   return {
+    unavailable: [],
     retrieve: async () => ({
       passages: ['d1', 'd2', 'd3'].map((id) => ({ passage: { id, source: id, content: '' } })),
       failures: new Map(),

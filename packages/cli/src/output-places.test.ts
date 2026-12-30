@@ -33,6 +33,7 @@ export default async function finds() {
   fs.writeFileSync(new URL('../../ran', import.meta.url), '');
   ${statement}
   return {
+    unavailable: [],
     retrieve: async () => ({
       passages: [{ passage: { id: '${document}', source: '${document}', content: '' } }],
       failures: new Map(),

@@ -1,5 +1,7 @@
 # Topics are the corpus and the queries with no grades yet, and a depth pool pools from them, as trectools does
 
+Amended on 2026-12-30 (#12047): the refusals of `Topics` that the text below calls a `RefusedDataError` are an `EmptyIdError` for an empty id and an `EmptyCollectionError` for no document or no query, both under `RefusedCollectionError` ([ADR 0013](./0013-a-refusal-is-a-class-for-each-next-step-under-one-family-and-a-host-throws-its-own.md)).
+
 Moved on 2026-12-27 (zukhruf #11270) from `@zukhruf/evals`, where it is [ranking ADR 0018](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0018-topics-are-the-corpus-and-the-queries-with-no-grades-yet-and-a-depth-pool-pools-from-them-as-trectools-does.md). The text is the one that evals had on that day, with the name `MtebLayout` for `HfDatasetLayout` and the numbers of the ADRs here. An ADR that is still in evals is an "evals ADR" or an "evals ranking ADR". `./ranking` is the subpath of evals that held the code, and a path below `src/ranking` or `src/hugging-face` is a file of evals. The evaluator that applies `ignoreIdenticalIds` is `RetrievalEvaluator` of this package ([ADR 0010](./0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md)).
 
 Amended on 2026-12-27 (#11495) for decision 1: `Topics` also refuses an empty query id, and a `Corpus` whose `has('')` is true, each with a `RefusedDataError` ([evals ranking ADR 0029](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0029-an-id-is-never-the-empty-string.md)).

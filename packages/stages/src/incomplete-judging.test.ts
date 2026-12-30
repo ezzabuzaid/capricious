@@ -45,6 +45,7 @@ export default new CollectionLoader(
 `,
   'src/systems/only.ts': `export default async function only() {
   return {
+    unavailable: [],
     retrieve: async () => ({
       passages: ['d1', 'd2', 'd3', 'd4'].map((id) => ({ passage: { id, source: id, content: '' } })),
       failures: new Map(),

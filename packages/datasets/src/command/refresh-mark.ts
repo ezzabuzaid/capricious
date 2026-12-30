@@ -3,11 +3,10 @@ import { glob, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { atomicWrite, isMissingFileError } from '@zukhruf/fs';
-import plur from 'plur';
 import z from 'zod';
 
 import { srcDir } from './project.ts';
-import { RefreshError } from './refresh-error.ts';
+import { StaleWarehouseError } from './refresh-error.ts';
 
 const markFile = z.record(z.string(), z.string());
 
@@ -69,12 +68,11 @@ export class RefreshMark {
       .filter((file) => refreshed[file] !== now[file])
       .sort();
     if (changed.length > 0)
-      throw new RefreshError(
-        [
-          `${changed.length} ${plur('file', changed.length)} of ${srcDir} changed since the last refresh: run without --no-refresh`,
-          ...changed,
-        ].join('\n'),
-      );
+      throw new StaleWarehouseError({
+        kind: 'changed sources',
+        folder: srcDir,
+        files: changed,
+      });
   }
 
   async #read(): Promise<SourceHashes> {
@@ -82,10 +80,7 @@ export class RefreshMark {
       return markFile.parse(JSON.parse(await readFile(this.#path, 'utf8')));
     } catch (error) {
       if (!isMissingFileError(error)) throw error;
-      throw new RefreshError(
-        'the last refresh did not finish, or another tool made the warehouse: run without --no-refresh',
-        { cause: error },
-      );
+      throw new StaleWarehouseError({ kind: 'no mark', cause: error });
     }
   }
 }

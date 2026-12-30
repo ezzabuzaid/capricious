@@ -7,6 +7,7 @@ import { test } from '@testrig/parameterized';
 import { JudgmentsFile } from '@capricious/assessor';
 
 import { capricious } from './testing/capricious.ts';
+import { findsSystem } from './testing/finds-system.ts';
 import { fakeJudge as judge, judgedRoot } from './testing/judged-root.ts';
 
 function collection(grades: string, ignoreIdenticalIds = false): string {
@@ -42,19 +43,6 @@ export default {
 `;
 }
 
-// A system that returns one document for every query.
-function returns(document: string): string {
-  return `export default async function only() {
-  return {
-    retrieve: async () => ({
-      passages: [{ passage: { id: '${document}', source: '${document}', content: '' } }],
-      failures: new Map(),
-    }),
-  };
-}
-`;
-}
-
 const throws = `export default async function only() {
   throw new Error('the index is gone');
 }
@@ -71,7 +59,7 @@ async function root(files: Readonly<Record<string, string>> = {}) {
       "new HumanGrades({ relevance: 'graded' })",
     ),
     'src/judges/judge.ts': judge({ batches: [[2], [2], [2]] }),
-    'src/systems/only.ts': returns('d1'),
+    'src/systems/only.ts': findsSystem('d1'),
     'src/evaluations/tiny-eval.ts': evaluation('{ only }'),
     ...files,
   });
@@ -578,7 +566,7 @@ void test('a judge check stays up to date and sends nothing after a system, the 
     folder.path,
   );
   assert.equal(checked.exitCode, 0, checked.stderr);
-  await writeFile(join(folder.path, 'src/systems/only.ts'), returns('d2'));
+  await writeFile(join(folder.path, 'src/systems/only.ts'), findsSystem('d2'));
   await writeFile(
     join(folder.path, 'src/evaluations/tiny-eval.ts'),
     evaluation('{ only, another: only }', 1),
@@ -659,7 +647,7 @@ void test('judge-check after a kill in the middle of its results attaches to its
     join(folder.path, 'src/judges/judge.ts'),
     judge({ batches: [[2]] }),
   );
-  await writeFile(join(folder.path, 'src/systems/only.ts'), returns('d3'));
+  await writeFile(join(folder.path, 'src/systems/only.ts'), findsSystem('d3'));
 
   // Act
   const result = await capricious(

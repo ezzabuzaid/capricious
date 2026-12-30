@@ -6,7 +6,6 @@ import {
   Qrels,
   RankedPrecision,
   ReciprocalRank,
-  RefusedDataError,
   Run,
   Unjudged,
 } from '@zukhruf/evals/ranking';
@@ -18,8 +17,11 @@ import {
   EmptySliceError,
   JsonQrelsLayout,
   MemoryCorpus,
+  OtherColumnsError,
   PairSlice,
+  RefusedCollectionError,
   RetrievalEvaluator,
+  SliceValueError,
   TestCollection,
 } from './index.ts';
 import { lines } from './testing/lines.ts';
@@ -471,7 +473,7 @@ void test.each(emptySlices, ({ empty, queries, documents, counts }) =>
     // Assert
     assert.throws(slice, (error: unknown) => {
       assert.ok(error instanceof EmptySliceError);
-      assert.ok(!(error instanceof RefusedDataError));
+      assert.ok(!(error instanceof RefusedCollectionError));
       assert.equal(
         error.message,
         `no query of the slice "proven" has a relevant pair in it, so no measure has a value: ${counts}`,
@@ -484,6 +486,7 @@ void test.each(emptySlices, ({ empty, queries, documents, counts }) =>
 const refusedParts = [
   ...(['query', 'document'] as const).map((side) => ({
     refusal: `a value that no ${side} row has`,
+    refusedAs: SliceValueError,
     queries:
       side === 'query' ? { q1: NO, q2: NOT_KNOWN } : { q1: YES, q2: YES },
     documents:
@@ -494,6 +497,7 @@ const refusedParts = [
   })),
   {
     refusal: 'columns that lack a judged query',
+    refusedAs: OtherColumnsError,
     queries: { q1: YES },
     documents: { a: YES, b: YES },
     message:
@@ -501,6 +505,7 @@ const refusedParts = [
   },
   {
     refusal: 'columns that lack a judged document',
+    refusedAs: OtherColumnsError,
     queries: { q1: YES, q2: YES },
     documents: { b: YES },
     message:
@@ -508,6 +513,7 @@ const refusedParts = [
   },
   {
     refusal: 'columns that lack a document that no one judged',
+    refusedAs: OtherColumnsError,
     queries: { q1: YES, q2: YES },
     documents: { a: YES, b: YES },
     message:
@@ -515,6 +521,7 @@ const refusedParts = [
   },
   {
     refusal: 'columns with a document that the corpus lacks',
+    refusedAs: OtherColumnsError,
     queries: { q1: YES, q2: YES },
     documents: { a: YES, b: YES, new: YES, x: YES },
     message:
@@ -522,6 +529,7 @@ const refusedParts = [
   },
   ...(['query', 'document'] as const).map((side) => ({
     refusal: `a ${side} whose value is of another type than that of the slice`,
+    refusedAs: SliceValueError,
     queries: { q1: YES, q2: side === 'query' ? { proven: 'true' } : YES },
     documents: {
       a: YES,
@@ -532,23 +540,25 @@ const refusedParts = [
   })),
 ];
 
-void test.each(refusedParts, ({ refusal, queries, documents, message }) =>
-  test(`of refuses ${refusal} with a RefusedDataError that is no EmptySliceError`, () => {
-    const collection = graded(['a', 'b', 'new'], {
-      q1: { a: 1 },
-      q2: { a: 1, b: 0 },
-    });
+void test.each(
+  refusedParts,
+  ({ refusal, refusedAs, queries, documents, message }) =>
+    test(`of refuses ${refusal} with the error ${refusedAs.name}, which is no EmptySliceError`, () => {
+      const collection = graded(['a', 'b', 'new'], {
+        q1: { a: 1 },
+        q2: { a: 1, b: 0 },
+      });
 
-    assert.throws(
-      () => proven().of(collection, columns(queries, documents)),
-      (error: unknown) => {
-        assert.ok(error instanceof RefusedDataError);
-        assert.ok(!(error instanceof EmptySliceError));
-        assert.equal(error.message, message);
-        return true;
-      },
-    );
-  }),
+      assert.throws(
+        () => proven().of(collection, columns(queries, documents)),
+        (error: unknown) => {
+          assert.ok(error instanceof refusedAs);
+          assert.ok(!(error instanceof EmptySliceError));
+          assert.equal(error.message, message);
+          return true;
+        },
+      );
+    }),
 );
 
 test('of refuses columns that were read for another slice', () => {
@@ -656,7 +666,7 @@ test('a pair whose document the columns lack is refused by name', () => {
     () =>
       proven().membership({ query: 'q1', document: 'gone' }, mixedColumns()),
     (error) =>
-      error instanceof RefusedDataError &&
+      error instanceof OtherColumnsError &&
       error.message.includes('no row of the document "gone"'),
   );
 });
@@ -683,7 +693,7 @@ void test.each(valuesOfNoRow, ({ side, rows, message }) =>
         assert.throws(
           () => proven().membership({ query, document }, rows),
           (error: unknown) => {
-            assert.ok(error instanceof RefusedDataError);
+            assert.ok(error instanceof SliceValueError);
             assert.equal(error.message, message);
             return true;
           },

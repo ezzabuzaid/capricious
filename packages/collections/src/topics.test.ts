@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 
 import { test } from '@testrig/parameterized';
-import { RefusedDataError } from '@zukhruf/evals/ranking';
 
-import { MemoryCorpus, Topics } from './index.ts';
+import { EmptyCollectionError, MemoryCorpus, Topics } from './index.ts';
 
 test('new Topics holds the corpus that it gets, with no copy, every query with no grade and its ignoreIdenticalIds as given', () => {
   // Arrange
@@ -29,7 +28,7 @@ test('new Topics holds the corpus that it gets, with no copy, every query with n
   );
 });
 
-test('new Topics refuses an empty list of queries with a RefusedDataError', () => {
+test('new Topics refuses an empty list of queries with an EmptyCollectionError', () => {
   // Act
   const build = () =>
     new Topics({
@@ -44,12 +43,12 @@ test('new Topics refuses an empty list of queries with a RefusedDataError', () =
   assert.throws(
     build,
     (error: unknown) =>
-      error instanceof RefusedDataError &&
+      error instanceof EmptyCollectionError &&
       error.message === 'a test collection holds one query or more, not none',
   );
 });
 
-test('new Topics refuses an empty corpus with a RefusedDataError', () => {
+test('new Topics refuses an empty corpus with an EmptyCollectionError', () => {
   // Act
   const build = () =>
     new Topics({
@@ -62,7 +61,7 @@ test('new Topics refuses an empty corpus with a RefusedDataError', () => {
   assert.throws(
     build,
     (error: unknown) =>
-      error instanceof RefusedDataError &&
+      error instanceof EmptyCollectionError &&
       error.message ===
         'the corpus of a test collection holds one document or more, not none',
   );

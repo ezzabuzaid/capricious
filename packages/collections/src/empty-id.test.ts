@@ -8,6 +8,7 @@ import {
   BeirLayout,
   type Corpus,
   type Document,
+  EmptyIdError,
   JsonQrelsLayout,
   MemoryCorpus,
   MtebLayout,
@@ -94,19 +95,18 @@ void test.each(
     {
       name: 'new MemoryCorpus, a document id',
       build: () => EMPTY_DOCUMENT.corpus(),
-      refusal: new RefusedDataError(EMPTY_IN_CORPUS),
+      message: EMPTY_IN_CORPUS,
     },
     {
       name: 'new Topics, a query id',
       build: () => EMPTY_QUERY.topics(),
-      refusal: new RefusedDataError(EMPTY_IN_QUERIES),
+      message: EMPTY_IN_QUERIES,
     },
     {
       name: "new Topics, a document id of a host's own Corpus",
       build: () => EMPTY_DOCUMENT.topics(EMPTY_DOCUMENT.hostCorpus()),
-      refusal: new RefusedDataError(
+      message:
         'a document id of the corpus of a test collection is a non-empty string, not ""',
-      ),
     },
     {
       name: 'new TopicsWithQrels, a query id that its qrels do not judge',
@@ -120,21 +120,18 @@ void test.each(
           qrels: GOOD.qrels(),
           ignoreIdenticalIds: false,
         }),
-      refusal: new RefusedDataError(EMPTY_IN_QUERIES),
+      message: EMPTY_IN_QUERIES,
     },
     {
       name: 'new Pool, a query id',
       build: () => new Pool(EMPTY_QUERY.judged()),
-      refusal: new RefusedDataError(
-        'a query id of the pool is a non-empty string, not ""',
-      ),
+      message: 'a query id of the pool is a non-empty string, not ""',
     },
     {
       name: 'new Pool, a document id',
       build: () => new Pool(EMPTY_DOCUMENT.judged()),
-      refusal: new RefusedDataError(
+      message:
         'a document id of the query "q1" of the pool is a non-empty string, not ""',
-      ),
     },
     {
       name: 'new MemoryCorpus, a second document id',
@@ -145,12 +142,16 @@ void test.each(
             ['', { title: undefined, text: 'x' }],
           ]),
         ),
-      refusal: new RefusedDataError(EMPTY_IN_CORPUS),
+      message: EMPTY_IN_CORPUS,
     },
   ],
-  ({ name, build, refusal }) =>
-    test(`${name} that is the empty string is refused`, () => {
-      assert.throws(build, refusal);
+  ({ name, build, message }) =>
+    test(`${name} that is the empty string is refused with an EmptyIdError`, () => {
+      assert.throws(build, (error: unknown) => {
+        assert.ok(error instanceof EmptyIdError);
+        assert.equal(error.message, message);
+        return true;
+      });
     }),
 );
 
@@ -188,9 +189,14 @@ void test.each(LATER, ({ place, ids, which }) =>
 
     assert.throws(
       () => new Pool(judged),
-      new RefusedDataError(
-        `a ${which} of the pool is a non-empty string, not ""`,
-      ),
+      (error: unknown) => {
+        assert.ok(error instanceof EmptyIdError);
+        assert.equal(
+          error.message,
+          `a ${which} of the pool is a non-empty string, not ""`,
+        );
+        return true;
+      },
     );
   }),
 );
@@ -227,18 +233,19 @@ void test.each(
       name: 'the write of a layout, a TestCollection,',
       build: (parts: Parts) => parts.collection(),
       refusals: {
-        query: new RefusedDataError(
-          'a query id of the qrels is a non-empty string, not ""',
-        ),
-        document: new RefusedDataError(EMPTY_IN_CORPUS),
+        query: {
+          by: RefusedDataError,
+          message: 'a query id of the qrels is a non-empty string, not ""',
+        },
+        document: { by: EmptyIdError, message: EMPTY_IN_CORPUS },
       },
     },
     {
       name: 'the write of a layout, a Topics,',
       build: (parts: Parts) => parts.topics(),
       refusals: {
-        query: new RefusedDataError(EMPTY_IN_QUERIES),
-        document: new RefusedDataError(EMPTY_IN_CORPUS),
+        query: { by: EmptyIdError, message: EMPTY_IN_QUERIES },
+        document: { by: EmptyIdError, message: EMPTY_IN_CORPUS },
       },
     },
   ].flatMap(({ name, build, refusals }) => [
@@ -246,18 +253,22 @@ void test.each(
       name,
       id: 'query id',
       build: () => build(EMPTY_QUERY),
-      refusal: refusals.query,
+      ...refusals.query,
     },
     {
       name,
       id: 'document id',
       build: () => build(EMPTY_DOCUMENT),
-      refusal: refusals.document,
+      ...refusals.document,
     },
   ]),
-  ({ name, id, build, refusal }) =>
+  ({ name, id, build, by, message }) =>
     test(`the input of ${name} is refused with an empty ${id}`, () => {
-      assert.throws(build, refusal);
+      assert.throws(build, (error: unknown) => {
+        assert.ok(error instanceof by);
+        assert.equal(error.message, message);
+        return true;
+      });
     }),
 );
 

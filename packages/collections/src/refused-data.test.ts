@@ -8,9 +8,15 @@ import { RefusedCardError } from '@zukhruf/hugging-face';
 
 import {
   BeirLayout,
+  EmptyCollectionError,
   JsonQrelsLayout,
   MtebLayout,
+  RefusedDatasetCardError,
+  RefusedQrelsError,
+  RefusedRowError,
+  RepeatedRowError,
   TestCollection,
+  UnmatchedQrelsError,
 } from './index.ts';
 import { lines } from './testing/lines.ts';
 
@@ -56,38 +62,45 @@ configs:
 const refusals = [
   {
     refusal: 'a row that is not JSON',
+    refusedAs: RefusedDataError,
     corpus: '{"_id":\n',
     message: /^corpus\.jsonl: line 1: not JSON: /,
   },
   {
     refusal: 'a row that is not an object',
+    refusedAs: RefusedDataError,
     corpus: '["d1"]\n',
     message: /^corpus\.jsonl: line 1: a line is a JSON object, not \["d1"\]$/,
   },
   {
     refusal: 'a text that is a number',
+    refusedAs: RefusedRowError,
     corpus: lines({ _id: 'd1', text: 7 }),
     message: /^corpus\.jsonl: line 1: text is a string, not 7$/,
   },
   {
     refusal: 'an empty id',
+    refusedAs: RefusedDataError,
     corpus: lines({ _id: 'd1', text: 'x' }, { _id: '', text: 'y' }),
     message:
       /^corpus\.jsonl: line 2: _id is a non-empty string or a number, not ""$/,
   },
   {
     refusal: 'an id listed twice',
+    refusedAs: RepeatedRowError,
     corpus: lines({ _id: 'd1', text: 'x' }, { _id: 'd1', text: 'y' }),
     message: /^corpus\.jsonl: line 2: the .* "d1" is listed a second time$/,
   },
   {
     refusal: 'a corpus with no document',
+    refusedAs: EmptyCollectionError,
     corpus: '',
     message:
       /^the corpus of a test collection holds one document or more, not none$/,
   },
   {
     refusal: 'a judged document that the corpus lacks',
+    refusedAs: UnmatchedQrelsError,
     corpus: lines({ _id: 'd2', text: 'x' }),
     message:
       /^the qrels of the test collection judge the document "d1" for the query "q1", which its corpus lacks$/,
@@ -98,8 +111,8 @@ void test.each(
   layouts.flatMap((layout) =>
     refusals.map((refusal) => ({ ...layout, ...refusal })),
   ),
-  ({ name, layout, files, refusal, corpus, message }) =>
-    test(`a test collection of ${name}.read refuses ${refusal} with a RefusedDataError, which report calls operational`, async () => {
+  ({ name, layout, files, refusal, refusedAs, corpus, message }) =>
+    test(`a test collection of ${name}.read refuses ${refusal} with the error ${refusedAs.name}, which report calls operational`, async () => {
       // Arrange
       await using folder = await new TemporaryFiles().directory('refused-', {
         files: { ...files, 'corpus.jsonl': corpus },
@@ -114,7 +127,7 @@ void test.each(
 
       // Assert
       await assert.rejects(load, (error: unknown) => {
-        assert.ok(error instanceof RefusedDataError);
+        assert.ok(error instanceof refusedAs);
         assert.match(error.message, message);
         assert.equal(report(error).kind, 'operational');
         return true;
@@ -139,12 +152,14 @@ void test.each(layouts, ({ name, layout, files }) =>
     const read = layout.read(new DirFileSystem(folder.path));
 
     // Assert
-    await assert.rejects(
-      read,
-      new RefusedDataError(
+    await assert.rejects(read, (error: unknown) => {
+      assert.ok(error instanceof RefusedDataError);
+      assert.equal(
+        error.message,
         'queries.jsonl: line 2: _id is a non-empty string or a number, not ""',
-      ),
-    );
+      );
+      return true;
+    });
   }),
 );
 
@@ -155,6 +170,7 @@ void test.each(
     {
       ...beir,
       refusal: 'a grade that is no whole number',
+      refusedAs: RefusedQrelsError,
       qrels: { 'qrels/test.tsv': 'h\nq1\td1\thigh\n' },
       message:
         'qrels/test.tsv: line 2: the grade of "d1" is a whole number from -9007199254740991 to 9007199254740991, not "high"',
@@ -162,18 +178,21 @@ void test.each(
     {
       ...beir,
       refusal: 'no row',
+      refusedAs: RefusedQrelsError,
       qrels: { 'qrels/test.tsv': 'h\n' },
       message: 'qrels/test.tsv: the qrels hold one query or more, not none',
     },
     {
       ...json,
       refusal: 'a list in place of the queries',
+      refusedAs: RefusedQrelsError,
       qrels: { 'qrels.json': '[]' },
       message: 'qrels.json: the qrels are an object of queries, not []',
     },
     {
       ...json,
       refusal: 'a grade that is text',
+      refusedAs: RefusedQrelsError,
       qrels: { 'qrels.json': '{"q1": {"d1": "1"}}' },
       message:
         'qrels.json: the grade of "d1" for the query "q1" is a whole number from -9007199254740991 to 9007199254740991, not "1"',
@@ -181,6 +200,7 @@ void test.each(
     {
       ...json,
       refusal: 'a grade of 1.5',
+      refusedAs: RefusedQrelsError,
       qrels: { 'qrels.json': '{"q1": {"d1": 1.5}}' },
       message:
         'qrels.json: the grade of "d1" for the query "q1" is a whole number from -9007199254740991 to 9007199254740991, not 1.5',
@@ -188,18 +208,21 @@ void test.each(
     {
       ...json,
       refusal: 'no query',
+      refusedAs: RefusedQrelsError,
       qrels: { 'qrels.json': '{}' },
       message: 'qrels.json: the qrels hold one query or more, not none',
     },
     {
       ...huggingFace,
       refusal: 'no row',
+      refusedAs: RefusedQrelsError,
       qrels: { 'qrels.jsonl': '' },
       message: 'qrels.jsonl: the qrels hold one query or more, not none',
     },
     {
       ...huggingFace,
       refusal: 'a grade that is no whole number',
+      refusedAs: RefusedDataError,
       qrels: {
         'qrels.jsonl': lines({
           'query-id': 'q1',
@@ -213,6 +236,7 @@ void test.each(
     {
       ...huggingFace,
       refusal: 'an empty document id',
+      refusedAs: RefusedDataError,
       qrels: {
         'qrels.jsonl': lines({ 'query-id': 'q1', 'corpus-id': '', score: 1 }),
       },
@@ -220,8 +244,8 @@ void test.each(
         'qrels.jsonl: line 1: corpus-id is a non-empty string or a number, not ""',
     },
   ],
-  ({ name, layout, files, refusal, qrels, message }) =>
-    test(`${name}.read refuses a qrels file with ${refusal} with a RefusedDataError that names the file`, async () => {
+  ({ name, layout, files, refusal, refusedAs, qrels, message }) =>
+    test(`${name}.read refuses a qrels file with ${refusal} with a ${refusedAs.name} that names the file`, async () => {
       // Arrange
       await using folder = await new TemporaryFiles().directory('qrels-', {
         files: { ...files, ...qrels },
@@ -231,11 +255,15 @@ void test.each(
       const read = layout.read(new DirFileSystem(folder.path));
 
       // Assert
-      await assert.rejects(read, new RefusedDataError(message));
+      await assert.rejects(read, (error: unknown) => {
+        assert.ok(error instanceof refusedAs);
+        assert.equal(error.message, message);
+        return true;
+      });
     }),
 );
 
-test('jsonQrelsLayout.read refuses a qrels.json that is not JSON with a RefusedDataError that starts with the name of the file and has the error of JSON.parse as its cause', async () => {
+test('jsonQrelsLayout.read refuses a qrels.json that is not JSON with a RefusedQrelsError that starts with the name of the file and has the refusal of evals as its cause, whose own cause is the error of JSON.parse', async () => {
   // Arrange
   await using folder = await new TemporaryFiles().directory('qrels-', {
     files: { ...TOPICS, 'qrels.json': '{"q1": ' },
@@ -246,14 +274,18 @@ test('jsonQrelsLayout.read refuses a qrels.json that is not JSON with a RefusedD
 
   // Assert
   await assert.rejects(read, (error: unknown) => {
-    assert.ok(error instanceof RefusedDataError);
-    assert.ok(error.cause instanceof SyntaxError);
-    assert.equal(error.message, `qrels.json: not JSON: ${error.cause.message}`);
+    assert.ok(error instanceof RefusedQrelsError);
+    assert.ok(error.cause instanceof RefusedDataError);
+    assert.ok(error.cause.cause instanceof SyntaxError);
+    assert.equal(
+      error.message,
+      `qrels.json: not JSON: ${error.cause.cause.message}`,
+    );
     return true;
   });
 });
 
-test('jsonQrelsLayout.read refuses a qrels.json whose refusal has no cause with a RefusedDataError that has none either', async () => {
+test('jsonQrelsLayout.read refuses a qrels.json that is a list with a RefusedQrelsError whose cause is the refusal of evals, which has none', async () => {
   // Arrange
   await using folder = await new TemporaryFiles().directory('qrels-', {
     files: { ...TOPICS, 'qrels.json': '[]' },
@@ -264,8 +296,9 @@ test('jsonQrelsLayout.read refuses a qrels.json whose refusal has no cause with 
 
   // Assert
   await assert.rejects(read, (error: unknown) => {
-    assert.ok(error instanceof RefusedDataError);
-    assert.equal('cause' in error, false);
+    assert.ok(error instanceof RefusedQrelsError);
+    assert.ok(error.cause instanceof RefusedDataError);
+    assert.equal('cause' in error.cause, false);
     return true;
   });
 });
@@ -321,7 +354,7 @@ const PATHS = [
 void test.each(
   PATHS.map((path) => ({ path })),
   ({ path }) =>
-    test(`mtebLayout.readTopics refuses a card that names ${path} with a RefusedDataError`, async () => {
+    test(`mtebLayout.readTopics refuses a card that names ${path} with a RefusedDatasetCardError`, async () => {
       // Arrange
       await using folder = await new TemporaryFiles().directory('paths-', {
         files: {
@@ -344,7 +377,7 @@ configs:
 
       // Assert
       await assert.rejects(read, (error: unknown) => {
-        assert.ok(error instanceof RefusedDataError);
+        assert.ok(error instanceof RefusedDatasetCardError);
         assert.equal(
           error.message,
           `README.md: the config "corpus" names "${path}": a path is relative to the root of the dataset, with no empty, "." or ".." part and no lone surrogate`,

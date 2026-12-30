@@ -15,7 +15,7 @@ import {
   type RowFormat,
 } from '@capricious/collections';
 
-import { GroupRoles, ReleaseLock } from './index.ts';
+import { FrozenDeclarationError, GroupRoles, ReleaseLock } from './index.ts';
 import { lockFile } from './release/release-lock.ts';
 import type {
   Declaration,
@@ -530,7 +530,7 @@ async function assertDeclarationRefused(
 
   const { name, message } = await fail(scratch.path, next);
 
-  assert.equal(name, 'InvalidDeclaration', message);
+  assert.equal(name, FrozenDeclarationError.name, message);
   assert.ok(message.includes(release), message);
   for (const word of words) assert.match(message, word);
   assert.equal(await snapshot(output), before);

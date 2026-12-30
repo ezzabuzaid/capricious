@@ -10,6 +10,7 @@ import { UmbrelaJudge } from '@capricious/assessor';
 
 import { capricious } from './testing/capricious.ts';
 import { DecisionRecords } from './testing/decision-records.ts';
+import { findsSystem } from './testing/finds-system.ts';
 import { git } from './testing/git.ts';
 import { fakeJudge, judgedRoot } from './testing/judged-root.ts';
 import { lockedStages } from './testing/lock.ts';
@@ -40,16 +41,6 @@ export default new CollectionLoader(
     }
   },
 );
-`;
-
-const finds = (document: string) => `export default async function finds() {
-  return {
-    retrieve: async () => ({
-      passages: [{ passage: { id: '${document}', source: '${document}', content: '' } }],
-      failures: new Map(),
-    }),
-  };
-}
 `;
 
 const evaluation = (
@@ -105,8 +96,8 @@ async function root(files: Readonly<Record<string, string>> = {}) {
       'data/qrels/test.tsv':
         'query-id\tcorpus-id\tscore\nq2\td1\t0\nq2\td2\t1\n',
       'src/collections/tiny.ts': collection(plain),
-      'src/systems/first.ts': finds('d1'),
-      'src/systems/second.ts': finds('d2'),
+      'src/systems/first.ts': findsSystem('d1'),
+      'src/systems/second.ts': findsSystem('d2'),
       'src/evaluations/tiny-eval.ts': evaluation('tiny'),
       'src/decisions/pick.ts': decision('tiny'),
       ...files,

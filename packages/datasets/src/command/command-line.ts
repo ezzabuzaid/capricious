@@ -1,6 +1,11 @@
 import { parseArgs } from 'node:util';
 
-export class UsageError extends Error {}
+import {
+  CommandNameError,
+  DatasetNameError,
+  MisplacedOptionError,
+  UnreadableArgumentsError,
+} from './usage-error.ts';
 
 export type CommandLine =
   | { readonly kind: 'help' }
@@ -67,11 +72,11 @@ export function parseCommandLine(args: readonly string[]): CommandLine {
   const { values, positionals } = parse(args);
   if (values.help) return { kind: 'help' };
   const [command, ...names] = positionals;
-  if (command === undefined) throw new UsageError('give a command');
+  if (command === undefined) throw new CommandNameError(command);
   if (values['no-refresh'] && command !== 'build')
-    throw new UsageError('--no-refresh belongs to build alone');
+    throw new MisplacedOptionError('--no-refresh');
   if (values.yes && command !== 'publish')
-    throw new UsageError('--yes belongs to publish alone');
+    throw new MisplacedOptionError('--yes');
   const project = { root: values.root, envFile: values['env-file'] };
   switch (command) {
     case 'build':
@@ -85,12 +90,11 @@ export function parseCommandLine(args: readonly string[]): CommandLine {
       return { kind: 'stage', ...project, names: new Set(names) };
     case 'publish': {
       const [name, ...others] = names;
-      if (name === undefined || others.length > 0)
-        throw new UsageError('publish takes the name of one dataset');
+      if (name === undefined || others.length > 0) throw new DatasetNameError();
       return { kind: 'publish', ...project, name, yes: values.yes };
     }
     default:
-      throw new UsageError(`unknown command "${command}"`);
+      throw new CommandNameError(command);
   }
 }
 
@@ -114,7 +118,7 @@ function parse(args: readonly string[]) {
       typeof error.code === 'string' &&
       error.code.startsWith('ERR_PARSE_ARGS_')
     )
-      throw new UsageError(error.message, { cause: error });
+      throw new UnreadableArgumentsError(error);
     throw error;
   }
 }

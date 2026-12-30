@@ -5,7 +5,12 @@ import { RefusedDataError } from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { parquetWriteBuffer } from 'hyparquet-writer';
 
-import { BeirLayout, JsonQrelsLayout, MtebLayout } from './index.ts';
+import {
+  BeirLayout,
+  JsonQrelsLayout,
+  MissingColumnError,
+  MtebLayout,
+} from './index.ts';
 import { lines } from './testing/lines.ts';
 
 type Row = Readonly<Record<string, unknown>>;
@@ -159,7 +164,7 @@ void test.each(lacking, ({ name, layout, files, side, names, message }) =>
 
     // Assert
     await assert.rejects(read, (error: unknown) => {
-      assert.ok(error instanceof RefusedDataError);
+      assert.ok(error instanceof MissingColumnError);
       assert.equal(error.message, message);
       return true;
     });
@@ -306,7 +311,7 @@ test('mtebLayout.readColumns refuses a split of which a later file lacks the col
 
   // Assert
   await assert.rejects(read, (error: unknown) => {
-    assert.ok(error instanceof RefusedDataError);
+    assert.ok(error instanceof MissingColumnError);
     assert.equal(
       error.message,
       'corpus/1.parquet: the file has no column "proven"; its columns are _id, kind',
@@ -362,7 +367,7 @@ test('mtebLayout.readColumns refuses a shard of JSON Lines whose rows all lack t
 
   // Assert
   await assert.rejects(read, (error: unknown) => {
-    assert.ok(error instanceof RefusedDataError);
+    assert.ok(error instanceof MissingColumnError);
     assert.equal(
       error.message,
       'corpus/2.jsonl: the file has no column "proven"; its columns are _id, text',

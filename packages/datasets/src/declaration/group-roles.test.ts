@@ -4,7 +4,11 @@ import test from 'node:test';
 
 import { SQLiteDestination, View } from '@eltjs/elt-sqlite';
 
-import { GroupRoles, InvalidDeclaration } from '../index.ts';
+import {
+  DeclaredValueError,
+  GroupRoles,
+  InvalidDeclaration,
+} from '../index.ts';
 
 function groupRoles(options: { salt: string; devShare: number }) {
   const groups = new View({
@@ -103,7 +107,7 @@ test('the groups are the View that was given, and a plain table does not compile
 test('a dev share of 0 is refused with InvalidDeclaration', () => {
   assert.throws(
     () => groupRoles({ salt: 'a', devShare: 0 }),
-    InvalidDeclaration,
+    DeclaredValueError,
   );
 });
 

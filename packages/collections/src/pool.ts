@@ -1,6 +1,6 @@
-import { RefusedDataError, isJudged } from '@zukhruf/evals/ranking';
+import { isJudged } from '@zukhruf/evals/ranking';
 
-import { emptyId } from './empty-id.ts';
+import { EmptyIdError } from './errors.ts';
 
 /** One query and one document of a pool: a pair that a judge grades. */
 export type Pair = { readonly query: string; readonly document: string };
@@ -10,20 +10,17 @@ export type Pair = { readonly query: string; readonly document: string };
  * → grade. A grade below 0 is in the pool but not judged
  * (ranking ADR 0004 of @zukhruf/evals), a pair to grade; a pair outside the
  * pool is absent. A pool with no pair is a pool too, which `Qrels` refuses, so
- * a pool holds the map. An empty id is a `RefusedDataError`, as in `Qrels`
- * (ranking ADR 0029 of @zukhruf/evals).
+ * a pool holds the map. An empty id is an `EmptyIdError` (ranking ADR 0029 of
+ * @zukhruf/evals).
  */
 export class Pool {
   readonly qrels: ReadonlyMap<string, ReadonlyMap<string, number>>;
 
   constructor(qrels: ReadonlyMap<string, ReadonlyMap<string, number>>) {
     for (const [query, documents] of qrels) {
-      if (query === '')
-        throw new RefusedDataError(emptyId('a query id of the pool'));
+      if (query === '') throw new EmptyIdError({ kind: 'query-of-pool' });
       if (documents.has(''))
-        throw new RefusedDataError(
-          emptyId(`a document id of the query "${query}" of the pool`),
-        );
+        throw new EmptyIdError({ kind: 'document-of-pool', query });
     }
     this.qrels = qrels;
   }

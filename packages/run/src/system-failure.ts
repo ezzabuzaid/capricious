@@ -14,6 +14,6 @@ export async function explainFailure<T>(work: () => Promise<T>): Promise<T> {
     // Undefined for an error that is no failed model call.
     const reported = report(modelCallError(error) ?? error);
     if (reported.kind === 'unexpected') throw error;
-    throw new SystemFailedError(reported.message);
+    throw new SystemFailedError(reported);
   }
 }

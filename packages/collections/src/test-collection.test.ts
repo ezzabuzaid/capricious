@@ -13,9 +13,14 @@ import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 
 import {
   BeirLayout,
+  EmptyCollectionError,
   JsonQrelsLayout,
   MemoryCorpus,
+  RefusedRowError,
+  RepeatedRowError,
   TestCollection,
+  UnjudgedQueryError,
+  UnmatchedQrelsError,
 } from './index.ts';
 import { lines } from './testing/lines.ts';
 
@@ -148,29 +153,33 @@ void test.each(
   [
     {
       name: 'an _id that is true',
+      refusal: RefusedDataError,
       corpus: lines({ _id: true, text: 'x' }),
       message: /^corpus\.jsonl: line 1: _id is a string or a number, not true$/,
     },
     {
       name: 'a text that is missing',
+      refusal: RefusedRowError,
       corpus: lines({ _id: 'd1' }),
       message: /^corpus\.jsonl: line 1: text is a string, not undefined$/,
     },
     {
       name: 'a title that is null',
+      refusal: RefusedRowError,
       corpus: lines({ _id: 'd1', title: null, text: 'x' }),
       message:
         /^corpus\.jsonl: line 1: title is a string or missing, not null$/,
     },
     {
       name: 'a line that is a list',
+      refusal: RefusedDataError,
       corpus: lines(['d1', 'x']),
       message:
         /^corpus\.jsonl: line 1: a line is a JSON object, not \["d1","x"\]$/,
     },
   ],
-  ({ name, corpus, message }) =>
-    test(`beirLayout.read refuses ${name} with a RefusedDataError that names the line`, async () => {
+  ({ name, refusal, corpus, message }) =>
+    test(`beirLayout.read refuses ${name} with a ${refusal.name} that names the line`, async () => {
       await using folder = await new TemporaryFiles().directory('type-', {
         files: {
           'corpus.jsonl': corpus,
@@ -182,7 +191,7 @@ void test.each(
       await assert.rejects(
         new BeirLayout({ split: 'test' }).read(new DirFileSystem(folder.path)),
         (error: unknown) =>
-          error instanceof RefusedDataError && message.test(error.message),
+          error instanceof refusal && message.test(error.message),
       );
     }),
 );
@@ -224,32 +233,36 @@ void test.each(
   [
     {
       name: 'a document _id listed twice',
+      refusal: RepeatedRowError,
       corpus: lines({ _id: 'd1', text: 'x' }, { _id: 'd1', text: 'y' }),
       queries: lines({ _id: 'q1', text: 'one' }),
       message: /^corpus\.jsonl: line 2: the _id "d1" is listed a second time$/,
     },
     {
       name: 'a number _id and the same _id as a string',
+      refusal: RepeatedRowError,
       corpus: lines({ _id: 1, text: 'x' }, { _id: '1', text: 'y' }),
       queries: lines({ _id: 'q1', text: 'one' }),
       message: /^corpus\.jsonl: line 2: the _id "1" is listed a second time$/,
     },
     {
       name: 'a query _id listed twice',
+      refusal: RepeatedRowError,
       corpus: lines({ _id: 'd1', text: 'x' }),
       queries: lines({ _id: 'q1', text: 'one' }, { _id: 'q1', text: 'two' }),
       message: /^queries\.jsonl: line 2: the _id "q1" is listed a second time$/,
     },
     {
       name: 'a query of the qrels that queries.jsonl lacks, on which BEIR fails',
+      refusal: UnmatchedQrelsError,
       corpus: lines({ _id: 'd1', text: 'x' }),
       queries: lines({ _id: 'q2', text: 'two' }),
       message:
         /^qrels\/test\.tsv: the qrels judge the query "q1", which queries\.jsonl lacks$/,
     },
   ],
-  ({ name, corpus, queries, message }) =>
-    test(`beirLayout.read refuses ${name} with a RefusedDataError`, async () => {
+  ({ name, refusal, corpus, queries, message }) =>
+    test(`beirLayout.read refuses ${name} with the error ${refusal.name}`, async () => {
       await using folder = await new TemporaryFiles().directory('range-', {
         files: {
           'corpus.jsonl': corpus,
@@ -261,7 +274,7 @@ void test.each(
       await assert.rejects(
         new BeirLayout({ split: 'test' }).read(new DirFileSystem(folder.path)),
         (error: unknown) =>
-          error instanceof RefusedDataError && message.test(error.message),
+          error instanceof refusal && message.test(error.message),
       );
     }),
 );
@@ -303,6 +316,7 @@ void test.each(
   [
     {
       name: 'an empty corpus',
+      refusal: EmptyCollectionError,
       corpus: new MemoryCorpus(new Map()),
       queries: new Map([['q1', 'one']]),
       message:
@@ -310,6 +324,7 @@ void test.each(
     },
     {
       name: 'a query of the qrels with no text',
+      refusal: UnmatchedQrelsError,
       corpus: new MemoryCorpus(
         new Map([['d1', { title: undefined, text: 'x' }]]),
       ),
@@ -319,6 +334,7 @@ void test.each(
     },
     {
       name: 'a query that the qrels do not judge',
+      refusal: UnjudgedQueryError,
       corpus: new MemoryCorpus(
         new Map([['d1', { title: undefined, text: 'x' }]]),
       ),
@@ -330,8 +346,8 @@ void test.each(
         /^the test collection holds the query "q2", which its qrels do not judge$/,
     },
   ],
-  ({ name, corpus, queries, message }) =>
-    test(`new TestCollection refuses ${name} with a RefusedDataError`, () => {
+  ({ name, refusal, corpus, queries, message }) =>
+    test(`new TestCollection refuses ${name} with the error ${refusal.name}`, () => {
       const qrels = new Qrels(new Map([['q1', new Map([['d1', 1]])]]));
 
       assert.throws(
@@ -343,12 +359,12 @@ void test.each(
             ignoreIdenticalIds: false,
           }),
         (error: unknown) =>
-          error instanceof RefusedDataError && message.test(error.message),
+          error instanceof refusal && message.test(error.message),
       );
     }),
 );
 
-test('new TestCollection refuses a judged document that the corpus lacks with a RefusedDataError that names the query and the document', () => {
+test('new TestCollection refuses a judged document that the corpus lacks with an UnmatchedQrelsError that names the query and the document', () => {
   // Arrange
   const parts = {
     corpus: new MemoryCorpus(
@@ -376,7 +392,7 @@ test('new TestCollection refuses a judged document that the corpus lacks with a 
   assert.throws(
     build,
     (error: unknown) =>
-      error instanceof RefusedDataError &&
+      error instanceof UnmatchedQrelsError &&
       /^the qrels of the test collection judge the document "d9" for the query "q1", which its corpus lacks$/.test(
         error.message,
       ),

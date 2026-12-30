@@ -1,6 +1,6 @@
 import { View } from '@eltjs/elt-sqlite';
 
-import { InvalidDeclaration } from '../declaration/invalid-declaration.ts';
+import { WrongPartError } from '../invalid-declaration/wrong-part-error.ts';
 import { ToolCalls } from './tool-calls.ts';
 import type { WithoutConversation } from './without-conversation.ts';
 
@@ -17,9 +17,7 @@ export class ConversationGroups extends View {
   }) {
     // A declaration runs with no typecheck, so it can give a View here.
     if (!(calls instanceof ToolCalls))
-      throw new InvalidDeclaration(
-        `The groups ${name} have calls that are not ToolCalls: write new ToolCalls({ into, name, description, sql }).`,
-      );
+      throw new WrongPartError('conversation groups', name);
     const withoutId = `(SELECT * FROM "${calls.name}" WHERE conversation_id IS NULL)`;
     super({
       into: calls.into,

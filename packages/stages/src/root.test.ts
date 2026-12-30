@@ -67,6 +67,7 @@ export default new CollectionLoader(
 `,
   'src/systems/words.ts': `export default async function words(collection) {
   return {
+    unavailable: [],
     retrieve: async (query) => ({
       passages: (await Array.fromAsync(collection.corpus))
         .map(([id, doc]) => ({
@@ -321,8 +322,9 @@ void test('plan of a decision with a guardrail, no success measure and no change
     `import words from './words.ts';
 
 export default async function reverse(collection) {
-  const { retrieve } = await words(collection);
+  const { retrieve, unavailable } = await words(collection);
   return {
+    unavailable,
     retrieve: async (query) => {
       const { passages, failures } = await retrieve(query);
       return {
@@ -729,6 +731,7 @@ void test('a run stage whose queries fail gives them all in one event, with how 
     join(folder.path, 'src/systems/words.ts'),
     `export default async function words() {
   return {
+    unavailable: [],
     retrieve: async () => ({
       passages: [{ passage: { id: 'x', source: 'x', content: '' }, score: 1 }],
       failures: new Map(),
@@ -785,6 +788,7 @@ import { DirFileSystem } from '@zukhruf/fs';
 export default async function ${name}() {
   ${statements}
   return {
+    unavailable: [],
     retrieve: async () => ({
       passages: [{ passage: { id: 'd1', source: 'd1', content: '' }, score: 1 }],
       failures: new Map(),
@@ -1204,6 +1208,7 @@ export default async function words(collection) {
   if (end === 'fails') throw new Error('no key');
   if (end === 'refuses the lock') await chmod(root, 0o555);
   return {
+    unavailable: [],
     retrieve: async () => ({
       passages: (await Array.fromAsync(collection.corpus)).map(([id, doc]) => ({
         passage: { id, source: id, content: doc.text },
@@ -1494,6 +1499,9 @@ void test('a host that aborts a run while its leave waits for the stage in fligh
   ]);
 });
 
+// Only a stop ends such a query, however slow the machine is.
+const untilStopped = 600_000;
+
 // A root whose system takes the given ms for each of 8 queries, or less when
 // its signal aborts, and logs each query and its own disposal.
 async function smokingRoot(ms: number) {
@@ -1521,6 +1529,7 @@ export default async function words(collection, scope) {
     log('disposed');
   });
   return {
+    unavailable: [],
     retrieve: async (query, { signal }) => {
       log('asked');
       await setTimeout(${ms}, undefined, { signal });
@@ -1557,7 +1566,7 @@ export default async function words(collection, scope) {
 
 void test('a host that breaks out of a smoke run at its first event pays for no query after the one in flight', async (t) => {
   // Arrange
-  await using host = await smokingRoot(1000);
+  await using host = await smokingRoot(untilStopped);
 
   // Act
   for await (const { type } of host.events(new AbortController().signal)) {
@@ -1592,7 +1601,7 @@ void test('a smoke run that is read to its end asks every query', async () => {
 
 void test('an abort of the signal ends a smoke run that is read to its end with the reason of the signal, and asks no other query', async (t) => {
   // Arrange
-  await using host = await smokingRoot(1000);
+  await using host = await smokingRoot(untilStopped);
   const stopping = new AbortController();
   const reason = new Error('stopped by the host');
 
@@ -1612,7 +1621,7 @@ void test('an abort of the signal ends a smoke run that is read to its end with 
 
 void test('a host that leaves a smoke run while its next() calls still wait pays for no query after the one in flight, and each next() ends', async (t) => {
   // Arrange
-  await using host = await smokingRoot(1000);
+  await using host = await smokingRoot(untilStopped);
   const smoke = host.events(new AbortController().signal);
   const events = smoke[Symbol.asyncIterator]();
   await events.next();

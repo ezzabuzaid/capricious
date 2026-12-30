@@ -1,7 +1,7 @@
 import type { View } from '@eltjs/elt-sqlite';
 
+import { TwoCorporaError } from '../invalid-declaration/two-corpora-error.ts';
 import { DeclaredFeatures, type Features } from './features.ts';
-import { InvalidDeclaration } from './invalid-declaration.ts';
 
 const documentColumns: ReadonlySet<string> = new Set(['title', 'text']);
 
@@ -47,9 +47,11 @@ export class DeclaredCorpora {
     const corpus = this.#corpora.getOrInsert(view, { view, features });
     const other = corpus.features.findDifference(features);
     if (other !== undefined)
-      throw new InvalidDeclaration(
-        `Dataset ${this.#dataset} has two corpora over the view ${view.name} that differ on the feature ${other}: declare one Corpus, and give it to each subset.`,
-      );
+      throw new TwoCorporaError({
+        dataset: this.#dataset,
+        view: view.name,
+        feature: other,
+      });
     return corpus;
   }
 }

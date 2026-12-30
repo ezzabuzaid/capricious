@@ -172,7 +172,7 @@ Output:
 corpus [ 'd1', 'd2' ]
 queries [ [ 'q1', 'Which pet purrs?' ] ]
 FileNotFoundError: pets has no file "qrels.json": put it there, or correct the name
-RefusedDataError: corpus.jsonl: line 2: text is a string, not undefined
+RefusedRowError: corpus.jsonl: line 2: text is a string, not undefined
 ```
 
 The parts keep `q1` only, since the qrels judge no other query. A missing file is the `FileNotFoundError` of the file system, which names its root.
@@ -404,7 +404,7 @@ configs:
 
 {"format":"mteb","subset":"search","split":"test"}
 queries [ [ 'q2', 'Which pet barks?' ] ]
-RefusedDataError: README.md: the card has no config "similar-corpus"; its configs are search-corpus, search-qrels, search-queries
+NotInCardError: README.md: the card has no config "similar-corpus"; its configs are search-corpus, search-qrels, search-queries
 ```
 
 All splits and subsets of test collections share one `corpus.parquet` and one `queries.parquet`. The qrels of each split say which queries are its own. The card has no subset `similar`, so its read is refused with the names of the configs.
@@ -497,7 +497,7 @@ RangeError: write changed nothing in graded-again: queries.parquet holds the que
 - A corpus, queries or qrels file that the card names and that is not there yet has no rows for a write. `read` refuses a config until every file that it names is there. So write each split that the card names before the first read.
 - Every reader takes the only split of a config for any split. So `dev: gold/dev.parquet` as the only split does not say that the file is of `dev` alone. To choose the paths, name a file for each of two splits or more before the first write, with `DatasetCard.withSplit` of `@zukhruf/hugging-face`.
 
-A refused write leaves the folder as it was, byte for byte. Its `RangeError` names the folder, what is wrong and what to do, as the last line of the output above. What `read` refuses too, such as a card that cannot be read, is the `RefusedDataError` of `read`. An error of the disk, such as `EACCES`, passes through as it is.
+A refused write leaves the folder as it was, byte for byte. Its `RangeError` names the folder, what is wrong and what to do, as the last line of the output above. What `read` refuses too, such as a card that cannot be read, is the error of `read`. An error of the disk, such as `EACCES`, passes through as it is.
 
 | `write` refuses                                                                                                                                                                                                                                                                                                        | What to do                                                                        |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -572,7 +572,7 @@ passages 8812 queries 43
 first 421 208
 get 208
 get undefined
-RefusedDataError: the qrels of the test collection judge the document "1017759" for the query "19335", which its corpus lacks
+UnmatchedQrelsError: the qrels of the test collection judge the document "1017759" for the query "19335", which its corpus lacks
 ```
 
 This set reads as `Topics`. Its qrels judge passages that its corpus lacks, so `TestCollection` refuses it. `break` ends the pass, and the corpus closes the file.
@@ -580,7 +580,7 @@ This set reads as `Topics`. Its qrels judge passages that its corpus lacks, so `
 The layout checks the footer of a Parquet file before it reads a row, since hyparquet does not. Each column chunk must be in the bytes before the footer, each row group must have one column chunk for each leaf of the schema, and the counts of rows and of values must agree. A file that breaks a rule is refused before its first row, such as:
 
 ```text
-RefusedDataError: data/test-00000-of-00001.parquet: cannot be decoded as parquet: column chunk 2 of row group 9, "score", counts 260 values, one for each row, not 261
+UndecodableParquetError: data/test-00000-of-00001.parquet: cannot be decoded as parquet: column chunk 2 of row group 9, "score", counts 260 values, one for each row, not 261
 ```
 
 Other damage can pass these checks: see [What the package does not do](#what-the-package-does-not-do).
@@ -858,7 +858,7 @@ Map(2) {
   documents: { matching: 2, of: 4, unknown: 1 }
 }
 {"name":"proven","query":{"proven":true},"document":{"proven":true}}
-RefusedDataError: corpus.jsonl: the file has no column "kind"; its columns are _id, text, proven
+MissingColumnError: corpus.jsonl: the file has no column "kind"; its columns are _id, text, proven
 ```
 
 The slice scores as if each document outside it were not in the collection:
@@ -869,7 +869,7 @@ The slice scores as if each document outside it were not in the collection:
 - **A query that keeps no relevant pair leaves the mean and is counted** in `withoutRelevant`: `n2`, whose only relevant ticket was `t2`. Relevant is a grade of 1 or more in the qrels. A measure with a higher level scores a query that has nothing at its level 0, as `RetrievalEvaluator` does on any collection.
 - **A null is not a match.** It means "not known", and `unknown` counts the rows that a null alone keeps out: `t4`.
 
-Compare systems with each other inside one slice, and never a slice with the whole: documents left its lists, so its level moves for that reason alone. Print `counts` beside the score, since a slice can rest on a few queries. A slice with none is an `EmptySliceError`: catch it to print its message in place of a score, and let a `RefusedDataError` through, as it is a mistake in the declaration or in the data.
+Compare systems with each other inside one slice, and never a slice with the whole: documents left its lists, so its level moves for that reason alone. Print `counts` beside the score, since a slice can rest on a few queries. A slice with none is an `EmptySliceError`: catch it to print its message in place of a score, and let a `RefusedCollectionError` through, as it is a mistake in the declaration or in the data.
 
 `slice.membership({ query, document }, columns)` says of one judged pair whether both rows match, whatever its grade: `'inside'`, `'outside'`, or `'unknown'` when a null alone decides it. A value that no row of a side has is refused, as `of` refuses it. A judge's agreement with people is split by it, since no list changes there.
 
@@ -891,33 +891,65 @@ Move all imports of a program at once. With evals 0.8.827 or older, a program ca
 
 ## Errors
 
-A `RefusedDataError` of `@zukhruf/evals/ranking` is data that a reader refuses. Its message starts with the place, in the one shape that evals gives each refusal ([evals ranking ADR 0028](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0028-qrels-are-also-built-row-by-row-and-a-layout-names-the-file-of-qrels-that-it-refuses.md)):
+`RefusedCollectionError` is data that this package refuses. It is a family of classes, one for each next step, and only a class below it is thrown ([ADR 0013](./docs/adr/0013-a-refusal-is-a-class-for-each-next-step-under-one-family-and-a-host-throws-its-own.md)). Catch the family for any of them. Data that a reader of evals refuses is a `RefusedDataError` of `@zukhruf/evals/ranking`: a line that is not a JSON object, an empty `_id` of a row, a qrels row of an `MtebLayout` whose score is no whole number, or a value of `readColumns` that is no string, boolean or null. The message of each starts with the place, in the one shape that evals gives each refusal ([evals ranking ADR 0028](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0028-qrels-are-also-built-row-by-row-and-a-layout-names-the-file-of-qrels-that-it-refuses.md)):
 
 - `<file>: line N: <reason>` for a line, such as `corpus.jsonl: line 2: text is a string, not undefined`, and `<file>: row N: <reason>` for a row of a Parquet file. N counts from 1.
 - `<file>: <reason>` for a whole file, such as `qrels.json: not JSON: …`.
 - `<reason>` alone for parts that a host gives and that do not agree, such as `a test collection holds one query or more, not none`.
 
-A dataset card that `@zukhruf/hugging-face` refuses has the words of that package. The reason for a query or a document that your `RowFormat` refuses is the message of your error, which is the `cause`. A layout of your own throws the same class: `throw new RefusedDataError('topics.csv: line 3: the row has no text')`.
+| `RefusedCollectionError`  | When                                                                                                                                                                                                                                                                       | Next step                                   |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `RepeatedRowError`        | Two rows of the corpus or of the queries have one id.                                                                                                                                                                                                                      | Remove one of the two.                      |
+| `RefusedRowError`         | The `RowFormat` does not parse a row, such as a `text` that is not a string.                                                                                                                                                                                               | Correct that row.                           |
+| `RefusedFieldError`       | `parse` of a `TextQuery`, a `TextDocument` or a `TitledDocument` gets a field of another type. From a layout it is the `cause` of a `RefusedRowError`.                                                                                                                     | Write a string.                             |
+| `EmptyIdError`            | An id that a host gives is the empty string: in a `MemoryCorpus`, a `Pool`, or the queries or the corpus of `Topics` ([evals ranking ADR 0029](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0029-an-id-is-never-the-empty-string.md)). | Give it an id.                              |
+| `EmptyCollectionError`    | `new Topics` gets no document or no query.                                                                                                                                                                                                                                 | Give a file that has a row.                 |
+| `UnmatchedQrelsError`     | The qrels judge a query or a document that the collection lacks ([the list](#hold-a-collection-in-memory)).                                                                                                                                                                | Add the row, or remove the grade.           |
+| `UnjudgedQueryError`      | `new TestCollection` gets a query that its qrels do not judge.                                                                                                                                                                                                             | Grade it, or use `TopicsWithQrels`.         |
+| `RefusedQrelsError`       | evals refuses the text of a qrels file, or qrels with no query. A qrels row of an `MtebLayout` that it refuses stays its `RefusedDataError`.                                                                                                                               | What the `cause` says.                      |
+| `RefusedDatasetCardError` | `MtebLayout` reads a card that `@zukhruf/hugging-face` refuses.                                                                                                                                                                                                            | Correct the card.                           |
+| `NotInCardError`          | The card lacks a config, or the split of a config with several.                                                                                                                                                                                                            | Name one that the card has.                 |
+| `UnresolvedFilesError`    | A config gives no files, such as by a path or a glob that matches no data file.                                                                                                                                                                                            | Correct its `data_files`.                   |
+| `SplitFormatError`        | A split has a file that is neither `.jsonl` nor `.parquet`, or files of both.                                                                                                                                                                                              | Write the split in one of the two.          |
+| `UndecodableParquetError` | A Parquet file cannot be decoded, or its footer breaks a rule.                                                                                                                                                                                                             | Get the file again.                         |
+| `MissingColumnError`      | `readColumns` gets a name that a file has no column of. A JSON Lines file with no row lacks no column.                                                                                                                                                                     | Name a column that the file has.            |
+| `OtherColumnsError`       | `PairSlice.of` or `membership` gets columns that lack a query or a document that the qrels judge, such as those of another split, or whose documents are not those of the corpus.                                                                                          | Read them from the files of the collection. |
+| `SliceValueError`         | A `PairSlice` names a value that no row has, such as a misspelled one, or a value of another type than a row holds.                                                                                                                                                        | Correct the value in the slice.             |
 
-`EmptySliceError` is under `ErrorScope('@capricious/collections')` of `@zukhruf/errors`, so an error of another copy of the package is one of this copy. `report` of `@zukhruf/errors` gives its message and no stack.
+A dataset card that `@zukhruf/hugging-face` refuses has the words of that package. The reason for a query or a document that your `RowFormat` refuses is the message of your error. In both, the refusal is the `cause`.
 
-| Error                      | When                                                                                                                                                                                                                                                                                                                                                              |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RefusedDataError`         | A file is out of its format: a line that is not a JSON object, a `text` that is not a string, a grade that is not a whole number from -9007199254740991 to 9007199254740991, an id or a graded pair that is listed twice, a qrels file with no query, a row that the `RowFormat` refuses, or a Parquet file that cannot be decoded or whose footer breaks a rule. |
-| `RefusedDataError`         | An id is the empty string, in a file, a `MemoryCorpus`, a `Pool`, or the queries or the corpus of `Topics` ([evals ranking ADR 0029](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0029-an-id-is-never-the-empty-string.md)).                                                                                                  |
-| `RefusedDataError`         | `new Topics`, `new TopicsWithQrels` or `new TestCollection` gets parts that do not agree ([the list](#hold-a-collection-in-memory)), or a layout finds a judged query that the queries file lacks.                                                                                                                                                                |
-| `RefusedDataError`         | `MtebLayout` reads a card that is refused, or that lacks a config or the split of a config with several; a path or a glob of a config that matches no data file; a split with a file that is neither `.jsonl` nor `.parquet`, or with files of both. Its `write` gives it for what `read` refuses too.                                                            |
-| `RefusedDataError`         | `readColumns` of a layout gets a name that a file has no column of, or finds a value that is no string, boolean or null. A JSON Lines file with no row lacks no column.                                                                                                                                                                                           |
-| `EmptySliceError`          | `PairSlice.of` keeps no query with a relevant pair, though some row has each value of the slice. It is no `RefusedDataError`: a slice with no query is a fact of the data, not a mistake. Its message counts what matches: `1 of 4 queries match, and 1 of 5 documents`.                                                                                          |
-| `RefusedDataError`         | `PairSlice.of` or `membership` gets columns that have no row of a query or a document that the qrels judge, such as those of another split, a value of another type than the slice names, or a value that no row has, such as a misspelled one.                                                                                                                   |
-| `FileNotFoundError`        | `BeirLayout` or `JsonQrelsLayout` reads a file system that lacks a file of the collection: the error of `@zukhruf/fs`, unchanged. `MtebLayout` gives a `RefusedDataError` for it. Its `write` gives a `FileNotFoundError`, before it changes a file, when a folder below cannot be found again, such as one whose name is not UTF-8.                              |
-| `UnexpectedEndOfFileError` | A Parquet file is cut short while it is read: the error of `@zukhruf/fs`.                                                                                                                                                                                                                                                                                         |
-| `Error`                    | `get` of a corpus that a layout read finds another id at the place of the row: the file changed after the read. The message names the file.                                                                                                                                                                                                                       |
-| `RangeError`               | `new MtebLayout` gets a split name that Hugging Face datasets does not take, such as `held-out`; its `write` gets a folder, a card or a name that it does not support ([the list](#the-folders-that-write-takes)).                                                                                                                                                |
-| `RangeError`               | A `TextQuery`, a `TextDocument`, a `TitledDocument` or the `fields` of your own `RowFormat` names `_id` or `id`, which a layout reads as the id of a row, or a `TitledDocument` names one field twice.                                                                                                                                                            |
-| `RangeError`               | `new PairSlice` gets a name that cannot be the name of a folder, a side with no column, or `_id` or `id` as a column, which `readColumns` refuses too; `PairSlice.of` gets rows without a column of the slice.                                                                                                                                                    |
-| `RangeError`               | `new DepthPool` gets a depth that is not a whole number of 1 or more, or `new RetrievalEvaluator` a list that names a measure twice.                                                                                                                                                                                                                              |
-| `TypeError`                | `DepthPool.pool` gets runs that share a name, or `Pool.select` a pair that is not in the pool. The message names them.                                                                                                                                                                                                                                            |
+A layout of your own throws a class of its own, which `brandOperational` marks as one that a person can fix:
+
+```ts
+import { ErrorScope } from '@zukhruf/errors';
+
+const errors = new ErrorScope('@example/topics');
+
+export class RowWithoutTextError extends Error {
+  override readonly name = 'RowWithoutTextError';
+  static {
+    errors.brandOperational(this, 'RowWithoutTextError');
+  }
+
+  constructor(file: string, line: number) {
+    super(`${file}: line ${line}: the row has no text`);
+  }
+}
+```
+
+The classes of this package are under `ErrorScope('@capricious/collections')` of `@zukhruf/errors`, so an error of another copy of the package is one of this copy. `report` of `@zukhruf/errors` gives the message of each and no stack.
+
+| Error                      | When                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EmptySliceError`          | `PairSlice.of` keeps no query with a relevant pair, though some row has each value of the slice. It is no `RefusedCollectionError`: a slice with no query is a fact of the data, not a mistake. Its message counts what matches: `1 of 4 queries match, and 1 of 5 documents`.                                                            |
+| `FileNotFoundError`        | `BeirLayout` or `JsonQrelsLayout` reads a file system that lacks a file of the collection: the error of `@zukhruf/fs`, unchanged. `MtebLayout` gives an `UnresolvedFilesError` for it. Its `write` gives a `FileNotFoundError`, before it changes a file, when a folder below cannot be found again, such as one whose name is not UTF-8. |
+| `UnexpectedEndOfFileError` | A Parquet file is cut short while it is read: the error of `@zukhruf/fs`.                                                                                                                                                                                                                                                                 |
+| `Error`                    | `get` of a corpus that a layout read finds another id at the place of the row: the file changed after the read. The message names the file.                                                                                                                                                                                               |
+| `RangeError`               | `new MtebLayout` gets a split name that Hugging Face datasets does not take, such as `held-out`; its `write` gets a folder, a card or a name that it does not support ([the list](#the-folders-that-write-takes)).                                                                                                                        |
+| `RangeError`               | A `TextQuery`, a `TextDocument`, a `TitledDocument` or the `fields` of your own `RowFormat` names `_id` or `id`, which a layout reads as the id of a row, or a `TitledDocument` names one field twice.                                                                                                                                    |
+| `RangeError`               | `new PairSlice` gets a name that cannot be the name of a folder, a side with no column, or `_id` or `id` as a column, which `readColumns` refuses too; `PairSlice.of` gets rows without a column of the slice.                                                                                                                            |
+| `RangeError`               | `new DepthPool` gets a depth that is not a whole number of 1 or more, or `new RetrievalEvaluator` a list that names a measure twice.                                                                                                                                                                                                      |
+| `TypeError`                | `DepthPool.pool` gets runs that share a name, or `Pool.select` a pair that is not in the pool. The message names them.                                                                                                                                                                                                                    |
 
 ## What the package does not do
 
@@ -1130,6 +1162,11 @@ export class PairSlice {
 }
 /** PairSlice.of throws it for a slice with no query to score. */
 export class EmptySliceError extends Error {
+  constructor(facts: {
+    readonly slice: string;
+    readonly queries: { readonly matching: number; readonly of: number };
+    readonly documents: { readonly matching: number; readonly of: number };
+  });
   readonly name: 'EmptySliceError';
 }
 /** PairSlice.of makes it; the package exports its type alone. */
@@ -1158,6 +1195,28 @@ export type SliceCounts = {
     readonly unknown: number;
   };
 };
+
+// The refusals.
+/** Each name is a class of its own, which the package exports too. */
+export abstract class RefusedCollectionError extends Error {
+  abstract readonly name:
+    | 'RepeatedRowError'
+    | 'RefusedRowError'
+    | 'RefusedFieldError'
+    | 'EmptyIdError'
+    | 'EmptyCollectionError'
+    | 'UnmatchedQrelsError'
+    | 'UnjudgedQueryError'
+    | 'RefusedQrelsError'
+    | 'RefusedDatasetCardError'
+    | 'NotInCardError'
+    | 'UnresolvedFilesError'
+    | 'SplitFormatError'
+    | 'UndecodableParquetError'
+    | 'MissingColumnError'
+    | 'OtherColumnsError'
+    | 'SliceValueError';
+}
 ```
 
 `Qrels`, `Run`, `Measure` and `RunEvaluation` are of `@zukhruf/evals/ranking`, and `FileSystem` is of `@zukhruf/fs`.
@@ -1177,7 +1236,8 @@ export type SliceCounts = {
 - [ADR 0009](./docs/adr/0009-a-hugging-face-dataset-layout-gives-a-split-a-queries-file-of-its-own-unless-its-qrels-judge-each-of-its-queries.md): a Hugging Face dataset layout gives a split a queries file of its own unless its qrels judge each of its queries.
 - [ADR 0010](./docs/adr/0010-a-test-collection-is-a-package-of-its-own-above-the-scorer.md): a test collection is a package of its own, above the scorer (superseded in part by ADR 0011).
 - [ADR 0011](./docs/adr/0011-one-row-format-reads-and-writes-the-row-of-a-query-and-of-a-document.md): one row format reads and writes the row of a query and of a document (a member of `Layout` added by ADR 0012).
-- [ADR 0012](./docs/adr/0012-a-pair-slice-scores-a-run-as-if-each-document-outside-it-were-not-in-the-collection.md): a pair slice scores a run as if each document outside it were not in the collection.
+- [ADR 0012](./docs/adr/0012-a-pair-slice-scores-a-run-as-if-each-document-outside-it-were-not-in-the-collection.md): a pair slice scores a run as if each document outside it were not in the collection (its refusals changed by ADR 0013).
+- [ADR 0013](./docs/adr/0013-a-refusal-is-a-class-for-each-next-step-under-one-family-and-a-host-throws-its-own.md): a refusal is a class for each next step under one family, and a host throws its own.
 
 Two decisions of `@zukhruf/evals` are for both packages, and this one follows them:
 

@@ -94,6 +94,7 @@ export default async function only({ corpus, queries }) {
     JSON.stringify({ queries: [...queries.values()], documents }) + '\\n',
   );
   return {
+    unavailable: [],
     retrieve: async () => ({
       passages: ['d1', 'd2'].map((id) => ({
         passage: { id, source: id, content: '' },

@@ -1,4 +1,4 @@
-import { RefusedDataError } from '@zukhruf/evals/ranking';
+import { report } from '@zukhruf/errors';
 import { FileNotFoundError, type FileSystem } from '@zukhruf/fs';
 
 import type { JudgedQuery } from '@capricious/assessor';
@@ -137,11 +137,11 @@ export class CollectionLoader<
             throw new TestCollectionError(root, [`${error.path} is missing`], {
               cause: error,
             });
-          if (error instanceof RefusedDataError)
-            throw new TestCollectionError(root, [error.message], {
-              cause: error,
-            });
-          throw error;
+          const reported = report(error);
+          if (reported.kind === 'unexpected') throw error;
+          throw new TestCollectionError(root, [reported.message], {
+            cause: error,
+          });
         }
       },
       build(build, problems) {
@@ -149,8 +149,9 @@ export class CollectionLoader<
         try {
           built = build(ignoreIdenticalIds);
         } catch (error) {
-          if (!(error instanceof RefusedDataError)) throw error;
-          throw new TestCollectionError(root, [error.message, ...problems], {
+          const reported = report(error);
+          if (reported.kind === 'unexpected') throw error;
+          throw new TestCollectionError(root, [reported.message, ...problems], {
             cause: error,
           });
         }

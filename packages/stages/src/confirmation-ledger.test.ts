@@ -36,6 +36,7 @@ export default new CollectionLoader(
 `,
   'src/systems/first.ts': `export default async function first() {
   return {
+    unavailable: [],
     retrieve: async () => ({
       passages: [{ passage: { id: 'd1', source: 'd1', content: '' } }],
       failures: new Map(),

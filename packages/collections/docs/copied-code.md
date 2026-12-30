@@ -8,17 +8,17 @@ In each entry, evals is `packages/evals` of the [zukhruf repo](https://github.co
 
 **The sentence of an empty id (source code).**
 
-- Places: `emptyId` of evals' `src/ranking/empty-id.ts` (source), which `Qrels`, `Run` and the scores of a run use, and its copy `emptyId` in `src/empty-id.ts` of this package (zukhruf #11270), which `MemoryCorpus`, `Topics` and `Pool` use.
-- Same: the whole function, so that both packages refuse an empty id with one sentence: "`<which>` is a non-empty string, not """.
-- Changed: the comment says that ranking ADR 0029 is one of `@zukhruf/evals`.
+- Places: `emptyId` of evals' `src/ranking/empty-id.ts` (source), which `Qrels`, `Run` and the scores of a run use, and its copy, the sentence of `EmptyIdError` in `src/errors.ts` of this package (zukhruf #11270), which `MemoryCorpus`, `Topics` and `Pool` throw.
+- Same: the sentence, so that both packages refuse an empty id with one sentence: "`<which>` is a non-empty string, not """.
+- Changed: evals has a function that takes `<which>`, and the constructor here writes `<which>` from what has the empty id (#12047).
 - `@zukhruf/evals/ranking` does not export it: an export would serve this package alone.
 - A fix to one copy is made in both, and the commit names both files. A third place moves it into one package (zukhruf #11561).
 
 **The text of a value in a refusal (source code).**
 
-- Places: `valueText` of evals' `src/ranking/row.ts` (source), with the private `bigints` and `json` that it needs, and its copy in `src/value-text.ts` of this package (zukhruf #11270), which `TextQuery`, `TextDocument`, `TitledDocument` and `ParquetFile` use.
-- Same: the three of them and their comments. A number is its string, so NaN and Infinity show; a bigint shows its digits with no quotes; and a value that has no JSON shows as `inspect` of `node:util` gives it.
-- Changed: nothing but the file. evals uses `bigints` in `Row.fieldError` too, which this package calls and does not copy.
+- Places: `valueText` of evals' `src/value-text.ts` (source), with the private `bigints` and `json` that it needs, and its copy in `src/value-text.ts` of this package (zukhruf #11270), which `RefusedFieldError`, `TextDocument` and `ParquetFile` use.
+- Same: the three of them and their comments. A number is its string, so NaN and Infinity show; a bigint shows its digits with no quotes; and a value that has no JSON shows as `inspect` of `node:util` gives it, on one line (zukhruf #12062, here #12047).
+- Changed: nothing. `oneOfWords` of the same file of evals is not copied.
 - `@zukhruf/evals/ranking` does not export it. zukhruf #10963 is a public function of `@zukhruf/errors` for this text; when it is released, both places use it and this copy goes.
 - A fix to one copy is made in both, and the commit names both files.
 
@@ -36,15 +36,8 @@ The entries below moved here with their code from the [ledger of evals](https://
 
 - Places: `endsBeforeFooter`, `rowGroups`, `withLeaves`, `leavesIn` and `isCount` in elt's `packages/codecs/parquet/src/parquet-file.ts` (source, elt codec ADR 0002) and `assertChunksBeforeFooter`, `endsBefore`, `assertCounts`, `leavesIn` and `isCount` in `src/parquet-file.ts` of this package (copy, zukhruf #11465 and #11477).
 - Same: the offset, the dictionary offset if there is one, and the size are whole numbers of 0 or more, the data starts at or before the footer, and the chunk ends at or before it. A dictionary offset of 0 means no dictionary. The row count of a row group is a whole number of 0 or more, a row group has one column chunk for each leaf of the schema, and a column chunk counts at least as many values as rows.
-- Changed: elt throws its `DamagedParquetError`; here the refusal is a `RefusedDataError` that shows the count, and a chunk with no metadata or in another file is left to hyparquet, which refuses it. Only here does a leaf that is not in a repeated field have exactly as many values as rows (zukhruf #11477). `leavesIn` gives the name of a leaf and whether it is repeated here, and its schema tree and its repetitions in elt. Only here is a group with no children no leaf: elt counts it as one, so it refuses a file that holds such a group.
+- Changed: elt throws its `DamagedParquetError`; here the refusal is an `UndecodableParquetError` that shows the count, and a chunk with no metadata or in another file is left to hyparquet, which refuses it. Only here does a leaf that is not in a repeated field have exactly as many values as rows (zukhruf #11477). `leavesIn` gives the name of a leaf and whether it is repeated here, and its schema tree and its repetitions in elt. Only here is a group with no children no leaf: elt counts it as one, so it refuses a file that holds such a group.
 - A fix to one copy is made in both, and the commit names both files. A third place moves the checks into one package (zukhruf #11478; the ledger of elt: elt #11479).
-
-**The name of a file before a refusal that knows no file (source code).**
-
-- Places: `CollectionFiles.#parsed` of `src/layout.ts` (source) and `readQrels` of `src/mteb-qrels.ts` (copy), both of this package (zukhruf #11270, [evals ranking ADR 0028](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0028-qrels-are-also-built-row-by-row-and-a-layout-names-the-file-of-qrels-that-it-refuses.md)).
-- Same: a `RefusedDataError` of the reader below becomes a new `RefusedDataError` "`<file>`: `<reason>`". Any other error passes as it is.
-- Changed: `#parsed` puts the name of its one qrels file before each refusal of `QrelsFormat.parse`; `readQrels` puts the names of all its files, with a comma between them, before the refusal of `QrelsBuilder.build` alone, since a refused row names its file. `#parsed` keeps the `cause` of the first refusal, such as the `SyntaxError` of `JSON.parse`; no refusal of `QrelsBuilder.build` has one.
-- A fix to one copy is made in both, and the commit names both files. Hosts do the same by hand in their own error classes: `packages/stages/src/files.ts` of this repo, and agent-plugin in `apps/coding/skills/optimize/scripts/ranking-files.ts`. zukhruf #9379 holds that open half and the shape that all of them would share.
 
 **The documents that leave a run before it is scored (source code).**
 
@@ -73,9 +66,9 @@ The entries below moved here with their code from the [ledger of evals](https://
 
 **The second copy of a package's error class (test code).**
 
-- Places: `otherCopy` and `isErrors` of `src/errors.test.ts` of `@capricious/stages` (source) and of `@capricious/declarations`, and their copy in `src/empty-slice-error.test.ts` of this package (#11597, 2026-12-27, when `EmptySliceError` got its own `ErrorScope('@capricious/collections')`).
+- Places: `otherCopy` and `isErrors` of `src/errors.test.ts` of `@capricious/stages` (source) and of `@capricious/declarations`, and their copy in `src/errors.test.ts` of this package (#11597, 2026-12-27, when `EmptySliceError` got its own `ErrorScope('@capricious/collections')`).
 - Same: `otherCopy`, a second module record of the file of the errors through a `?copy` query, and `isErrors`, the type guard that checks what this record exports.
-- Changed: `isErrors` looks for `EmptySliceError` alone, the one export of `empty-slice-error.ts`, where the others look for every export of `errors.ts`; the `TypeError` of `otherCopy` names that class. The tests are written for one class, with no list of cases, and `RefusedDataError` of `@zukhruf/evals` is the other class that they check.
+- Changed: `isErrors` looks for `EmptySliceError` alone, where the others look for every export of `errors.ts`; the `TypeError` of `otherCopy` names that class. The tests are written for one class, with no list of cases, and `RefusedCollectionError` is the other class that they check.
 - A fix to one copy is made in all three, and the commit names the three files. The move into one test helper is due (zukhruf #10254). [The ledger of `@capricious/declarations`](../../declarations/docs/copied-code.md) has the entry of the other two.
 
 **The parts that a test builds from one query and one document (test code).**

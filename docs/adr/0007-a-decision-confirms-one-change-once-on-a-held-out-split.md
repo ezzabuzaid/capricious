@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-15 (backlog #8014, plan steps D3 and D4).
 
+Changed 2026-12-30 (#12047): a held-out split that does not load is blocked also when the record of other data is of another decision. The status called it open before, since its run stage would fail on the same load. But that stage loads the split again, and a read that failed once, such as a download, can succeed then and spend the split a second time.
+
 Changed 2026-12-28 (#10705, [ADR 0023](./0023-one-loader-loads-each-kind-of-declaration-by-a-strategy.md)), point 2: the strategy of a decision (`packages/declarations/src/decision.ts`) makes the checks that the text gives to `DecisionLoader`. An evaluation with the name of a decision is refused too.
 
 Changed 2026-12-28 (#10731, Ezz approved the text), point 7: the line of a spent split ends with `replace it in confirm.splits with a new held-out split`, where it ended with `add a new held-out split`: `confirm` refuses a decision while one of its splits is spent, so a split that is added beside it is not enough.

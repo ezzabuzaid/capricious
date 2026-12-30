@@ -6,8 +6,10 @@
 
 import { CompositeDataset } from '@eltjs/elt';
 import { ComputedDataset } from '@eltjs/elt-sqlite';
+import type { DerivedDatasetStatus } from '@eltjs/elt-sqlite';
 import { SQLiteTable } from '@eltjs/elt-sqlite';
 import { View } from '@eltjs/elt-sqlite';
+import z from 'zod';
 
 // @public (undocumented)
 export type BuildResult = {
@@ -53,6 +55,60 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     readonly roles: GroupRoles;
 }
 
+// @public
+export type DeclaredName = {
+    readonly of: 'dataset';
+    readonly name: string;
+} | {
+    readonly of: 'repo';
+    readonly dataset: string;
+    readonly name: string;
+} | {
+    readonly of: 'split' | 'subset';
+    readonly fault: 'blank';
+} | {
+    readonly of: 'split';
+    readonly fault: 'form' | 'reserved';
+    readonly name: string;
+} | {
+    readonly of: 'subset';
+    readonly fault: 'form';
+    readonly name: string;
+} | {
+    readonly of: 'feature';
+    readonly fault: 'form' | 'unstorable' | 'taken';
+    readonly owner: string;
+    readonly name: string;
+};
+
+// @public
+export class DeclaredNameError extends InvalidDeclaration {
+    constructor(declared: DeclaredName);
+    // (undocumented)
+    readonly name = "DeclaredNameError";
+}
+
+// @public
+export type DeclaredValue = {
+    readonly of: 'role';
+    readonly split: string;
+    readonly given: string;
+} | {
+    readonly of: 'dev share' | 'minutes';
+    readonly given: number;
+} | {
+    readonly of: 'argument';
+    readonly queries: string;
+    readonly argument: string;
+};
+
+// @public
+export class DeclaredValueError extends InvalidDeclaration {
+    constructor(value: DeclaredValue);
+    // (undocumented)
+    readonly name = "DeclaredValueError";
+}
+
 // @public (undocumented)
 export type FailedCheck = {
     readonly check: string;
@@ -64,6 +120,38 @@ export type Features = Readonly<Record<string, FeatureType>>;
 
 // @public (undocumented)
 export type FeatureType = 'string' | 'bool';
+
+// @public
+export type FrozenChange = {
+    readonly of: 'subset';
+    readonly subset: string;
+} | {
+    readonly of: 'answers';
+    readonly subset: string;
+    readonly frozen: 'with answers' | 'without answers';
+} | {
+    readonly of: 'query feature' | 'corpus feature';
+    readonly subset: string;
+    readonly frozen: {
+        readonly name: string;
+        readonly type: FeatureType;
+    };
+    readonly declared: {
+        readonly name: string;
+        readonly type: FeatureType;
+    };
+};
+
+// @public
+export class FrozenDeclarationError extends InvalidDeclaration {
+    constructor(input: {
+        readonly dataset: string;
+        readonly release: string;
+        readonly changes: readonly FrozenChange[];
+    });
+    // (undocumented)
+    readonly name = "FrozenDeclarationError";
+}
 
 // @public (undocumented)
 export class GroupRoles {
@@ -79,14 +167,15 @@ export class GroupRoles {
     readonly rule: string;
 }
 
-// @public (undocumented)
-export class InvalidDeclaration extends Error {
+// @public
+export abstract class InvalidDeclaration extends Error {
     // (undocumented)
-    readonly name = "InvalidDeclaration";
+    abstract readonly name: 'DeclaredNameError' | 'RepeatedNameError' | 'DeclaredValueError' | 'MissingPartError' | 'WrongPartError' | 'TwoWarehousesError' | 'OutputFolderError' | 'TwoCorporaError' | 'MissingColumnsError' | 'UnknownReleaseError' | 'FrozenDeclarationError';
 }
 
-// @public (undocumented)
+// @public
 export class InvalidReleaseLock extends Error {
+    constructor(path: string, fault: ReleaseLockFault);
     // (undocumented)
     readonly name = "InvalidReleaseLock";
 }
@@ -105,6 +194,36 @@ export class LinkedGroups extends CompositeDataset<SQLiteTable> {
     readonly members: readonly [View, ComputedDataset<string>, View];
     // (undocumented)
     readonly name: string;
+}
+
+// @public
+export class MissingColumnsError extends InvalidDeclaration {
+    constructor(input: {
+        readonly dataset: string;
+        readonly view: string;
+        readonly columns: readonly string[];
+        readonly wantedBy: 'features' | 'build';
+    });
+    // (undocumented)
+    readonly name = "MissingColumnsError";
+}
+
+// @public
+export class MissingPartError extends InvalidDeclaration {
+    constructor(part: 'subset' | 'output' | 'split' | 'release' | 'view', owner: string);
+    // (undocumented)
+    readonly name = "MissingPartError";
+}
+
+// @public
+export class OutputFolderError extends InvalidDeclaration {
+    constructor(input: {
+        readonly dataset: string;
+        readonly output: string;
+        readonly holds: 'the working directory' | 'its warehouse' | 'its releases folder' | 'its prose file';
+    });
+    // (undocumented)
+    readonly name = "OutputFolderError";
 }
 
 // @public (undocumented)
@@ -190,6 +309,23 @@ export type ReleaseLockContent = {
     }[];
 };
 
+// @public
+export type ReleaseLockFault = {
+    readonly kind: 'not JSON';
+    readonly cause: SyntaxError;
+} | {
+    readonly kind: 'not a record';
+    readonly cause: z.ZodError;
+} | {
+    readonly kind: 'other release';
+    readonly held: string;
+    readonly named: string;
+} | {
+    readonly kind: 'other digest';
+    readonly stored: string;
+    readonly actual: string;
+};
+
 // @public (undocumented)
 export class ReleaseRefused extends Error {
     constructor(dataset: string, failures: readonly FailedCheck[]);
@@ -197,6 +333,21 @@ export class ReleaseRefused extends Error {
     readonly failures: readonly FailedCheck[];
     // (undocumented)
     readonly name = "ReleaseRefused";
+}
+
+// @public
+export class RepeatedNameError extends InvalidDeclaration {
+    constructor(repeated: {
+        readonly kind: 'subset' | 'split' | 'release';
+        readonly owner: string;
+        readonly names: readonly string[];
+    } | {
+        readonly kind: 'feature';
+        readonly owner: string;
+        readonly name: string;
+    });
+    // (undocumented)
+    readonly name = "RepeatedNameError";
 }
 
 // @public (undocumented)
@@ -244,10 +395,61 @@ export class Subset {
     readonly splits: readonly Split[];
 }
 
-// @public (undocumented)
+// @public
+export class TwoCorporaError extends InvalidDeclaration {
+    constructor(input: {
+        readonly dataset: string;
+        readonly view: string;
+        readonly feature: string;
+    });
+    // (undocumented)
+    readonly name = "TwoCorporaError";
+}
+
+// @public
+export class TwoWarehousesError extends InvalidDeclaration {
+    constructor(input: {
+        readonly owner: 'dataset' | 'linked groups';
+        readonly name: string;
+        readonly views: readonly [View, View];
+    });
+    // (undocumented)
+    readonly name = "TwoWarehousesError";
+}
+
+// @public
+export class UnknownReleaseError extends InvalidDeclaration {
+    constructor(input: {
+        readonly split: string;
+        readonly unknown: readonly string[];
+        readonly known: readonly string[];
+    });
+    // (undocumented)
+    readonly name = "UnknownReleaseError";
+}
+
+// @public
+export type WarehouseFault = {
+    readonly dataset: string;
+    readonly expired: string;
+} | {
+    readonly missing: readonly string[];
+    readonly incomplete: readonly DerivedDatasetStatus[];
+    readonly unfingerprinted: readonly string[];
+};
+
+// @public
 export class WarehouseNotReady extends Error {
+    constructor(fault: WarehouseFault);
     // (undocumented)
     readonly name = "WarehouseNotReady";
+}
+
+// @public
+export class WrongPartError extends InvalidDeclaration {
+    constructor(owner: 'subset' | 'linked groups' | 'conversation groups' | 'tool call queries', name: string);
+    // (undocumented)
+    readonly name = "WrongPartError";
 }
 
 // (No @packageDocumentation comment for this package)

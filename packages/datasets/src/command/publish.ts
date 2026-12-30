@@ -30,7 +30,18 @@ import {
   readRecords,
 } from '../release/release-record.ts';
 import { countsText } from './counts-text.ts';
-import { PublishError } from './publish-error.ts';
+import {
+  MissingRecordError,
+  OlderDataError,
+  OtherServerError,
+  RecordCommitError,
+  RecordExistsError,
+  ReleaseNotAtHeadError,
+  RenamedRepositoryError,
+  RepositoryUnreadableError,
+  StaleDraftError,
+  UploadNotRecordedError,
+} from './publish-error.ts';
 
 /**
  * Prints the plan of the upload of the draft to huggingface.co. With `yes` it
@@ -99,21 +110,15 @@ function refuseOtherServer(): void {
     endpoint !== undefined &&
     !/^https:\/\/huggingface\.co\/?$/.test(endpoint)
   )
-    throw otherServer(`HF_ENDPOINT is ${JSON.stringify(endpoint)}`);
+    throw new OtherServerError('HF_ENDPOINT', endpoint);
   if (staging !== undefined && staging !== '0')
-    throw otherServer(`HUGGINGFACE_CO_STAGING is ${JSON.stringify(staging)}`);
-}
-
-function otherServer(setting: string): PublishError {
-  return new PublishError(
-    `${setting}, and publish uploads to https://huggingface.co alone: unset it, or run capricious-datasets stage for a trial`,
-  );
+    throw new OtherServerError('HUGGINGFACE_CO_STAGING', staging);
 }
 
 async function readBuiltDraft(folder: string): Promise<Draft> {
   const draft = await readDraft(folder);
   if (typeof draft === 'string')
-    throw new PublishError(`${draft}: run capricious-datasets build first`);
+    throw new StaleDraftError({ kind: 'no draft', reason: draft });
   return draft;
 }
 
@@ -143,13 +148,8 @@ async function checkCopy(
     new DirFileSystem(copy),
     draft.files,
   );
-  if (differences.length === 0) return;
-  const changes = differences.map(({ path, found }) =>
-    found === undefined ? `${path} is missing` : `${path} is changed`,
-  );
-  throw new PublishError(
-    `${folder} is not as the build wrote it (${changes.join(', ')}): run capricious-datasets build first`,
-  );
+  if (differences.length > 0)
+    throw new StaleDraftError({ kind: 'changed files', folder, differences });
 }
 
 /** Refuses a draft that was built without the newest frozen release, or of older data. */
@@ -160,21 +160,23 @@ function checkFollows(
 ): void {
   if (newest === undefined) {
     if (previous !== null)
-      throw new PublishError(
-        `the draft was built after a release that ${releases} does not have: take its record from git, or run capricious-datasets build first`,
-      );
+      throw new MissingRecordError({ of: 'draft', releases });
     return;
   }
   if (previous !== newest.lock.digest)
-    throw new PublishError(
-      `the draft was built without ${newest.lock.release}, the newest release of ${releases}: run capricious-datasets build first`,
-    );
+    throw new StaleDraftError({
+      kind: 'not after the newest',
+      newest: newest.lock.release,
+      releases,
+    });
   // The newest record is the last by its name, so an older name would hide
   // this release from every later run.
   if (compareReleases(release, newest.lock.release) <= 0)
-    throw new PublishError(
-      `the draft ${release} is of older data than ${newest.lock.release}, the newest release of ${releases}: run capricious-datasets build with a refresh first`,
-    );
+    throw new OlderDataError({
+      draft: release,
+      newest: newest.lock.release,
+      releases,
+    });
 }
 
 async function readRepository(
@@ -182,10 +184,7 @@ async function readRepository(
   signal: AbortSignal,
 ): Promise<HfDatasetInfo> {
   const info = await hfDatasetInfo(repo, signal);
-  if (info.id !== repo)
-    throw new PublishError(
-      `${repo} is ${info.id} on Hugging Face now: name that repo in the declaration`,
-    );
+  if (info.id !== repo) throw new RenamedRepositoryError(repo, info.id);
   return info;
 }
 
@@ -197,10 +196,7 @@ async function readHead(
     return await readRepository(repo, signal);
   } catch (error) {
     if (!(error instanceof ExitError)) throw error;
-    throw new PublishError(
-      `${error.message}\nif the repository is not there, make a private one first: hf repos create ${repo} --repo-type dataset --private`,
-      { cause: error },
-    );
+    throw new RepositoryUnreadableError(repo, error);
   }
 }
 
@@ -228,9 +224,12 @@ async function checkHead(
       return [...draft.files.keys()]
         .filter((path) => files.has(path))
         .map((path) => `replace ${path}`);
-    throw new PublishError(
-      `${repo}@${sha} has no ${lockPath}, and ${releases} has the release ${newest.lock.release}: put the files of ${repo}@${newest.commit} back first`,
-    );
+    throw new ReleaseNotAtHeadError({
+      repo,
+      head: sha,
+      newest: { release: newest.lock.release, commit: newest.commit },
+      releases,
+    });
   }
   const head = await hfDownload(repo, sha, [lockPath, card], { signal });
   const found = await hashFile(head, lockPath);
@@ -241,9 +240,7 @@ async function checkHead(
     newest === undefined ||
     found !== (await hashRecordedLock(repo, newest.commit, signal))
   )
-    throw new PublishError(
-      `${repo}@${sha} holds a release that ${releases} has no record of: take the record from git, and run capricious-datasets build again; when no machine has it, see 'A release that no record names' in the README of @capricious/datasets`,
-    );
+    throw new MissingRecordError({ of: 'head', repo, commit: sha, releases });
   const { release, card: released } = newest.lock;
   return files.has(card) && (await hashFile(head, card)) !== released
     ? [`replace ${card}, which was changed after ${release}`]
@@ -257,10 +254,7 @@ async function hashRecordedLock(
 ): Promise<string> {
   const files = await hfDownload(repo, commit, [lockPath], { signal });
   const found = await hashFile(files, lockPath);
-  if (found === undefined)
-    throw new PublishError(
-      `${repo}@${commit} has no ${lockPath}, so it is no release: correct the commit of its record`,
-    );
+  if (found === undefined) throw new RecordCommitError(repo, commit);
   return found;
 }
 
@@ -314,9 +308,11 @@ async function readBack(
 ): Promise<string> {
   const { sha, differences } = await compareHead(repo, files, signal);
   if (differences.length > 0)
-    throw new PublishError(
-      `${repo}@${sha} does not hold what was uploaded (${differences.map(({ path }) => path).join(', ')}), so no record is written: run the same command again, before another build`,
-    );
+    throw new UploadNotRecordedError({
+      kind: 'other files',
+      uploaded: `${repo}@${sha}`,
+      paths: differences.map(({ path }) => path),
+    });
   return sha;
 }
 
@@ -333,10 +329,7 @@ async function compareHead(
     return { sha, differences: await findDifferences(files, uploaded) };
   } catch (error) {
     if (!Error.isError(error)) throw error;
-    throw new PublishError(
-      `the upload is done but cannot be read back, so no record is written: run the same command again, before another build: ${error.message}`,
-      { cause: error },
-    );
+    throw new UploadNotRecordedError({ kind: 'not read back', cause: error });
   }
 }
 
@@ -347,9 +340,7 @@ async function writeRecord(
 ): Promise<void> {
   const uploaded = `${repo}@${record.commit}`;
   if (!(await createRecord(path, record, uploaded)))
-    throw new PublishError(
-      `the upload is done, and another run wrote ${path} in the meantime, which stays: compare it with ${uploaded}`,
-    );
+    throw new RecordExistsError(path, uploaded);
 }
 
 async function createRecord(
@@ -364,9 +355,10 @@ async function createRecord(
     });
   } catch (error) {
     if (!Error.isError(error)) throw error;
-    throw new PublishError(
-      `the upload is done at ${uploaded}, but no record is written: run the same command again, before another build: ${error.message}`,
-      { cause: error },
-    );
+    throw new UploadNotRecordedError({
+      kind: 'not written',
+      uploaded,
+      cause: error,
+    });
   }
 }

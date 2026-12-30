@@ -1,7 +1,9 @@
 import { CompositeDataset } from '@eltjs/elt';
 import { ComputedDataset, type SQLiteTable, View } from '@eltjs/elt-sqlite';
 
-import { InvalidDeclaration } from '../declaration/invalid-declaration.ts';
+import { MissingPartError } from '../invalid-declaration/missing-part-error.ts';
+import { TwoWarehousesError } from '../invalid-declaration/two-warehouses-error.ts';
+import { WrongPartError } from '../invalid-declaration/wrong-part-error.ts';
 import { literal } from '../warehouse/literal.ts';
 import { LinkedComponents } from './linked-components.ts';
 
@@ -35,21 +37,18 @@ export class LinkedGroups extends CompositeDataset<SQLiteTable> {
     super();
     // A declaration runs with no typecheck, so it can give no view here, or
     // another value.
-    if (from.length === 0)
-      throw new InvalidDeclaration(
-        `The linked groups ${name} need at least one view in from.`,
-      );
+    if (from.length === 0) throw new MissingPartError('view', name);
     if (!from.every((view) => view instanceof View))
-      throw new InvalidDeclaration(
-        `The linked groups ${name} have a value in from that is not a View: write new View({ into, name, description, columns, sql }), and give the view groups of other linked groups.`,
-      );
+      throw new WrongPartError('linked groups', name);
     const [first] = from;
     const { into } = first;
     const stray = from.find((view) => view.into.path !== into.path);
     if (stray !== undefined)
-      throw new InvalidDeclaration(
-        `The linked groups ${name} have views of two warehouses: ${first.name} is in ${into.path}, and ${stray.name} is in ${stray.into.path}.`,
-      );
+      throw new TwoWarehousesError({
+        owner: 'linked groups',
+        name,
+        views: [first, stray],
+      });
     const rows = from.map(
       (view) =>
         `SELECT ${literal(view.name)} AS view, query_id, group_key FROM "${view.name}"`,

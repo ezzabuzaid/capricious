@@ -35,21 +35,22 @@ async function readRecord(
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    throw new InvalidReleaseLock(`${path} is not valid JSON.`, {
-      cause: error,
-    });
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new InvalidReleaseLock(path, { kind: 'not JSON', cause: error });
   }
   const result = recordFile.safeParse(parsed);
   if (!result.success)
-    throw new InvalidReleaseLock(
-      `${path} is not the record of a release: ${z.prettifyError(result.error)}`,
-      { cause: result.error },
-    );
+    throw new InvalidReleaseLock(path, {
+      kind: 'not a record',
+      cause: result.error,
+    });
   const lock = parseReleaseLock(path, result.data.lock);
   if (lock.release !== release)
-    throw new InvalidReleaseLock(
-      `${path} holds the release ${lock.release}, and its name says ${release}.`,
-    );
+    throw new InvalidReleaseLock(path, {
+      kind: 'other release',
+      held: lock.release,
+      named: release,
+    });
   return { commit: result.data.commit, lock };
 }
 

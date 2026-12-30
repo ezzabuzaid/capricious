@@ -17,7 +17,7 @@ import { SemaphoreSlim } from '@zukhruf/async';
 import { open } from '@zukhruf/sqlite-open';
 
 import type { Project } from './project.ts';
-import { RefreshError } from './refresh-error.ts';
+import { RefreshFailedError } from './refresh-error.ts';
 import { RefreshMark, type SourceHashes } from './refresh-mark.ts';
 
 /**
@@ -81,10 +81,7 @@ async function run(pipeline: Pipeline<SQLiteTable>, signal: AbortSignal) {
       error instanceof DerivedDatasetError ||
       error instanceof DerivedDatasetsError
     )
-      throw new RefreshError(
-        `the refresh failed, so no dataset is built: ${error.message}`,
-        { cause: error },
-      );
+      throw new RefreshFailedError(error);
     throw error;
   }
 }

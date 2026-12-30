@@ -26,7 +26,13 @@ import {
 } from 'hyparquet-writer';
 import { writeMetadata } from 'hyparquet-writer/src/metadata.js';
 
-import { MtebLayout, type RowFormat, Topics } from './index.ts';
+import {
+  MtebLayout,
+  RefusedQrelsError,
+  type RowFormat,
+  Topics,
+  UndecodableParquetError,
+} from './index.ts';
 
 // A folder as a file system that keeps the name of each folder it lists, so
 // a test can see how often a read lists a folder.
@@ -245,7 +251,7 @@ void test.each(
         strings('text', ['sixth', 'again']),
       ]),
       error:
-        /^RefusedDataError: corpus\/test-00001-of-00002\.parquet: row 2: the _id or id "d2" is listed a second time$/,
+        /^RepeatedRowError: corpus\/test-00001-of-00002\.parquet: row 2: the _id or id "d2" is listed a second time$/,
     },
     {
       name: 'an empty _id',
@@ -263,7 +269,7 @@ void test.each(
         strings('text', ['sixth', null]),
       ]),
       error:
-        /^RefusedDataError: corpus\/test-00001-of-00002\.parquet: row 2: text is a string, not undefined$/,
+        /^RefusedRowError: corpus\/test-00001-of-00002\.parquet: row 2: text is a string, not undefined$/,
     },
   ],
   ({ name, shard, error }) =>
@@ -349,6 +355,7 @@ void test.each(
   [
     {
       name: 'a pair graded in both, with the row of the second file',
+      refusal: RefusedDataError,
       first: qrelsShard([['q1', 'd4', 1n]]),
       second: qrelsShard([
         ['q2', 'd2', 0n],
@@ -359,6 +366,7 @@ void test.each(
     },
     {
       name: 'an empty query id, with its row',
+      refusal: RefusedDataError,
       first: qrelsShard([['q1', 'd4', 1n]]),
       second: qrelsShard([['', 'd2', 1n]]),
       message:
@@ -366,13 +374,14 @@ void test.each(
     },
     {
       name: 'no row in either, with the names of both',
+      refusal: RefusedQrelsError,
       first: qrelsShard([]),
       second: qrelsShard([]),
       message:
         'data/test-00000-of-00002.parquet, data/test-00001-of-00002.parquet: the qrels hold one query or more, not none',
     },
   ],
-  ({ name, first, second, message }) =>
+  ({ name, refusal, first, second, message }) =>
     test(`read of a split whose qrels are in two files refuses ${name}`, async () => {
       // Arrange
       await using folder = await new TemporaryFiles().directory('qrels-', {
@@ -389,7 +398,11 @@ void test.each(
       );
 
       // Assert
-      await assert.rejects(read, new RefusedDataError(message));
+      await assert.rejects(read, (error: unknown) => {
+        assert.ok(error instanceof refusal);
+        assert.equal(error.message, message);
+        return true;
+      });
     }),
 );
 
@@ -482,7 +495,7 @@ void test.each(
     },
   ],
   ({ damage, shard, says }) =>
-    test(`readTopics refuses a parquet shard that ${damage} with a RefusedDataError that names it and has the error of the decode as its cause`, async () => {
+    test(`readTopics refuses a parquet shard that ${damage} with an UndecodableParquetError that names it and has the error of the decode as its cause`, async () => {
       // Arrange
       await using folder = await new TemporaryFiles().directory('damaged-', {
         files: { ...SHARDS, 'corpus/test-00000-of-00002.parquet': shard },
@@ -495,7 +508,7 @@ void test.each(
 
       // Assert
       await assert.rejects(read, (error: unknown) => {
-        assert.ok(error instanceof RefusedDataError);
+        assert.ok(error instanceof UndecodableParquetError);
         assert.ok(
           error.message.startsWith(
             `corpus/test-00000-of-00002.parquet: ${says} parquet`,
@@ -666,7 +679,7 @@ void test.each(
     { damage: 'has its data after the footer', byte: 2242, bit: 5, chunk: 1 },
   ],
   ({ damage, byte, bit, chunk }) =>
-    test(`read refuses a parquet file with a column chunk that ${damage} with a RefusedDataError that names the file and the chunk`, async () => {
+    test(`read refuses a parquet file with a column chunk that ${damage} with an UndecodableParquetError that names the file and the chunk`, async () => {
       // Arrange
       await using folder = await new TemporaryFiles().directory('footer-', {
         files: {
@@ -685,7 +698,7 @@ void test.each(
 
       // Assert
       await assert.rejects(read, (error: unknown) => {
-        assert.ok(error instanceof RefusedDataError);
+        assert.ok(error instanceof UndecodableParquetError);
         assert.equal(
           error.message,
           `queries/test-00000-of-00001.parquet: cannot be decoded as parquet: column chunk ${chunk} of row group 0 is not in the bytes before the footer`,
@@ -773,7 +786,7 @@ void test.each(
     },
   ],
   ({ damage, group, change }) =>
-    test(`read refuses a parquet file with a column chunk that ${damage} with a RefusedDataError that names the file, the chunk and its row group`, async () => {
+    test(`read refuses a parquet file with a column chunk that ${damage} with an UndecodableParquetError that names the file, the chunk and its row group`, async () => {
       // Arrange
       await using folder = await new TemporaryFiles().directory('footer-', {
         files: {
@@ -794,7 +807,7 @@ void test.each(
 
       // Assert
       await assert.rejects(read, (error: unknown) => {
-        assert.ok(error instanceof RefusedDataError);
+        assert.ok(error instanceof UndecodableParquetError);
         assert.equal(
           error.message,
           `data/test-00000-of-00001.parquet: cannot be decoded as parquet: column chunk 0 of row group ${group} is not in the bytes before the footer`,
@@ -921,7 +934,7 @@ void test.each(
     },
   ],
   ({ damage, change, says }) =>
-    test(`read refuses a parquet file whose footer has ${damage} with a RefusedDataError that names the file and shows the count`, async () => {
+    test(`read refuses a parquet file whose footer has ${damage} with an UndecodableParquetError that names the file and shows the count`, async () => {
       // Arrange
       await using folder = await new TemporaryFiles().directory('counts-', {
         files: {
@@ -937,7 +950,7 @@ void test.each(
 
       // Assert
       await assert.rejects(read, (error: unknown) => {
-        assert.ok(error instanceof RefusedDataError);
+        assert.ok(error instanceof UndecodableParquetError);
         assert.equal(
           error.message,
           `data/test-00000-of-00001.parquet: cannot be decoded as parquet: ${says}`,
@@ -1115,7 +1128,7 @@ void test.each(
     },
   ],
   ({ damage, column, values, says }) =>
-    test(`readTopics refuses a parquet file ${damage} with a RefusedDataError that names the file and the column`, async () => {
+    test(`readTopics refuses a parquet file ${damage} with an UndecodableParquetError that names the file and the column`, async () => {
       // Arrange
       await using folder = await new TemporaryFiles().directory('lists-', {
         files: {
@@ -1137,7 +1150,7 @@ void test.each(
 
       // Assert
       await assert.rejects(read, (error: unknown) => {
-        assert.ok(error instanceof RefusedDataError);
+        assert.ok(error instanceof UndecodableParquetError);
         assert.equal(
           error.message,
           `queries/test-00000-of-00001.parquet: cannot be decoded as parquet: ${says}`,
@@ -1171,7 +1184,7 @@ void test('readTopics refuses a parquet file for the false row count of its seco
 
   // Assert
   await assert.rejects(read, (error: unknown) => {
-    assert.ok(error instanceof RefusedDataError);
+    assert.ok(error instanceof UndecodableParquetError);
     assert.equal(
       error.message,
       'queries/test-00000-of-00001.parquet: cannot be decoded as parquet: the row count of row group 1 is a whole number of 0 or more, not -1',
@@ -1301,7 +1314,7 @@ void test.each(
     },
   ],
   ({ damage, byte, flip }) =>
-    test(`read refuses a parquet file ${damage} with a RefusedDataError that names it, and leaves no unhandled rejection, which would end the process`, async () => {
+    test(`read refuses a parquet file ${damage} with an UndecodableParquetError that names it, and leaves no unhandled rejection, which would end the process`, async () => {
       // Arrange
       await using folder = await new TemporaryFiles().directory('unhandled-', {
         files: {
@@ -1326,7 +1339,7 @@ void test.each(
 
         // Assert
         await assert.rejects(read, (error: unknown) => {
-          assert.ok(error instanceof RefusedDataError);
+          assert.ok(error instanceof UndecodableParquetError);
           assert.match(
             error.message,
             /^data\/test-00000-of-00001\.parquet: cannot be decoded as parquet: /,

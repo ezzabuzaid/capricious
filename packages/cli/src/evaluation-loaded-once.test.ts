@@ -5,19 +5,8 @@ import { join } from 'node:path';
 import { test } from '@testrig/parameterized';
 
 import { capricious } from './testing/capricious.ts';
+import { findsSystem } from './testing/finds-system.ts';
 import { temporaryRoot } from './testing/temporary-root.ts';
-
-function finds(document: string): string {
-  return `export default async function finds() {
-  return {
-    retrieve: async () => ({
-      passages: [{ passage: { id: '${document}', source: '${document}', content: '' } }],
-      failures: new Map(),
-    }),
-  };
-}
-`;
-}
 
 function comparison(baseline: string, change: string): string {
   return `import evaluation from '../evaluations/tiny-eval.ts';
@@ -83,8 +72,8 @@ export default new CollectionLoader(
   { ignoreIdenticalIds: false, splits: ['dev', 'test'] },
 );
 `,
-    'src/systems/first.ts': finds('d1'),
-    'src/systems/second.ts': finds('d2'),
+    'src/systems/first.ts': findsSystem('d1'),
+    'src/systems/second.ts': findsSystem('d2'),
     'src/evaluations/tiny-eval.ts': evaluation('depth: 2'),
     'src/comparisons/first-vs-second.ts': comparison('first', 'second'),
     'src/comparisons/second-vs-first.ts': comparison('second', 'first'),

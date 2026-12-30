@@ -1,5 +1,7 @@
 # One row format reads and writes the row of a query and of a document
 
+Amended on 2026-12-30 (#12047): a row that the document format refuses is a `RefusedRowError`, a class under `RefusedCollectionError`, in place of a `RefusedDataError`. Its `cause` is still what `parse` threw ([ADR 0013](./0013-a-refusal-is-a-class-for-each-next-step-under-one-family-and-a-host-throws-its-own.md)).
+
 Changed 2026-12-27 (#11597): `Layout` has one more required member, `readColumns`, which gives named columns by the id of their row and no text ([ADR 0012](./0012-a-pair-slice-scores-a-run-as-if-each-document-outside-it-were-not-in-the-collection.md)). It is in no `toJSON()` and no `columns()`, so decision 7 stands. A layout of a host's own has to give it too.
 
 Status: Accepted 2026-12-27 (backlog #11345). It supersedes [ADR 0001](./0001-a-beir-folder-is-read-as-beirs-generic-data-loader-reads-it.md), rule 1, in part, [ADR 0005](./0005-a-query-is-a-string-or-a-hosts-record-and-a-query-format-reads-and-writes-its-row.md) for the name `QueryFormat`, and [ADR 0008](./0008-a-hugging-face-dataset-layout-writes-parquet-whose-schema-types-each-column.md), decision 1, for the columns of the corpus.

@@ -16,6 +16,7 @@ import type { Run } from '@zukhruf/evals/ranking';
 import type { Sending } from '@zukhruf/batch';
 import { TestCollection } from '@capricious/collections';
 import { Topics } from '@capricious/collections';
+import { z } from 'zod';
 
 // @public (undocumented)
 export type Agreement = (HumanAgreement & {
@@ -254,7 +255,7 @@ export class JudgmentsFile {
 
 // @public (undocumented)
 export class JudgmentsFileError extends Error {
-    constructor(file: string, problem: string, options?: ErrorOptions);
+    constructor(file: string, refusal: SyntaxError | z.ZodError);
     // (undocumented)
     readonly file: string;
     // (undocumented)

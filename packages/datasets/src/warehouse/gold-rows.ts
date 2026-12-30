@@ -8,8 +8,8 @@ import {
   DeclaredFeatures,
   type FeatureValues,
 } from '../declaration/features.ts';
-import { InvalidDeclaration } from '../declaration/invalid-declaration.ts';
 import type { DeclaredSubset } from '../declaration/subset.ts';
+import { MissingColumnsError } from '../invalid-declaration/missing-columns-error.ts';
 
 const documentRow = z.object({
   _id: z.string().min(1),
@@ -128,9 +128,12 @@ export class GoldRows {
     const present = this.#listColumns(from);
     const missing = own.filter((name) => !present.has(name));
     if (missing.length > 0)
-      throw new InvalidDeclaration(
-        `Dataset ${this.#dataset} reads columns that the view ${from.name} does not have: ${missing.join(', ')}.`,
-      );
+      throw new MissingColumnsError({
+        dataset: this.#dataset,
+        view: from.name,
+        columns: missing,
+        wantedBy: 'build',
+      });
     features.checkColumns(this.#dataset, from.name, present);
     // Without AS, SQLite names a column as the View spells it.
     const columns = [...own, ...features.names].map(

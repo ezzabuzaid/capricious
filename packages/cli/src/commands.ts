@@ -11,7 +11,6 @@ import {
   type Command,
   OneName,
   OptionalName,
-  UsageError,
   count,
   noName,
   opened,
@@ -20,7 +19,7 @@ import {
   staged,
   surveyed,
 } from './command.ts';
-import { StaleStagesError } from './errors.ts';
+import { CommandNameError, StaleStagesError, UsageError } from './errors.ts';
 import { type Ended, type Refused, exit } from './exit.ts';
 import {
   type QueriesFailed,
@@ -283,10 +282,9 @@ async function main([command, ...args]: readonly string[]): Promise<Ended> {
     console.log(usage);
     return exit.done;
   }
-  if (command === undefined) throw new UsageError('give a command');
+  if (command === undefined) throw new CommandNameError(command);
   const declared = commands.get(command);
-  if (declared === undefined)
-    throw new UsageError(`unknown command "${command}"`);
+  if (declared === undefined) throw new CommandNameError(command);
   return await declared(command, args);
 }
 

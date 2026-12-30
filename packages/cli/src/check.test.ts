@@ -80,6 +80,7 @@ async function root(files: Readonly<Record<string, string>>) {
 const evaluationFiles = {
   'src/systems/only.ts': `export default async function only() {
   return {
+    unavailable: [],
     retrieve: async () => ({
       passages: [{ passage: { id: 'd1', source: 'd1', content: '' } }],
       failures: new Map(),

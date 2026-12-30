@@ -1,5 +1,5 @@
-import { InvalidDeclaration } from '../declaration/invalid-declaration.ts';
 import type { Split } from '../declaration/split.ts';
+import { UnknownReleaseError } from '../invalid-declaration/unknown-release-error.ts';
 
 export type ReleaseNames = {
   readonly draft: string;
@@ -16,8 +16,6 @@ export function releaseFilter(
   const known = [...frozen, draft];
   const unknown = releases.filter((release) => !known.includes(release));
   if (unknown.length > 0)
-    throw new InvalidDeclaration(
-      `Split ${name} names ${unknown.join(', ')}, and the dataset has only ${known.join(', ')}.`,
-    );
+    throw new UnknownReleaseError({ split: name, unknown, known });
   return (release) => releases.includes(release);
 }

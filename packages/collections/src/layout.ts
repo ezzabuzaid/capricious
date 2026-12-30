@@ -10,6 +10,7 @@ import type { FileSystem } from '@zukhruf/fs';
 import { newId, parseValue } from './collection-row.ts';
 import type { Document } from './corpus.ts';
 import { Drafts } from './drafts.ts';
+import { RefusedQrelsError, UnmatchedQrelsError } from './errors.ts';
 import { readCorpus } from './file-corpus.ts';
 import { JsonLinesFile } from './json-lines-file.ts';
 import {
@@ -35,8 +36,10 @@ import type { Topics, TopicsData } from './topics.ts';
  * query is a `Q` and each document a `D`, which the layout's `RowFormat` of
  * each reads from its row and writes back (ADR 0005, ADR 0011). A layout
  * reads each file of the corpus and the queries in one pass as a stream, and
- * the corpus keeps the documents in their files (ADR 0007). `read` and `readTopics` refuse what a file holds with a
- * `RefusedDataError`.
+ * the corpus keeps the documents in their files (ADR 0007). `read` and `readTopics` refuse what
+ * the files hold with a `RefusedCollectionError`, or with the `RefusedDataError`
+ * of `@zukhruf/evals` when its reader refuses a row (ADR 0013). A layout of a
+ * host throws an operational class of its own.
  */
 export interface Layout<Q = string, D extends Document = Document> {
   read(fileSystem: FileSystem): Promise<SplitData<Q, D>>;
@@ -45,9 +48,10 @@ export interface Layout<Q = string, D extends Document = Document> {
    * The value of each named column of each query and of each document, by its
    * id, with no text (ADR 0012): of the rows that `readTopics` reads, so of
    * every query of the split. A null is a value that a row lacks. A column that
-   * a file lacks is a `RefusedDataError` that names both, before any value is
-   * read, and so is a value that is no string, boolean or null. A name that a
-   * layout reads as the id of a row is a `RangeError`.
+   * a file lacks is a `MissingColumnError` that names both, before any value is
+   * read. A value that is no string, boolean or null is a `RefusedDataError` of
+   * `@zukhruf/evals`. A name that a layout reads as the id of a row is a
+   * `RangeError`.
    */
   readColumns(fileSystem: FileSystem, names: ColumnNames): Promise<ColumnsData>;
   write(topics: Topics<Q, D>, directory: string): Promise<void>;
@@ -97,12 +101,10 @@ export class CollectionFiles<Q, D extends Document> {
       this.readTopics(fileSystem),
       readText(fileSystem, this.#qrels),
     ]);
-    return splitData(
-      fulfilled(topics),
-      this.#parsed(fulfilled(qrels)),
-      (query) =>
-        `${this.#qrels}: the qrels judge the query "${query}", which ${QUERIES} lacks`,
-    );
+    return splitData(fulfilled(topics), this.#parsed(fulfilled(qrels)), {
+      qrels: [this.#qrels],
+      queries: [QUERIES],
+    });
   }
 
   readTopics(fileSystem: FileSystem): Promise<TopicsData<Q, D>> {
@@ -117,16 +119,12 @@ export class CollectionFiles<Q, D extends Document> {
   }
 
   // A format knows no file, so the layout puts the name before its refusal.
-  // The cause stays that of the refusal, such as the SyntaxError of JSON.parse.
   #parsed(text: string): Qrels {
     try {
       return this.#format.parse(text);
     } catch (error) {
       if (!(error instanceof RefusedDataError)) throw error;
-      throw new RefusedDataError(
-        `${this.#qrels}: ${error.message}`,
-        'cause' in error ? { cause: error.cause } : {},
-      );
+      throw new RefusedQrelsError([this.#qrels], error);
     }
   }
 
@@ -214,12 +212,15 @@ async function readQueries<Q>(
 /**
  * The parts of a split from its topics and its qrels. Only the queries that
  * the qrels judge are kept, and a judged query that the queries lack is
- * refused with the message `lackedQuery` gives.
+ * refused with the names of `files`.
  */
 export function splitData<Q, D extends Document>(
   { corpus, queries: all }: TopicsData<Q, D>,
   qrels: Qrels,
-  lackedQuery: (query: string) => string,
+  files: {
+    readonly qrels: readonly string[];
+    readonly queries: readonly string[];
+  },
 ): SplitData<Q, D> {
   // BEIR keeps the queries of the qrels, in their order, and fails on one
   // that queries.jsonl lacks (data_loader.py:87).
@@ -228,7 +229,12 @@ export function splitData<Q, D extends Document>(
   const queries = new Map<string, Q>();
   for (const id of qrels.queries) {
     const box = boxes.get(id);
-    if (box === undefined) throw new RefusedDataError(lackedQuery(id));
+    if (box === undefined)
+      throw new UnmatchedQrelsError({
+        kind: 'query-of-files',
+        query: id,
+        ...files,
+      });
     queries.set(id, box.query);
   }
 

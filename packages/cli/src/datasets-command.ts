@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { report } from '@zukhruf/errors';
 import { z } from 'zod';
 
-import { DatasetsCommandNotFoundError } from './errors.ts';
+import { DatasetsNotInstalledError, DatasetsOutdatedError } from './errors.ts';
 
 const manifestSchema = z.object({
   bin: z.object({ 'capricious-datasets': z.string() }),
@@ -47,10 +47,7 @@ function installedBin(): string {
   const project = createRequire(join(process.cwd(), 'package.json'));
   const path = installedManifest(project);
   const manifest = manifestSchema.safeParse(project(path));
-  if (!manifest.success)
-    throw new DatasetsCommandNotFoundError(
-      'the installed @capricious/datasets is older than its command: update it with npm install @capricious/datasets@latest',
-    );
+  if (!manifest.success) throw new DatasetsOutdatedError();
   return resolve(dirname(path), manifest.data.bin['capricious-datasets']);
 }
 
@@ -63,10 +60,7 @@ function installedManifest(project: NodeJS.Require): string {
       'code' in error &&
       error.code === 'MODULE_NOT_FOUND'
     )
-      throw new DatasetsCommandNotFoundError(
-        '@capricious/datasets is not installed in this project: run npm install @capricious/datasets',
-        { cause: error },
-      );
+      throw new DatasetsNotInstalledError({ cause: error });
     throw error;
   }
 }

@@ -1,6 +1,5 @@
-import { RefusedDataError } from '@zukhruf/evals/ranking';
-
 import type { Document } from './corpus.ts';
+import { UnjudgedQueryError } from './errors.ts';
 import { type SplitData, TopicsWithQrels } from './topics-with-qrels.ts';
 
 /**
@@ -19,9 +18,6 @@ export class TestCollection<
   }: SplitData<Q, D> & { readonly ignoreIdenticalIds: boolean }) {
     super({ corpus, queries, qrels, ignoreIdenticalIds });
     for (const query of queries.keys())
-      if (!qrels.queries.has(query))
-        throw new RefusedDataError(
-          `the test collection holds the query "${query}", which its qrels do not judge`,
-        );
+      if (!qrels.queries.has(query)) throw new UnjudgedQueryError(query);
   }
 }

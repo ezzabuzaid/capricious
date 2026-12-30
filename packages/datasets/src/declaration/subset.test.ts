@@ -5,7 +5,15 @@ import test from 'node:test';
 import { SQLiteDestination, View } from '@eltjs/elt-sqlite';
 import { TemporaryFiles } from '@zukhruf/fs';
 
-import { Corpus, InvalidDeclaration, Split, Subset } from '../index.ts';
+import {
+  Corpus,
+  DeclaredNameError,
+  InvalidDeclaration,
+  RepeatedNameError,
+  Split,
+  Subset,
+  WrongPartError,
+} from '../index.ts';
 
 function viewsIn(path: string) {
   const into = new SQLiteDestination({ path });
@@ -224,7 +232,7 @@ test('a View in the place of the corpus is refused with one line that names the 
         },
       ]),
     {
-      name: InvalidDeclaration.name,
+      name: WrongPartError.name,
       message:
         'Subset search has a corpus that is not a Corpus: write new Corpus({ view }).',
     },
@@ -250,7 +258,7 @@ test('a plain object with the fields of a Corpus is refused as a View is', async
         },
       ]),
     {
-      name: InvalidDeclaration.name,
+      name: WrongPartError.name,
       message:
         'Subset search has a corpus that is not a Corpus: write new Corpus({ view }).',
     },
@@ -302,7 +310,7 @@ test('a feature named __proto__, which the object of a row cannot hold, is refus
         splits: [new Split({ name: 'dev', role: 'dev' })],
       }),
     {
-      name: InvalidDeclaration.name,
+      name: DeclaredNameError.name,
       message:
         'Subset search has the feature __proto__, a name that the object of a row cannot hold.',
     },
@@ -353,6 +361,6 @@ test('two features that differ only in case are refused with InvalidDeclaration'
         features: { project: 'string', Project: 'string' },
         splits: [new Split({ name: 'dev', role: 'dev' })],
       }),
-    InvalidDeclaration,
+    RepeatedNameError,
   );
 });

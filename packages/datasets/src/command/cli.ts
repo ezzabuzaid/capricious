@@ -11,12 +11,7 @@ import { describeCheck } from '../checks/release-refused.ts';
 import type { BuildResult } from '../dataset-builder.ts';
 import { readDraft } from '../release/draft.ts';
 import { hfUpload } from '../release/hf-upload.ts';
-import {
-  type CommandLine,
-  UsageError,
-  parseCommandLine,
-  usage,
-} from './command-line.ts';
+import { type CommandLine, parseCommandLine, usage } from './command-line.ts';
 import { countsText } from './counts-text.ts';
 import { endProcess, watchForLeftovers } from './end-of-process.ts';
 import { type Project, loadProject } from './project.ts';
@@ -29,6 +24,11 @@ import {
   serverEnvironment,
   startTrialServer,
 } from './trial-server.ts';
+import {
+  RootFolderError,
+  UnknownDatasetsError,
+  UsageError,
+} from './usage-error.ts';
 
 const exit = { done: 0, failed: 1, usage: 2 } as const;
 type ExitCode = (typeof exit)[keyof typeof exit];
@@ -204,9 +204,9 @@ function enter(root: string): void {
     process.chdir(root);
   } catch (error) {
     if (isErrno(error, 'ENOENT'))
-      throw new UsageError(`--root ${root} does not exist`, { cause: error });
+      throw new RootFolderError(root, 'missing', { cause: error });
     if (isErrno(error, 'ENOTDIR'))
-      throw new UsageError(`--root ${root} is not a folder`, { cause: error });
+      throw new RootFolderError(root, 'not a folder', { cause: error });
     throw error;
   }
 }
@@ -218,10 +218,7 @@ function pick(
   if (names.size === 0) return datasets;
   const known = new Set(datasets.map(({ value }) => value.name));
   const unknown = [...names.difference(known)];
-  if (unknown.length > 0)
-    throw new UsageError(
-      `the project has no ${plur('dataset', unknown.length)} ${unknown.join(', ')}; it has: ${[...known].join(', ')}`,
-    );
+  if (unknown.length > 0) throw new UnknownDatasetsError(unknown, known);
   return datasets.filter(({ value }) => names.has(value.name));
 }
 

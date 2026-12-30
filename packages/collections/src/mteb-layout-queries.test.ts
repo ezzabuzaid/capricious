@@ -15,14 +15,20 @@ import {
 import { dirname, join, posix } from 'node:path';
 
 import { test } from '@testrig/parameterized';
-import { Qrels, RefusedDataError } from '@zukhruf/evals/ranking';
+import { Qrels } from '@zukhruf/evals/ranking';
 import { DirFileSystem, FileNotFoundError, TemporaryFiles } from '@zukhruf/fs';
 import { DatasetCard } from '@zukhruf/hugging-face';
 import { Command } from '@zukhruf/process';
 import { parquetMetadata } from 'hyparquet';
 import { parquetWriteBuffer } from 'hyparquet-writer';
 
-import { MemoryCorpus, MtebLayout, TestCollection, Topics } from './index.ts';
+import {
+  MemoryCorpus,
+  MtebLayout,
+  RefusedCollectionError,
+  TestCollection,
+  Topics,
+} from './index.ts';
 
 // The folders and cards that write supports, and those that it refuses before
 // it changes a byte (ADR 0009).
@@ -193,7 +199,7 @@ const readIds = async (folder: string) => {
       );
       return [...queries.keys()];
     } catch (error) {
-      if (error instanceof RefusedDataError) return [];
+      if (error instanceof RefusedCollectionError) return [];
       throw error;
     }
   };
@@ -1993,7 +1999,7 @@ void test.each(
     },
   ],
   ({ name, files, fault }) =>
-    test(`write refuses ${name} with a RefusedDataError, as read does, and changes nothing`, async () => {
+    test(`write refuses ${name} with a RefusedCollectionError, as read does, and changes nothing`, async () => {
       // Arrange
       await using folder = await new TemporaryFiles().directory('unread-', {
         files,
@@ -2005,13 +2011,13 @@ void test.each(
 
       // Assert
       await assert.rejects(refused, (error: unknown) => {
-        assert.ok(error instanceof RefusedDataError);
+        assert.ok(error instanceof RefusedCollectionError);
         assert.match(error.message, fault);
         return true;
       });
       await assert.rejects(
         layout({ split: 'test' }).read(new DirFileSystem(folder.path)),
-        RefusedDataError,
+        RefusedCollectionError,
       );
       assert.deepEqual(await everyFile(folder.path), before);
     }),

@@ -1,33 +1,32 @@
-import { InvalidDeclaration } from '../declaration/invalid-declaration.ts';
 import type { DeclaredSubset } from '../declaration/subset.ts';
+import {
+  type FrozenChange,
+  FrozenDeclarationError,
+} from '../invalid-declaration/frozen-declaration-error.ts';
 import type { ReleaseLock } from './release-lock.ts';
 
 type FrozenDeclaration = ReleaseLock['subsets'][string];
 
 function findChanges(
-  name: string,
+  subset: string,
   frozen: FrozenDeclaration,
   declared: DeclaredSubset | undefined,
-): string[] {
-  if (declared === undefined)
-    return [
-      `it has the subset ${name}, which is not declared any more. A frozen subset stays declared under its name; another shape is another dataset with its own repo.`,
-    ];
-  const changes: string[] = [];
+): FrozenChange[] {
+  if (declared === undefined) return [{ of: 'subset', subset }];
+  const changes: FrozenChange[] = [];
   if (frozen.answers !== (declared.qrels !== undefined))
-    changes.push(
-      frozen.answers
-        ? `its subset ${name} is frozen with answers, and the declaration has no qrels.`
-        : `its subset ${name} is frozen without answers, and the declaration has qrels.`,
-    );
-  return [
-    ...changes,
-    ...declared.features.findChanges(`its subset ${name}`, frozen.features),
-    ...declared.corpus.features.findChanges(
-      `the corpus of its subset ${name}`,
-      frozen.documentFeatures,
-    ),
-  ];
+    changes.push({
+      of: 'answers',
+      subset,
+      frozen: frozen.answers ? 'with answers' : 'without answers',
+    });
+  for (const change of declared.features.findChanges(frozen.features))
+    changes.push({ of: 'query feature', subset, ...change });
+  for (const change of declared.corpus.features.findChanges(
+    frozen.documentFeatures,
+  ))
+    changes.push({ of: 'corpus feature', subset, ...change });
+  return changes;
 }
 
 /**
@@ -45,11 +44,6 @@ export function checkFrozenDeclarations(
       findChanges(name, declaration, declared.get(name)),
     );
     if (changes.length > 0)
-      throw new InvalidDeclaration(
-        [
-          `Dataset ${dataset} does not agree with its frozen release ${release}:`,
-          ...changes.map((change) => `  - ${change}`),
-        ].join('\n'),
-      );
+      throw new FrozenDeclarationError({ dataset, release, changes });
   }
 }

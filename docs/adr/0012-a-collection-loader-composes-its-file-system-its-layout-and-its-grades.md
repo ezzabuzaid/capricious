@@ -2,6 +2,8 @@
 
 Status: Accepted 2026-12-17 (backlog #8252).
 
+Changed 2026-12-30 (#12047): the loader tells a refusal (decision 1) by its kind, not by its class. An error that `report` of `@zukhruf/errors` calls operational becomes a `TestCollectionError`, with the text of the report, in which a known secret is redacted, as the problem and the error as the cause. So a layout of a host throws a class of its own that `brandOperational` marked, not the `RefusedDataError` of `@zukhruf/evals` that the entry of 2026-12-26 names. A missing file keeps its own sentence, and any other error still passes as it is.
+
 Changed 2026-12-27 (#10429, [ADR 0021](./0021-a-collection-declares-the-layout-that-only-its-judge-reads.md)): the loader can hold a second layout, `judgeLayout`, which only a judge reads. `fill` of the grades part (decision 3) takes the split with its `judgeTopics`, a `SplitForJudge`, and `topics(split)` has one more caller, `loadForJudge`, as a judge reads the collection's own topics when there is no `judgeLayout`.
 
 Changed 2026-12-26 (#10786, on zukhruf #10865): the loader tells a refusal (decision 1) by its class. A `RefusedDataError` of `@zukhruf/evals`, which a layout of a host throws too, and a `FileNotFoundError` of `@zukhruf/fs` become a `TestCollectionError`. Any other error of a read or of the build passes as it is, so a mistake in a host's layout keeps its class and its stack. Before, each `RangeError`, `TypeError` and `SyntaxError` became a problem of the collection.

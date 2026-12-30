@@ -13,12 +13,12 @@ function bigints(_key: string, value: unknown): unknown {
 // A value as a refusal shows it. JSON has no NaN and no Infinity, and gives
 // null for them. JSON.stringify throws on a value that has no JSON, such as a
 // cycle, and on one nested deeper than the stack, which JSON.parse reads;
-// inspect shows both.
+// inspect shows both, on one line.
 export function valueText(value: unknown): string {
   if (typeof value === 'number') return String(value);
   try {
     return JSON.stringify(value, bigints);
   } catch {
-    return inspect(value);
+    return inspect(value, { breakLength: Infinity, compact: true });
   }
 }

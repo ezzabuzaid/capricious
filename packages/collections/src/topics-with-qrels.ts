@@ -1,6 +1,7 @@
-import { type Qrels, RefusedDataError } from '@zukhruf/evals/ranking';
+import type { Qrels } from '@zukhruf/evals/ranking';
 
 import type { Document } from './corpus.ts';
+import { UnmatchedQrelsError } from './errors.ts';
 import { Topics, type TopicsData } from './topics.ts';
 
 /**
@@ -36,15 +37,11 @@ export class TopicsWithQrels<
     // A grade of such a pair would be read by no scorer and no pool.
     for (const query of qrels.queries)
       if (!this.queries.has(query))
-        throw new RefusedDataError(
-          `the qrels of the test collection judge the query "${query}", which its queries lack`,
-        );
+        throw new UnmatchedQrelsError({ kind: 'query', query });
     for (const query of qrels.queries)
       for (const document of qrels.case(query).expected.keys())
         if (!this.corpus.has(document))
-          throw new RefusedDataError(
-            `the qrels of the test collection judge the document "${document}" for the query "${query}", which its corpus lacks`,
-          );
+          throw new UnmatchedQrelsError({ kind: 'document', document, query });
     this.qrels = qrels;
   }
 }

@@ -5,6 +5,7 @@ import {
 } from '@zukhruf/evals/ranking';
 import type { FileSystem } from '@zukhruf/fs';
 
+import { RefusedQrelsError } from './errors.ts';
 import type { RowFile } from './row-file.ts';
 
 /** The qrels of a Hugging Face retrieval dataset from the rows of their files. */
@@ -20,7 +21,9 @@ export async function readQrels(
     return qrels.build();
   } catch (error) {
     if (!(error instanceof RefusedDataError)) throw error;
-    const names = files.map(({ name }) => name).join(', ');
-    throw new RefusedDataError(`${names}: ${error.message}`);
+    throw new RefusedQrelsError(
+      files.map(({ name }) => name),
+      error,
+    );
   }
 }

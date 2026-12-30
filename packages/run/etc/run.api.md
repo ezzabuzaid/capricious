@@ -5,6 +5,7 @@
 ```ts
 
 import { Clock } from '@zukhruf/async';
+import { ErrorReport } from '@zukhruf/errors';
 import type { ModelCall } from '@zukhruf/evals';
 import { QueryType } from '@zukhruf/retrieval';
 import { Retriever } from '@zukhruf/retrieval';
@@ -210,6 +211,9 @@ export type SystemFactory<D extends StructuredCloneable> = (data: D) => Promise<
 
 // @public (undocumented)
 export class SystemFailedError extends Error {
+    constructor(reported: Extract<ErrorReport, {
+        kind: 'operational';
+    }>);
     // (undocumented)
     readonly name = "SystemFailedError";
 }

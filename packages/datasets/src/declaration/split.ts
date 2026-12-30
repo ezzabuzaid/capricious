@@ -1,7 +1,10 @@
 import { isSplitName } from '@zukhruf/hugging-face';
 
+import { DeclaredNameError } from '../invalid-declaration/declared-name-error.ts';
+import { DeclaredValueError } from '../invalid-declaration/declared-value-error.ts';
+import { MissingPartError } from '../invalid-declaration/missing-part-error.ts';
+import { RepeatedNameError } from '../invalid-declaration/repeated-name-error.ts';
 import type { Role } from './group-roles.ts';
-import { InvalidDeclaration } from './invalid-declaration.ts';
 
 export type SplitReleases = 'all' | 'closed' | 'newest' | readonly string[];
 
@@ -22,29 +25,22 @@ export class Split {
     releases?: SplitReleases;
   }) {
     if (name.trim() === '')
-      throw new InvalidDeclaration('A split needs a name.');
+      throw new DeclaredNameError({ of: 'split', fault: 'blank' });
     if (!isSplitName(name))
-      throw new InvalidDeclaration(
-        `Split ${name} is not a Hugging Face split name: letters, digits and '_', joined by '.'.`,
-      );
+      throw new DeclaredNameError({ of: 'split', fault: 'form', name });
     // datasets/builder.py:950 compares the name in lower case.
     if (name.toLowerCase() === 'all')
-      throw new InvalidDeclaration(
-        `Split ${name} has the name that Hugging Face keeps for all splits together.`,
-      );
+      throw new DeclaredNameError({ of: 'split', fault: 'reserved', name });
     if (!splitRoles.has(role))
-      throw new InvalidDeclaration(
-        `Split ${name} has role ${role}; a role is dev or test.`,
-      );
+      throw new DeclaredValueError({ of: 'role', split: name, given: role });
     if (typeof releases !== 'string') {
-      if (releases.length === 0)
-        throw new InvalidDeclaration(
-          `Split ${name} names no release; omit releases to take them all.`,
-        );
+      if (releases.length === 0) throw new MissingPartError('release', name);
       if (new Set(releases).size !== releases.length)
-        throw new InvalidDeclaration(
-          `Split ${name} names a release more than once: ${releases.join(', ')}.`,
-        );
+        throw new RepeatedNameError({
+          kind: 'release',
+          owner: `Split ${name}`,
+          names: releases,
+        });
     }
     this.name = name;
     this.role = role;

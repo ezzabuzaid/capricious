@@ -2,18 +2,9 @@ import { Command } from '@zukhruf/process';
 
 import { cli } from './capricious.ts';
 import { DecisionRecords } from './decision-records.ts';
+import { findsSystem } from './finds-system.ts';
 import { git } from './git.ts';
 import { judgedRoot } from './judged-root.ts';
-
-const finds = (document: string) => `export default async function finds() {
-  return {
-    retrieve: async () => ({
-      passages: [{ passage: { id: '${document}', source: '${document}', content: '' } }],
-      failures: new Map(),
-    }),
-  };
-}
-`;
 
 const decides = (baseline: string, change: string) =>
   `import evaluation from '../evaluations/tiny-eval.ts';
@@ -55,8 +46,8 @@ export default new CollectionLoader(
   { ignoreIdenticalIds: false, splits: ['dev', 'test'] },
 );
 `,
-      'src/systems/first.ts': finds('d1'),
-      'src/systems/second.ts': finds('d2'),
+      'src/systems/first.ts': findsSystem('d1'),
+      'src/systems/second.ts': findsSystem('d2'),
       'src/evaluations/tiny-eval.ts': `import { NormalizedDcg } from '@zukhruf/evals/ranking';
 import tiny from '../collections/tiny.ts';
 import first from '../systems/first.ts';

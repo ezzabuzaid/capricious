@@ -1,5 +1,6 @@
-import { RefusedDataError, type Row } from '@zukhruf/evals/ranking';
+import type { Row } from '@zukhruf/evals/ranking';
 
+import { RefusedRowError, RepeatedRowError } from './errors.ts';
 import type { IdFields } from './row-file.ts';
 import type { RowFormat } from './row-format.ts';
 
@@ -10,10 +11,7 @@ export function newId(
   names: IdFields,
 ): string {
   const id = row.id(names);
-  if (seen.has(id))
-    throw new RefusedDataError(
-      `${row.where}: the ${names.join(' or ')} "${id}" is listed a second time`,
-    );
+  if (seen.has(id)) throw new RepeatedRowError({ where: row.where, names, id });
   return id;
 }
 
@@ -35,9 +33,6 @@ export function parseValue<T>(
   try {
     return format.parse(fields);
   } catch (error) {
-    throw new RefusedDataError(
-      `${row.where}: ${Error.isError(error) ? error.message : String(error)}`,
-      { cause: error },
-    );
+    throw new RefusedRowError(row.where, error);
   }
 }

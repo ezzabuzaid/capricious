@@ -38,9 +38,11 @@ export default new CollectionLoader(
 import tiny from '../collections/tiny.ts';
 
 const nothing = async () => ({
+  unavailable: [],
   retrieve: async () => ({ passages: [], failures: new Map() }),
 });
 const none = async () => ({
+  unavailable: [],
   retrieve: async () => ({ passages: [], failures: new Map() }),
 });
 

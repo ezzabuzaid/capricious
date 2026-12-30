@@ -4,7 +4,7 @@ import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { test } from '@testrig/parameterized';
-import { Qrels, RefusedDataError } from '@zukhruf/evals/ranking';
+import { Qrels } from '@zukhruf/evals/ranking';
 import { DirFileSystem, TemporaryFiles } from '@zukhruf/fs';
 import { parquetMetadata, parquetReadObjects } from 'hyparquet';
 import { parquetWriteBuffer } from 'hyparquet-writer';
@@ -16,6 +16,7 @@ import {
   type Layout,
   MemoryCorpus,
   MtebLayout,
+  RefusedRowError,
   type RowFormat,
   TestCollection,
   TextDocument,
@@ -357,7 +358,7 @@ void test.each(
     refusedRows.map((refused) => ({ ...layout, ...refused })),
   ),
   ({ name, ticket, read, file, place, write, what, row, shown }) =>
-    test(`${name} refuses a row that ${what} of its TextDocument with a RefusedDataError that names the file, the row and the field`, async () => {
+    test(`${name} refuses a row that ${what} of its TextDocument with a RefusedRowError that names the file, the row and the field`, async () => {
       // Arrange
       await using folder = await new TemporaryFiles().directory('refused-');
       await ticket().write(tickets(), folder.path);
@@ -373,7 +374,7 @@ void test.each(
 
       // Assert
       await assert.rejects(reading, (error: unknown) => {
-        assert.ok(error instanceof RefusedDataError);
+        assert.ok(error instanceof RefusedRowError);
         assert.equal(
           error.message,
           `${place}: filed is a string, not ${shown}`,
@@ -383,7 +384,7 @@ void test.each(
     }),
 );
 
-void test('a layout refuses a row whose title is no string with a RefusedDataError that names the field of its TitledDocument', async () => {
+void test('a layout refuses a row whose title is no string with a RefusedRowError that names the field of its TitledDocument', async () => {
   // Arrange
   await using folder = await new TemporaryFiles().directory('title-', {
     files: {
@@ -400,7 +401,7 @@ void test('a layout refuses a row whose title is no string with a RefusedDataErr
 
   // Assert
   await assert.rejects(reading, (error: unknown) => {
-    assert.ok(error instanceof RefusedDataError);
+    assert.ok(error instanceof RefusedRowError);
     assert.equal(
       error.message,
       'corpus.jsonl: line 1: subject is a string or missing, not ["Cats"]',

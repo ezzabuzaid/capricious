@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { type Qrels, RefusedDataError } from '@zukhruf/evals/ranking';
+import type { Qrels } from '@zukhruf/evals/ranking';
 import {
   DirFileSystem,
   FileNotFoundError,
@@ -30,6 +30,12 @@ import {
 import { newId, parseValue } from './collection-row.ts';
 import type { Document } from './corpus.ts';
 import { Drafts } from './drafts.ts';
+import {
+  NotInCardError,
+  RefusedDatasetCardError,
+  SplitFormatError,
+  UnresolvedFilesError,
+} from './errors.ts';
 import { type FolderListing, folded, listFolder } from './folder-listing.ts';
 import { JsonLinesFile } from './json-lines-file.ts';
 import { type Layout, fulfilled, splitData, topicsData } from './layout.ts';
@@ -195,19 +201,20 @@ export class MtebLayout<
     const dataset = await readDataset(fileSystem);
     const qrels = this.#qrels(dataset.card, this.#subset);
     if (qrels === undefined)
-      throw noConfig(dataset.card, '"default" or "qrels" for the qrels');
+      throw new NotInCardError(dataset.card.configsFile, {
+        kind: 'qrels',
+        configs: configNames(dataset.card),
+      });
     const files = this.#topicsFiles(dataset);
     const qrelsFiles = this.#files(dataset, qrels, this.#split);
     const [topics, grades] = await Promise.allSettled([
       topicsData(fileSystem, files, IDS, this.#formats),
       readQrels(fileSystem, qrelsFiles),
     ]);
-    return splitData(
-      fulfilled(topics),
-      fulfilled(grades),
-      (query) =>
-        `${joinedNames(qrelsFiles)}: the qrels judge the query "${query}", which ${joinedNames(files.queries)} lacks`,
-    );
+    return splitData(fulfilled(topics), fulfilled(grades), {
+      qrels: qrelsFiles.map(({ name }) => name),
+      queries: files.queries.map(({ name }) => name),
+    });
   }
 
   /** The corpus and every query of the split; the card needs no qrels config. */
@@ -244,8 +251,7 @@ export class MtebLayout<
    *
    * It writes into the folders and cards that ADR 0009 lists. Any other is a
    * `RangeError` that names the folder and says what the host can do, or,
-   * where `read` refuses the card or a file too, the `RefusedDataError` of
-   * `read`. The whole write is planned and checked before the first file
+   * where `read` refuses the card or a file too, the error of `read`. The whole write is planned and checked before the first file
    * changes, so a refused write leaves the folder as it was.
    *
    * Each file carries the type of each column in its parquet schema, which
@@ -355,21 +361,25 @@ export class MtebLayout<
         ? entries[0]
         : entries.find(([split]) => split === asked);
     if (picked === undefined)
-      throw new RefusedDataError(
-        `${configsFile}: the config "${config}" has no split "${asked}", and more than one split: ${[...splits.keys()].join(', ')}`,
-      );
+      throw new NotInCardError(configsFile, {
+        kind: 'split',
+        split: asked,
+        config,
+        splits: [...splits.keys()],
+      });
     return picked;
   }
 
   #splits(dataset: DatasetFiles, config: string): DataFiles {
     const files = dataset.config(config);
-    if (files === undefined) throw noConfig(dataset.card, `"${config}"`);
+    if (files === undefined)
+      throw new NotInCardError(dataset.card.configsFile, {
+        kind: 'config',
+        config,
+        configs: configNames(dataset.card),
+      });
     if (files.kind === 'refused')
-      throw new RefusedDataError(
-        files.problems
-          .map(({ message }) => `${dataset.card.configsFile}: ${message}`)
-          .join('; '),
-      );
+      throw new UnresolvedFilesError(dataset.card.configsFile, files.problems);
     return files.splits;
   }
 
@@ -383,19 +393,20 @@ export class MtebLayout<
   ): readonly RowFile[] {
     const splits = this.#splits(dataset, config);
     const [split, names] = this.#pick(dataset.card, config, asked, splits);
-    const named = `the split "${split}" of the config "${config}"`;
     const extensions = new Set(names.map((name) => extname(name)));
     const read = names.map((name) => {
       const reader = READERS.get(extname(name));
       if (reader === undefined)
-        throw new RefusedDataError(
-          `${name}: the file is neither JSON Lines (.jsonl) nor parquet (.parquet), and ${named} names it`,
+        throw new SplitFormatError(
+          { config, split },
+          { kind: 'other-format', file: name },
         );
       return reader(name);
     });
     if (extensions.size > 1)
-      throw new RefusedDataError(
-        `${names.join(', ')}: ${named} names files of the extensions ${[...extensions].join(' and ')}, and one split is read in one form`,
+      throw new SplitFormatError(
+        { config, split },
+        { kind: 'two-formats', files: names, extensions: [...extensions] },
       );
     return read;
   }
@@ -818,7 +829,7 @@ async function readDataset(fileSystem: FileSystem): Promise<DatasetFiles> {
     return await new DatasetRepository(fileSystem).resolve();
   } catch (error) {
     if (!(error instanceof RefusedCardError)) throw error;
-    throw refusedCard(error);
+    throw new RefusedDatasetCardError(error);
   }
 }
 
@@ -840,25 +851,12 @@ async function cardToMerge(directory: string): Promise<DatasetCard> {
     return card;
   } catch (error) {
     if (!(error instanceof RefusedCardError)) throw error;
-    throw refusedCard(error);
+    throw new RefusedDatasetCardError(error);
   }
 }
 
-function refusedCard(error: RefusedCardError): RefusedDataError {
-  return new RefusedDataError(error.message, { cause: error });
-}
-
-function noConfig(
-  { configs, configsFile }: DatasetCard,
-  wanted: string,
-): RefusedDataError {
-  const named =
-    configs.length === 0
-      ? 'it names no configs'
-      : `its configs are ${configs.map(({ name }) => name).join(', ')}`;
-  return new RefusedDataError(
-    `${configsFile}: the card has no config ${wanted}; ${named}`,
-  );
+function configNames({ configs }: DatasetCard): readonly string[] {
+  return configs.map(({ name }) => name);
 }
 
 const REWRITE = 'write every split again, into a new folder';
@@ -911,10 +909,6 @@ function unwritable(
   return paths.length > 1 || GLOB.test(path) || extname(path) !== '.parquet'
     ? `${configsFile}: the split "${split}" of the config "${config}" names the paths ${JSON.stringify(paths)}, and write adds rows to one parquet file (.parquet)`
     : undefined;
-}
-
-function joinedNames(files: readonly RowFile[]): string {
-  return files.map(({ name }) => name).join(', ');
 }
 
 // The ids of the rows of the file; a file that is not there yet holds none.

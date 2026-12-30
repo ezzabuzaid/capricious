@@ -178,8 +178,10 @@ export function parseReleaseLock(path: string, json: unknown): ReleaseLock {
   const { digest, ...content } = lockFile.parse(json);
   const lock = new ReleaseLock(content);
   if (lock.digest !== digest)
-    throw new InvalidReleaseLock(
-      `${path} stores digest ${digest}, but its content hashes to ${lock.digest}.`,
-    );
+    throw new InvalidReleaseLock(path, {
+      kind: 'other digest',
+      stored: digest,
+      actual: lock.digest,
+    });
   return lock;
 }

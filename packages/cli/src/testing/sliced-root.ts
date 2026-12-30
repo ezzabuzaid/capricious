@@ -27,6 +27,7 @@ export const finds = (
   ...documents: readonly string[]
 ) => `export default async function finds() {
   return {
+    unavailable: [],
     retrieve: async () => ({
       passages: ${JSON.stringify(documents)}.map((id) => ({
         passage: { id, source: id, content: '' },

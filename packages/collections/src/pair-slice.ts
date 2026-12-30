@@ -1,7 +1,9 @@
-import { RefusedDataError } from '@zukhruf/evals/ranking';
-
 import type { Corpus } from './corpus.ts';
-import { EmptySliceError } from './empty-slice-error.ts';
+import {
+  EmptySliceError,
+  OtherColumnsError,
+  SliceValueError,
+} from './errors.ts';
 import { GradedPairs } from './graded-pairs.ts';
 import type {
   ColumnNames,
@@ -61,11 +63,11 @@ export class PairSlice {
    * read from its files. A query that does not match leaves the collection, and
    * a document that does not match leaves the qrels. A query that then has no
    * relevant pair, one with a grade of 1 or more, leaves too and is counted. A
-   * slice with no query left is an `EmptySliceError`. Each of these is a
-   * `RefusedDataError`: columns that lack a query of the collection, columns
-   * whose documents are not those of its corpus, a value of another type than the
-   * slice names, and a value that no row has. The columns can have more queries,
-   * as a collection can hold the judged ones of a split alone.
+   * slice with no query left is an `EmptySliceError`. Columns that lack a query
+   * of the collection, or whose documents are not those of its corpus, are an
+   * `OtherColumnsError`. A value of another type than the slice names, and a
+   * value that no row has, are each a `SliceValueError`. The columns can have
+   * more queries, as a collection can hold the judged ones of a split alone.
    */
   of(
     collection: TestCollection<unknown>,
@@ -82,9 +84,14 @@ export class PairSlice {
     );
     const pairs = all.within(queries.matching, documents.matching);
     if (pairs.queries.size === 0)
-      throw new EmptySliceError(
-        `no query of the slice "${this.name}" has a relevant pair in it, so no measure has a value: ${queries.matching.size} of ${all.queries.size} queries match, and ${documents.matching.size} of ${columns.documents.size} documents`,
-      );
+      throw new EmptySliceError({
+        slice: this.name,
+        queries: { matching: queries.matching.size, of: all.queries.size },
+        documents: {
+          matching: documents.matching.size,
+          of: columns.documents.size,
+        },
+      });
 
     return new SlicedCollection(
       new TestCollection<unknown>({
@@ -122,7 +129,8 @@ export class PairSlice {
    * a query with no relevant pair out of the scores, and its pairs are in the
    * slice all the same. A pair with another value in either row is outside, and
    * else a null in either row leaves it unknown. Columns that lack the query or
-   * the document are a `RefusedDataError`, and so is a value that no row has.
+   * the document are an `OtherColumnsError`, and a value that no row has is a
+   * `SliceValueError`.
    */
   membership(
     { query, document }: Pair,
@@ -160,13 +168,16 @@ export class PairSlice {
   #checkCorpus(corpus: Corpus, rows: ReadonlyMap<string, unknown>): void {
     const added = rows.keys().find((id) => !corpus.has(id));
     if (added !== undefined)
-      throw new RefusedDataError(
-        `the columns for the slice "${this.name}" have a row of the document "${added}", which the corpus of the collection lacks`,
-      );
+      throw new OtherColumnsError(this.name, {
+        kind: 'added-document',
+        document: added,
+      });
     if (rows.size !== corpus.size)
-      throw new RefusedDataError(
-        `the columns for the slice "${this.name}" have rows of ${rows.size} documents, and the corpus of the collection holds ${corpus.size}: read them from the files of the collection`,
-      );
+      throw new OtherColumnsError(this.name, {
+        kind: 'document-counts',
+        columns: rows.size,
+        corpus: corpus.size,
+      });
   }
 
   // The one way to an answer about a row, so none is given for a value that no
@@ -196,8 +207,9 @@ export class PairSlice {
   ): void {
     for (const [column, value] of Object.entries(condition.toJSON()))
       if (!rows.values().some((row) => row[column] === value))
-        throw new RefusedDataError(
-          `the slice "${this.name}" names the ${typeof value} ${JSON.stringify(value)} for the column "${column}" of the ${side}, and 0 of ${rows.size} rows have it`,
+        throw new SliceValueError(
+          { slice: this.name, side, column, value },
+          { kind: 'none-has-it', count: rows.size },
         );
   }
 
@@ -210,8 +222,10 @@ export class PairSlice {
   ): void {
     const lacked = judged.keys().find((id) => !rows.has(id));
     if (lacked !== undefined)
-      throw new RefusedDataError(
-        `the columns for the slice "${this.name}" have no row of the ${side} "${lacked}", which the qrels of the collection judge`,
-      );
+      throw new OtherColumnsError(this.name, {
+        kind: 'lacked-row',
+        side,
+        id: lacked,
+      });
   }
 }

@@ -7,7 +7,12 @@ import {
 } from '@zukhruf/docker';
 import type { Environment } from '@zukhruf/process';
 
-import { TrialServerError } from './trial-server-error.ts';
+import {
+  RemoteEngineError,
+  TrialServerAwayError,
+  TrialServerNotStartedError,
+  UnpublishedPortError,
+} from './trial-server-error.ts';
 
 const name = 'capricious-dataset-hub';
 const image = 'ghcr.io/model-delivery/registry:0.9.0';
@@ -34,20 +39,14 @@ export async function startTrialServer(signal: AbortSignal): Promise<HfServer> {
     const { container, created } = await serverContainer(docker, signal);
     await container.start({ signal });
     const published = await container.port(port, 'tcp', { signal });
-    if (published === undefined)
-      throw new TrialServerError(
-        `the container ${name} does not publish its port ${port}: remove it with docker rm --force ${name}, and run the command again`,
-      );
+    if (published === undefined) throw new UnpublishedPortError(name, port);
     const endpoint = `http://${published.host}:${published.port}`;
     await untilAnswer(endpoint, signal);
     if (created) console.log(`started the trial server at ${endpoint}`);
     return { endpoint, token };
   } catch (error) {
     if (error instanceof DockerError)
-      throw new TrialServerError(
-        `the trial server did not start, so nothing is uploaded: ${error.message}`,
-        { cause: error },
-      );
+      throw new TrialServerNotStartedError(error);
     throw error;
   }
 }
@@ -85,9 +84,9 @@ export async function hasCommit(
     return main.status !== 404;
   } catch (error) {
     if (!(error instanceof TypeError)) throw error;
-    throw new TrialServerError(
-      `the trial server at ${endpoint} is away: docker logs ${name} shows why`,
-      { cause: error },
+    throw new TrialServerAwayError(
+      { endpoint, container: name },
+      { kind: 'no connection', cause: error },
     );
   }
 }
@@ -97,9 +96,7 @@ async function refuseRemoteEngine(): Promise<void> {
   const contexts = await Docker.contexts({ environment: process.env });
   const engine = contexts.find(({ current }) => current);
   if (engine?.host.startsWith('ssh://'))
-    throw new TrialServerError(
-      `the Docker engine is ${engine.host}, which publishes the port of the trial server on another machine: select a local engine with DOCKER_HOST or DOCKER_CONTEXT`,
-    );
+    throw new RemoteEngineError(engine.host);
 }
 
 async function serverContainer(
@@ -158,9 +155,13 @@ async function untilAnswer(
   } catch (error) {
     signal.throwIfAborted();
     if (!limit.signal.aborted) throw error;
-    throw new TrialServerError(
-      `the trial server at ${endpoint} did not answer in ${answerWithin / 1000} s, so nothing is uploaded: docker logs ${name} shows why`,
-      { cause: error },
+    throw new TrialServerAwayError(
+      { endpoint, container: name },
+      {
+        kind: 'no answer in time',
+        seconds: answerWithin / 1000,
+        cause: error,
+      },
     );
   }
 }

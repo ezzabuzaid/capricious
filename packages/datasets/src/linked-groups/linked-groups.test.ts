@@ -27,6 +27,7 @@ import {
   GroupRoles,
   InvalidDeclaration,
   LinkedGroups,
+  MissingPartError,
   ReleaseLock,
   Split,
   Subset,
@@ -495,9 +496,11 @@ test('linked groups take one view or more of one warehouse, and nothing else', a
   assert.throws(
     // @ts-expect-error linked groups have at least one view
     () => new LinkedGroups({ ...shared, from: [] }),
-    new InvalidDeclaration(
-      'The linked groups silver_question need at least one view in from.',
-    ),
+    {
+      name: MissingPartError.name,
+      message:
+        'The linked groups silver_question need at least one view in from.',
+    },
   );
   assert.throws(
     // @ts-expect-error the name of a view is no view

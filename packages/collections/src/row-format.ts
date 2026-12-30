@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import { RefusedDataError } from '@zukhruf/evals/ranking';
 import type { SchemaElement } from 'hyparquet';
 
 import type { Document } from './corpus.ts';
+import { RefusedFieldError } from './errors.ts';
 import { ID_FIELDS } from './row-file.ts';
 import { valueText } from './value-text.ts';
 
@@ -24,7 +24,7 @@ export interface RowFormat<T> {
   readonly fields: ReadonlyArray<readonly [SchemaElement, ...SchemaElement[]]>;
   /**
    * The value of one row, from its fields with its id field left out. A
-   * throw refuses the row: the layout throws a `RefusedDataError` that names
+   * throw refuses the row: the layout throws a `RefusedRowError` that names
    * the row's line, with what `parse` threw as its cause.
    */
   parse(fields: Readonly<Record<string, unknown>>): T;
@@ -130,9 +130,11 @@ export class TitledDocument implements RowFormat<Document> {
   parse(fields: Readonly<Record<string, unknown>>): Document {
     const title = fields[this.#title];
     if (title !== undefined && typeof title !== 'string')
-      throw new RefusedDataError(
-        `${this.#title} is a string or missing, not ${valueText(title)}`,
-      );
+      throw new RefusedFieldError({
+        field: this.#title,
+        expected: 'a string or missing',
+        given: title,
+      });
     return { title, text: readString(fields, this.#text) };
   }
 
@@ -161,7 +163,11 @@ function readString(
 ): string {
   const value = fields[name];
   if (typeof value !== 'string')
-    throw new RefusedDataError(`${name} is a string, not ${valueText(value)}`);
+    throw new RefusedFieldError({
+      field: name,
+      expected: 'a string',
+      given: value,
+    });
   return value;
 }
 

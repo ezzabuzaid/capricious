@@ -1,5 +1,4 @@
-import { RefusedDataError } from '@zukhruf/evals/ranking';
-
+import { SliceValueError } from './errors.ts';
 import type { ColumnValues } from './named-columns.ts';
 import { isId } from './row-format.ts';
 
@@ -64,8 +63,9 @@ export class RowCondition {
       // One row of a JSON Lines file can hold "true" where the others hold
       // true, and would leave the slice with no word.
       if (found !== null && typeof found !== typeof value)
-        throw new RefusedDataError(
-          `the slice "${this.#slice}" names the ${typeof value} ${JSON.stringify(value)} for the column "${column}" of the ${this.#side}, and the row "${id}" holds the ${typeof found} ${JSON.stringify(found)}`,
+        throw new SliceValueError(
+          { slice: this.#slice, side: this.#side, column, value },
+          { kind: 'other-type', id, found },
         );
       return { found, value };
     });

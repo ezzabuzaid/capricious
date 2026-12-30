@@ -11,10 +11,14 @@ import {
   surveyRoot,
 } from '@capricious/stages';
 
+import {
+  OperandError,
+  OptionValueError,
+  UnreadableArgumentsError,
+  type WantedOperand,
+} from './errors.ts';
 import { type Ended, exit } from './exit.ts';
 import { usage } from './usage.ts';
-
-export class UsageError extends Error {}
 
 const common = {
   root: { type: 'string', default: '.' },
@@ -62,7 +66,7 @@ export function options<const O extends ParseArgsOptionsConfig>(
         typeof error.code === 'string' &&
         error.code.startsWith('ERR_PARSE_ARGS_')
       )
-        throw new UsageError(error.message, { cause: error });
+        throw new UnreadableArgumentsError(error);
       throw error;
     }
   };
@@ -79,7 +83,11 @@ export const noName: Operand<undefined> = {
   read: () => undefined,
 };
 
-type Noun = 'evaluation' | 'comparison' | 'decision' | 'evaluation or check';
+type Noun = Extract<WantedOperand, { kind: 'one' }>['noun'];
+type Placeholder = Extract<
+  WantedOperand,
+  { kind: 'one-or-none' }
+>['placeholder'];
 
 export class OneName implements Operand<string> {
   readonly positionals = true;
@@ -91,24 +99,16 @@ export class OneName implements Operand<string> {
 
   read(command: string, [name, ...extra]: readonly string[]): string {
     if (name === undefined || extra.length > 0)
-      throw new UsageError(
-        `${command}: give one ${this.#noun}, as in capricious ${command} <${this.#noun}>`,
-      );
+      throw new OperandError(command, { kind: 'one', noun: this.#noun });
     return name;
   }
 }
 
-// What the placeholder of an optional name in a usage line names.
-const optionalNouns = {
-  name: 'evaluation, comparison, decision or check',
-  stage: 'stage',
-} as const;
-
 export class OptionalName implements Operand<string | undefined> {
   readonly positionals = true;
-  readonly #placeholder: keyof typeof optionalNouns;
+  readonly #placeholder: Placeholder;
 
-  constructor(placeholder: keyof typeof optionalNouns) {
+  constructor(placeholder: Placeholder) {
     this.#placeholder = placeholder;
   }
 
@@ -117,9 +117,10 @@ export class OptionalName implements Operand<string | undefined> {
     [name, ...extra]: readonly string[],
   ): string | undefined {
     if (extra.length > 0)
-      throw new UsageError(
-        `${command}: give one ${optionalNouns[this.#placeholder]}, or none, as in capricious ${command} [${this.#placeholder}]`,
-      );
+      throw new OperandError(command, {
+        kind: 'one-or-none',
+        placeholder: this.#placeholder,
+      });
     return name;
   }
 }
@@ -214,8 +215,6 @@ export function staged<V extends ParallelValues, N>(
 export function count(option: string, given: string): number {
   const value = Number(given);
   if (!Number.isSafeInteger(value) || value < 1 || given.trim() !== given)
-    throw new UsageError(
-      `${option} is "${given}", not a whole number of 1 or more`,
-    );
+    throw new OptionValueError(option, given);
   return value;
 }

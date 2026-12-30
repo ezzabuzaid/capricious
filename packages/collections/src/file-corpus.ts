@@ -3,6 +3,7 @@ import type { FileSystem } from '@zukhruf/fs';
 
 import { newId, parseValue } from './collection-row.ts';
 import type { Corpus, Document } from './corpus.ts';
+import { RefusedCollectionError } from './errors.ts';
 import type { IdFields, RowFile } from './row-file.ts';
 import type { RowFormat } from './row-format.ts';
 
@@ -62,7 +63,11 @@ class FileCorpus<D extends Document> implements Corpus<D> {
       if (row?.id(this.#ids) !== id) throw changed();
       return parseValue(row, this.#format, this.#ids);
     } catch (error) {
-      if (error instanceof RefusedDataError) throw changed(error);
+      if (
+        error instanceof RefusedCollectionError ||
+        error instanceof RefusedDataError
+      )
+        throw changed(error);
       throw error;
     }
   }

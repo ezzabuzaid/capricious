@@ -77,6 +77,7 @@ export default { prompt: new UmbrelaJudge(), sending: new WaitForEnd(new Route({
 `,
   'src/systems/words.ts': `export default async function words(collection) {
   return {
+    unavailable: [],
     retrieve: async (query) => ({
       passages: (await Array.fromAsync(collection.corpus))
         .map(([id, doc]) => ({
@@ -3756,6 +3757,7 @@ export default async function words(collection) {
     values: (await Array.fromAsync(collection.corpus)).map(([, document]) => document).map(({ text }) => text),
   });
   return {
+    unavailable: [],
     retrieve: async (query) => {
       await setTimeout(query === 'apple' ? 20 : 1);
       await generateText({ model: language, prompt: query });
@@ -3982,6 +3984,7 @@ function dieAt() {
 export default async function words(collection) {
   appendFileSync(new URL('built.txt', root), 'built\\n');
   return {
+    unavailable: [],
     retrieve: async (query) => {
       appendFileSync(new URL('asked.txt', root), \`\${query}\\n\`);
       if (dieAt() === query) ${broken};
@@ -4290,6 +4293,7 @@ const root = new URL('../../', import.meta.url);
 
 export default async function words(collection) {
   return {
+    unavailable: [],
     retrieve: async (query) => {
       appendFileSync(new URL('asked.txt', root), \`\${query}\\n\`);
       if (query === 'apple' && existsSync(new URL('fail', root))) {
@@ -4393,6 +4397,7 @@ function dieAt() {
 
 export default async function words(collection) {
   return {
+    unavailable: [],
     retrieve: async (query) => {
       appendFileSync(new URL('asked.txt', root), \`\${query}\\n\`);
       if (dieAt() === query) process.exit(1);
@@ -4652,6 +4657,7 @@ export default async function words(collection, scope) {
   scope.defer(() => writeFile(new URL(\`../../disposed-\${threadId}\`, import.meta.url), ''));
   const ask = ${ask};
   return {
+    unavailable: [],
     retrieve: async (query, { signal }) => {
       await ask(query, signal);
       return {
@@ -5011,6 +5017,7 @@ const markedWords = `import { appendFile } from 'node:fs/promises';
 export default async function words(collection) {
   await appendFile(new URL('../../built-words', import.meta.url), 'built\\n');
   return {
+    unavailable: [],
     retrieve: async (query) => ({
       passages: (await Array.fromAsync(collection.corpus))
         .map(([id, doc]) => ({
@@ -5121,6 +5128,7 @@ void test.each<{ readonly workers: number }>(
 export default async function words(collection) {
   appendFileSync(new URL('../../seen.log', import.meta.url), \`\${Object.keys(collection).toSorted().join(',')}\\n\`);
   return {
+    unavailable: [],
     retrieve: async () => ({
       passages: [{ passage: { id: 'd1', source: 'd1', content: '' } }],
       failures: new Map(),
@@ -5193,6 +5201,7 @@ export default new CollectionLoader(
 `,
     'src/systems/reverse.ts': `export default async function reverse(collection) {
   return {
+    unavailable: [],
     retrieve: async (query) => ({
       passages: (await Array.fromAsync(collection.corpus))
         .map(([id, doc]) => ({

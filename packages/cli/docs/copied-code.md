@@ -51,3 +51,10 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Same: the plain sum when every call knows the part, the sum with `(<n> of <m> calls)` when some do, and no number when none does.
 - Changed: `cell` takes the value of each call and prints `—`; a judgments file has only the sums and `unknown`, and the bin prints `at list price` after the cost, or `cost unknown`.
 - A fix to one copy is made in both, and the commit names both files. A third place moves it into one package (#11358).
+
+**Two errors of a wrong command line, in two bins (source code).**
+
+- Places: `CommandNameError` and `UnreadableArgumentsError` in `src/errors.ts`, the source, and their copies of the same names in `packages/datasets/src/command` (#12047, 2026-12-30).
+- Same: the first says `give a command` or `unknown command "<name>"`, and the second has the message of `parseArgs`, with its error as the cause. Each is a leaf of a family `UsageError`, whose errors end the bin with 2.
+- Changed: the scope that brands them, as each package has its own.
+- A fix to one copy is made in both, and the commit names both files. A third bin moves them into one place.

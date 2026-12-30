@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 
 import { test } from '@testrig/parameterized';
-import { RefusedDataError, TrecQrels } from '@zukhruf/evals/ranking';
+import { TrecQrels } from '@zukhruf/evals/ranking';
 
-import { MemoryCorpus, TopicsWithQrels } from './index.ts';
+import { MemoryCorpus, TopicsWithQrels, UnmatchedQrelsError } from './index.ts';
 
 test('new TopicsWithQrels holds every query of the topics, the qrels that judge only some of them, and its ignoreIdenticalIds', () => {
   // Arrange
@@ -47,7 +47,7 @@ void test.each(
     },
   ],
   ({ name, qrels, message }) =>
-    test(`new TopicsWithQrels refuses ${name} with a RefusedDataError that names it`, () => {
+    test(`new TopicsWithQrels refuses ${name} with an UnmatchedQrelsError that names it`, () => {
       assert.throws(
         () =>
           new TopicsWithQrels({
@@ -62,7 +62,7 @@ void test.each(
             ignoreIdenticalIds: false,
           }),
         (error) =>
-          error instanceof RefusedDataError && error.message === message,
+          error instanceof UnmatchedQrelsError && error.message === message,
       );
     }),
 );

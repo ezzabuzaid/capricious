@@ -629,14 +629,17 @@ async function foundByQueries(
     queries = heldQueries(evaluation.collection, split, topics.queries);
   } catch (error) {
     if (!(error instanceof TestCollectionError)) throw error;
-    const [first] = own.otherData;
-    // Its run stage fails on the same load, before a system or a judge runs.
-    if (first === undefined) return { kind: 'open' };
+    const [first] = [...own.otherData, ...others.otherData];
+    if (first === undefined) throw error;
+    const declaration =
+      own.otherData.length > 0 ? 'this declaration' : 'another decision';
+    // Never open: the run stage loads the split again, and a read that failed
+    // once, such as a download, can succeed then.
     return {
       kind: 'unknown',
       reason: new FileContentError(fileAt(first.place), {
         cause: new Error(
-          `confirmed other data for this declaration, and whether that data shares a query with split '${split}' of ${collection.name} is unknown, as the split does not load: ${error.problems.join('; ')}`,
+          `confirmed other data for ${declaration}, and whether that data shares a query with split '${split}' of ${collection.name} is unknown, as the split does not load: ${error.problems.join('; ')}`,
           { cause: error },
         ),
       }),

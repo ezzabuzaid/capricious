@@ -1,5 +1,7 @@
 # A Hugging Face dataset layout gives a split a queries file of its own unless its qrels judge each of its queries
 
+Amended on 2026-12-30 (#12047): what `read` refuses too keeps the error of `read`, which is now a class under `RefusedCollectionError`, or the `RefusedDataError` of `@zukhruf/evals` when its reader refuses a row ([ADR 0013](./0013-a-refusal-is-a-class-for-each-next-step-under-one-family-and-a-host-throws-its-own.md)).
+
 Moved on 2026-12-27 (zukhruf #11270) from `@zukhruf/evals`, where it is [ranking ADR 0027](https://github.com/JanuaryLabs/zukhruf/blob/main/packages/evals/docs/adr/ranking/0027-a-hugging-face-dataset-layout-gives-a-split-a-queries-file-of-its-own-unless-its-qrels-judge-each-of-its-queries.md). The text is the one that evals had on that day, with the name `MtebLayout` for `HfDatasetLayout` and the numbers of the ADRs here. An ADR that is still in evals is an "evals ADR" or an "evals ranking ADR". `./ranking` is the subpath of evals that held the code, and a path below `src/ranking` or `src/hugging-face` is a file of evals. The question that the next paragraph quotes keeps the numbers of evals: its ranking ADRs 0015 and 0021 are ADR 0003 and ADR 0006 here.
 
 Status: Accepted 2026-12-26 (backlog #9635).

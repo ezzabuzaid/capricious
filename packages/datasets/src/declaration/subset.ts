@@ -1,8 +1,11 @@
 import type { View } from '@eltjs/elt-sqlite';
 
+import { DeclaredNameError } from '../invalid-declaration/declared-name-error.ts';
+import { MissingPartError } from '../invalid-declaration/missing-part-error.ts';
+import { RepeatedNameError } from '../invalid-declaration/repeated-name-error.ts';
+import { WrongPartError } from '../invalid-declaration/wrong-part-error.ts';
 import { Corpus, type DeclaredCorpora, type DeclaredCorpus } from './corpus.ts';
 import { DeclaredFeatures, type Features } from './features.ts';
-import { InvalidDeclaration } from './invalid-declaration.ts';
 import type { Split } from './split.ts';
 
 // Hugging Face datasets refuses a config name with any of <>:/\|?*
@@ -45,23 +48,19 @@ export class Subset {
     splits: readonly Split[];
   }) {
     if (name.trim() === '')
-      throw new InvalidDeclaration('A subset needs a name.');
+      throw new DeclaredNameError({ of: 'subset', fault: 'blank' });
     if (!configName.test(name))
-      throw new InvalidDeclaration(
-        `Subset ${name} is not a Hugging Face config name: letters, digits, '-' and '_' only.`,
-      );
+      throw new DeclaredNameError({ of: 'subset', fault: 'form', name });
     // A declaration runs with no typecheck, so it can give a View here.
-    if (!(corpus instanceof Corpus))
-      throw new InvalidDeclaration(
-        `Subset ${name} has a corpus that is not a Corpus: write new Corpus({ view }).`,
-      );
-    if (splits.length === 0)
-      throw new InvalidDeclaration(`Subset ${name} needs at least one split.`);
+    if (!(corpus instanceof Corpus)) throw new WrongPartError('subset', name);
+    if (splits.length === 0) throw new MissingPartError('split', name);
     const splitNames = splits.map((split) => split.name);
     if (new Set(splitNames).size !== splitNames.length)
-      throw new InvalidDeclaration(
-        `Subset ${name} names a split more than once: ${splitNames.join(', ')}.`,
-      );
+      throw new RepeatedNameError({
+        kind: 'split',
+        owner: `Subset ${name}`,
+        names: splitNames,
+      });
     const declared = new DeclaredFeatures(features);
     declared.checkNames(`Subset ${name}`, queryColumns);
     this.name = name;

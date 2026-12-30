@@ -4,9 +4,12 @@
 
 ```ts
 
+import type { DataFilesProblem } from '@zukhruf/hugging-face';
 import { FileSystem } from '@zukhruf/fs';
 import { Measure } from '@zukhruf/evals/ranking';
-import { Qrels } from '@zukhruf/evals/ranking';
+import type { Qrels } from '@zukhruf/evals/ranking';
+import type { RefusedCardError } from '@zukhruf/hugging-face';
+import type { RefusedDataError } from '@zukhruf/evals/ranking';
 import { Run } from '@zukhruf/evals/ranking';
 import { RunEvaluation } from '@zukhruf/evals/ranking';
 import type { SchemaElement } from 'hyparquet';
@@ -76,7 +79,43 @@ export type Document = {
 };
 
 // @public
+export class EmptyCollectionError extends RefusedCollectionError {
+    constructor(part: 'corpus' | 'queries');
+    // (undocumented)
+    readonly name = "EmptyCollectionError";
+}
+
+// @public
+export class EmptyIdError extends RefusedCollectionError {
+    constructor(of: {
+        readonly kind: 'query-of-pool';
+    } | {
+        readonly kind: 'document-of-pool';
+        readonly query: string;
+    } | {
+        readonly kind: 'document-of-corpus';
+    } | {
+        readonly kind: 'document-of-topics';
+    } | {
+        readonly kind: 'query-of-topics';
+    });
+    // (undocumented)
+    readonly name = "EmptyIdError";
+}
+
+// @public
 export class EmptySliceError extends Error {
+    constructor(input: {
+        readonly slice: string;
+        readonly queries: {
+            readonly matching: number;
+            readonly of: number;
+        };
+        readonly documents: {
+            readonly matching: number;
+            readonly of: number;
+        };
+    });
     // (undocumented)
     readonly name = "EmptySliceError";
 }
@@ -147,6 +186,17 @@ export class MemoryCorpus<D extends Document = Document> implements Corpus<D> {
 }
 
 // @public
+export class MissingColumnError extends RefusedCollectionError {
+    constructor(input: {
+        readonly file: string;
+        readonly column: string;
+        readonly columns: readonly string[];
+    });
+    // (undocumented)
+    readonly name = "MissingColumnError";
+}
+
+// @public
 export class MtebLayout<Q = string, D extends Document = Document> implements Layout<Q, D> {
     constructor(options: MtebSplitOptions & FormatOptions<Q, D>);
     // (undocumented)
@@ -169,6 +219,43 @@ export type MtebSplitOptions = {
     readonly subset?: string;
     readonly split: string;
 };
+
+// @public
+export class NotInCardError extends RefusedCollectionError {
+    constructor(configsFile: string, asked: {
+        readonly kind: 'split';
+        readonly split: string;
+        readonly config: string;
+        readonly splits: readonly string[];
+    } | {
+        readonly kind: 'config';
+        readonly config: string;
+        readonly configs: readonly string[];
+    } | {
+        readonly kind: 'qrels';
+        readonly configs: readonly string[];
+    });
+    // (undocumented)
+    readonly name = "NotInCardError";
+}
+
+// @public
+export class OtherColumnsError extends RefusedCollectionError {
+    constructor(slice: string, difference: {
+        readonly kind: 'added-document';
+        readonly document: string;
+    } | {
+        readonly kind: 'document-counts';
+        readonly columns: number;
+        readonly corpus: number;
+    } | {
+        readonly kind: 'lacked-row';
+        readonly side: 'query' | 'document';
+        readonly id: string;
+    });
+    // (undocumented)
+    readonly name = "OtherColumnsError";
+}
 
 // @public
 export type Pair = {
@@ -207,6 +294,55 @@ export class Pool {
     select(which: 'to-grade' | 'graded' | readonly Pair[]): Pair[];
     // (undocumented)
     get toGrade(): number;
+}
+
+// @public
+export abstract class RefusedCollectionError extends Error {
+    // (undocumented)
+    abstract readonly name: 'RepeatedRowError' | 'RefusedRowError' | 'RefusedFieldError' | 'EmptyIdError' | 'EmptyCollectionError' | 'UnmatchedQrelsError' | 'UnjudgedQueryError' | 'RefusedQrelsError' | 'RefusedDatasetCardError' | 'NotInCardError' | 'UnresolvedFilesError' | 'SplitFormatError' | 'UndecodableParquetError' | 'MissingColumnError' | 'OtherColumnsError' | 'SliceValueError';
+}
+
+// @public
+export class RefusedDatasetCardError extends RefusedCollectionError {
+    constructor(refusal: RefusedCardError);
+    // (undocumented)
+    readonly name = "RefusedDatasetCardError";
+}
+
+// @public
+export class RefusedFieldError extends RefusedCollectionError {
+    constructor(input: {
+        readonly field: string;
+        readonly expected: 'a string' | 'a string or missing';
+        readonly given: unknown;
+    });
+    // (undocumented)
+    readonly name = "RefusedFieldError";
+}
+
+// @public
+export class RefusedQrelsError extends RefusedCollectionError {
+    constructor(files: readonly string[], refusal: RefusedDataError);
+    // (undocumented)
+    readonly name = "RefusedQrelsError";
+}
+
+// @public
+export class RefusedRowError extends RefusedCollectionError {
+    constructor(where: string, cause: unknown);
+    // (undocumented)
+    readonly name = "RefusedRowError";
+}
+
+// @public
+export class RepeatedRowError extends RefusedCollectionError {
+    constructor(input: {
+        readonly where: string;
+        readonly names: readonly string[];
+        readonly id: string;
+    });
+    // (undocumented)
+    readonly name = "RepeatedRowError";
 }
 
 // @public
@@ -251,12 +387,48 @@ export class SlicedCollection {
 }
 
 // @public
+export class SliceValueError extends RefusedCollectionError {
+    constructor(input: {
+        readonly slice: string;
+        readonly side: 'query' | 'document';
+        readonly column: string;
+        readonly value: string | boolean;
+    }, rows: {
+        readonly kind: 'none-has-it';
+        readonly count: number;
+    } | {
+        readonly kind: 'other-type';
+        readonly id: string;
+        readonly found: string | boolean;
+    });
+    // (undocumented)
+    readonly name = "SliceValueError";
+}
+
+// @public
 export type SliceValues = Readonly<Record<string, string | boolean>>;
 
 // @public
 export type SplitData<Q = string, D extends Document = Document> = TopicsData<Q, D> & {
     readonly qrels: Qrels;
 };
+
+// @public
+export class SplitFormatError extends RefusedCollectionError {
+    constructor(input: {
+        readonly config: string;
+        readonly split: string;
+    }, found: {
+        readonly kind: 'other-format';
+        readonly file: string;
+    } | {
+        readonly kind: 'two-formats';
+        readonly files: readonly string[];
+        readonly extensions: readonly string[];
+    });
+    // (undocumented)
+    readonly name = "SplitFormatError";
+}
 
 // @public
 export class TestCollection<Q = string, D extends Document = Document> extends TopicsWithQrels<Q, D> {
@@ -334,6 +506,46 @@ export class TopicsWithQrels<Q = string, D extends Document = Document> extends 
     });
     // (undocumented)
     readonly qrels: Qrels;
+}
+
+// @public
+export class UndecodableParquetError extends RefusedCollectionError {
+    constructor(file: string, cause: Error);
+    // (undocumented)
+    readonly name = "UndecodableParquetError";
+}
+
+// @public
+export class UnjudgedQueryError extends RefusedCollectionError {
+    constructor(query: string);
+    // (undocumented)
+    readonly name = "UnjudgedQueryError";
+}
+
+// @public
+export class UnmatchedQrelsError extends RefusedCollectionError {
+    constructor(lacked: {
+        readonly kind: 'query';
+        readonly query: string;
+    } | {
+        readonly kind: 'document';
+        readonly document: string;
+        readonly query: string;
+    } | {
+        readonly kind: 'query-of-files';
+        readonly query: string;
+        readonly qrels: readonly string[];
+        readonly queries: readonly string[];
+    });
+    // (undocumented)
+    readonly name = "UnmatchedQrelsError";
+}
+
+// @public
+export class UnresolvedFilesError extends RefusedCollectionError {
+    constructor(configsFile: string, problems: readonly DataFilesProblem[]);
+    // (undocumented)
+    readonly name = "UnresolvedFilesError";
 }
 
 // @public

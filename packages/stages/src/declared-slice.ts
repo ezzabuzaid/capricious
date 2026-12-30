@@ -1,4 +1,4 @@
-import { RefusedDataError, type Run } from '@zukhruf/evals/ranking';
+import type { Run } from '@zukhruf/evals/ranking';
 import type { QueryType } from '@zukhruf/retrieval';
 
 import {
@@ -10,6 +10,7 @@ import {
   type ColumnsData,
   EmptySliceError,
   type PairSlice,
+  RefusedCollectionError,
   type SliceCounts,
   type SlicedCollection,
   type TestCollection,
@@ -142,7 +143,7 @@ export class DeclaredSlice {
     let problem: string;
     if (error instanceof TestCollectionError)
       problem = error.problems.join('; ');
-    else if (error instanceof RefusedDataError) problem = error.message;
+    else if (error instanceof RefusedCollectionError) problem = error.message;
     else return error;
     return new DeclarationError(
       this.#loaded.file,

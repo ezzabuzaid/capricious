@@ -24,20 +24,9 @@ import { z } from 'zod';
 
 import { capricious } from './testing/capricious.ts';
 import { DecisionRecords } from './testing/decision-records.ts';
+import { findsSystem } from './testing/finds-system.ts';
 import { git } from './testing/git.ts';
 import { fakeJudge, judgedRoot } from './testing/judged-root.ts';
-
-function finds(document: string): string {
-  return `export default async function finds() {
-  return {
-    retrieve: async () => ({
-      passages: [{ passage: { id: '${document}', source: '${document}', content: '' } }],
-      failures: new Map(),
-    }),
-  };
-}
-`;
-}
 
 function tinyCollection(splits: readonly string[]): string {
   return `import { fileURLToPath } from 'node:url';
@@ -74,9 +63,9 @@ async function root(
       'data/qrels/test.tsv':
         'query-id\tcorpus-id\tscore\nq2\td2\t1\nq3\td1\t0\n',
       'src/collections/tiny.ts': tinyCollection(['dev', 'test']),
-      'src/systems/first.ts': finds('d1'),
-      'src/systems/second.ts': finds('d2'),
-      'src/systems/third.ts': finds('d3'),
+      'src/systems/first.ts': findsSystem('d1'),
+      'src/systems/second.ts': findsSystem('d2'),
+      'src/systems/third.ts': findsSystem('d3'),
       'src/evaluations/tiny-eval.ts': `import { NormalizedDcg } from '@zukhruf/evals/ranking';
 import tiny from '../collections/tiny.ts';
 import judge from '../judges/judge.ts';
@@ -964,6 +953,7 @@ void test("confirm writes no record when another decision's record on the split 
 
 export default async function damages() {
   return {
+    unavailable: [],
     retrieve: async () => {
       mkdirSync(new URL('../../output/decisions/twin/', import.meta.url), { recursive: true });
       writeFileSync(new URL('../../${twinRecord}', import.meta.url), '');
@@ -1804,7 +1794,21 @@ const unreadTest = (error: string) =>
     )
     .replace(
       "import { BeirLayout } from '@capricious/collections';",
-      "import { BeirLayout } from '@capricious/collections';\nimport { RefusedDataError } from '@zukhruf/evals/ranking';",
+      "import { BeirLayout } from '@capricious/collections';\nimport { ErrorScope } from '@zukhruf/errors';",
+    )
+    .replace(
+      'export default',
+      `class BadRowError extends Error {
+  name = 'BadRowError';
+  static {
+    new ErrorScope('@example/host').brandOperational(this, 'BadRowError');
+  }
+  constructor() {
+    super('a bad row');
+  }
+}
+
+export default`,
     )
     .replace(
       '(split) => new BeirLayout({ split }),',
@@ -1848,9 +1852,7 @@ void test.each(
       // Arrange
       await using folder = await confirmedRoot(t.signal, {
         ...ignoresPackages,
-        'src/collections/tiny.ts': unreadTest(
-          "new RefusedDataError('a bad row')",
-        ),
+        'src/collections/tiny.ts': unreadTest('new BadRowError()'),
       });
       const at = await commitAll(folder.path);
       const { record } = folder;
@@ -1896,6 +1898,31 @@ void test.each(
       assert.equal(refused.stderr, `capricious: ${line}\n`);
     }),
 );
+
+void test('a held-out split that does not load, after another decision confirmed other data of it, is blocked and not open', async (t) => {
+  // Arrange
+  await using folder = await confirmedRoot(t.signal, {
+    'src/collections/tiny.ts': unreadTest('new BadRowError()'),
+    'src/decisions/twin.ts': onTest(7),
+  });
+  const qrels = join(folder.path, 'data/qrels/test.tsv');
+  await writeFile(qrels, `${await readFile(qrels, 'utf8')}q3\td3\t1\n`);
+  await writeFile(join(folder.path, 'unread'), '');
+
+  // Act
+  const planned = await capricious('plan', 'twin', '--root', folder.path);
+  const refused = await capricious('confirm', 'twin', '--root', folder.path);
+
+  // Assert
+  const line = blocked(
+    'confirm:twin@test',
+    `${folder.record}: confirmed other data for another decision, and whether that data shares a query with split 'test' of tiny is unknown, as the split does not load: a bad row`,
+  );
+  assert.equal(planned.exitCode, 0, planned.stderr);
+  assert.equal(planned.stdout, `${line}\n`);
+  assert.equal(refused.exitCode, 1, refused.stdout);
+  assert.equal(refused.stderr, `capricious: ${line}\n`);
+});
 
 void test('a held-out split whose data changed after its confirmation and whose read fails with no network stops plan and confirm with the error and its stack, writes no record, and plan --check does not read it', async (t) => {
   // Arrange
