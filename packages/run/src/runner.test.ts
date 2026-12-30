@@ -12,10 +12,10 @@ import { report } from '@zukhruf/errors';
 import { JsonQrels, TrecRun } from '@zukhruf/evals/ranking';
 import {
   FusionRetriever,
+  NoRetrieverAnsweredError,
   type Passage,
   type RankedPassage,
   type RetrieveOptions,
-  RetrieverUnavailableError,
   type ScoredPassage,
 } from '@zukhruf/retrieval';
 import { APICallError, LoadAPIKeyError, RetryError } from 'ai';
@@ -82,13 +82,19 @@ function apiCallError(statusCode: number): APICallError {
   });
 }
 
+// The kind of error that the system of `flaky` declares.
+class SourceDownError extends Error {
+  override readonly name = 'SourceDownError';
+}
+
 // A retriever that throws or answers with each of `attempts` in turn, and
 // counts its calls.
 function flaky(
-  attempts: readonly (Error | ReadonlyMap<string, RetrieverUnavailableError>)[],
+  attempts: readonly (Error | ReadonlyMap<string, SourceDownError>)[],
 ) {
   const retriever = {
     calls: 0,
+    unavailable: [SourceDownError],
     retrieve: async () => {
       const attempt = attempts[retriever.calls++];
       if (attempt === undefined)
@@ -105,13 +111,12 @@ function flaky(
 
 void test.each<{
   readonly kind: string;
-  readonly failure: () =>
-    Error | ReadonlyMap<string, RetrieverUnavailableError>;
+  readonly failure: () => Error | ReadonlyMap<string, SourceDownError>;
 }>(
   [
     {
-      kind: 'a thrown RetrieverUnavailableError',
-      failure: () => new RetrieverUnavailableError('503'),
+      kind: 'a thrown error of a class that the system declares',
+      failure: () => new SourceDownError('503'),
     },
     {
       kind: 'a thrown retryable APICallError (429)',
@@ -149,8 +154,7 @@ void test.each<{
     },
     {
       kind: 'an answer whose failures name an unavailable retriever',
-      failure: () =>
-        new Map([['dense', new RetrieverUnavailableError('timeout')]]),
+      failure: () => new Map([['dense', new SourceDownError('timeout')]]),
     },
   ],
   ({ kind, failure }) =>
@@ -200,7 +204,7 @@ test('a third thrown transient failure fails the query with that error, after 3 
 
 test('a third answer with failures is the failed outcome of that answer, with 2 retries, and the run a RunError', async () => {
   const failures = (message: string) =>
-    new Map([['dense', new RetrieverUnavailableError(message)]]);
+    new Map([['dense', new SourceDownError(message)]]);
   const runner = new Runner({
     depth: 10,
     concurrency: 1,
@@ -278,6 +282,10 @@ void test.each<{ readonly kind: string; readonly failure: () => Error }>(
         }),
     },
     {
+      kind: 'an error of a class that the system does not declare',
+      failure: () => new NoRetrieverAnsweredError(new Map()),
+    },
+    {
       kind: 'any other error',
       failure: () => new TypeError('a bug in the system'),
     },
@@ -305,6 +313,7 @@ test('a passage from a document the corpus does not hold fails the query at once
   const clock = instantClock();
   const retriever = {
     calls: 0,
+    unavailable: [],
     retrieve: async () => {
       retriever.calls++;
       return {
@@ -332,6 +341,7 @@ test('a transient failure after the signal aborted fails the query at once, with
   const error = apiCallError(503);
   const retriever = {
     calls: 0,
+    unavailable: [],
     retrieve: async () => {
       retriever.calls++;
       controller.abort(new Error('stopped'));
@@ -392,6 +402,7 @@ test('a scored answer with tied scores keeps its order in the run file, each doc
     { passage: passage('d3#1', 'd3'), score: 1 },
   ];
   const scored = {
+    unavailable: [],
     retrieve: async () => ({ passages, failures: new Map() }),
   };
 
@@ -416,6 +427,7 @@ test('an answer of order only keeps its order in the run file, each document sco
     { passage: passage('d2#1', 'd2') },
   ];
   const ranked = {
+    unavailable: [],
     retrieve: async () => ({ passages, failures: new Map() }),
   };
 
@@ -441,6 +453,7 @@ test('a document takes the place of the first passage of its source, and its lat
     { passage: passage('d3#1', 'd3') },
   ];
   const ranked = {
+    unavailable: [],
     retrieve: async () => ({ passages, failures: new Map() }),
   };
 
@@ -477,6 +490,7 @@ test('a query whose answer has no passages has no line in the run file, and the 
     ['third', [{ passage: passage('d3#1', 'd3') }]],
   ]);
   const sparse = {
+    unavailable: [],
     retrieve: async (query: string) => ({
       passages: answers.get(query) ?? [],
       failures: new Map(),
@@ -502,6 +516,7 @@ test('a query whose answer has no passages has no line in the run file, and the 
 test("under ignoreIdenticalIds the query's own document takes no place of the run, nor of a fusion's window", async () => {
   // Arrange
   const leg = {
+    unavailable: [],
     retrieve: async (
       _query: string,
       { topK, filter }: RetrieveOptions = {},
@@ -548,6 +563,7 @@ test("under ignoreIdenticalIds a system that answers with the query's own docume
   const clock = instantClock();
   const retriever = {
     calls: 0,
+    unavailable: [],
     retrieve: async () => {
       retriever.calls++;
       return {
@@ -611,6 +627,7 @@ void test.each<{
       const outcome = await runner.answer(
         ownDocumentTopics({ ignoreIdenticalIds: true }),
         {
+          unavailable: [],
           retrieve: async () => ({
             passages: [{ passage: passage(source, source) }],
             failures: new Map(),
@@ -719,6 +736,7 @@ test("without ignoreIdenticalIds a system gets no filter, and the document of th
   // Arrange
   const asked: RetrieveOptions[] = [];
   const retriever = {
+    unavailable: [],
     retrieve: async (_query: string, options: RetrieveOptions = {}) => {
       asked.push(options);
       return {

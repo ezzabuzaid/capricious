@@ -29,12 +29,12 @@
   },
   "dependencies": {
     "@capricious/collections": "^0.1.0",
-    "@zukhruf/batch": "^0.8.892",
-    "@zukhruf/errors": "^0.8.892",
-    "@zukhruf/evals": "^0.8.892",
-    "@zukhruf/fs": "^0.8.892",
-    "@zukhruf/journal": "^0.8.892",
-    "@zukhruf/statistics": "^0.8.892",
+    "@zukhruf/batch": "^0.8.899",
+    "@zukhruf/errors": "^0.8.899",
+    "@zukhruf/evals": "^0.8.899",
+    "@zukhruf/fs": "^0.8.899",
+    "@zukhruf/journal": "^0.8.899",
+    "@zukhruf/statistics": "^0.8.899",
     "ai": "^7.1.5",
     "plur": "7.0.0",
     "zod": "^4.6.7"

@@ -120,6 +120,8 @@ export default async function wordOverlap(collection: Topics) {
     documents.push({ id, text, words: new Set(all.match(/\w+/g)) });
   }
   return {
+    // No error of this system means that its source did not answer.
+    unavailable: [],
     async retrieve(query: string) {
       const words = query.toLowerCase().match(/\w+/g) ?? [];
       const ranked = documents
@@ -146,6 +148,7 @@ export default async function byId(collection: Topics) {
     ([id, { text }]) => ({ passage: { id, source: id, text, metadata: {} } }),
   );
   return {
+    unavailable: [],
     async retrieve() {
       return { passages, failures: new Map() };
     },

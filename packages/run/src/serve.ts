@@ -12,6 +12,7 @@ import {
   Server,
 } from '@zukhruf/rpc';
 
+import { buildSystem } from './build-system.ts';
 import { collectCalls } from './call-scope.ts';
 import { recordModelCalls } from './model-calls.ts';
 import type {
@@ -52,7 +53,7 @@ export function serve(
       controller.signal.throwIfAborted();
       const started = performance.now();
       const { value: retriever, calls: buildCalls } = await collectCalls(() =>
-        build(scope, controller.signal),
+        buildSystem(() => build(scope, controller.signal)),
       );
       const buildMs = performance.now() - started;
       return { topics, retriever, buildMs, buildCalls };

@@ -47,6 +47,7 @@ export function wordBuild(words: Words): () => Promise<Retriever> {
   return async () => {
     await embed({ model, value: 'build' });
     return {
+      unavailable: [],
       retrieve: async (asked, { signal } = {}) => {
         const query = typeof asked === 'string' ? asked : asked.query;
         if (query === 'hang')

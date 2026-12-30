@@ -7,6 +7,7 @@ import type { QueryType } from '@zukhruf/retrieval';
 import type { Topics } from '@capricious/collections';
 
 import type { Answering, BuildSystem, Progress } from './answering.ts';
+import { buildSystem } from './build-system.ts';
 import { collectCalls } from './call-scope.ts';
 import { recordModelCalls } from './model-calls.ts';
 import type { Outcome, Runner } from './runner.ts';
@@ -46,7 +47,7 @@ export class InThread<Q extends QueryType> implements Answering<Q> {
     const scope = owner.use(new AsyncDisposableStack());
     const asked = performance.now();
     const building = collectCalls(() =>
-      explainFailure(() => this.#build(scope, run.signal)),
+      explainFailure(() => buildSystem(() => this.#build(scope, run.signal))),
     );
     let built: Awaited<typeof building>;
     try {

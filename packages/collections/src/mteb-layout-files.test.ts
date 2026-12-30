@@ -260,7 +260,7 @@ void test.each(
         strings('text', ['sixth', 'seventh']),
       ]),
       error:
-        /^RefusedDataError: corpus\/test-00001-of-00002\.parquet: row 2: _id is a non-empty string or a number, not ""$/,
+        /^RefusedValueError: corpus\/test-00001-of-00002\.parquet: row 2: _id is a non-empty string or a number, not ""$/,
     },
     {
       name: 'a text that is missing',

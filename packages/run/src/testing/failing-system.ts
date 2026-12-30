@@ -77,6 +77,7 @@ export async function failingSystem({
     build: async () => {
       const inner = await wordBuild(words)();
       return {
+        unavailable: inner.unavailable,
         retrieve: async (query, options) =>
           query === 'fail' ? fail(end) : await inner.retrieve(query, options),
       };

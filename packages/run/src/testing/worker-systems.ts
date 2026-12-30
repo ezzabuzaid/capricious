@@ -41,6 +41,26 @@ export function listeningSystemModule(data: Words): SystemModule {
   };
 }
 
+// Builds what a declared system may, since no typecheck reads it: a retriever
+// with no list `unavailable`.
+export async function unlistedSystem(
+  words: Words,
+): Promise<WorkerSystem<QueryType>> {
+  return {
+    topics: wordTopics(words),
+    build: async () => {
+      const retriever = await wordBuild(words)();
+      Reflect.deleteProperty(retriever, 'unavailable');
+      return retriever;
+    },
+  };
+}
+unlistedSystem satisfies SystemFactory<Words>;
+
+export function unlistedSystemModule(data: Words): SystemModule {
+  return { url: new URL(import.meta.url), factory: unlistedSystem.name, data };
+}
+
 // The scope's dispose waits for the exit of a child process that does not keep
 // the thread alive, then writes a file in the folder.
 export async function unrefDisposeSystem({

@@ -13,11 +13,11 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
+import { waitFor } from '@testrig/eventually';
 import { test } from '@testrig/parameterized';
 import { FileNotFoundError, TemporaryFiles } from '@zukhruf/fs';
 import { StageFailedError, StagesFailedError } from '@zukhruf/incremental';
 import { Command, ExitError } from '@zukhruf/process';
-import { waitFor } from '@zukhruf/testing/async';
 
 import { DeclarationError, UnknownNameError } from '@capricious/declarations';
 

@@ -44,6 +44,8 @@ import {
   heldBuildSystem,
   heldBuildSystemModule,
   listeningSystemModule,
+  unlistedSystem,
+  unlistedSystemModule,
   unrefDisposeSystemModule,
 } from './testing/worker-systems.ts';
 
@@ -439,6 +441,46 @@ void test.each<{
           return true;
         },
       );
+    }),
+);
+
+void test.each<{
+  readonly kind: string;
+  readonly answering: (
+    words: Words,
+    runner: Runner,
+  ) => Promise<Answering<QueryType>>;
+}>(
+  [
+    {
+      kind: 'InThread',
+      answering: async (words, runner) =>
+        new InThread((await unlistedSystem(words)).build, runner),
+    },
+    {
+      kind: 'OnWorkers',
+      answering: async (words, runner) =>
+        new OnWorkers(unlistedSystemModule(words), { workers: 1, runner }),
+    },
+  ],
+  ({ kind, answering }) =>
+    test(`${kind} refuses a system with no list unavailable when it is built, before any query, with a TypeError that says what to write`, async (t) => {
+      const progress = recording();
+      const strategy = await answering(
+        words,
+        new Runner({ depth: 10, concurrency: 1, clock: globalThis }),
+      );
+
+      await assert.rejects(
+        strategy.answer(wordTopics(words), { progress, signal: t.signal }),
+        {
+          name: 'TypeError',
+          message:
+            'the system has no list `unavailable`: write `unavailable: []` beside its `retrieve`, or list there the classes of the errors that mean that its source did not answer, so a query that ends in one is asked again',
+        },
+      );
+      assert.deepEqual(progress.processes, []);
+      assert.deepEqual(progress.answers, []);
     }),
 );
 
@@ -1161,6 +1203,7 @@ void test("InThread, on an abort while queries remain, starts no further retriev
   // aborted, with the answer it already had: the reason comes from the
   // strategy, not from it.
   const slow = {
+    unavailable: [],
     retrieve: async (topic: QueryType, options?: RetrieveOptions) => {
       const query = typeof topic === 'string' ? topic : topic.query;
       events.push(`retrieve ${query}`);

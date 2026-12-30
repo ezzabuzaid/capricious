@@ -37,8 +37,8 @@ An `Answering` builds a system, asks it each query of the topics and gives the o
 
 | Failure                                                                                                                                               | Retried                                                                   |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| an answer with `failures` (each a `RetrieverUnavailableError` of `@zukhruf/retrieval`)                                                                | yes                                                                       |
-| a thrown `RetrieverUnavailableError`                                                                                                                  | yes                                                                       |
+| an answer with `failures` (each the error of a retriever that did not answer)                                                                         | yes                                                                       |
+| a thrown error of a class that the system lists in `unavailable`                                                                                      | yes                                                                       |
 | a thrown `APICallError` of the AI SDK, or `GatewayError` of `@ai-sdk/gateway`, whose `isRetryable` is true (408, 409, 429, 5xx, a dropped connection) | yes                                                                       |
 | a thrown `RetryError` of the AI SDK                                                                                                                   | as its `lastError`, whatever its `reason`                                 |
 | a thrown `GatewayResponseError`                                                                                                                       | as its `cause`: the gateway also calls a `TypeError` in `fetch` retryable |
@@ -48,6 +48,8 @@ An `Answering` builds a system, asks it each query of the topics and gives the o
 | a non-retryable `APICallError` or `GatewayError`, `LoadAPIKeyError`, any other error                                                                  | no: it rejects at once                                                    |
 
 Before retry `n` (from 0) the runner waits a random time from 0 to `min(60 s, 10 s · 2^n)` (`Backoff` of `@zukhruf/async`, full jitter) on the clock; an abort of the signal stops the wait at once. A failure that outlasts the retries ends as a failure without retry does: a thrown error rejects with the last error, and an answer with failures is a failed outcome. Each outcome holds `retries`, how many times its query was asked again, and `latencyMs` times its last retrieve only.
+
+A system lists in `unavailable` the classes of the errors that mean that its source did not answer, or `[]` when it has none. `InThread` and `OnWorkers` refuse a system with no such list when they build it, with a `TypeError` that says what to write.
 
 ## Errors
 

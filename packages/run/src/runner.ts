@@ -6,7 +6,7 @@ import {
   type QueryType,
   type RetrievalResult,
   type Retriever,
-  RetrieverUnavailableError,
+  isUnavailableError,
 } from '@zukhruf/retrieval';
 import { APICallError, RetryError } from 'ai';
 
@@ -85,9 +85,9 @@ export class Runner {
 
   // One query's outcome, of its id and its query, which the retriever gets as
   // it is. A transient failure asks the query again, at most RETRIES times
-  // (ADR 0008): an answer with failures (each a RetrieverUnavailableError), or
-  // a thrown error that transient() names. Only the last retrieve is the
-  // system's query time; the waits and what follows are the runner's.
+  // (ADR 0008): an answer with failures or a thrown error that transient()
+  // names. Only the last retrieve is the system's query time; the waits and
+  // what follows are the runner's.
   async answer<Q extends QueryType>(
     topics: Topics<Q>,
     retriever: Retriever<Q>,
@@ -106,7 +106,11 @@ export class Runner {
         if (answer.failures.size === 0 || retries === RETRIES)
           return reduce(topics, answer, { query, latencyMs, retries });
       } catch (error) {
-        if (retries === RETRIES || signal?.aborted || !transient(error))
+        if (
+          retries === RETRIES ||
+          signal?.aborted ||
+          !transient(error, retriever)
+        )
           throw error;
       }
       await delay(backoff.duration(retries), { clock: this.#clock, signal });
@@ -154,20 +158,25 @@ function otherThan(query: string): Filter {
   return { field: 'source', operator: '!=', value: query };
 }
 
-// A failure that may pass when the query is asked again: the retrieval
-// package's own name for an unavailable source, or a call that the AI SDK or
+// A failure that may pass when the query is asked again: an error of a class
+// that the retriever declares in `unavailable`, or a call that the AI SDK or
 // its gateway calls retryable (408, 409, 429, 5xx, a dropped connection). Two
 // errors only hold the failure to judge, because their own fields can call a
 // bug retryable: a RetryError has the reason maxRetriesExceeded also when its
 // last attempt threw a TypeError, and a GatewayResponseError is retryable also
 // when its cause is a TypeError in fetch.
-function transient(error: unknown): boolean {
-  if (RetryError.isInstance(error)) return transient(error.lastError);
-  if (GatewayResponseError.isInstance(error)) return transient(error.cause);
+function transient(
+  error: unknown,
+  retriever: Pick<Retriever, 'unavailable'>,
+): boolean {
+  if (isUnavailableError(error, retriever)) return true;
+  if (RetryError.isInstance(error))
+    return transient(error.lastError, retriever);
+  if (GatewayResponseError.isInstance(error))
+    return transient(error.cause, retriever);
   return (
-    error instanceof RetrieverUnavailableError ||
-    ((APICallError.isInstance(error) || GatewayError.isInstance(error)) &&
-      error.isRetryable)
+    (APICallError.isInstance(error) || GatewayError.isInstance(error)) &&
+    error.isRetryable
   );
 }
 
