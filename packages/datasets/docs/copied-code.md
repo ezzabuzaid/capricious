@@ -30,3 +30,17 @@ This package keeps the copies below, each with its places, until the Rule of Thr
 - Same: a `RowFormat` that keeps the whole row of a document, and the rows of the corpus of one subset by id, as its `dev` split reads them.
 - Changed: the name of the row type only, `Published` in the source and `Row` in the copy, since each file has its own.
 - Why: these two files are all, so it waits for a third place. A fix to one copy is made in both, and the commit names both files. A third test file moves it into `src/testing`.
+
+**A text as SQLite reads it in a query (source code).**
+
+- Places: `literal` in elt's `packages/destinations/sqlite/src/sqlite-as-of.ts`, the source, which `@eltjs/elt-sqlite` does not export, and its copy in `src/tool-calls/literal.ts` (#12051, 2026-12-30). elt has the same line in four more files.
+- Same: the text between apostrophes, with each apostrophe in it doubled.
+- Changed: nothing.
+- Why: `@zukhruf/sql` quotes a name and not a text. Its item zukhruf #12059 gives it the function, and this copy goes then.
+
+**A test's bronze table, refreshed views and rows (test code).**
+
+- Places: the load and read helpers of `src/dataset-builder.test.ts`, the source, and those of `src/tool-calls/tool-calls.test.ts` (#12051, 2026-12-30).
+- Same: an `IterableSource` with one stream, copied by a `Pipeline` that refreshes the views of the test.
+- Changed: the stream has the columns of a tool call.
+- Why: these two files are all, so it waits for a third place. A fix to one copy is made in both, and the commit names both files.

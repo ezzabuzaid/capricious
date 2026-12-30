@@ -19,6 +19,12 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./tool-calls": {
+      "@capricious/source": "./src/tool-calls.ts",
+      "types": "./dist/tool-calls.d.ts",
+      "import": "./dist/tool-calls.js",
+      "default": "./dist/tool-calls.js"
     }
   },
   "files": [

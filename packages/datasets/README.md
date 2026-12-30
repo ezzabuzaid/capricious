@@ -109,6 +109,111 @@ The rules of a feature are those of a query's. Here the taken names are `_id`, `
 
 An evaluation reads the columns with a `documents` format of [`MtebLayout`](../collections), such as `new TextDocument({ text: 'filed' })`, which refuses a document whose `filed` is null.
 
+### Use recorded tool calls as queries
+
+When a model calls a search tool, the query is an argument of the call. `@capricious/datasets/tool-calls` makes the queries and the groups of a dataset from such calls, wherever a product recorded them. This example reads the request log of an MCP server, which bronze copied to the table `mcp_requests`.
+
+First, one view maps the log to tool calls, one row for each call:
+
+```ts
+// src/silver/tool-calls.ts
+import { ToolCalls } from '@capricious/datasets/tool-calls';
+
+import { destination } from '../destination.ts';
+
+export default new ToolCalls({
+  into: destination,
+  name: 'silver_tool_calls',
+  description: 'Each tools/call request of the MCP server.',
+  sql: `
+    SELECT
+      CAST(id AS TEXT) AS call_id,
+      at,
+      request ->> '$.params.name' AS tool,
+      request -> '$.params.arguments' AS arguments,
+      nullif(session_id, '') AS conversation_id,
+      user_id,
+      status IS NOT 200 AS failed
+    FROM (
+      SELECT *, CASE WHEN json_valid(body) THEN body END AS request
+      FROM mcp_requests
+    )
+    WHERE request ->> '$.method' = 'tools/call'
+  `,
+});
+```
+
+| Column            | Holds                                                      |
+| ----------------- | ---------------------------------------------------------- |
+| `call_id`         | the id of the call, as text, unique in the view            |
+| `at`              | when it was made, ISO time with its offset                 |
+| `tool`            | the name of the tool                                       |
+| `arguments`       | the arguments as a JSON object; NULL when not recorded     |
+| `conversation_id` | the conversation; NULL when not known, never an empty text |
+| `user_id`         | who made it; NULL when not known. It is never published    |
+| `failed`          | 0 when the call succeeded; any other value is a failure    |
+
+An MCP server can answer a failed tool with status 200 and `isError` in the result. When the log has the response, read `failed` from it too.
+
+Then the queries view of a subset takes the calls of one tool:
+
+```ts
+// src/gold/proposals-search/queries.ts
+import { ToolCallQueries } from '@capricious/datasets/tool-calls';
+
+import calls from '../../silver/tool-calls.ts';
+
+type SearchArguments = { question: string; corpus: 'staff' | 'proposals' };
+
+export default new ToolCallQueries<SearchArguments>({
+  name: 'gold_proposals_search_queries',
+  calls,
+  tool: 'search',
+  query: 'question', // the argument that is the text of the query
+  where: { corpus: 'proposals' }, // leave it out to take every call of the tool
+});
+```
+
+`where` compares text, numbers and booleans, by JSON type and value. A call with another value is not in the view. For a richer rule, filter in the `ToolCalls` view. Without `SearchArguments`, any name is accepted.
+
+A call that cannot be published stays in the view with its reason, and the lock counts it. The first reason that applies is given:
+
+| Reason                    | When                                                                      |
+| ------------------------- | ------------------------------------------------------------------------- |
+| `call_failed`             | `failed` is not 0                                                         |
+| `arguments_not_recorded`  | `arguments` is NULL                                                       |
+| `arguments_unreadable`    | `arguments` is not a JSON object                                          |
+| `filter_argument_missing` | the call does not have an argument of `where`, so it cannot be tested     |
+| `query_not_text`          | the call does not have the argument of `query`, or it is not text         |
+| `empty_query`             | the text of the query is empty, or has only spaces, tabs and line endings |
+
+Last, the groups view of `GroupRoles` takes the calls of every tool, so all subsets of the dataset share it:
+
+```ts
+// src/silver/query-groups.ts
+import {
+  ConversationGroups,
+  InactivityGap,
+} from '@capricious/datasets/tool-calls';
+
+import calls from './tool-calls.ts';
+
+export default new ConversationGroups({
+  name: 'silver_query_groups',
+  calls,
+  withoutConversation: new InactivityGap({ minutes: 15 }),
+});
+```
+
+A known conversation is one group, with the key `conversation:<id>`. The key is published in the column `group`. `withoutConversation` says what to do with the other calls:
+
+| Strategy                         | A group is                                                                                           | Its risk                                                |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `new InactivityGap({ minutes })` | the calls of one user, until a pause longer than `minutes`; its key is `call:<id of the first call>` | calls with no `user_id` count as one user               |
+| `new OwnGroup()`                 | one call; its key is `call:<its id>`                                                                 | one conversation can be on both sides, `dev` and `test` |
+
+The decisions are in [ADR 0015](./docs/adr/0015-the-queries-of-a-dataset-can-be-the-tool-calls-that-a-product-recorded.md).
+
 ## Build the datasets of a project
 
 ```sh
@@ -281,12 +386,12 @@ One warns, and the lock counts it: `near-duplicates-on-two-sides`, two queries w
 
 ## Errors
 
-| Error                | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ReleaseRefused`     | a check found rows that must not be in a release. `failures` names each check and its rows. Fix the data or the rule that made it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `InvalidDeclaration` | a declaration makes no sense: a name that is no plain folder name (letters, digits, dots, `_` and `-`, and not `.` or `..`), no subset, two subsets of one name, views of two warehouse files, a repo that is not `owner/name`, a dev share outside 0 to 1, a split or subset name that Hugging Face refuses, a feature name that is taken or that no column can have, a view that lacks a column that `build` reads, of the package or of a feature, two corpora over one view with other features, a split that names a release that does not exist, a declaration that a frozen release rules out, or `build` got an `output` that is empty, or that is or holds the working directory, the warehouse, the `releases` folder or the prose file, since a build replaces its output. Fix the declaration, or the path that `build` gets. |
-| `InvalidReleaseLock` | the record of an upload in the `releases` folder is not one, or the content of its lock does not hash to its digest. Take the file from git.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `WarehouseNotReady`  | the warehouse cannot be built from: nothing was loaded into it, or a view of the dataset, or a table or view that it reads, is missing, is not complete or has no fingerprint. Run the pipeline to the end; for a missing fingerprint, run it again, and read the message if it stays.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Error                | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ReleaseRefused`     | a check found rows that must not be in a release. `failures` names each check and its rows. Fix the data or the rule that made it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `InvalidDeclaration` | a declaration makes no sense: a name that is no plain folder name (letters, digits, dots, `_` and `-`, and not `.` or `..`), no subset, two subsets of one name, views of two warehouse files, a repo that is not `owner/name`, a dev share outside 0 to 1, a split or subset name that Hugging Face refuses, a feature name that is taken or that no column can have, a view that lacks a column that `build` reads, of the package or of a feature, two corpora over one view with other features, a split that names a release that does not exist, a declaration that a frozen release rules out, `calls` that is not `ToolCalls`, a value of `where` that is no text, finite number or boolean, an inactivity gap whose minutes are not finite and above 0, or `build` got an `output` that is empty, or that is or holds the working directory, the warehouse, the `releases` folder or the prose file, since a build replaces its output. Fix the declaration, or the path that `build` gets. |
+| `InvalidReleaseLock` | the record of an upload in the `releases` folder is not one, or the content of its lock does not hash to its digest. Take the file from git.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `WarehouseNotReady`  | the warehouse cannot be built from: nothing was loaded into it, or a view of the dataset, or a table or view that it reads, is missing, is not complete or has no fingerprint. Run the pipeline to the end; for a missing fingerprint, run it again, and read the message if it stays.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 `build` rejects with Node's `ENOENT` when `card.md` or the `releases` folder is not there. A person can fix each error of the table, so `report` of `@zukhruf/errors` gives its message and no stack.
 
@@ -433,6 +538,48 @@ export class ReleaseLock {
 
 A split takes the queries of its role from `all` releases, from the frozen ones (`closed`), from the draft alone (`newest`), or from the releases it names. A split with no query is not in the folder, and the lock counts 0 for it. When no split of any subset has a query, `build` writes no draft and throws `The release <name> is not a Hugging Face dataset: README.md: the config "default" names no data_files, and the search of datasets finds no data file`. A kept query that no split takes is in the funnel, as `no_split`.
 
+`@capricious/datasets/tool-calls`:
+
+```ts
+export class ToolCalls extends View {
+  constructor(options: {
+    into: SQLiteDestination;
+    name: string;
+    description: string;
+    sql: string; // gives the columns of a tool call
+  });
+}
+
+export class ToolCallQueries<
+  Arguments extends object = AnyArguments,
+> extends View {
+  constructor(options: {
+    name: string;
+    calls: ToolCalls;
+    tool: string;
+    query: TextArgument<Arguments>; // the name of an argument that is text
+    where?: ArgumentFilter<Arguments>; // argument → its text, number or boolean
+  });
+}
+
+export class ConversationGroups extends View {
+  constructor(options: {
+    name: string;
+    calls: ToolCalls;
+    withoutConversation: WithoutConversation;
+  });
+}
+
+export interface WithoutConversation {
+  readonly description: string;
+  selectFirstCalls(calls: string): string; // SQL: call_id, first_call_id
+}
+export class InactivityGap implements WithoutConversation {
+  constructor(options: { minutes: number });
+}
+export class OwnGroup implements WithoutConversation {}
+```
+
 ## Documentation
 
 **Concepts**
@@ -459,6 +606,7 @@ A split takes the queries of its role from `all` releases, from the frozen ones 
 - [ADR 0012](./docs/adr/0012-stage-uploads-a-draft-to-a-trial-server-that-the-command-starts-itself.md): stage uploads a draft to a trial server that the command starts itself.
 - [ADR 0013](./docs/adr/0013-publish-uploads-a-draft-with-hf-and-writes-its-record.md): publish uploads a draft with hf and writes its record.
 - [ADR 0014](./docs/adr/0014-a-corpus-declares-the-extra-columns-of-its-documents-once-for-the-subsets-that-share-it.md): a corpus declares the extra columns of its documents, once for the subsets that share it.
+- [ADR 0015](./docs/adr/0015-the-queries-of-a-dataset-can-be-the-tool-calls-that-a-product-recorded.md): the queries of a dataset can be the tool calls that a product recorded.
 
 **Copied code**
 
