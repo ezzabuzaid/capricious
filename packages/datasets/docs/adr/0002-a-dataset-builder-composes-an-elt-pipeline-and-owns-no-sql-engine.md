@@ -4,6 +4,8 @@ Superseded in part on 2026-12-21 (#9557) for its destinations. `DatasetBuilder` 
 
 Superseded in part on 2026-12-22 (#9609) for the pipeline. The project runs its elt `Pipeline` once, and each builder reads the warehouse it filled ([ADR 0008](./0008-a-builder-describes-one-dataset-and-each-subset-holds-its-own-splits.md)).
 
+Superseded in part on 2026-12-30 (#12051) for the views of tool calls. A project that declares `ToolCalls`, `ToolCallQueries` or `ConversationGroups` needs this package to run those views ([ADR 0015](./0015-the-queries-of-a-dataset-can-be-the-tool-calls-that-a-product-recorded.md)).
+
 Status: accepted, 2026-12-18 (Ezz ruled on the paper, #8990).
 
 ## Context
