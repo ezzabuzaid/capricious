@@ -10,7 +10,8 @@ import { errors } from '../error-scope.ts';
 
 /** The tables of the warehouse are not up to date. A family: only a leaf is thrown, and the leaf says the next step. */
 export abstract class RefreshError extends Error {
-  abstract override readonly name: 'RefreshFailedError' | 'StaleWarehouseError';
+  abstract override readonly name:
+    'RefreshFailedError' | 'StaleWarehouseError' | 'UndeclaredInputError';
   static {
     errors.brandFamily(this, 'RefreshError');
   }
@@ -30,6 +31,39 @@ export class RefreshFailedError extends RefreshError {
     super(`the refresh failed, so no dataset is built: ${failure.message}`, {
       cause: failure,
     });
+  }
+}
+
+export type UndeclaredInput = {
+  readonly dataset: string;
+  /** The datasets that read it, which can be undeclared too. */
+  readonly readers: readonly string[];
+};
+
+/** The datasets read others that no file declares: declare each, or stop reading it. */
+export class UndeclaredInputError extends RefreshError {
+  override readonly name = 'UndeclaredInputError';
+  static {
+    errors.brandOperational(this, 'UndeclaredInputError');
+  }
+
+  constructor({
+    folder,
+    inputs,
+  }: {
+    readonly folder: string;
+    readonly inputs: readonly UndeclaredInput[];
+  }) {
+    super(
+      [
+        `no file of ${folder}/silver or ${folder}/gold declares what the project reads, so no refresh makes it, and a build would read old rows:`,
+        ...inputs.map(
+          ({ dataset, readers }) =>
+            `- "${dataset}", read by ${readers.map((reader) => `"${reader}"`).join(', ')}`,
+        ),
+        `default-export each, or the dataset that it is a member of, from a file of ${folder}/silver, or stop reading it`,
+      ].join('\n'),
+    );
   }
 }
 

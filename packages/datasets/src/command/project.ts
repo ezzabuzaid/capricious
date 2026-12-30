@@ -18,7 +18,6 @@ import {
 } from '@capricious/declarations/folder-loader';
 
 import { DatasetBuilder } from '../dataset-builder.ts';
-import { LinkedGroups } from '../linked-groups/linked-groups.ts';
 
 export const srcDir = 'src';
 
@@ -102,7 +101,7 @@ export async function loadProject(): Promise<Project> {
     ...sameNames(derivedNames(derived, listed)),
     ...sameRepos(datasets),
     ...otherWarehouses(connections, derived),
-    ...undeclaredViews(datasets, derived),
+    ...undeclaredGroups(datasets, derived),
   ];
   if (clashes.length > 0) throw refusal(clashes);
   return {
@@ -174,7 +173,6 @@ const declarable = [
   { type: DerivedDataset, from: '@eltjs/elt' },
   { type: CompositeDataset, from: '@eltjs/elt' },
   { type: DatasetBuilder, from: '@capricious/datasets' },
-  { type: LinkedGroups, from: '@capricious/datasets' },
 ] as const;
 
 /** The package of a class that has the right name and is not the one here. */
@@ -279,8 +277,8 @@ function sameRepos(
   return problems;
 }
 
-/** The groups and links that no refresh makes, so a build would read old ones, or none. */
-function undeclaredViews(
+/** The groups that no refresh makes, so a build would read old ones, or none. */
+function undeclaredGroups(
   datasets: readonly Declared<DatasetBuilder>[],
   derived: readonly Declared<DeclaredDataset<SQLiteTable>>[],
 ): DeclarationError[] {
@@ -289,26 +287,15 @@ function undeclaredViews(
       value instanceof CompositeDataset ? value.members : [value],
     ),
   );
-  const problem = (file: string, what: string) =>
-    new DeclarationError(file, [
-      `${what}, which no file of ${srcDir}/silver or ${srcDir}/gold default-exports, so no refresh makes it: default-export it, or the dataset that it is a member of, such as its LinkedGroups, from a file of ${srcDir}/silver`,
-    ]);
-  return [
-    ...datasets.flatMap(({ file, value: { roles } }) =>
-      roles.groups instanceof View && !declared.has(roles.groups)
-        ? [problem(file, `its groups are the view "${roles.groups.name}"`)]
-        : [],
-    ),
-    ...derived.flatMap(({ file, value }) =>
-      value instanceof LinkedGroups
-        ? value.from
-            .filter((view) => !declared.has(view))
-            .map((view) =>
-              problem(file, `it takes links from the view "${view.name}"`),
-            )
-        : [],
-    ),
-  ];
+  return datasets.flatMap(({ file, value: { roles } }) =>
+    roles.groups instanceof View && !declared.has(roles.groups)
+      ? [
+          new DeclarationError(file, [
+            `its groups are the view "${roles.groups.name}", which no file of ${srcDir}/silver or ${srcDir}/gold default-exports, so no refresh makes it: default-export it, or the dataset that it is a member of, from a file of ${srcDir}/silver`,
+          ]),
+        ]
+      : [],
+  );
 }
 
 function otherWarehouses(

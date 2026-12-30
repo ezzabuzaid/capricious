@@ -51,12 +51,9 @@ function questionArticles(up: string): string {
   );
 }
 
-function questionLinks(
-  articles: string,
-  datasets = '@capricious/datasets',
-): string {
+function questionLinks(articles: string): string {
   return `
-    import { LinkedGroups } from '${datasets}';
+    import { LinkedGroups } from '@capricious/datasets';
 
     import articles from '${articles}';
 
@@ -422,7 +419,7 @@ void test('groups that no file declares are refused, as no refresh would make th
   assert.equal(run.exitCode, 1);
   assert.ok(
     run.stderr.includes(
-      'src/gold/faq/faq.ts has 1 problem:\n- its groups are the view "silver_groups", which no file of src/silver or src/gold default-exports, so no refresh makes it: default-export it, or the dataset that it is a member of, such as its LinkedGroups, from a file of src/silver\n',
+      'src/gold/faq/faq.ts has 1 problem:\n- its groups are the view "silver_groups", which no file of src/silver or src/gold default-exports, so no refresh makes it: default-export it, or the dataset that it is a member of, from a file of src/silver\n',
     ),
     run.stderr,
   );
@@ -462,41 +459,63 @@ void test('a view of linked groups that no file declares is refused by name', as
   const run = await capriciousDatasets(project.path, 'build').run();
 
   assert.equal(run.exitCode, 1);
-  assert.ok(
-    run.stderr.includes(
-      'src/silver/a-question.ts has 1 problem:\n- it takes links from the view "silver_question_articles", which no file of src/silver or src/gold default-exports, so no refresh makes it: default-export it, or the dataset that it is a member of, such as its LinkedGroups, from a file of src/silver\n',
-    ),
-    run.stderr,
-  );
-  await missing(join(project.path, 'output'));
+  assert.match(run.stderr, /: no such table: silver_question_articles/);
+  await missing(join(project.path, 'output', 'help-desk-faq'));
 });
 
-void test('linked groups made with another copy of this package are refused, and the text names npm ls', async () => {
+void test('a view that is still read, and that no file declares any more, is refused with its reader, and so is --no-refresh after it', async () => {
   await using project = await datasetProject({
     ...faqProject,
     'src/silver/question-articles.ts': questionArticles('..'),
-    'src/silver/a-question.ts': questionLinks(
-      './question-articles.ts',
-      '../../datasets-copy/dist/index.js',
+    'src/silver/article-sizes.ts': viewFile(
+      'silver_article_sizes',
+      ['group_key', 'size'],
+      'SELECT group_key, count(*) AS size FROM Silver_Question_Articles GROUP BY group_key',
     ),
   });
-  await cp(
-    dirname(
-      fileURLToPath(import.meta.resolve('@capricious/datasets/package.json')),
-    ),
-    join(project.path, 'datasets-copy'),
-    {
-      recursive: true,
-      filter: (path) => !/\/(?:src|docs|node_modules)$/.test(path),
-    },
+  const command = (...args: string[]) =>
+    capriciousDatasets(project.path, 'build', ...args).run();
+  const declared = await command();
+  await rm(join(project.path, 'src/silver/question-articles.ts'));
+
+  const undeclared = await command();
+  const again = await command('--no-refresh');
+
+  assert.equal(declared.exitCode, 0, declared.stderr);
+  assert.equal(undeclared.exitCode, 1);
+  assert.equal(
+    undeclared.stderr,
+    'capricious-datasets: no file of src/silver or src/gold declares what the project reads, so no refresh makes it, and a build would read old rows:\n- "silver_question_articles", read by "silver_article_sizes"\ndefault-export each, or the dataset that it is a member of, from a file of src/silver, or stop reading it\n',
+  );
+  assert.equal(again.exitCode, 1);
+  assert.match(again.stderr, /: the last refresh did not finish, /);
+});
+
+void test('a view of linked groups that no file declares any more is refused, though the warehouse has an old copy', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/silver/question-articles.ts': questionArticles('..'),
+    'src/silver/a-question.ts': questionLinks('./question-articles.ts'),
+  });
+  const declared = await capriciousDatasets(project.path, 'build').run();
+  await rm(join(project.path, 'src/silver/question-articles.ts'));
+  await mkdir(join(project.path, 'src/silver/parts'));
+  await writeFile(
+    join(project.path, 'src/silver/parts/question-articles.ts'),
+    questionArticles('../..'),
+  );
+  await writeFile(
+    join(project.path, 'src/silver/a-question.ts'),
+    questionLinks('./parts/question-articles.ts'),
   );
 
-  const run = await capriciousDatasets(project.path, 'build').run();
+  const undeclared = await capriciousDatasets(project.path, 'build').run();
 
-  assert.equal(run.exitCode, 1);
+  assert.equal(declared.exitCode, 0, declared.stderr);
+  assert.equal(undeclared.exitCode, 1);
   assert.match(
-    run.stderr,
-    /a-question\.ts has 1 problem:\n- the default export is \[LinkedGroups\] of another copy of @capricious\/datasets /,
+    undeclared.stderr,
+    /\n- "silver_question_articles", read by "silver_linked_links"\n/,
   );
 });
 
