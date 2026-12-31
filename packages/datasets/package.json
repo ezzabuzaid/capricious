@@ -26,6 +26,12 @@
       "import": "./dist/batteries/linked-groups/index.js",
       "default": "./dist/batteries/linked-groups/index.js"
     },
+    "./sample": {
+      "@capricious/source": "./src/batteries/sample/index.ts",
+      "types": "./dist/batteries/sample/index.d.ts",
+      "import": "./dist/batteries/sample/index.js",
+      "default": "./dist/batteries/sample/index.js"
+    },
     "./tool-calls": {
       "@capricious/source": "./src/batteries/tool-calls/index.ts",
       "types": "./dist/batteries/tool-calls/index.d.ts",
@@ -59,12 +65,12 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "@eltjs/elt": "^0.24.104",
-    "@eltjs/elt-sqlite": "^0.24.104"
+    "@eltjs/elt": "^0.24.119",
+    "@eltjs/elt-sqlite": "^0.24.119"
   },
   "devDependencies": {
-    "@eltjs/elt": "^0.24.118",
-    "@eltjs/elt-sqlite": "^0.24.118",
+    "@eltjs/elt": "^0.24.119",
+    "@eltjs/elt-sqlite": "^0.24.119",
     "@testrig/parameterized": "^0.1.5",
     "@types/node": "26.6.11"
   }

@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 
 import { test } from '@testrig/parameterized';
 import { DirFileSystem } from '@zukhruf/fs';
+import { open } from '@zukhruf/sqlite-open';
 
 import { MtebLayout } from '@capricious/collections';
 
@@ -67,6 +68,31 @@ function questionLinks(articles: string): string {
     });
   `;
 }
+
+function sampleFile(
+  name: string,
+  { from, draw }: { readonly from: string; readonly draw: string },
+): string {
+  return `
+    import { Sample, SampleRate, SampleSize } from '@capricious/datasets/sample';
+
+    import view from '${from}';
+
+    export default new Sample({
+      name: '${name}',
+      from: view,
+      salt: 'help-desk',
+      draw: ${draw},
+    });
+  `;
+}
+
+const candidates = viewFile(
+  'silver_candidates',
+  ['_id', 'text', 'reason'],
+  `SELECT id AS _id, text, CASE WHEN text = '' THEN 'empty' END AS reason
+    FROM questions`,
+);
 
 function missing(path: string) {
   return assert.rejects(access(path), { code: 'ENOENT' });
@@ -515,6 +541,95 @@ void test('a battery that a project wrote gives a dataset its groups, and its ow
     ),
     refused.stderr,
   );
+});
+
+void test('a dataset publishes the drawn queries and counts the others, and a sample with the salt of the roles has queries on both sides', async () => {
+  // The ids decide the draw and the sides, so they are fixed: a sample whose
+  // numbers were the hash of the roles would lie on dev alone.
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/bronze/help-desk.ts': faqProject['src/bronze/help-desk.ts'].replace(
+      'questions: stream([',
+      `questions: stream([
+        ...Array.from({ length: 200 }, (_, index) => (
+          { id: 'q' + index, customer: 'c' + index, text: 'question ' + index, article: '1' }
+        )),`,
+    ),
+    'src/silver/question-groups.ts': viewFile(
+      'silver_question_groups',
+      ['query_id', 'group_key'],
+      'SELECT id AS query_id, id AS group_key FROM questions',
+    ),
+    'src/silver/candidates.ts': candidates,
+    'src/gold/faq/sample.ts': sampleFile('gold_faq_sample', {
+      from: '../../silver/candidates.ts',
+      draw: 'new SampleSize({ rows: 20 })',
+    }),
+    'src/gold/faq/queries.ts': viewFile(
+      'gold_faq_queries',
+      ['_id', 'text', 'at', 'reason'],
+      `SELECT _id, text, '2026-12-01T09:00:00Z' AS at, reason
+        FROM gold_faq_sample_rows`,
+      '../..',
+    ),
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 0, run.stderr);
+  const { splits, funnel } = await lockIn(project.path, 'help-desk-faq');
+  const sides = await Promise.all(
+    ['dev', 'test'].map(async (split) => {
+      const { queries } = await new MtebLayout({ subset: 'asked', split }).read(
+        new DirFileSystem(join(project.path, 'output/help-desk-faq')),
+      );
+      return [...queries.keys()];
+    }),
+  );
+  using database = open(join(project.path, 'output/warehouse.sqlite'), {
+    readOnly: true,
+  });
+  const drawn = database
+    .prepare('SELECT _id FROM gold_faq_sample_rows WHERE reason IS NULL')
+    .all()
+    .map(({ _id }) => String(_id));
+  assert.deepEqual(funnel, { gold_faq_queries: { empty: 1, not_drawn: 183 } });
+  assert.deepEqual(sides.flat().toSorted(), drawn.toSorted());
+  assert.deepEqual(splits, {
+    asked: { dev: sides[0]?.length, test: sides[1]?.length },
+  });
+  assert.ok(sides.every((side) => side.length > 0));
+});
+
+void test('two samples with one salt are refused, also with a view between them, and both files are named', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/silver/candidates.ts': candidates,
+    'src/silver/first.ts': sampleFile('silver_first', {
+      from: './candidates.ts',
+      draw: 'new SampleRate({ share: 0.5 })',
+    }),
+    'src/silver/between.ts': viewFile(
+      'silver_between',
+      ['_id', 'text', 'reason'],
+      'SELECT _id, text, reason FROM silver_first_rows',
+    ),
+    'src/silver/second.ts': sampleFile('silver_second', {
+      from: './between.ts',
+      draw: 'new SampleSize({ rows: 1 })',
+    }),
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.ok(
+    run.stderr.includes(
+      'src/silver/second.ts has 1 problem:\n- the name "help-desk_numbers" is the name of src/silver/first.ts too\n',
+    ),
+    run.stderr,
+  );
+  await missing(join(project.path, 'output'));
 });
 
 void test('a view of linked groups that no file declares is refused by name', async () => {

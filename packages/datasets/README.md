@@ -119,6 +119,7 @@ A battery is a ready-made class for a job that many datasets have. It makes an e
 | ------------------------------------ | --------------------------------------------------------- | --------------------------------------------------- |
 | `@capricious/datasets/linked-groups` | [the groups](#keep-linked-queries-on-one-side)            | you know which queries share a source               |
 | `@capricious/datasets/tool-calls`    | [queries and groups](#use-recorded-tool-calls-as-queries) | the queries are arguments of calls to a search tool |
+| `@capricious/datasets/sample`        | [fewer rows](#publish-a-sample-of-the-rows)               | you want to publish or label a part of the rows     |
 
 When none fits, write the view yourself.
 
@@ -269,6 +270,59 @@ A known conversation is one group, with the key `conversation:<id>`. The key is 
 
 The decisions are in [ADR 0015](./docs/adr/0015-the-queries-of-a-dataset-can-be-the-tool-calls-that-a-product-recorded.md).
 
+### Publish a sample of the rows
+
+`Sample` draws a part of the rows of a view, and draws the same ones again at the next build:
+
+```ts
+// src/gold/help-desk/sample.ts
+import { Sample, StratumSize } from '@capricious/datasets/sample';
+
+import supportQuestions from '../../silver/support-questions.ts';
+
+// a view with _id, reason and the columns of the draw
+
+export default new Sample({
+  name: 'gold_help_desk_sample',
+  from: supportQuestions,
+  salt: 'help-desk-sample',
+  draw: new StratumSize({ rows: 20, by: ['topic'] }),
+});
+```
+
+Its view `rows` has every row and column of `from`. A row that is not drawn has the reason `not_drawn`, so the queries view passes it on and the lock counts it:
+
+```ts
+// src/gold/help-desk/queries.ts
+sql: `SELECT _id, text, at, topic, reason FROM "${sample.rows.name}"`,
+```
+
+| `draw`                                         | Takes                                               | When rows arrive             |
+| ---------------------------------------------- | --------------------------------------------------- | ---------------------------- |
+| `new SampleRate({ share: 0.1 })`               | about 10 % of the rows                              | no drawn row leaves          |
+| `new SampleSize({ rows: 100 })`                | 100 rows in all                                     | a new row can push a row out |
+| `new StratumSize({ rows: 20, by: ['topic'] })` | 20 rows of each topic, or all of a topic with fewer | a new row can push a row out |
+
+- **The number of a row depends on the salt and its `_id` alone.** An edited text and another order of the rows change no draw. A larger size with the same salt holds the smaller one. With `StratumSize`, a row that gets another value in a column of `by` moves to that stratum.
+- **A row that has a reason already** keeps it and takes no place.
+- **A cap and then a total** are two samples, each with its own salt: `StratumSize({ rows: 2, by: ['site'] })`, and `SampleSize({ rows: 100 })` from its `rows`. Two samples with one salt are refused.
+- **A count holds for one draw.** A frozen query stays in the dataset, so after some releases it can hold more than the count. A rate has no such limit.
+- **Give `GroupRoles` groups of all rows**, not only of the drawn ones, or a link through a row that is not drawn is lost.
+- **Name a sample once in a query.** SQLite expands a view at each name, and refuses a statement that grows too large.
+
+> **The plain mean over a `StratumSize` sample is not the score of all rows.** A topic with 20 rows counts as much there as one with 2,000. Report each topic alone, or weight it with its total:
+>
+> ```sql
+> SELECT topic, count(*) FILTER (WHERE reason IS NULL) AS drawn,
+>   count(*) FILTER (WHERE reason IS NULL OR reason = 'not_drawn') AS total
+> FROM gold_help_desk_sample_rows
+> GROUP BY topic
+> ```
+>
+> The numbers are those of this draw, not of a dataset with earlier releases in it.
+
+The decisions are in [ADR 0019](./docs/adr/0019-a-sample-gives-each-row-a-number-that-stays-and-draws-the-lowest.md).
+
 ### Write your own battery
 
 When several of your datasets need the same view, put it in a class of your own. It needs elt alone, and nothing registers it:
@@ -347,12 +401,12 @@ help-desk
 
 `--no-refresh` is refused when the last refresh did not finish, or when a `.ts` file of `src` changed since; `card.md` can change. The command keeps what it refreshed in `<warehouse>.refreshed.json`. It does not see a change of a package, of an environment variable or of any other file, so run without `--no-refresh` after one.
 
-| Exit code | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0         | every dataset is built, or staged. For `publish`: the dataset is published, was published before, or its plan is shown                                                                                                                                                                                                                                                                                                                                                                          |
-| 1         | nothing is built, as a file does not declare what its folder holds, the refresh failed, or `--no-refresh` is refused; or a dataset failed, which does not stop the others. For `stage`: a file is wrong, the trial server did not start, or a dataset is not built, its lock is not as the build wrote it or its upload failed, which does not stop the others. For `publish`: the draft or the repository is refused, or the upload failed or cannot be read back; the message says what to do |
-| 2         | a wrong command line, such as a name that no dataset has, `stage --no-refresh`, or `publish` with no name                                                                                                                                                                                                                                                                                                                                                                                       |
-| 9         | Node cannot read the file of `--env-file`, which it reads itself before the command starts                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Exit code | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0         | every dataset is built, or staged. For `publish`: the dataset is published, was published before, or its plan is shown                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 1         | nothing is built, as a file does not declare what its folder holds, the refresh failed, the datasets read a view or table that no file declares, or `--no-refresh` is refused; or a dataset failed, which does not stop the others. For `stage`: a file is wrong, the trial server did not start, or a dataset is not built, its lock is not as the build wrote it or its upload failed, which does not stop the others. For `publish`: the draft or the repository is refused, or the upload failed or cannot be read back; the message says what to do |
+| 2         | a wrong command line, such as a name that no dataset has, `stage --no-refresh`, or `publish` with no name                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| 9         | Node cannot read the file of `--env-file`, which it reads itself before the command starts                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 Ctrl-C stops the run and ends the command by SIGINT. When a declaration leaves something open, such as a server, the command names it on stderr one second after the work, and ends. The decisions are in [ADR 0011](./docs/adr/0011-one-command-finds-the-declarations-by-their-folder-refreshes-every-table-and-builds-the-datasets.md).
 
@@ -666,6 +720,35 @@ export class LinkedGroups extends CompositeDataset<SQLiteTable> {
 }
 ```
 
+`@capricious/datasets/sample`:
+
+```ts
+export class Sample extends CompositeDataset<SQLiteTable> {
+  constructor(options: {
+    name: string;
+    from: View; // _id, reason and the columns that draw reads
+    salt: string; // of this sample alone
+    draw: Draw;
+  });
+  readonly rows: View; // the rows and columns of from, with the reason not_drawn
+}
+
+export interface Draw {
+  readonly description: string; // the rule as a sentence
+  readonly reads: readonly string[]; // columns of from
+  selectDrawn(names: { row: string; number: string }): string; // an SQL condition
+}
+export class SampleRate implements Draw {
+  constructor(options: { share: number }); // above 0 and below 1
+}
+export class SampleSize implements Draw {
+  constructor(options: { rows: number });
+}
+export class StratumSize implements Draw {
+  constructor(options: { rows: number; by: readonly [string, ...string[]] });
+}
+```
+
 `@capricious/datasets/tool-calls`:
 
 ```ts
@@ -738,6 +821,7 @@ export class OwnGroup implements WithoutConversation {}
 - [ADR 0016](./docs/adr/0016-linked-groups-join-the-queries-that-share-a-source-directly-or-through-others.md): linked groups join the queries that share a source, directly or through others (superseded in part by ADR 0018: they have an entry of their own).
 - [ADR 0017](./docs/adr/0017-a-declaration-that-makes-no-sense-is-refused-by-a-family-with-one-leaf-for-each-next-step.md): a declaration that makes no sense is refused by a family with one leaf for each next step (superseded in part by ADR 0018: a battery refuses with `TypeError` or `RangeError`).
 - [ADR 0018](./docs/adr/0018-a-battery-makes-a-view-for-a-place-of-the-core-and-the-core-knows-no-battery.md): a battery makes a view for a place of the core, and the core knows no battery.
+- [ADR 0019](./docs/adr/0019-a-sample-gives-each-row-a-number-that-stays-and-draws-the-lowest.md): a sample gives each row a number that stays, and draws the lowest.
 
 **Copied code**
 
