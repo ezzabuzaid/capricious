@@ -611,6 +611,7 @@ export class DatasetBuilder {
     subsets: readonly Subset[]; // one or more, with views of one warehouse
     repo: string; // owner/name on Hugging Face
   });
+  readonly views: readonly View[]; // each view that it reads, once: a Pipeline of your own has to refresh them
   readonly roles: GroupRoles;
   build(options: {
     output: string; // the folder that an upload sends
@@ -812,7 +813,7 @@ export class OwnGroup implements WithoutConversation {}
 - [ADR 0008](./docs/adr/0008-a-builder-describes-one-dataset-and-each-subset-holds-its-own-splits.md): a builder describes one dataset, and each subset holds its own splits (superseded in part by ADR 0009, and on 2026-12-26: `build` gets the output, the releases folder and the card).
 - [ADR 0009](./docs/adr/0009-build-makes-the-release-and-the-upload-freezes-it.md): build makes the release, and the upload freezes it (superseded in part on 2026-12-23: the builder has no `warehouse` option, and on 2026-12-26: `build` gets the output, the releases folder and the card; amended by ADR 0013: `publish` uploads and writes the record; superseded in part by ADR 0020: the builder brings no views).
 - [ADR 0010](./docs/adr/0010-a-subset-declares-the-extra-fields-of-its-queries-as-features.md): a subset declares the extra fields of its queries as features (amended by ADR 0014: `build` refuses a feature that its view has no column for).
-- [ADR 0011](./docs/adr/0011-one-command-finds-the-declarations-by-their-folder-refreshes-every-table-and-builds-the-datasets.md): one command finds the declarations by their folder, refreshes every table and builds the datasets (superseded in part by ADR 0012: `build` is not the one verb; amended by ADR 0018: a view that no file declares is refused after the refresh).
+- [ADR 0011](./docs/adr/0011-one-command-finds-the-declarations-by-their-folder-refreshes-every-table-and-builds-the-datasets.md): one command finds the declarations by their folder, refreshes every table and builds the datasets (superseded in part by ADR 0012: `build` is not the one verb; amended by ADR 0018: a view that no file declares is refused after the refresh, and by ADR 0020: each view of a dataset is checked before it).
 - [ADR 0012](./docs/adr/0012-stage-uploads-a-draft-to-a-trial-server-that-the-command-starts-itself.md): stage uploads a draft to a trial server that the command starts itself.
 - [ADR 0013](./docs/adr/0013-publish-uploads-a-draft-with-hf-and-writes-its-record.md): publish uploads a draft with hf and writes its record.
 - [ADR 0014](./docs/adr/0014-a-corpus-declares-the-extra-columns-of-its-documents-once-for-the-subsets-that-share-it.md): a corpus declares the extra columns of its documents, once for the subsets that share it.
