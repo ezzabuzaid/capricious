@@ -1,17 +1,10 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
-import {
-  Connection,
-  Copy,
-  type DeclaredDataset,
-  IterableSource,
-  Pipeline,
-} from '@eltjs/elt';
+import { Connection, Copy, IterableSource, Pipeline } from '@eltjs/elt';
 import {
   SQLiteDestination,
   SQLiteSyncHistory,
-  type SQLiteTable,
   View,
   warehouse,
 } from '@eltjs/elt-sqlite';
@@ -29,6 +22,10 @@ import {
   Split,
   Subset,
 } from '../../index.ts';
+import {
+  type Given,
+  datasetsToRefresh,
+} from '../../testing/datasets-to-refresh.ts';
 import { LinkedGroups } from '../linked-groups/index.ts';
 import {
   ConversationGroups,
@@ -82,7 +79,7 @@ const nullableText = {
 async function load(
   calls: ToolCalls,
   rows: readonly Call[],
-  derived: readonly DeclaredDataset<SQLiteTable>[],
+  derived: readonly Given[],
 ) {
   const source = new IterableSource({
     identity: 'tool-calls-test',
@@ -125,7 +122,7 @@ async function load(
         ],
       }),
     ],
-    derived: [calls, ...derived],
+    derived: datasetsToRefresh([calls, ...derived]),
     admission: new SemaphoreSlim(1),
   }).run();
 }

@@ -28,6 +28,7 @@ import {
 } from '../index.ts';
 import { lockFile } from '../release/release-lock.ts';
 import type { Declaration, SubsetRows } from '../testing/build-declaration.ts';
+import { datasetsToRefresh } from '../testing/datasets-to-refresh.ts';
 
 const builtFile = z.strictObject({ locks: z.tuple([lockFile]) });
 
@@ -209,7 +210,7 @@ async function builderOver(
         ],
       }),
     ],
-    derived: [silverGroups, builder],
+    derived: datasetsToRefresh([silverGroups, builder]),
     admission: new SemaphoreSlim(1),
   }).run();
   return builder;

@@ -340,7 +340,7 @@ help-desk-faq
 
 - Ann's two questions (10 and 11) are both on `test`. The group is the customer, so a tool that is tuned on `dev` has seen nothing of Ann.
 - The empty question and the one that nobody solved are not in the folder, and the command and the lock say how many were left out and why.
-- No list of the tables is written: the command finds the files, and elt puts each table after what it reads. The dataset brings its own three views.
+- No list of the tables is written: the command finds the files, and elt puts each table after what it reads. The dataset reads its views, and a file of its own declares each.
 - The second build reads the same tables and gives the same digest. A digest holds the point of the warehouse that was read, so yours is another one.
 
 ## Things to know

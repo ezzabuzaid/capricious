@@ -4,9 +4,7 @@
 
 ```ts
 
-import { CompositeDataset } from '@eltjs/elt';
 import type { DerivedDatasetStatus } from '@eltjs/elt-sqlite';
-import type { SQLiteTable } from '@eltjs/elt-sqlite';
 import type { View } from '@eltjs/elt-sqlite';
 import z from 'zod';
 
@@ -29,7 +27,7 @@ export class Corpus {
 }
 
 // @public (undocumented)
-export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
+export class DatasetBuilder {
     constructor(input: {
         name: string;
         roles: GroupRoles;
@@ -45,13 +43,12 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
         };
     }): Promise<BuildResult>;
     // (undocumented)
-    readonly members: readonly [View, ...View[]];
-    // (undocumented)
     readonly name: string;
     // (undocumented)
     readonly repo: string;
     // (undocumented)
     readonly roles: GroupRoles;
+    readonly views: readonly View[];
 }
 
 // @public

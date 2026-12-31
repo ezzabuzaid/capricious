@@ -8,7 +8,7 @@ import {
   type DeclaredDataset,
   DerivedDataset,
 } from '@eltjs/elt';
-import { SQLiteDestination, type SQLiteTable, View } from '@eltjs/elt-sqlite';
+import { SQLiteDestination, type SQLiteTable } from '@eltjs/elt-sqlite';
 import plur from 'plur';
 
 import {
@@ -18,6 +18,7 @@ import {
 } from '@capricious/declarations/folder-loader';
 
 import { DatasetBuilder } from '../dataset-builder.ts';
+import { sqliteKey } from './sqlite-key.ts';
 
 export const srcDir = 'src';
 
@@ -25,7 +26,6 @@ type Declared<T> = { readonly file: string; readonly value: T };
 
 export type Project = {
   readonly connections: readonly Connection<SQLiteTable>[];
-  /** Without the views that a DatasetBuilder brings. */
   readonly derived: readonly DeclaredDataset<SQLiteTable>[];
   readonly datasets: readonly Declared<DatasetBuilder>[];
   /** The path of the one SQLite file that every declaration writes. */
@@ -43,12 +43,11 @@ const bronze: Holds<Connection<SQLiteTable>> = {
 };
 const silver: Holds<DeclaredDataset<SQLiteTable>> = {
   what: 'a derived dataset of @eltjs/elt, such as a View',
-  is: (value): value is DeclaredDataset<SQLiteTable> =>
-    isDerived(value) && !(value instanceof DatasetBuilder),
-};
-const gold: Holds<DeclaredDataset<SQLiteTable>> = {
-  what: 'a DatasetBuilder, or a derived dataset of @eltjs/elt, such as a View',
   is: isDerived,
+};
+const gold: Holds<DatasetBuilder | DeclaredDataset<SQLiteTable>> = {
+  what: 'a DatasetBuilder, or a derived dataset of @eltjs/elt, such as a View',
+  is: (value) => value instanceof DatasetBuilder || isDerived(value),
 };
 
 function isDerived(value: unknown): value is DeclaredDataset<SQLiteTable> {
@@ -68,15 +67,14 @@ export async function loadProject(): Promise<Project> {
       ]),
     );
   }
+  const datasets: Declared<DatasetBuilder>[] = [];
   const goldFiles = await srcFiles('gold/*/*.ts');
   for (const folder of new Set(goldFiles.map((file) => dirname(file))))
-    derived.push(...(await loadFolder(folder, gold, problems)));
+    for (const { file, value } of await loadFolder(folder, gold, problems))
+      if (value instanceof DatasetBuilder) datasets.push({ file, value });
+      else derived.push({ file, value });
   if (problems.length > 0) throw refusal(problems);
 
-  const datasets = derived.filter(
-    (each): each is Declared<DatasetBuilder> =>
-      each.value instanceof DatasetBuilder,
-  );
   const [first] = datasets;
   if (first === undefined)
     throw refusal([
@@ -84,31 +82,22 @@ export async function loadProject(): Promise<Project> {
         'no file of a folder in it default-exports a DatasetBuilder, so there is nothing to build',
       ]),
     ]);
-  const brought = new Set<unknown>(
-    datasets.flatMap(({ value }) => value.members),
-  );
-  const listed = derived.filter(({ value }) => !brought.has(value));
+  const declared = withMembers(derived);
   const clashes = [
-    ...sameNames(
-      connections.map(({ file, value }) => ({
-        file,
-        name: value.name,
-        value,
-        broughtBy: file,
-        member: false,
-      })),
-    ),
-    ...sameNames(derivedNames(derived, listed)),
+    // elt keeps two connections apart whose names differ only in case.
+    ...sameNames(connections, (name) => name),
+    ...sameNames(declared, sqliteKey),
+    ...sameNames(datasets, sqliteKey),
     ...sameRepos(datasets),
     ...otherWarehouses(connections, derived),
-    ...undeclaredGroups(datasets, derived),
+    ...undeclaredViews(datasets, declared),
   ];
   if (clashes.length > 0) throw refusal(clashes);
   return {
     connections: connections.map(({ value }) => value),
-    derived: listed.map(({ value }) => value),
+    derived: derived.map(({ value }) => value),
     datasets,
-    warehouse: first.value.members[0].into.path,
+    warehouse: first.value.roles.groups.into.path,
   };
 }
 
@@ -166,8 +155,6 @@ function describe(value: unknown): string {
     : inspect(value, { depth: -1, maxStringLength: 40 });
 }
 
-// A DatasetBuilder of another copy can extend the CompositeDataset of this one,
-// so it is asked for what it is before its layer is.
 const declarable = [
   { type: Connection, from: '@eltjs/elt' },
   { type: DerivedDataset, from: '@eltjs/elt' },
@@ -191,70 +178,43 @@ function otherCopy(value: unknown): string | undefined {
   )?.from;
 }
 
-type Named = {
-  readonly file: string;
-  readonly name: string;
-  readonly value: unknown;
-  /** The file that gives the value to the pipeline. */
-  readonly broughtBy: string;
-  /** Whether that file brings it in a dataset or composite. */
-  readonly member: boolean;
-};
+type Named = Declared<{ readonly name: string }>;
 
-/** Each name that the pipeline gets, with the file that brings it there. */
-function derivedNames(
+/** Each composite and what it holds, since elt gives every one of them a name. */
+function withMembers(
   derived: readonly Declared<DeclaredDataset<SQLiteTable>>[],
-  listed: typeof derived,
-): Named[] {
-  const files = new Map<unknown, string>(
-    derived.map(({ file, value }) => [value, file]),
-  );
-  return listed.flatMap(({ file, value }) =>
+): Declared<DeclaredDataset<SQLiteTable>>[] {
+  return derived.flatMap(({ file, value }) =>
     value instanceof CompositeDataset
-      ? [
-          { file, name: value.name, value, broughtBy: file, member: false },
-          ...value.members.map((member) => {
-            const own = files.get(member);
-            return {
-              file: own === undefined ? file : `${own} (in ${file})`,
-              name: member.name,
-              value: member,
-              broughtBy: file,
-              member: true,
-            };
-          }),
-        ]
-      : [{ file, name: value.name, value, broughtBy: file, member: false }],
+      ? [value, ...value.members].map((each) => ({ file, value: each }))
+      : [{ file, value }],
   );
 }
 
-function sameNames(named: readonly Named[]): DeclarationError[] {
+/** `keyOf` gives one key to names that are one name. */
+function sameNames(
+  declared: readonly Named[],
+  keyOf: (name: string) => string,
+): DeclarationError[] {
   const problems: DeclarationError[] = [];
   const first = new Map<string, Named>();
-  for (const each of named) {
-    const { file, name, value, broughtBy } = each;
-    const other = first.get(name);
-    if (other === undefined) first.set(name, each);
-    else if (other.value !== value)
-      problems.push(
-        new DeclarationError(file, [
-          `the name "${name}" is the name of ${other.file} too`,
-        ]),
-      );
-    else if (value instanceof View && (each.member || other.member))
-      problems.push(
-        new DeclarationError(broughtBy, [
-          `one view, "${name}", belongs to this file and to ${other.broughtBy}: a view belongs to one dataset or composite, so give each a view of its own`,
-        ]),
-      );
-    else
-      problems.push(
-        new DeclarationError(broughtBy, [
-          `it brings "${name}", which ${other.broughtBy} brings too: keep it in one of the two`,
-        ]),
-      );
+  for (const each of declared) {
+    const key = keyOf(each.value.name);
+    const other = first.get(key);
+    if (other === undefined) first.set(key, each);
+    else problems.push(new DeclarationError(each.file, [clash(each, other)]));
   }
   return problems;
+}
+
+function clash({ value }: Named, other: Named): string {
+  const { name } = value;
+  if (value === other.value)
+    return `it brings "${name}", which ${other.file} brings too: keep it in one of the two`;
+  const taken = `the name "${name}" is the name of ${other.file} too`;
+  return name === other.value.name
+    ? taken
+    : `${taken}, which writes it "${other.value.name}": names that differ only in case are one name`;
 }
 
 /** Two datasets of one repo would replace the release of each other there. */
@@ -277,25 +237,23 @@ function sameRepos(
   return problems;
 }
 
-/** The groups that no refresh makes, so a build would read old ones, or none. */
-function undeclaredGroups(
+/** The views that no refresh makes, so a build would read old ones, or none. */
+function undeclaredViews(
   datasets: readonly Declared<DatasetBuilder>[],
-  derived: readonly Declared<DeclaredDataset<SQLiteTable>>[],
+  declared: readonly Declared<DeclaredDataset<SQLiteTable>>[],
 ): DeclarationError[] {
-  const declared = new Set<unknown>(
-    derived.flatMap(({ value }) =>
-      value instanceof CompositeDataset ? value.members : [value],
-    ),
-  );
-  return datasets.flatMap(({ file, value: { roles } }) =>
-    roles.groups instanceof View && !declared.has(roles.groups)
-      ? [
-          new DeclarationError(file, [
-            `its groups are the view "${roles.groups.name}", which no file of ${srcDir}/silver or ${srcDir}/gold default-exports, so no refresh makes it: default-export it, or the dataset that it is a member of, from a file of ${srcDir}/silver`,
-          ]),
-        ]
-      : [],
-  );
+  const made = new Set<unknown>(declared.map(({ value }) => value));
+  return datasets.flatMap(({ file, value: { views } }) => {
+    const problems = views
+      .filter((view) => !made.has(view))
+      .map(({ name }) => {
+        const other = declared.find(({ value }) => value.name === name);
+        return other === undefined
+          ? `it reads the view "${name}", which no file of ${srcDir}/silver or ${srcDir}/gold default-exports, so no refresh makes it: default-export it, or the dataset that it is a member of, from a file of ${srcDir}/silver or of a folder of ${srcDir}/gold`
+          : `it reads a view "${name}" that is not the one of ${other.file}: import it from there, or give one of the two another name`;
+      });
+    return problems.length > 0 ? [new DeclarationError(file, problems)] : [];
+  });
 }
 
 function otherWarehouses(

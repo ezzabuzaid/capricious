@@ -7,7 +7,6 @@ import { inspect } from 'node:util';
 import {
   Connection,
   Copy,
-  type DerivedDataset,
   IterableSource,
   type LoadedRow,
   Pipeline,
@@ -18,7 +17,6 @@ import {
   ComputedDataset,
   SQLiteDestination,
   SQLiteSyncHistory,
-  type SQLiteTable,
   View,
   warehouse,
 } from '@eltjs/elt-sqlite';
@@ -50,6 +48,10 @@ import {
   UnknownReleaseError,
 } from './index.ts';
 import { ReleaseLock, lockFile } from './release/release-lock.ts';
+import {
+  type Given,
+  datasetsToRefresh,
+} from './testing/datasets-to-refresh.ts';
 
 type DocumentRow = { _id: string; title: string | null; text: string };
 type QueryRow = {
@@ -210,7 +212,7 @@ function ticketsView(destination: SQLiteDestination) {
 async function load(
   destination: SQLiteDestination,
   { documents, queries, answers }: Rows,
-  derived: readonly (DerivedDataset<SQLiteTable> | DatasetBuilder)[],
+  derived: readonly Given[],
 ) {
   const source = new IterableSource({
     identity: 'gold-test',
@@ -285,7 +287,7 @@ async function load(
         ],
       }),
     ],
-    derived,
+    derived: datasetsToRefresh(derived),
     admission: new SemaphoreSlim(1),
   }).run();
 }
@@ -1320,9 +1322,7 @@ function neighborsIn(path: string, rule: CleanTexts) {
     destination,
     first,
     second,
-    derived: [
-      ...new Set([groups, cleaned, ...first.members, ...second.members]),
-    ],
+    derived: [groups, cleaned, first, second],
     paths,
     neighborPaths: { ...paths, output: join(path, 'output', 'neighbor') },
   };
@@ -1734,7 +1734,7 @@ test('groups that are a View of another warehouse are refused with InvalidDeclar
   );
 });
 
-test('the members are each distinct View once, in the order of the subsets', async () => {
+test('the views are each distinct View once, in the order of the subsets', async () => {
   await using scratch = await scratchFolder();
   const { corpus, queriesView, qrels, options } = datasetIn(scratch.path);
   const keyword = queriesView('gold_keyword', 'k');
@@ -1760,8 +1760,14 @@ test('the members are each distinct View once, in the order of the subsets', asy
   });
 
   assert.deepEqual(
-    builder.members.map(({ name }) => name),
-    ['gold_corpus', 'gold_keyword', 'gold_similar', 'gold_qrels'],
+    builder.views.map(({ name }) => name),
+    [
+      'gold_corpus',
+      'gold_keyword',
+      'gold_similar',
+      'gold_qrels',
+      'silver_groups',
+    ],
   );
 });
 

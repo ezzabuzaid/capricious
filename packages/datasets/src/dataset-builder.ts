@@ -1,8 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
 
-import { CompositeDataset } from '@eltjs/elt';
-import type { SQLiteDestination, SQLiteTable, View } from '@eltjs/elt-sqlite';
+import type { SQLiteDestination, View } from '@eltjs/elt-sqlite';
 
 import { checkCopies, checkRelease } from './checks/release-checks.ts';
 import type { FailedCheck } from './checks/release-refused.ts';
@@ -42,9 +41,10 @@ export type BuildResult = {
   readonly warnings: readonly FailedCheck[];
 };
 
-export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
+export class DatasetBuilder {
   readonly name: string;
-  readonly members: readonly [View, ...View[]];
+  /** Each view that the dataset reads, once. A pipeline has to refresh them. */
+  readonly views: readonly View[];
   readonly roles: GroupRoles;
   readonly repo: string;
   readonly #warehouse: SQLiteDestination;
@@ -61,22 +61,23 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     subsets: readonly Subset[];
     repo: string;
   }) {
-    super();
     if (!pathSegment.test(name))
       throw new DeclaredNameError({ of: 'dataset', name });
-    const [first, ...rest] = new Set(
+    const [first] = subsets;
+    if (first === undefined) throw new MissingPartError('subset', name);
+    const { view } = first.corpus;
+    const views = new Set(
       subsets.flatMap(({ corpus, queries, qrels }) =>
         qrels === undefined
           ? [corpus.view, queries]
           : [corpus.view, queries, qrels],
       ),
-    );
-    if (first === undefined) throw new MissingPartError('subset', name);
-    const stray = [...rest, roles.groups].find(
-      ({ into }) => into.path !== first.into.path,
-    );
+    ).add(roles.groups);
+    const stray = views
+      .values()
+      .find(({ into }) => into.path !== view.into.path);
     if (stray !== undefined)
-      throw new TwoWarehousesError({ dataset: name, views: [first, stray] });
+      throw new TwoWarehousesError({ dataset: name, views: [view, stray] });
     const subsetNames = subsets.map((subset) => subset.name);
     if (new Set(subsetNames).size !== subsetNames.length)
       throw new RepeatedNameError({
@@ -91,8 +92,8 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     if (!repoId.test(repo))
       throw new DeclaredNameError({ of: 'repo', dataset: name, name: repo });
     this.name = name;
-    this.members = Object.freeze([first, ...rest] as const);
-    this.#warehouse = first.into;
+    this.views = Object.freeze([...views]);
+    this.#warehouse = view.into;
     this.roles = roles;
     this.#subsets = Object.freeze(declared);
     this.repo = repo;
@@ -144,10 +145,7 @@ export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
     using reading = answer;
     // After the reading is open, so a pipeline that still runs is seen as
     // refreshing and refused. One that ends in between is not seen (elt #11793).
-    const fingerprints = readFingerprints(this.#warehouse.path, [
-      ...this.members,
-      this.roles.groups,
-    ]);
+    const fingerprints = readFingerprints(this.#warehouse.path, this.views);
     const release = assembleRelease(reading, {
       dataset: this.name,
       fingerprints,

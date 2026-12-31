@@ -10,6 +10,8 @@ Superseded in part on 2026-12-26 (#11186) for point 1, "`build()` takes nothing"
 
 Amended on 2026-12-27 (#11454) for point 2. `capricious-datasets publish` starts the upload and writes the record, in place of a person ([ADR 0013](./0013-publish-uploads-a-draft-with-hf-and-writes-its-record.md)). A person still commits the record.
 
+Superseded in part on 2026-12-31 (#12123) for point 4. The builder is no entry of the pipeline and brings no views: a file declares each view, and a dataset reads it ([ADR 0020](./0020-a-dataset-reads-views-and-owns-none.md)).
+
 Status: Accepted 2026-12-22 (backlog #9393).
 
 Decision-makers: Ezz (the owner), in the session 556e2131. To the question of how a dataset declares its releases he asked "what is a release and should not running the framework create the release by itself", and then picked "Yes, declare nothing". He saw the whole API in five parts and said "Go, build it".

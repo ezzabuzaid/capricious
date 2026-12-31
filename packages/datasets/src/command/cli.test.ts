@@ -15,7 +15,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 
@@ -93,6 +93,14 @@ const candidates = viewFile(
   `SELECT id AS _id, text, CASE WHEN text = '' THEN 'empty' END AS reason
     FROM questions`,
 );
+
+/** The file of a dataset of `goldFolder`, with one text replaced. */
+function datasetFile(name: string, old: string, text: string) {
+  const path = `src/gold/${name}/${name}.ts`;
+  const file = String(goldFolder(name)[path]);
+  assert.ok(file.includes(old));
+  return { [path]: file.replace(old, text) };
+}
 
 function missing(path: string) {
   return assert.rejects(access(path), { code: 'ENOENT' });
@@ -383,20 +391,95 @@ void test('two declarations of one name are refused, and both files are named', 
       ['id'],
       'SELECT id FROM questions',
     ),
+    'src/silver/loud.ts': viewFile(
+      'GOLD_FAQ_QRELS',
+      ['id'],
+      'SELECT id FROM questions',
+    ),
   });
 
   const run = await capriciousDatasets(project.path, 'build').run();
 
   assert.equal(run.exitCode, 1);
-  assert.match(
-    run.stderr,
-    /src\/silver\/question-groups\.ts has 1 problem:\n- the name "silver_question_groups" is the name of src\/silver\/again\.ts too/,
-  );
-  assert.match(
-    run.stderr,
-    /src\/gold\/faq\/corpus\.ts \(in src\/gold\/faq\/faq\.ts\) has 1 problem:\n- the name "gold_faq_corpus" is the name of src\/silver\/corpus\.ts too/,
-  );
+  assert.deepEqual(run.stderr.split('\n'), [
+    'capricious-datasets: the project has 3 wrong declarations, so nothing is refreshed or built',
+    'src/silver/question-groups.ts has 1 problem:',
+    '- the name "silver_question_groups" is the name of src/silver/again.ts too',
+    'src/gold/faq/corpus.ts has 1 problem:',
+    '- the name "gold_faq_corpus" is the name of src/silver/corpus.ts too',
+    'src/gold/faq/qrels.ts has 1 problem:',
+    '- the name "gold_faq_qrels" is the name of src/silver/loud.ts too, which writes it "GOLD_FAQ_QRELS": names that differ only in case are one name',
+    '',
+  ]);
   await missing(join(project.path, 'output'));
+});
+
+void test('two datasets of one name are refused, also in another case, and both files are named', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    ...goldFolder('second'),
+    ...datasetFile(
+      'second',
+      "name: 'help-desk-second'",
+      "name: 'help-desk-faq'",
+    ),
+    ...goldFolder('third'),
+    ...datasetFile('third', "name: 'help-desk-third'", "name: 'Help-Desk-FAQ'"),
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.deepEqual(run.stderr.split('\n'), [
+    'capricious-datasets: the project has 2 wrong declarations, so nothing is refreshed or built',
+    'src/gold/second/second.ts has 1 problem:',
+    '- the name "help-desk-faq" is the name of src/gold/faq/faq.ts too',
+    'src/gold/third/third.ts has 1 problem:',
+    '- the name "Help-Desk-FAQ" is the name of src/gold/faq/faq.ts too, which writes it "help-desk-faq": names that differ only in case are one name',
+    '',
+  ]);
+  await missing(join(project.path, 'output'));
+});
+
+void test('a dataset can have the name of a view that it reads', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    ...datasetFile('faq', "name: 'help-desk-faq'", "name: 'gold_faq_queries'"),
+    'releases/gold_faq_queries/.gitkeep': '',
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 0, run.stderr);
+  const { splits } = await lockIn(project.path, 'gold_faq_queries');
+  assert.deepEqual(splits, { asked: { dev: 2, test: 1 } });
+});
+
+void test('two datasets that import one corpus are both built from it, and the view is refreshed once', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    ...goldFolder('second'),
+    ...datasetFile('second', "'./corpus.ts'", "'../faq/corpus.ts'"),
+  });
+  await rm(join(project.path, 'src/gold/second/corpus.ts'));
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 0, run.stderr);
+  assert.match(
+    run.stdout,
+    /^1 connection, 6 derived datasets, 2 datasets to build\n/,
+  );
+  const locks = await Promise.all(
+    ['help-desk-faq', 'help-desk-second'].map((name) =>
+      lockIn(project.path, name),
+    ),
+  );
+  const [first, other] = locks.map(
+    ({ fingerprints }) => fingerprints['gold_faq_corpus'],
+  );
+  assert.match(String(first), /^[0-9a-f]{64}$/);
+  assert.equal(other, first);
 });
 
 void test('two datasets of one repo are refused, and both files are named', async () => {
@@ -424,35 +507,49 @@ void test('two datasets of one repo are refused, and both files are named', asyn
   await missing(join(project.path, 'output'));
 });
 
-void test('groups that no file declares are refused, as no refresh would make them', async () => {
-  await using project = await datasetProject({
-    ...faqProject,
-    'src/silver/parts/groups.ts': viewFile(
-      'silver_groups',
-      ['query_id', 'group_key'],
-      'SELECT id AS query_id, id AS group_key FROM questions',
-      '../..',
-    ),
-  });
+void test('each view of a dataset that no file declares is refused by name, before a refresh, though the warehouse has an old copy of it', async () => {
+  await using project = await datasetProject(faqProject);
+  const declared = await capriciousDatasets(project.path, 'build').run();
+  const parts = join(project.path, 'src/gold/faq/parts');
+  await mkdir(parts);
+  // A file one folder deeper is a helper, which the command does not load.
+  for (const file of [
+    'src/gold/faq/corpus.ts',
+    'src/gold/faq/queries.ts',
+    'src/gold/faq/qrels.ts',
+    'src/silver/question-groups.ts',
+  ]) {
+    const view = await readFile(join(project.path, file), 'utf8');
+    await rm(join(project.path, file));
+    await writeFile(
+      join(parts, basename(file)),
+      view.replace(/'[./]+destination\.ts'/, "'../../../destination.ts'"),
+    );
+  }
   const faq = join(project.path, 'src/gold/faq/faq.ts');
   await writeFile(
     faq,
-    (await readFile(faq, 'utf8')).replace(
-      'silver/question-groups.ts',
-      'silver/parts/groups.ts',
-    ),
+    (await readFile(faq, 'utf8'))
+      .replaceAll("'./", "'./parts/")
+      .replace('../../silver/', './parts/'),
   );
 
   const run = await capriciousDatasets(project.path, 'build').run();
 
+  assert.equal(declared.exitCode, 0, declared.stderr);
   assert.equal(run.exitCode, 1);
-  assert.ok(
-    run.stderr.includes(
-      'src/gold/faq/faq.ts has 1 problem:\n- its groups are the view "silver_groups", which no file of src/silver or src/gold default-exports, so no refresh makes it: default-export it, or the dataset that it is a member of, from a file of src/silver\n',
-    ),
-    run.stderr,
-  );
-  await missing(join(project.path, 'output'));
+  assert.equal(run.stdout, '');
+  const undeclared = (view: string) =>
+    `- it reads the view "${view}", which no file of src/silver or src/gold default-exports, so no refresh makes it: default-export it, or the dataset that it is a member of, from a file of src/silver or of a folder of src/gold`;
+  assert.deepEqual(run.stderr.split('\n'), [
+    'capricious-datasets: the project has 1 wrong declaration, so nothing is refreshed or built',
+    'src/gold/faq/faq.ts has 4 problems:',
+    undeclared('gold_faq_corpus'),
+    undeclared('gold_faq_queries'),
+    undeclared('gold_faq_qrels'),
+    undeclared('silver_question_groups'),
+    '',
+  ]);
 });
 
 void test('linked groups refresh with the project and give a dataset its groups', async () => {
@@ -543,7 +640,7 @@ void test('a battery that a project wrote gives a dataset its groups, and its ow
   );
 });
 
-void test('a dataset publishes the drawn queries and counts the others, and a sample with the salt of the roles has queries on both sides', async () => {
+void test('a subset takes the view of a sample as it is, publishes the drawn queries and counts the others, and a sample with the salt of the roles has queries on both sides', async () => {
   // The ids decide the draw and the sides, so they are fixed: a sample whose
   // numbers were the hash of the roles would lie on dev alone.
   await using project = await datasetProject({
@@ -560,17 +657,14 @@ void test('a dataset publishes the drawn queries and counts the others, and a sa
       ['query_id', 'group_key'],
       'SELECT id AS query_id, id AS group_key FROM questions',
     ),
-    'src/silver/candidates.ts': candidates,
     'src/gold/faq/sample.ts': sampleFile('gold_faq_sample', {
-      from: '../../silver/candidates.ts',
+      from: './queries.ts',
       draw: 'new SampleSize({ rows: 20 })',
     }),
-    'src/gold/faq/queries.ts': viewFile(
-      'gold_faq_queries',
-      ['_id', 'text', 'at', 'reason'],
-      `SELECT _id, text, '2026-12-01T09:00:00Z' AS at, reason
-        FROM gold_faq_sample_rows`,
-      '../..',
+    ...datasetFile(
+      'faq',
+      "import queries from './queries.ts';",
+      "import sample from './sample.ts';\nconst queries = sample.rows;",
     ),
   });
 
@@ -593,12 +687,73 @@ void test('a dataset publishes the drawn queries and counts the others, and a sa
     .prepare('SELECT _id FROM gold_faq_sample_rows WHERE reason IS NULL')
     .all()
     .map(({ _id }) => String(_id));
-  assert.deepEqual(funnel, { gold_faq_queries: { empty: 1, not_drawn: 183 } });
+  assert.deepEqual(funnel, {
+    gold_faq_sample_rows: { empty: 1, not_drawn: 183 },
+  });
   assert.deepEqual(sides.flat().toSorted(), drawn.toSorted());
   assert.deepEqual(splits, {
     asked: { dev: sides[0]?.length, test: sides[1]?.length },
   });
   assert.ok(sides.every((side) => side.length > 0));
+});
+
+void test('a size over a cap builds on a new warehouse, though its file and the file of its reader sort before the cap', async () => {
+  const total = sampleFile('silver_total', {
+    from: './c-cap.ts',
+    draw: 'new SampleSize({ rows: 1 })',
+  })
+    .replace('from: view', 'from: view.rows')
+    .replace("salt: 'help-desk'", "salt: 'help-desk-total'");
+  await using project = await datasetProject({
+    ...faqProject,
+    'src/silver/a-reader.ts': viewFile(
+      'silver_reader',
+      ['_id', 'reason'],
+      'SELECT _id, reason FROM silver_total_rows',
+    ),
+    'src/silver/b-total.ts': total,
+    'src/silver/c-cap.ts': sampleFile('silver_cap', {
+      from: './candidates.ts',
+      draw: 'new SampleSize({ rows: 2 })',
+    }),
+    'src/silver/candidates.ts': candidates,
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 0, run.stderr);
+  using database = open(join(project.path, 'output/warehouse.sqlite'), {
+    readOnly: true,
+  });
+  assert.deepEqual(
+    database
+      .prepare(
+        'SELECT count(*) AS drawn FROM silver_reader WHERE reason IS NULL',
+      )
+      .all()
+      .map((row) => ({ ...row })),
+    [{ drawn: 1 }],
+  );
+});
+
+void test('a dataset that reads another view than the one that a file declares under its name is told which file', async () => {
+  await using project = await datasetProject({
+    ...faqProject,
+    ...datasetFile('faq', "'./corpus.ts'", "'./parts/corpus.ts'"),
+    'src/gold/faq/parts/corpus.ts': String(
+      goldFolder('faq')['src/gold/faq/corpus.ts'],
+    ).replace(/'[./]+destination\.ts'/, "'../../../destination.ts'"),
+  });
+
+  const run = await capriciousDatasets(project.path, 'build').run();
+
+  assert.equal(run.exitCode, 1);
+  assert.ok(
+    run.stderr.includes(
+      'src/gold/faq/faq.ts has 1 problem:\n- it reads a view "gold_faq_corpus" that is not the one of src/gold/faq/corpus.ts: import it from there, or give one of the two another name\n',
+    ),
+    run.stderr,
+  );
 });
 
 void test('two samples with one salt are refused, also with a view between them, and both files are named', async () => {
@@ -753,7 +908,7 @@ void test('a folder of gold that is a symbolic link is a folder of gold', async 
   assert.match(changed.stderr, /\nsrc\/gold\/second\/corpus\.ts\n$/);
 });
 
-void test('one view in two places is refused, and both files are named', async () => {
+void test('one view that two files bring is refused, and both files are named', async () => {
   await using project = await datasetProject({
     ...faqProject,
     ...goldFolder('second'),
@@ -783,11 +938,11 @@ void test('one view in two places is refused, and both files are named', async (
   assert.deepEqual(run.stderr.split('\n'), [
     'capricious-datasets: the project has 3 wrong declarations, so nothing is refreshed or built',
     'src/silver/pair.ts has 1 problem:',
-    '- one view, "silver_own", belongs to this file and to src/silver/own.ts: a view belongs to one dataset or composite, so give each a view of its own',
+    '- it brings "silver_own", which src/silver/own.ts brings too: keep it in one of the two',
     'src/silver/question-groups.ts has 1 problem:',
     '- it brings "silver_question_groups", which src/silver/again.ts brings too: keep it in one of the two',
-    'src/gold/second/second.ts has 1 problem:',
-    '- one view, "gold_faq_corpus", belongs to this file and to src/gold/faq/faq.ts: a view belongs to one dataset or composite, so give each a view of its own',
+    'src/gold/second/corpus.ts has 1 problem:',
+    '- it brings "gold_faq_corpus", which src/gold/faq/corpus.ts brings too: keep it in one of the two',
     '',
   ]);
   await missing(join(project.path, 'output'));

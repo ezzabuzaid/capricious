@@ -1,17 +1,10 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
-import {
-  Connection,
-  Copy,
-  type DeclaredDataset,
-  IterableSource,
-  Pipeline,
-} from '@eltjs/elt';
+import { Connection, Copy, IterableSource, Pipeline } from '@eltjs/elt';
 import {
   SQLiteDestination,
   SQLiteSyncHistory,
-  type SQLiteTable,
   View,
   warehouse,
 } from '@eltjs/elt-sqlite';
@@ -27,6 +20,10 @@ import {
   Split,
   Subset,
 } from '../../index.ts';
+import {
+  type Given,
+  datasetsToRefresh,
+} from '../../testing/datasets-to-refresh.ts';
 import {
   type Draw,
   Sample,
@@ -91,7 +88,7 @@ function makeQuestions(
 async function refresh(
   into: SQLiteDestination,
   questions: readonly Question[],
-  derived: readonly DeclaredDataset<SQLiteTable>[],
+  derived: readonly Given[],
 ) {
   const text = { type: 'string', description: 'A text.' } as const;
   const known = { type: ['string', 'null'], description: 'A text.' } as const;
@@ -128,7 +125,7 @@ async function refresh(
         ],
       }),
     ],
-    derived,
+    derived: datasetsToRefresh(derived),
     admission: new SemaphoreSlim(1),
   }).run();
 }

@@ -24,6 +24,7 @@ import {
   UndeclaredInputError,
 } from './refresh-error.ts';
 import { RefreshMark, type SourceHashes } from './refresh-mark.ts';
+import { sqliteKey } from './sqlite-key.ts';
 
 /**
  * Copies every source and refreshes every table, or rejects. The sources are
@@ -82,11 +83,6 @@ function undeclaredInputs(
         )
         .map((reader) => reader.dataset),
     }));
-}
-
-// SQLite folds only A-Z when it compares two names.
-function sqliteKey(name: string): string {
-  return name.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
 // Bronze can hold private rows. mkdir sets the mode only on a folder that it

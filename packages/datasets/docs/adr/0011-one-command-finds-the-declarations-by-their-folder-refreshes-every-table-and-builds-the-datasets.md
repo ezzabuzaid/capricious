@@ -1,6 +1,6 @@
 # One command finds the declarations by their folder, refreshes every table and builds the datasets
 
-Status: Accepted 2026-12-26 (backlog #11186). Superseded in part on 2026-12-26 by [ADR 0012](./0012-stage-uploads-a-draft-to-a-trial-server-that-the-command-starts-itself.md): `stage` is a second verb. Amended on 2026-12-31 by [ADR 0018](./0018-a-battery-makes-a-view-for-a-place-of-the-core-and-the-core-knows-no-battery.md): the command refuses, after a refresh, each view or table that is read and that no file declares, so the hole that Consequences names is closed.
+Status: Accepted 2026-12-26 (backlog #11186). Superseded in part on 2026-12-26 by [ADR 0012](./0012-stage-uploads-a-draft-to-a-trial-server-that-the-command-starts-itself.md): `stage` is a second verb. Amended on 2026-12-31 by [ADR 0018](./0018-a-battery-makes-a-view-for-a-place-of-the-core-and-the-core-knows-no-battery.md): the command refuses, after a refresh, each view or table that is read and that no file declares, so the hole that Consequences names is closed. Amended on 2026-12-31 by [ADR 0020](./0020-a-dataset-reads-views-and-owns-none.md) for point 3: the command checks every view of a dataset before a refresh, and not its groups alone.
 
 Decision-makers: Ezz, who approved the design ("Build it as designed") on 2026-12-26, from a study of seven tools.
 

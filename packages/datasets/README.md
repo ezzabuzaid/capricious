@@ -12,7 +12,7 @@ The standing guide is agent-backlog's [docs/dataset-framework.md](https://github
 npm install @capricious/datasets @eltjs/elt @eltjs/elt-sqlite
 ```
 
-`@eltjs/elt` and `@eltjs/elt-sqlite` are peer dependencies: the host installs them itself, one copy of each. elt and this package recognise each other's objects by `instanceof`, so a second copy breaks `DatasetBuilder`.
+`@eltjs/elt` and `@eltjs/elt-sqlite` are peer dependencies: the host installs them itself, one copy of each. elt and this package recognise each other's objects by `instanceof`, so a second copy breaks a declaration.
 
 ## Declare a dataset
 
@@ -55,7 +55,7 @@ export default new DatasetBuilder({
 });
 ```
 
-The builder is an elt `CompositeDataset`: it brings the views of its subsets into the pipeline with it.
+A dataset reads these views and owns none, so two datasets can import one view. A file default-exports each view, or the battery that holds it ([Build the datasets of a project](#build-the-datasets-of-a-project)).
 
 A view gives these columns, by name:
 
@@ -290,11 +290,10 @@ export default new Sample({
 });
 ```
 
-Its view `rows` has every row and column of `from`. A row that is not drawn has the reason `not_drawn`, so the queries view passes it on and the lock counts it:
+Its view `rows` has every row and column of `from`. A row that is not drawn has the reason `not_drawn`, which the lock counts. When `from` gives the columns of a queries view, a subset takes `rows` as it is:
 
 ```ts
-// src/gold/help-desk/queries.ts
-sql: `SELECT _id, text, at, topic, reason FROM "${sample.rows.name}"`,
+new Subset({ name: 'asked', corpus, queries: sample.rows, splits });
 ```
 
 | `draw`                                         | Takes                                               | When rows arrive             |
@@ -369,7 +368,7 @@ In a project that also has `@capricious/cli`, `npx capricious datasets build` st
 | `src/silver/<name>.ts`        | a derived dataset of elt, such as a `View`, a `ComputedDataset` or a `LinkedGroups` |
 | `src/gold/<folder>/<name>.ts` | the same, or a `DatasetBuilder` with `card.md` beside its file                      |
 
-A file one folder deeper is a helper, and the command never loads it. A file directly in `src/gold` is refused, with the place to move it to. Two datasets with one name or one `repo` are refused, since they would replace each other. A folder of `src/gold` can be a symbolic link; Node then finds the imports of its files from their real place. A file default-exports each view and table that a dataset or another view reads, also the groups, as no refresh makes it otherwise. After the refresh the command asks elt what the declared datasets read, at any depth. It refuses the build when no file declares one of them, for example because its file was deleted, and names what reads it. Every declaration writes one SQLite file, whose folder the command closes to other users (mode 0700). elt puts each table after what it reads.
+A file one folder deeper is a helper, and the command never loads it. A file directly in `src/gold` is refused, with the place to move it to. Two datasets with one name or one `repo` are refused, since they would replace each other. A folder of `src/gold` can be a symbolic link; Node then finds the imports of its files from their real place. A file default-exports each view and table that a dataset or another view reads, or the battery that holds it, as no refresh makes it otherwise. The command checks the views of each dataset before the refresh. After it, the command asks elt what the declared views and tables read, at any depth. It refuses the build when no file declares one of them, for example because its file was deleted, and names what reads it. Every declaration writes one SQLite file, whose folder the command closes to other users (mode 0700). elt puts each table after what it reads.
 
 | Command   | What it does                                                                                         |
 | --------- | ---------------------------------------------------------------------------------------------------- |
@@ -605,7 +604,7 @@ Searched on 2026-12-18 (`registry.npmjs.org/-/v1/search`): `keywords:stdlib data
 ## API
 
 ```ts
-export class DatasetBuilder extends CompositeDataset<SQLiteTable> {
+export class DatasetBuilder {
   constructor(options: {
     name: string;
     roles: GroupRoles;
@@ -811,7 +810,7 @@ export class OwnGroup implements WithoutConversation {}
 - [ADR 0006](./docs/adr/0006-a-query-joins-the-first-release-whose-build-saw-it.md): a query joins the first release whose build saw it.
 - [ADR 0007](./docs/adr/0007-a-closed-release-is-its-published-copy-and-the-next-build-reads-its-roles-from-there.md): a closed release is its published copy, and the next build reads its roles from there.
 - [ADR 0008](./docs/adr/0008-a-builder-describes-one-dataset-and-each-subset-holds-its-own-splits.md): a builder describes one dataset, and each subset holds its own splits (superseded in part by ADR 0009, and on 2026-12-26: `build` gets the output, the releases folder and the card).
-- [ADR 0009](./docs/adr/0009-build-makes-the-release-and-the-upload-freezes-it.md): build makes the release, and the upload freezes it (superseded in part on 2026-12-23: the builder has no `warehouse` option, and on 2026-12-26: `build` gets the output, the releases folder and the card; amended by ADR 0013: `publish` uploads and writes the record).
+- [ADR 0009](./docs/adr/0009-build-makes-the-release-and-the-upload-freezes-it.md): build makes the release, and the upload freezes it (superseded in part on 2026-12-23: the builder has no `warehouse` option, and on 2026-12-26: `build` gets the output, the releases folder and the card; amended by ADR 0013: `publish` uploads and writes the record; superseded in part by ADR 0020: the builder brings no views).
 - [ADR 0010](./docs/adr/0010-a-subset-declares-the-extra-fields-of-its-queries-as-features.md): a subset declares the extra fields of its queries as features (amended by ADR 0014: `build` refuses a feature that its view has no column for).
 - [ADR 0011](./docs/adr/0011-one-command-finds-the-declarations-by-their-folder-refreshes-every-table-and-builds-the-datasets.md): one command finds the declarations by their folder, refreshes every table and builds the datasets (superseded in part by ADR 0012: `build` is not the one verb; amended by ADR 0018: a view that no file declares is refused after the refresh).
 - [ADR 0012](./docs/adr/0012-stage-uploads-a-draft-to-a-trial-server-that-the-command-starts-itself.md): stage uploads a draft to a trial server that the command starts itself.
@@ -822,6 +821,7 @@ export class OwnGroup implements WithoutConversation {}
 - [ADR 0017](./docs/adr/0017-a-declaration-that-makes-no-sense-is-refused-by-a-family-with-one-leaf-for-each-next-step.md): a declaration that makes no sense is refused by a family with one leaf for each next step (superseded in part by ADR 0018: a battery refuses with `TypeError` or `RangeError`).
 - [ADR 0018](./docs/adr/0018-a-battery-makes-a-view-for-a-place-of-the-core-and-the-core-knows-no-battery.md): a battery makes a view for a place of the core, and the core knows no battery.
 - [ADR 0019](./docs/adr/0019-a-sample-gives-each-row-a-number-that-stays-and-draws-the-lowest.md): a sample gives each row a number that stays, and draws the lowest.
+- [ADR 0020](./docs/adr/0020-a-dataset-reads-views-and-owns-none.md): a dataset reads views and owns none.
 
 **Copied code**
 

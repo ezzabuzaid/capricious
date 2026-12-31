@@ -27,6 +27,7 @@ import {
   Split,
   Subset,
 } from '../index.ts';
+import { datasetsToRefresh } from './datasets-to-refresh.ts';
 
 const featureValues = z.record(
   z.string(),
@@ -290,8 +291,9 @@ async function builderOver(
         ],
       }),
     ],
-    derived:
+    derived: datasetsToRefresh(
       links === undefined ? [groups, builder] : [articles, linked, builder],
+    ),
     admission: new SemaphoreSlim(1),
   }).run();
   return builder;
